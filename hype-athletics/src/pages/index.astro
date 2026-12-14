@@ -16,10 +16,10 @@ const varied = upcoming.filter((p, i, a) => a.findIndex((x) => x.sport === p.spo
 const featured = [...varied, ...upcoming.filter((p) => !varied.includes(p))].slice(0, 6);
 // Hero background: the Dearborn Heights courts. Add more entries here to bring back the crossfade.
 const heroSlides = [
-  { src: 'dh-courts-wide', label: '8 courts · Dearborn Heights', pos: 'center 60%' },
-  { src: 'dh-gym', label: 'Training floor · Dearborn Heights', pos: 'center 55%' },
+  { src: 'dh-courts-flags', label: '8 courts · Dearborn Heights', pos: 'center 75%' },
+  { src: 'dh-weight-room', label: 'Training floor · Dearborn Heights', pos: 'center 60%' },
   { src: 'dh-equipment', label: 'Fitness center · Dearborn Heights', pos: 'center 50%' },
-  { src: 'dh-turf', label: 'Indoor turf · Dearborn Heights', pos: 'center 60%' },
+  { src: 'dh-soccer-field', label: 'Indoor turf · Dearborn Heights', pos: 'center 55%' },
 ];
 // Hero video. null = photo only. To turn it on, put the two cut files in public/video/ and set:
 //   const heroVideo = { desktop: '/video/hero-desktop.mp4', mobile: '/video/hero-mobile.mp4' };
@@ -41,7 +41,7 @@ const ld = {
     <div class="slides" aria-hidden="true">
       {heroSlides.map((h, i) => (
         <div class="slide" style={`--i:${i}`}>
-          <Photo src={h.src} alt="" eager={i === 0} sizes="100vw" widths={h.src === 'dh-courts-wide' ? [750, 1200, 1800, 2400] : [640, 960, 1400]} position={h.pos} />
+          <Photo src={h.src} alt="" eager={i === 0} sizes="100vw" widths={h.src === 'dh-courts-flags' ? [750, 1200, 1800, 2048] : [640, 960, 1400]} position={h.pos} />
           <span class="slide-tag mono">{h.label}</span>
         </div>
       ))}

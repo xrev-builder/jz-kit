@@ -361,9 +361,9 @@ export type Space = {
   stat?: string; text: string; access: ('Members' | 'Programs' | 'Rentable' | 'Open to all')[];
 };
 export const spaces: Space[] = [
-  { id: 'courts', name: 'Basketball courts', location: 'dearborn-heights', photo: 'dh-courts', alt: 'Hardwood courts with the HYPE logo at center court', icon: 'Trophy', stat: '8 courts',
+  { id: 'courts', name: 'Basketball courts', location: 'dearborn-heights', photo: 'dh-new-courts', alt: 'Hardwood courts with the HYPE logo at center court', icon: 'Trophy', stat: '8 courts',
     text: 'Eight hardwood courts and an indoor track above them. Home to our leagues, camps, tournaments and open gym.', access: ['Members', 'Programs', 'Rentable'] },
-  { id: 'turf', name: 'Indoor turf', location: 'dearborn-heights', photo: 'dh-turf', alt: 'The indoor turf soccer field', icon: 'Goal', stat: 'Full field',
+  { id: 'turf', name: 'Indoor turf', location: 'dearborn-heights', photo: 'dh-soccer-field', alt: 'The indoor turf soccer field', icon: 'Goal', stat: 'Full field',
     text: 'A fully finished indoor soccer complex for clinics, futsal, game days and year-round training.', access: ['Programs', 'Rentable'] },
   { id: 'fitness', name: 'Cardio & fitness floor', location: 'dearborn-heights', photo: 'dh-fitness', alt: 'Rows of treadmills next to the lockers', icon: 'HeartPulse',
     text: 'Rows of treadmills, bikes and ellipticals with lockers right next to the floor.', access: ['Members'] },
