@@ -54,7 +54,7 @@ python3 deploy/deploy-preview.py
 1. Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git → `xrev-builder/jz-kit`
 2. Build settings: root directory `hype-athletics`, build command `npm run build`, output `dist`
 3. Environment variables: see `ANALYTICS.md` (analytics IDs, form delivery, Turnstile)
-4. Add the custom domain `hypeathletics.org` (DNS is already on Cloudflare)
+4. Add the custom domain `hypeathletics.org`. DNS is NOT on Cloudflare yet: as of 2026-12-15 the nameservers are GoDaddy (ns05/ns06.domaincontrol.com), and the Google Workspace email records live there. The hosting decision (move DNS to Cloudflare, or keep it at GoDaddy) is still open.
 5. Optional: a daily deploy hook so finished programs drop off and "Starts …" labels stay current
 
 The production build (no `PUBLIC_PREVIEW`) is indexable and runs the form function in `functions/api/lead.js`.
