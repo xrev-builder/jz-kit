@@ -87,11 +87,17 @@ test('"How did you hear about us?": only exact matches map to an ABC campaign; O
   assert.equal(readHeard({ key: 'friend' }).campaignId, '730E227DC9707F9EE05302E014ACD689');
   assert.equal(readHeard({ key: 'instagram' }).campaignId, '');
   assert.equal(readHeard({ key: 'instagram' }).label, 'Instagram');
+  // Report names exactly as prep/60 writes them
+  assert.equal(readHeard({ key: 'ai' }).label, 'AI assistant');
+  assert.equal(readHeard({ key: 'walkin' }).label, 'Walk-in');
+  assert.equal(readHeard({ key: 'school' }).label, 'School, team or event');
   assert.equal(readHeard({ key: 'nope' }), null);
   assert.equal(readHeard(null), null);
   const o = readHeard({ key: 'other', other: '<b>My   coach</b>' + 'x'.repeat(100) });
-  assert.ok(o.label.startsWith('Other: bMy coach/b'));
-  assert.ok(o.label.length <= 'Other: '.length + 60);
+  assert.equal(o.label, 'Other');
+  assert.ok(o.other.startsWith('bMy coach/b'));
+  assert.ok(o.other.length <= 60);
+  assert.ok(o.text.startsWith('Other (they wrote: bMy coach/b'));
 });
 
 test('where they came from: channel and ABC campaign id, no question asked', () => {
@@ -101,6 +107,13 @@ test('where they came from: channel and ABC campaign id, no question asked', () 
   assert.equal(sourceChannel({ referrer: 'https://www.google.com/' }), 'google_search');
   assert.equal(sourceChannel({ utm_medium: 'email', utm_source: 'mailchimp' }), 'email');
   assert.equal(sourceChannel({}), 'direct');
+  assert.equal(sourceChannel({ utm_source: 'flyer', utm_medium: 'print' }), 'flyer');
+  assert.equal(sourceChannel({ utm_source: 'event', utm_medium: 'offline' }), 'school');
+  assert.equal(sourceChannel({ utm_source: 'hype_sms', utm_medium: 'sms' }), 'text');
+  assert.equal(sourceChannel({ utm_source: 'hype_email', utm_medium: 'email' }), 'email');
+  assert.equal(sourceChannel({ referrer: 'https://chatgpt.com/' }), 'ai');
+  assert.equal(sourceChannel({ utm_source: 'instagram', utm_medium: 'paid_social' }), 'meta_ads');
+  assert.equal(sourceChannel({ utm_source: 'instagram', utm_medium: 'social' }), 'social');
   const env = { JOIN_CAMPAIGN_MAP: '{"google_ads":"G1"}', ABC_CAMPAIGN_ID: 'WEB' };
   assert.deepEqual(campaignFor({ gclid: 'x' }, env), { channel: 'google_ads', campaignId: 'G1' });
   assert.deepEqual(campaignFor({}, env), { channel: 'direct', campaignId: 'WEB' });

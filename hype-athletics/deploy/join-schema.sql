@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   source_label     TEXT,                -- the same in plain words, e.g. "Google Ads"
   utm_campaign     TEXT,                -- the ad or campaign tag, when the link had one
   campaign_id      TEXT,                -- the ABC campaign id sent with the agreement
-  heard            TEXT                 -- their answer to "How did you hear about us?" (optional)
+  heard            TEXT,                -- "How did you hear about us?" as the report name in prep/60 (optional)
+  heard_other      TEXT                 -- their typed words when they chose Other
 );
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);
 

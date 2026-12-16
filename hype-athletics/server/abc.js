@@ -108,11 +108,18 @@ export const SUPPORTED_FIELDS = ['email', 'cellPhone', 'homePhone', 'birthday', 
 // campaign id (Cloudflare variable JOIN_CAMPAIGN_MAP, JSON {"google_ads": "<ABC campaign id>", ...}; HYPE's ABC
 // campaign ids come from GET /clubs/campaigns). No match: ABC_CAMPAIGN_ID. ABC's own page asks "how did you hear
 // about us" instead; this records it without the question.
-export const CHANNELS = ['google_ads', 'meta_ads', 'other_ads', 'email', 'google_search', 'other_search', 'social', 'other_site', 'direct'];
+export const CHANNELS = ['flyer', 'school', 'text', 'friend', 'ai', 'google_maps', 'google_ads', 'meta_ads', 'other_ads', 'email', 'google_search', 'other_search', 'social', 'other_site', 'direct'];
 export function sourceChannel(src = {}) {
   const s = src && typeof src === 'object' ? src : {};
   const medium = String(s.utm_medium || '').toLowerCase(); const source = String(s.utm_source || '').toLowerCase();
   let host = ''; try { host = new URL(String(s.referrer || '')).hostname.replace(/^www\./, ''); } catch { host = ''; }
+  // Tags from the naming sheet (prep/60) first: QR codes, HYPE's own email and texts, AI and Maps referrals.
+  if (source === 'flyer' || medium === 'print') return 'flyer';
+  if (source === 'event' || medium === 'offline') return 'school';
+  if (source === 'hype_sms' || medium === 'sms') return 'text';
+  if (source === 'referral_member' || medium === 'referral') return 'friend';
+  if (medium === 'ai_referral' || /chatgpt|perplexity|gemini|copilot|claude/.test(source) || /chatgpt\.com|openai\.com|perplexity\.ai|gemini\.google|copilot\.microsoft|claude\.ai/.test(host)) return 'ai';
+  if (source === 'google_maps' || medium === 'local' || /maps\.google|google\.[a-z.]+\/maps/.test(String(s.referrer || ''))) return 'google_maps';
   if (s.gclid || s.gbraid || s.wbraid || (/google/.test(source) && /cpc|paid|ads?/.test(medium))) return 'google_ads';
   if ((s.fbclid && /paid|cpc|ads?/.test(medium)) || (/facebook|instagram|meta|fb|ig/.test(source) && /cpc|paid|ads?/.test(medium))) return 'meta_ads';
   if (s.msclkid || s.ttclid || /cpc|paid|display/.test(medium)) return 'other_ads';
@@ -126,15 +133,19 @@ export function sourceChannel(src = {}) {
 }
 // "How did you hear about us?" (optional, Jamal 2026-12-16 via the Chief of Staff). Only exact matches map to one of
 // HYPE's 8 ABC campaigns (GET /clubs/campaigns, same ids at 9554 and 9553); the rest go in an ABC member note.
+// [key, the answer shown (exact), the report name stored (exact)] from the naming sheet,
+// prep/60-source-names-and-utm-2026-12-16.md. Site, ABC note and reports all use the report name.
 export const HEARD_OPTIONS = [
-  ['facebook', 'Facebook'], ['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['youtube', 'YouTube'],
-  ['google_search', 'Google search'], ['google_maps', 'Google Maps'], ['ai', 'ChatGPT or another AI assistant'],
-  ['website', 'HYPE website'], ['friend', 'Friend or family'], ['flyer', 'Flyer'], ['walkin', 'Drove by / walk-in'],
-  ['email', 'Email'], ['text', 'Text message'], ['school', 'School, team or event'], ['other', 'Other'],
+  ['facebook', 'Facebook', 'Facebook'], ['instagram', 'Instagram', 'Instagram'], ['tiktok', 'TikTok', 'TikTok'],
+  ['youtube', 'YouTube', 'YouTube'], ['google_search', 'Google search', 'Google search'], ['google_maps', 'Google Maps', 'Google Maps'],
+  ['ai', 'ChatGPT or another AI assistant', 'AI assistant'], ['website', 'The HYPE website', 'HYPE website'],
+  ['friend', 'Friend or family', 'Friend or family'], ['flyer', 'Flyer', 'Flyer'], ['walkin', 'Drove by / walk-in', 'Walk-in'],
+  ['email', 'Email', 'Email'], ['text', 'Text message', 'Text message'], ['school', 'School / team / event', 'School, team or event'],
+  ['other', 'Other (please tell us)', 'Other'],
 ];
 export const HEARD_CAMPAIGNS = {
   flyer: '730E227DC96F7F9EE05302E014ACD689',    // Flyers
-  friend: '730E227DC9707F9EE05302E014ACD689',   // Friends Are Free
+  friend: '730E227DC9707F9EE05302E014ACD689',   // Friends Are Free (same meaning NOT CONFIRMED, prep/60)
   walkin: '730E227DC96E7F9EE05302E014ACD689',   // Walk-In
 };
 export function readHeard(input) {
@@ -142,13 +153,14 @@ export function readHeard(input) {
   const opt = HEARD_OPTIONS.find(([k]) => k === key);
   if (!opt) return null;
   const other = key === 'other' ? String(input.other || '').replace(/[^A-Za-z0-9 .,'&/!?-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
-  return { key, label: other ? `Other: ${other}` : opt[1], campaignId: HEARD_CAMPAIGNS[key] || '' };
+  // label: the report name, exactly. other: their typed words, kept apart so reports group on "Other".
+  return { key, label: opt[2], other, text: other ? `${opt[2]} (they wrote: ${other})` : opt[2], campaignId: HEARD_CAMPAIGNS[key] || '' };
 }
 export function campaignFor(src, env = {}) {
   let map = {};
   try { map = JSON.parse(env.JOIN_CAMPAIGN_MAP || '{}') || {}; } catch { map = {}; }
   const ch = sourceChannel(src);
-  const id = map[ch] || env.ABC_CAMPAIGN_ID || '';
+  const id = map[ch] || HEARD_CAMPAIGNS[ch] || env.ABC_CAMPAIGN_ID || '';   // a tagged flyer QR scan counts as Flyers
   return { channel: ch, campaignId: /^[A-Za-z0-9-]{1,64}$/.test(String(id)) ? String(id) : '' };
 }
 

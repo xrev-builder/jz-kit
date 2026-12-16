@@ -247,7 +247,8 @@ async function route(request, env, action) {
     // What they told us (optional). An exact match to one of HYPE's ABC campaigns wins over the automatic one.
     const heard = readHeard(body.heard);
     if (heard && heard.campaignId) source.campaignId = heard.campaignId;
-    source.heard = heard ? heard.label : '';
+    source.heard = heard ? heard.label : '';            // report name, exactly as prep/60 writes it
+    source.heardOther = heard ? heard.other : '';
     let agreement;
     try {
       agreement = buildAgreementBody({
@@ -271,13 +272,13 @@ async function route(request, env, action) {
     // Their answer goes on the new member's ABC record as a note. One try, never retried; a failure changes nothing
     // for the member (the answer is still on our record and in the staff alert). Same switch as the agreement.
     if (outcome.state === 'created' && heard && /^[0-9a-f]{32}$/i.test(outcome.memberId || '')) {
-      const text = `Heard about us: ${heard.label}. Website source: ${source.label}.`;
+      const text = `Heard about us: ${heard.text}. Website source: ${source.label}.`;
       try { await abcBudget(env); await abcPost(env, club, `/members/${outcome.memberId}/notes`, { note: { text } }); } catch { /* staff alert carries it */ }
     }
     if (['created', 'queued', 'check'].includes(outcome.state)) {
       await alertStaff(env, {
         state: outcome.state, club, clubName: CLUBS[club].name, planName: plan.name, member: v.member,
-        agreementNumber: outcome.agreementNumber, code: outcome.code, tx, sourceLabel: source.label, heard: source.heard,
+        agreementNumber: outcome.agreementNumber, code: outcome.code, tx, sourceLabel: source.label, heard: heard ? heard.text : '',
       });
     }
     const status = outcome.state === 'created' ? 200 : outcome.state === 'error' ? 422 : 202;

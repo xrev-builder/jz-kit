@@ -27,10 +27,10 @@ export async function startAttempt(db, { tx, club, planId, member, dueToday, sou
   if (recent) return { ok: false, reason: 'recent_signup' };
   try {
     await db.prepare(
-      `INSERT INTO join_attempts (tx, created_at, updated_at, club, plan_id, email_hash, state, first_name, last_name, email, phone, due_today, channel, source_label, utm_campaign, campaign_id, heard)
-       VALUES (?1, ?2, ?2, ?3, ?4, ?5, 'pending', ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`,
+      `INSERT INTO join_attempts (tx, created_at, updated_at, club, plan_id, email_hash, state, first_name, last_name, email, phone, due_today, channel, source_label, utm_campaign, campaign_id, heard, heard_other)
+       VALUES (?1, ?2, ?2, ?3, ?4, ?5, 'pending', ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
     ).bind(tx, now.toISOString(), club, planId, eh, member.firstName || '', member.lastName || '', member.email || '', member.cellPhone || '', dueToday ?? null,
-      source.channel || '', source.label || '', source.utmCampaign || '', source.campaignId || '', source.heard || '').run();
+      source.channel || '', source.label || '', source.utmCampaign || '', source.campaignId || '', source.heard || '', source.heardOther || '').run();
   } catch (e) {
     if (/unique|constraint/i.test(String(e && e.message))) return { ok: false, reason: 'duplicate_tx' };
     throw e;

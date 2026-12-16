@@ -110,7 +110,7 @@ const clubs = clubIds.map((id) => {
                 <label for="j-heard">How did you hear about us? <span class="muted small">(optional)</span></label>
                 <select class="select" id="j-heard" name="heard" data-heard>
                   <option value="">Choose one</option>
-                  {HEARD_OPTIONS.map(([k, label]) => <option value={k}>{k === 'other' ? 'Other (please tell us)' : label}</option>)}
+                  {HEARD_OPTIONS.map(([k, answer]) => <option value={k}>{answer}</option>)}
                 </select>
               </div>
               <div class="field" data-heard-other hidden><label for="j-heard-other">Tell us where</label><input class="input" id="j-heard-other" name="heardOther" maxlength="60" autocomplete="off" /></div>
