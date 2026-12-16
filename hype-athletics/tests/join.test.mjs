@@ -628,7 +628,8 @@ test('agreement: the ABC budget is taken before the record and lock (CTO), not b
 
 test('agreement: Senior plan refused under 59, before anything reaches ABC', async () => {
   const SENIOR = '4b6afc41172043bba62f3908097a35ca';
-  const detail = { ...SAMPLE.detail[MTM_ID], planId: SENIOR, planName: 'Senior - 12 Months Term', planValidation: 5 };
+  const detail = { ...SAMPLE.detail[MTM_ID], planId: SENIOR, planName: 'Senior - 12 Months Term', planValidation: 5,
+    renewalInformation: { term: 'Auto Renew to Open', paymentAmount: '40.00', renewalFrequency: 'Monthly' } };
   mockAbc([[/challenges\.cloudflare\.com/, { success: true }], [/api\.resend\.com/, { id: 'email' }],
     [/\/clubs\/plans\/4b6afc/, { paymentPlan: detail }], [/\/clubs$/, { status: { message: 'success' }, club: {} }], [/\/members\/agreements$/, OK]]);
   const sale = { ...SALE(), planId: SENIOR, shownSummary: planSummary(normalizePlan(detail)) };   // SALE's member was born 1990
@@ -1179,7 +1180,8 @@ test('join flow: the default card is a valid pick for DH Couple 12M and Wayne Fa
 
 test('join flow: pay-in-full saving and month-to-month extra come only from ABC numbers, and only when real', async () => {
   const { payCompare, monthlyOf } = await import('../src/lib/join-flow.mjs');
-  const mk = (name, today, monthly, total) => ({ name, tab: 'couple', dueToday: { total: today }, dues: monthly ? [{ amount: monthly, payments: '11' }] : [], totalContractValue: total });
+  const mk = (name, today, monthly, total, fee = 4000, termMonths = 12) => ({ name, tab: 'couple', termMonths, dueToday: { total: today },
+    dues: monthly ? [{ amount: monthly, payments: /mtm/i.test(name) ? 'Recurring' : '11' }] : [], fees: fee ? [{ amount: fee }] : [], totalContractValue: total });
   const plans = [mk('Couple - 12 Months Term', 11800, 6900, 91700), mk('Couple MTM', 16800, 6900, 20800), mk('Couple - Paid In Full', 73900, null, 77900)];
   assert.deepEqual(payCompare(plans, 'couple'), { pif: 13800, mtmToday: 5000 });            // same monthly: no "more a month"
   assert.equal(monthlyOf(plans[2]), null);
@@ -1191,6 +1193,13 @@ test('join flow: pay-in-full saving and month-to-month extra come only from ABC 
   assert.deepEqual(payCompare([mk('Couple - 12 Months Term', 100, 4000, 1), mk('Couple MTM', 150, 4500, 1)], 'couple'), { mtmToday: 50, mtmMonthly: 500 });
   // No 12-month plan: nothing to compare against.
   assert.deepEqual(payCompare([mk('Couple MTM', 1, 1, 1)], 'couple'), {});
+  // Like for like only (General Counsel, 2026-12-16): same months, same fees, and each ABC total adds up from its lines.
+  const T = mk('Couple - 12 Months Term', 11800, 6900, 91700); const P = mk('Couple - Paid In Full', 73900, null, 77900);
+  assert.equal(payCompare([T, P], 'couple').pif, 13800);                                                              // 118 + 11×69 + 40 vs 739 + 40
+  assert.equal(payCompare([T, mk('Couple - Paid In Full', 77900, null, 77900, 0)], 'couple').pif, undefined);           // PIF without the $40 fee
+  assert.equal(payCompare([T, mk('Couple - Paid In Full', 73900, null, 77900, 4000, 6)], 'couple').pif, undefined);     // 6 months vs 12
+  assert.equal(payCompare([mk('Couple - 12 Months Term', 11800, 6900, 99900), P], 'couple').pif, undefined);           // ABC total doesn't add up
+  assert.equal(payCompare([{ ...T, dues: [{ amount: 6900, payments: 'Recurring' }] }, P], 'couple').pif, undefined);   // open-ended dues: no fixed total
   // The saved ABC plans (DH Couple): the saving is exactly the difference of ABC's own totals.
   const { readFileSync } = await import('node:fs');
   const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
@@ -1235,6 +1244,25 @@ test('online salesperson: unset hides the paid-in-full plans that need one; set 
   assert.equal(body.salesPersonId, GUID);
 });
 
+test('a 12-month plan with no ABC renewal amount is not sold online (page and server)', async () => {
+  const { joinable, termEndKnown } = await import('../src/lib/join-flow.mjs');
+  const term = normalizePlan(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']);
+  assert.equal(termEndKnown(term), true); assert.equal(joinable(term), true);
+  const bare = { ...term, renewal: null };
+  assert.equal(termEndKnown(bare), false); assert.equal(joinable(bare), false);
+  assert.equal(termEndKnown({ ...term, renewal: { term: 'None', amount: null } }), false);
+  // Month to month and pay in full don't need one (pay in full says it ends unless renewed).
+  assert.equal(termEndKnown(normalizePlan(SAMPLE.detail[MTM_ID])), true);
+  assert.equal(termEndKnown(normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0)), true);
+  // The server refuses one too, before anything reaches ABC.
+  const ID = '4b6afc41172043bba62f3908097a35ca';
+  const detail = { ...SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5'], planId: ID, planName: 'Senior - 12 Months Term', planValidation: 5, renewalInformation: undefined };
+  mockAbc([[/challenges\.cloudflare\.com/, { success: true }], [/\/clubs\/plans\/4b6afc/, { paymentPlan: detail }], [/\/clubs$/, { status: { message: 'success' }, club: {} }], [/\/members\/agreements$/, OK]]);
+  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), planId: ID, shownSummary: planSummary(normalizePlan(detail)) }), READY(), 'agreement');
+  assert.equal(r.status, 409);
+  assert.equal(abcPosts().length, 0);
+});
+
 test('one phone: when ABC requires homeNumber, the mobile number fills it (homePhone is ABC\'s primary phone)', () => {
   const need = ['firstName', 'lastName', 'email', 'cellPhone', 'homePhone'];
   const v = validateMember({ ...MEMBER, cellPhone: '(313) 555-0100' }, need);
@@ -1252,7 +1280,20 @@ test('join page copy (prep/64): ID name line, trust line, key terms, steps named
   const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.ok(!src.includes('exactly as it appears on the card'));
   assert.match(src, /Your name as it appears on your photo ID\./);
-  assert.match(src, /Next you’ll pay on HYPE’s secure ABC Financial page\. Nothing is charged until you confirm there\./);
+  assert.match(src, /Next you’ll pay on HYPE’s payment page, run by ABC Financial\. You’ll review and confirm your payment there before you’re charged\./);
+  assert.ok(!/secure ABC/.test(src));
+  // General Counsel, 2026-12-16: the consent label word for word, never pre-ticked; "until you cancel" on ongoing
+  // charges; the yearly fee "while you're a member"; pay in full ends unless renewed; the cancel slot reads only HYPE's text.
+  assert.ok(src.includes('<input type="checkbox" data-agree /> <span>I am 18 or older and agree to the key terms above, including that HYPE will charge my payment method as shown until I cancel.</span>'));
+  assert.match(src, /a month until you cancel\./);
+  assert.match(src, /a month, until you cancel\./);
+  assert.match(src, /while you’re a member/);
+  assert.match(src, /Your membership ends after \$\{months\(mo\)\} unless you renew\./);
+  assert.match(src, /Due today: \$\{money\(p\.dueToday\.total\)\}/);
+  assert.match(src, /First monthly payment on \$\{next\}\./);
+  assert.match(src, /data-cancel=\{joinCancelPolicy\}/);
+  const site = readFileSync(new URL('../src/data/site.ts', import.meta.url), 'utf8');
+  assert.match(site, /export const joinCancelPolicy = '';/, 'cancel wording stays empty until HYPE supplies it');
   assert.match(src, /Next: your info/);
   assert.match(src, /data-keyterms/);
   assert.match(src, /<span>Membership<\/span>.*<span>Your info<\/span>.*<span>Payment<\/span>/);

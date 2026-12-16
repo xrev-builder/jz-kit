@@ -188,6 +188,10 @@ export const dayPassEnabled = false;
 // Online sign-up checkout at /join/ (ABC plans and Pay Page). Built, not live: false keeps it off the live site
 // (the page redirects to /membership/ and stays out of the sitemap). The preview shows it either way.
 export const joinOnlineEnabled = false;
+// HYPE's own cancellation wording for /join/ (key terms box and welcome page), pasted word for word from HYPE's
+// agreement once HYPE supplies it. Empty = nothing shows. Online sales must not go live while this is empty
+// (General Counsel, 2026-12-16). Never write or paraphrase it here.
+export const joinCancelPolicy = '';
 
 export const membership = {
   signupUrl: 'https://signup.myiclubonline.com/iclub/signup/home.htm#plans?clubNumber=9554',

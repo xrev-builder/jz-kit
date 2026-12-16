@@ -29,6 +29,7 @@ import {
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields,
 } from './abc.js';
+import { termEndKnown } from '../src/lib/join-flow.mjs';
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend,readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
 
@@ -268,6 +269,9 @@ async function route(request, env, action, ctx) {
     const plan = withServerFields(normalizePlan(raw), env, club);
     if (!plan || raw.planValidation === undefined || raw.planValidation === null) return json(502, { error: 'abc_unavailable' });
     if (plan.fields.unknownRequired.length || plan.secondaryFields.unknownRequired.length) return json(409, { error: 'needs_staff' });
+    // The page only offers plans whose end-of-term terms are known (src/lib/join-flow.mjs termEndKnown); the server
+    // refuses the others too, so a hand-made request can't buy one.
+    if (!termEndKnown(plan)) return json(409, { error: 'needs_staff' });
     // The person saw a summary; if anything in it changed since (amounts, dates, fees, term), show the new one.
     if (String(body.shownSummary || '') !== planSummary(plan)) return json(409, { error: 'plan_changed', plan: { ...plan, summary: planSummary(plan) } });
 

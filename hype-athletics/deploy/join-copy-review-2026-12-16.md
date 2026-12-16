@@ -1,5 +1,27 @@
 # /join/ new customer-facing copy for General Counsel (2026-12-16, plan prep/64)
 
+## Round 2: General Counsel's fixes, as built (this section replaces any earlier wording below)
+- Consent checkbox, word for word and never pre-ticked: "I am 18 or older and agree to the key terms above, including that HYPE will charge my payment method as shown until I cancel."
+- The Key terms box, in this order (only the lines that apply are shown):
+  1. "Due today: [amount] ([ABC down-payment line names, lowercased, joined with +])", e.g. "Due today: $118 (enrollment fee + first month dues)."
+  2. "First monthly payment on [ABC first due date]."
+  3. "[N] months at [amount] a month." / "Month to month at [amount] a month until you cancel." / "Covers [N] months." (pay in full)
+  4. "[Amount] yearly fee each [date] while you're a member."
+  5. "Month to month after that, at [ABC renewal amount] a month, until you cancel." (12-month plans)
+  6. Pay in full: "Your membership ends after [N] months unless you renew." If ABC ever gives a renewal amount, the line becomes "After [N] months, it goes month to month at [amount] a month until you cancel."
+  7. "[Add-on]: [amount] a month until you cancel, billed separately." or "[Add-on]: [amount] one time, billed separately."
+  8. [HYPE's cancel wording, only once it is set in src/data/site.ts joinCancelPolicy. Empty now, so it is not shown.]
+- The card under the payment options uses the same end-of-term lines: "After [N] months, it goes month to month at [amount] a month until you cancel." / "Billed month to month until you cancel." / "Your membership ends after [N] months unless you renew." The fee line reads "Plus [amount] yearly fee each [date] while you're a member".
+- Trust line: "Next you'll pay on HYPE's payment page, run by ABC Financial. You'll review and confirm your payment there before you're charged."
+- Welcome page: a cancel-wording slot under the front desk phone, shown only once joinCancelPolicy is set.
+- A 12-month plan with no ABC renewal amount is not offered online, and the server refuses it.
+- "Save [amount]" is shown only if the like-for-like check passes:
+  - both plans cover the same number of months and carry the same fees;
+  - each of ABC's totals adds up from its own lines: due today, plus every counted monthly payment, plus fees.
+  - Example, DH Couple: $118 + 11 × $69 + $40 = $917, against $739 + $40 = $779. Both include the $49 enrollment fee and the $40 fee, so the saving is $138.
+
+## Round 1
+
 Test site only. Nothing here is live. Every [amount], [date] and [N] is filled from the ABC plan at run time and is never typed in by hand.
 
 1. Progress bar labels: "Membership", "Your info", "Payment".

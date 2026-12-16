@@ -37,8 +37,15 @@ export function whoChoices(plans) {
   return { chips, partnerSwitch: have.has('senior') && have.has('senior2'), seniorCoupleOnly: !have.has('senior') && have.has('senior2') };
 }
 
-// A plan the online form can complete (no required ABC field it can't collect). Others are not offered.
-export const joinable = (p) => Boolean(p && p.fields && Array.isArray(p.fields.unknownRequired) && p.fields.unknownRequired.length === 0);
+// A 12-month (term) plan billed monthly must say what happens at the end of the term: ABC's renewal amount. Without
+// one we can't state the end-of-term terms, so it is not sold online (General Counsel, 2026-12-16).
+export const termEndKnown = (p) => !(p && payOf(p) === 'term' && ((p.dues || []).some((x) => (x.amount || 0) > 0)))
+  || Boolean(p.renewal && Number(p.renewal.amount) > 0);
+
+// A plan the online form can complete (no required ABC field it can't collect) and whose end-of-term terms are known.
+// Others are not offered.
+export const joinable = (p) => Boolean(p && p.fields && Array.isArray(p.fields.unknownRequired) && p.fields.unknownRequired.length === 0)
+  && termEndKnown(p);
 
 // The plan group shown: Senior plus "With partner" means the Senior Couple plans.
 export const groupKey = (who, partner) => (who === 'senior' && partner ? 'senior2' : who);
@@ -56,7 +63,21 @@ export function payCompare(plans, key) {
   const t = byPay.term; const out = {};
   if (!t) return out;
   const tv = (p) => (Number.isFinite(p && p.totalContractValue) && p.totalContractValue > 0 ? p.totalContractValue : null);
-  if (byPay.pif && tv(t) != null && tv(byPay.pif) != null && tv(t) > tv(byPay.pif)) out.pif = tv(t) - tv(byPay.pif);
+  // Like for like (General Counsel, 2026-12-16): both totals must cover the same months and the same fees, and each
+  // must add up from ABC's own lines (due today + every counted monthly payment + fees). Otherwise no saving is shown.
+  const fees = (p) => (p.fees || []).reduce((s, f) => s + (Number(f.amount) || 0), 0);
+  const built = (p) => {
+    let s = (p.dueToday && p.dueToday.total) || 0;
+    for (const d of p.dues || []) {
+      if (!(d.amount > 0)) continue;
+      const n = Number(d.payments); if (!Number.isInteger(n) || n < 1) return null;   // "Recurring": no fixed total
+      s += d.amount * n;
+    }
+    return s + fees(p);
+  };
+  const same = (a, b) => Number(a.termMonths) > 0 && Number(a.termMonths) === Number(b.termMonths) && fees(a) === fees(b)
+    && built(a) === tv(a) && built(b) === tv(b);
+  if (byPay.pif && tv(t) != null && tv(byPay.pif) != null && same(t, byPay.pif) && tv(t) > tv(byPay.pif)) out.pif = tv(t) - tv(byPay.pif);
   if (byPay.mtm) {
     const today = (byPay.mtm.dueToday.total || 0) - (t.dueToday.total || 0);
     const monthly = (monthlyOf(byPay.mtm) || 0) - (monthlyOf(t) || 0);
