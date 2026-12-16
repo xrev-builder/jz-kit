@@ -4,10 +4,14 @@
 // named. Blocked on purpose: pages for children under 13 (Meta 1(h)(i)); health, insurance, scholarship, social
 // services and incident pages (Meta 1(h)(iv)); and pages waiting for HYPE to confirm ages.
 // Adding a page here needs General Counsel's check first.
+// NEVER point email or text links that carry personal data in the query string (name, email, phone, member or plan
+// details) at any page on this list: the Meta Pixel's PageView sends the page's full address to Meta.
 export const PIXEL_PAGES = new Set([
   '/', '/about-us/', '/belle-isle/', '/careers/', '/contact-us/', '/day-pass/', '/dearborn-heights/', '/donate/',
   '/facilities/', '/facility-updates/', '/faq/', '/meet-the-team/', '/membership/', '/our-trainers/',
-  '/personal-group-fitness/', '/policies-2/', '/rentals/', '/volunteer/', '/wayne/', '/404/',
+  // Not '/404/' (CTO): the 404 page answers ANY unknown address, including mistyped kids-program addresses and
+  // links with personal data in the query, and the pixel's PageView would send Meta that full address.
+  '/personal-group-fitness/', '/policies-2/', '/rentals/', '/volunteer/', '/wayne/',
   '/pickleball/', '/adult-leagues/',
   '/programs/tae-kwon-do-adults/', '/programs/mens-winter-basketball-league/', '/programs/adult-coed-volleyball-league/',
   '/programs/drop-in-pickleball/', '/programs/premier-spring-hs-boys-league-2027/',

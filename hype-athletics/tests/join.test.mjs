@@ -804,8 +804,8 @@ test('click ids are kept whole up to 500 characters, dropped above, never cut', 
 
 test('pixel allowlist (General Counsel P1/P2): only listed pages; unlisted pages and programs get none', async () => {
   const { pixelAllowedOn } = await import('../src/lib/pixel-pages.mjs');
-  for (const p of ['/', '/membership/', '/membership', '/faq/index.html', '/404.html', '/programs/tae-kwon-do-adults/', '/adult-leagues/']) assert.equal(pixelAllowedOn(p), true, p);
-  for (const p of ['/join/', '/programs/', '/programs/little-shooters-winter-2027/', '/programs/some-new-camp/', '/basketball/',
+  for (const p of ['/', '/membership/', '/membership', '/faq/index.html', '/programs/tae-kwon-do-adults/', '/adult-leagues/']) assert.equal(pixelAllowedOn(p), true, p);
+  for (const p of ['/404.html', '/404/', '/404', '/join/', '/programs/', '/programs/little-shooters-winter-2027/', '/programs/some-new-camp/', '/basketball/',
     '/s-a-f-e/', '/insurance/', '/scholarship/', '/social-services/', '/incident-report/', '/personalized-meal-plans/',
     '/events/', '/academic-assistance/', '/a-brand-new-page/', '/membership/extra/']) assert.equal(pixelAllowedOn(p), false, p);
 });
