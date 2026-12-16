@@ -389,11 +389,28 @@ const clubs = clubIds.map((id) => {
   // ABC dates come as MM/DD/YYYY: "Jan 15".
   const fmtAbcDate = (s: string) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '')); return m ? new Date(+m[3], +m[1] - 1, +m[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
   // ABC's yearly fee in plain words: "$40 yearly fee each June 1" (the date is ABC's, via HYPE's flyer name).
+  // The fee date is always the flyer's (June 1), never ABC's own date (Jamal: the flyer wins; server/abc.js FEE_FLYER).
+  // When the first yearly fee is part of today's payment (pay in full), the line says the NEXT one, so nobody
+  // thinks they are charged twice: "$40 yearly fee, next due June 1, then each June 1 while you're a member".
+  const YEARLY_FEE_LINE = /annual fee|maintenance|enhancement/i;
+  const feeInToday = (p: Json) => p.dueToday.lines.some((l: Json) => (l.total || 0) > 0 && YEARLY_FEE_LINE.test(l.name));
   function feeShort(p: Json) {
     const f = p.fees.find((x: Json) => (x.amount || 0) > 0); if (!f) return '';
     const yearly = /maintenance|annual|yearly/i.test(f.name) || f.recurring;
-    const when = f.due ? (yearly ? String(f.due).replace(/^Due\s+/i, 'each ') : String(f.due).replace(/^Due\b/, 'due')) : '';
-    return `${money(f.amount)} ${yearly ? 'yearly fee' : String(f.name).toLowerCase()}${when ? ` ${when}` : ''}${yearly ? ' while you’re a member' : ''}`;
+    const day = f.due ? String(f.due).replace(/^Due\s+/i, '') : '';
+    if (yearly && day && !/^\d/.test(day)) {
+      return feeInToday(p) ? `${money(f.amount)} yearly fee, next due ${day}, then each ${day} while you’re a member`
+        : `${money(f.amount)} yearly fee each ${day} while you’re a member`;
+    }
+    if (yearly) return `${money(f.amount)} yearly fee while you’re a member`;   // never a raw ABC date
+    return `${money(f.amount)} ${String(f.name).toLowerCase()}${f.due ? ` ${String(f.due).replace(/^Due\b/, 'due')}` : ''}`;
+  }
+  // ABC's down-payment line names in plain words (no "PIF").
+  function plainLine(name: string, p: Json) {
+    const n = String(name || '').trim();
+    if (/paid\s*in\s*full\s*dues|\bpif\b.*dues/i.test(n)) return `${months(Number(p.termMonths) || 12)} of dues`;
+    if (YEARLY_FEE_LINE.test(n)) return 'first yearly fee';
+    return n.toLowerCase();
   }
   // End of term in plain words (General Counsel, 2026-12-16). 12-month plans are only offered with ABC's renewal amount
   // (termEndKnown in join-flow.mjs). Pay in full ends unless ABC gives a real renewal amount.
@@ -413,7 +430,7 @@ const clubs = clubIds.map((id) => {
     const rows: [string, string][] = [['Today', money(p.dueToday.total)]];
     if (d) rows.push(['Then', `${money(d.amount)} a month${from ? ` from ${from}` : ''}`]);
     else if (Number(p.termMonths) > 1) rows.push(['Covers', months(Number(p.termMonths))]);
-    const fee = feeShort(p); if (fee) rows.push(['Plus', fee]);
+    const fee = feeShort(p); if (fee) rows.push([feeInToday(p) ? 'Then' : 'Plus', fee]);
     const after = endOfTerm(p);
     return `<dl class="sched">${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>${after ? `<p class="after">${esc(after)}</p>` : ''}`;
   }
@@ -523,7 +540,7 @@ const clubs = clubIds.map((id) => {
     const fee = feeShort(p);
     const chosen = p.addons.filter((a: Json) => st.addons.has(a.name) && !a.held);
     // "Due today: $118 (enrollment fee + first month dues)": the parts are ABC's own down-payment line names.
-    const parts = p.dueToday.lines.filter((l: Json) => (l.total || 0) > 0).map((l: Json) => String(l.name).trim().toLowerCase()).filter(Boolean);
+    const parts = p.dueToday.lines.filter((l: Json) => (l.total || 0) > 0).map((l: Json) => plainLine(l.name, p)).filter(Boolean);
     const next = d ? fmtAbcDate(d.firstDue) : '';
     const r = p.renewal && Number(p.renewal.amount) > 0 ? p.renewal.amount : 0;
     const items = [
@@ -671,7 +688,7 @@ const clubs = clubIds.map((id) => {
       </dl>
       ${cmp ? `<p class="cmp ${cmp.cls}">${esc(cmp.text)}</p>` : ''}
       <dl class="lines">
-        ${due.lines.map((l: Json) => line(esc(l.name), money(l.total))).join('')}
+        ${due.lines.map((l: Json) => line(esc(plainLine(l.name, p).replace(/^./, (x) => x.toUpperCase())), money(l.total))).join('')}
         ${line('Due today', money(due.total), 'total')}
       </dl>
       <dl class="lines after">

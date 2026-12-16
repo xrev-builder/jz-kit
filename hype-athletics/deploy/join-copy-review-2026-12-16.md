@@ -20,6 +20,12 @@
   - each of ABC's totals adds up from its own lines: due today, plus every counted monthly payment, plus fees.
   - Example, DH Couple: $118 + 11 × $69 + $40 = $917, against $739 + $40 = $779. Both include the $49 enrollment fee and the $40 fee, so the saving is $138.
 
+## Round 3: pay in full (for General Counsel to check)
+- Due today names ABC's lines in plain words: "Paid In Full Dues" becomes "12 months of dues", and "PIF Annual Fee" becomes "first yearly fee". Example: "Due today: $X (enrollment fee + 12 months of dues + first yearly fee)." The order summary uses the same names, capitalized.
+- When the first yearly fee is part of today's payment, the fee line reads: "$40 yearly fee, next due June 1, then each June 1 while you're a member." On the card it is labeled "Then". Every other plan keeps "$40 yearly fee each June 1 while you're a member."
+- The fee date is always the flyer's June 1 (Jamal: the flyer wins over ABC's date). A raw ABC date is never shown for the yearly fee.
+- The consent label is unchanged and still says "until I cancel". A pay-in-full version will come from General Counsel.
+
 ## Round 1
 
 Test site only. Nothing here is live. Every [amount], [date] and [N] is filled from the ABC plan at run time and is never typed in by hand.

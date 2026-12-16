@@ -1244,6 +1244,23 @@ test('online salesperson: unset hides the paid-in-full plans that need one; set 
   assert.equal(body.salesPersonId, GUID);
 });
 
+test('pay in full: the PIF annual fee is the flyer\'s yearly fee, due June 1 (flyer wins); no "pif" words on the page', async () => {
+  const { readFileSync } = await import('node:fs');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  const pif = normalizePlan(saved['9554 Couple - Paid In Full']);
+  const fee = pif.fees.find((f) => f.amount > 0);
+  assert.equal(fee.amount, 4000);
+  assert.equal(fee.due, 'Due June 1');
+  assert.equal(fee.name, 'Annual maintenance fee');
+  assert.equal(fee.abcName, 'PIF ANNUAL FEE');
+  // The 12-month plan's fee reads the same.
+  assert.equal(normalizePlan(saved['9554 Couple - 12 Months Term']).fees.find((f) => f.amount > 0).due, 'Due June 1');
+  const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.match(src, /return 'first yearly fee';/);
+  assert.match(src, /of dues`;/);
+  assert.match(src, /yearly fee, next due \$\{day\}, then each \$\{day\} while you’re a member/);
+});
+
 test('a 12-month plan with no ABC renewal amount is not sold online (page and server)', async () => {
   const { joinable, termEndKnown } = await import('../src/lib/join-flow.mjs');
   const term = normalizePlan(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']);
