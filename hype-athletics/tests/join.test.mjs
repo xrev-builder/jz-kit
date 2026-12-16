@@ -6,7 +6,7 @@ import {
   cents, normalizePlan, planFields, validateMember, normalizeTransactionId, safePayPageUrl,
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
-  sourceChannel, campaignFor,
+  sourceChannel, campaignFor, readHeard,
 } from '../server/abc.js';
 import { handleJoin } from '../server/join.js';
 
@@ -80,6 +80,18 @@ test('emergency contact goes to ABC when given, and is checked', () => {
   assert.equal(b.agreementContactInfo.emergencyContact.ecPhone, '3135550100');
   const bad = validateMember({ ...MEMBER, ecFirstName: 'Sam', ecPhone: '123' }, ['email', 'cellPhone']);
   assert.ok(bad.errors.ecLastName && bad.errors.ecPhone);
+});
+
+test('"How did you hear about us?": only exact matches map to an ABC campaign; Other text is cleaned and capped', () => {
+  assert.equal(readHeard({ key: 'flyer' }).campaignId, '730E227DC96F7F9EE05302E014ACD689');
+  assert.equal(readHeard({ key: 'friend' }).campaignId, '730E227DC9707F9EE05302E014ACD689');
+  assert.equal(readHeard({ key: 'instagram' }).campaignId, '');
+  assert.equal(readHeard({ key: 'instagram' }).label, 'Instagram');
+  assert.equal(readHeard({ key: 'nope' }), null);
+  assert.equal(readHeard(null), null);
+  const o = readHeard({ key: 'other', other: '<b>My   coach</b>' + 'x'.repeat(100) });
+  assert.ok(o.label.startsWith('Other: bMy coach/b'));
+  assert.ok(o.label.length <= 'Other: '.length + 60);
 });
 
 test('where they came from: channel and ABC campaign id, no question asked', () => {

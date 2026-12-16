@@ -7,6 +7,7 @@
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import { joinOnlineEnabled, locations } from '../data/site';
+import { HEARD_OPTIONS } from '../../server/abc.js';
 const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
 if (!joinOnlineEnabled && !preview) return Astro.redirect('/membership/');
 const turnstileKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? '';
@@ -104,6 +105,15 @@ const clubs = clubIds.map((id) => {
                 <div class="people-list" data-people-list></div>
                 <button type="button" class="btn btn-secondary btn-sm" data-add-person>Add another person</button>
               </fieldset>
+
+              <div class="field">
+                <label for="j-heard">How did you hear about us? <span class="muted small">(optional)</span></label>
+                <select class="select" id="j-heard" name="heard" data-heard>
+                  <option value="">Choose one</option>
+                  {HEARD_OPTIONS.map(([k, label]) => <option value={k}>{k === 'other' ? 'Other (please tell us)' : label}</option>)}
+                </select>
+              </div>
+              <div class="field" data-heard-other hidden><label for="j-heard-other">Tell us where</label><input class="input" id="j-heard-other" name="heardOther" maxlength="60" autocomplete="off" /></div>
 
               <div class="agreement">
                 <details class="terms-panel" data-terms-panel>
@@ -495,6 +505,11 @@ const clubs = clubIds.map((id) => {
   });
   form.addEventListener('input', (e) => { const i = e.target as HTMLInputElement; if (i.hasAttribute('aria-invalid') && !fieldProblem(i)) markField(i, ''); });
   form.addEventListener('focusin', () => { if (!st.detailsStarted) { st.detailsStarted = true; track('details_start', { plan_id: st.plan?.planId }); } });
+  $('[data-heard]').addEventListener('change', (e) => {
+    const v = (e.target as HTMLSelectElement).value;
+    $('[data-heard-other]').hidden = v !== 'other';
+    if (v) track('heard_select', { answer: v });   // the option key only, never the typed text
+  });
   $('[data-agree]').addEventListener('change', (e) => { if ((e.target as HTMLInputElement).checked) track('terms_accept', { plan_id: st.plan?.planId }); });
   $('[data-terms-panel]').addEventListener('toggle', (e) => { if ((e.target as HTMLDetailsElement).open) track('terms_open', { plan_id: st.plan?.planId }); });
 
@@ -502,7 +517,9 @@ const clubs = clubIds.map((id) => {
     e.preventDefault();
     err('details', '');
     const m: Json = {};
-    form.querySelectorAll<HTMLInputElement>('input, select').forEach((i) => { if (!i.closest('[data-person]') && i.name && i.type !== 'checkbox') m[i.name] = i.value; });
+    form.querySelectorAll<HTMLInputElement>('input, select').forEach((i) => { if (!i.closest('[data-person]') && i.name && i.type !== 'checkbox' && i.name !== 'heard' && i.name !== 'heardOther') m[i.name] = i.value; });
+    const heardKey = ($('[data-heard]') as HTMLSelectElement).value;
+    st.heard = heardKey ? { key: heardKey, other: heardKey === 'other' ? ($('#j-heard-other') as HTMLInputElement).value.trim() : '' } : null;
     let first: HTMLInputElement | null = null;
     form.querySelectorAll<HTMLInputElement>('input, select').forEach((i) => {
       const msg = fieldProblem(i); markField(i, msg);
@@ -620,7 +637,7 @@ const clubs = clubIds.map((id) => {
     const b = $('[data-prospect]') as HTMLButtonElement; b.disabled = true;
     let res: Json = { state: 'error' };
     try {
-      const r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, member: st.member, turnstile: tsToken, source: (window as any).hypeSource?.() || {} }) });
+      const r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, member: st.member, turnstile: tsToken, source: (window as any).hypeSource?.() || {}, heard: st.heard || undefined }) });
       res = await r.json();
     } catch {}
     st.submitting = false; b.disabled = false;
@@ -660,7 +677,7 @@ const clubs = clubIds.map((id) => {
         body: JSON.stringify({
           club: st.club, planId: st.plan.planId, shownSummary: st.plan.summary, addons: [...st.addons],
           member: st.member, secondaries: st.secondaries || [], payment: { transactionId, paymentType, ...(draft ? { draft } : {}) }, turnstile: tsToken,
-          source: (window as any).hypeSource?.() || {},
+          source: (window as any).hypeSource?.() || {}, heard: st.heard || undefined,
         }),
       });
       res = await r.json().catch(() => ({ state: 'check' }));

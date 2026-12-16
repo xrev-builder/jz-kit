@@ -26,7 +26,7 @@
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
-  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, minAgeOf, ageOn, campaignFor,
+  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, minAgeOf, ageOn, campaignFor, readHeard,
 } from './abc.js';
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, bump, visitorKey, alertStaff } from './joinstore.js';
@@ -244,6 +244,10 @@ async function route(request, env, action) {
 
     // Where they came from (saved by the site on their first page): one channel, and the ABC campaign it maps to.
     const source = { ...campaignFor(body.source, env), label: sourceLabel(body.source && typeof body.source === 'object' ? body.source : {}), utmCampaign: String((body.source && body.source.utm_campaign) || '').slice(0, 100) };
+    // What they told us (optional). An exact match to one of HYPE's ABC campaigns wins over the automatic one.
+    const heard = readHeard(body.heard);
+    if (heard && heard.campaignId) source.campaignId = heard.campaignId;
+    source.heard = heard ? heard.label : '';
     let agreement;
     try {
       agreement = buildAgreementBody({
@@ -264,10 +268,16 @@ async function route(request, env, action) {
     await abcBudget(env);
     const outcome = agreementOutcome(await abcPost(env, club, '/members/agreements', agreement));
     try { await finishAttempt(env.JOIN_DB, tx, outcome); } catch { /* the alert below still goes out */ }
+    // Their answer goes on the new member's ABC record as a note. One try, never retried; a failure changes nothing
+    // for the member (the answer is still on our record and in the staff alert). Same switch as the agreement.
+    if (outcome.state === 'created' && heard && /^[0-9a-f]{32}$/i.test(outcome.memberId || '')) {
+      const text = `Heard about us: ${heard.label}. Website source: ${source.label}.`;
+      try { await abcBudget(env); await abcPost(env, club, `/members/${outcome.memberId}/notes`, { note: { text } }); } catch { /* staff alert carries it */ }
+    }
     if (['created', 'queued', 'check'].includes(outcome.state)) {
       await alertStaff(env, {
         state: outcome.state, club, clubName: CLUBS[club].name, planName: plan.name, member: v.member,
-        agreementNumber: outcome.agreementNumber, code: outcome.code, tx, sourceLabel: source.label,
+        agreementNumber: outcome.agreementNumber, code: outcome.code, tx, sourceLabel: source.label, heard: source.heard,
       });
     }
     const status = outcome.state === 'created' ? 200 : outcome.state === 'error' ? 422 : 202;
@@ -281,7 +291,7 @@ async function route(request, env, action) {
     const v = validateMember(body.member || {}, ['firstName', 'lastName', 'email', 'cellPhone']);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
     await abcBudget(env);
-    const r = await abcPost(env, club, '/prospects', buildProspectBody({ member: v.member, campaignId: campaignFor(body.source, env).campaignId }));
+    const r = await abcPost(env, club, '/prospects', buildProspectBody({ member: v.member, campaignId: (readHeard(body.heard) || {}).campaignId || campaignFor(body.source, env).campaignId }));
     return r.ok ? json(200, { state: 'prospect' }) : json(r.timedOut ? 202 : 502, { state: r.timedOut ? 'check' : 'error' });
   }
 

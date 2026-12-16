@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   channel          TEXT,                -- where they came from: google_ads, meta_ads, social, direct... (server/abc.js)
   source_label     TEXT,                -- the same in plain words, e.g. "Google Ads"
   utm_campaign     TEXT,                -- the ad or campaign tag, when the link had one
-  campaign_id      TEXT                 -- the ABC campaign id sent with the agreement
+  campaign_id      TEXT,                -- the ABC campaign id sent with the agreement
+  heard            TEXT                 -- their answer to "How did you hear about us?" (optional)
 );
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);
 

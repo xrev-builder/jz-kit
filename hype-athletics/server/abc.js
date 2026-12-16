@@ -81,6 +81,15 @@ export function cents(v) {
 
 const truthy = (v) => v === true || String(v).toLowerCase() === 'true';
 
+// Where HYPE's flyer and ABC disagree on a term, the flyer wins (Jamal, 2026-12-16: "The flyer is more accurate as
+// far as I know. So just leave it whatever the flyer says."). ABC calls the yearly $40 fee "Enhancement fee" due
+// January 1; the flyer says annual maintenance fee, due June 1. Only the words shown change; the amount stays ABC's.
+const FEE_FLYER = [[/enhancement|maintenance/i, { name: 'Annual maintenance fee', due: 'Due June 1' }]];
+function feeShown(f) {
+  const hit = FEE_FLYER.find(([re]) => re.test(f.name));
+  return hit ? { ...f, ...hit[1], abcName: f.name } : f;
+}
+
 // ABC field option codes -> our fields. ABC's code list is not published, so matching is by name (INFERRED).
 const FIELD_MAP = [
   // ABC's own sign-up page for 9554 requires a "Secondary phone" (Chief of Staff, 2026-12-16): that is homePhone.
@@ -114,6 +123,26 @@ export function sourceChannel(src = {}) {
   if (/instagram\.|facebook\.|fb\.|t\.co$|tiktok\.|youtube\.|linkedin\./.test(host)) return 'social';
   if (source || host) return 'other_site';
   return 'direct';
+}
+// "How did you hear about us?" (optional, Jamal 2026-12-16 via the Chief of Staff). Only exact matches map to one of
+// HYPE's 8 ABC campaigns (GET /clubs/campaigns, same ids at 9554 and 9553); the rest go in an ABC member note.
+export const HEARD_OPTIONS = [
+  ['facebook', 'Facebook'], ['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['youtube', 'YouTube'],
+  ['google_search', 'Google search'], ['google_maps', 'Google Maps'], ['ai', 'ChatGPT or another AI assistant'],
+  ['website', 'HYPE website'], ['friend', 'Friend or family'], ['flyer', 'Flyer'], ['walkin', 'Drove by / walk-in'],
+  ['email', 'Email'], ['text', 'Text message'], ['school', 'School, team or event'], ['other', 'Other'],
+];
+export const HEARD_CAMPAIGNS = {
+  flyer: '730E227DC96F7F9EE05302E014ACD689',    // Flyers
+  friend: '730E227DC9707F9EE05302E014ACD689',   // Friends Are Free
+  walkin: '730E227DC96E7F9EE05302E014ACD689',   // Walk-In
+};
+export function readHeard(input) {
+  const key = input && typeof input === 'object' ? String(input.key || '') : '';
+  const opt = HEARD_OPTIONS.find(([k]) => k === key);
+  if (!opt) return null;
+  const other = key === 'other' ? String(input.other || '').replace(/[^A-Za-z0-9 .,'&/!?-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+  return { key, label: other ? `Other: ${other}` : opt[1], campaignId: HEARD_CAMPAIGNS[key] || '' };
 }
 export function campaignFor(src, env = {}) {
   let map = {};
@@ -186,7 +215,7 @@ export function normalizePlan(p) {
       ...sched(s), defaultChecked: truthy(s.defaultChecked), held: HELD_ADDONS.includes(String(s.profitCenter || '').trim().toLowerCase()),
     })),
     fees: (Array.isArray(p.clubFees) ? p.clubFees : []).filter((f) => f.feeApply !== false)
-      .map((f) => ({ name: f.feeName || '', amount: cents(f.feeAmount), due: f.feeDueDate || '', recurring: truthy(f.feeRecurring) })),
+      .map((f) => feeShown({ name: f.feeName || '', amount: cents(f.feeAmount), due: f.feeDueDate || '', recurring: truthy(f.feeRecurring) })),
     renewal: p.renewalInformation ? {
       term: p.renewalInformation.term || '', amount: cents(p.renewalInformation.paymentAmount), frequency: p.renewalInformation.renewalFrequency || '',
     } : null,
