@@ -1284,7 +1284,7 @@ test('the checkbox gates payment: main button and sticky bar both go through the
   assert.ok(agree < handler.indexOf('preparePay()'), 'and refuses before the payment step is prepared');
   assert.ok(/<button class="btn btn-primary btn-lg" type="submit" data-primary="details">/.test(src), 'the main button submits the form');
   assert.match(src, /else if \(st\.step === 'details'\) \(\$\('\[data-details\]'\) as HTMLFormElement\)\.requestSubmit\(\);/, 'the sticky bar submits the same form');
-  assert.ok(!/data-agree[^>]*checked/.test(src), 'never pre-ticked');
+  assert.ok(!/<input[^>]*data-agree[^>]*\bchecked\b/.test(src), 'never pre-ticked');
 });
 
 test('a 12-month plan with no ABC renewal amount is not sold online (page and server)', async () => {
