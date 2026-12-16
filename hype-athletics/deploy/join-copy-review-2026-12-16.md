@@ -1,0 +1,43 @@
+# /join/ new customer-facing copy for General Counsel (2026-12-16, plan prep/64)
+
+Test site only. Nothing here is live. Every [amount], [date] and [N] is filled from the ABC plan at run time and is never typed in by hand.
+
+1. Progress bar labels: "Membership", "Your info", "Payment".
+2. Step 1 button and the phone sticky-bar button: "Next: your info".
+3. Ways to pay are rows in one card. Each row has a name ("12-month membership", "Month to month", "Pay in full") and a price ("[amount]/mo" or "[amount] once"). Row tags:
+   - "12-month commitment"
+   - "Save [amount]" (pay in full: ABC's 12-month total minus ABC's pay-in-full total, shown only if positive)
+   - "+[amount] to start" and "+[amount] a month" (month to month compared with the 12-month plan, from ABC)
+4. Schedule under the rows:
+   - "Today [amount]"
+   - "Then [amount] a month from [ABC first due date]", or "Covers [N] months" for pay in full
+   - "Plus [amount] yearly fee each [ABC fee date, e.g. June 1]"
+   - "After [N] months, it goes month to month at [ABC renewal amount] a month." (12-month plan, only when ABC gives a renewal amount)
+   - "Billed month to month." (month-to-month plan)
+5. Below the card: the heading "At HYPE [gym]" with the gym's first three highlights, copied word for word from the site's own location data (src/data/site.ts):
+   - Dearborn Heights: "Eight basketball courts and an indoor track", "Indoor turf soccer complex", "Co-ed gym and women-only gym"
+   - Wayne: "Basketball and volleyball courts", "Fitness floor and weight room", "Indoor track"
+6. Step 2 heading "Your info" and the line under it: "Your name as it appears on your photo ID." This replaces "Use your name exactly as it appears on the card you'll pay with."
+7. The second phone box is gone. When ABC requires a home number, the mobile number fills it, because ABC's API describes homePhone as "The primary phone number for the member".
+8. Key terms box above the unticked consent box, titled "Key terms". It shows whichever of these lines apply:
+   - "[N] months at [amount] a month."
+   - "Month to month at [amount] a month."
+   - "One payment of [amount] covers [N] months."
+   - "[Amount] yearly fee each [date]."
+   - "Month to month after that, at [ABC renewal amount] a month."
+   - "[Add-on name]: [amount] a month, billed separately." or "[Add-on name]: [amount] one time, billed separately."
+9. Trust line above the button: "Next you'll pay on HYPE's secure ABC Financial page. Nothing is charged until you confirm there."
+10. Phone sticky bar: "Due today [amount]" plus a "See details" / "Hide details" link.
+11. Welcome page:
+    - "Welcome to HYPE, [first name]!"
+    - "You're a member of HYPE [gym]. Your agreement is on its way to your email."
+    - "Paid today [amount]"
+    - "Next charge [amount] on [ABC date]"
+    - "Front desk: [phone]"
+    - "Bring a photo ID on your first visit and the front desk will get you set up."
+
+No cancel wording was added. HYPE's in-club plans carry no agreement text in ABC, and ABC's online cancel policy call returns "No recurring service online cancel policy found for club" (research/abc-access-probe-2026-12-15.json). A cancel line can go in only once HYPE's own agreement wording is supplied.
+
+Points for counsel to check:
+- "Your agreement is on its way to your email" assumes ABC emails the agreement. The site already tells people "Your agreement and receipt go here".
+- "Nothing is charged until you confirm there" describes ABC's Pay Page, where the charge happens only when the person submits.

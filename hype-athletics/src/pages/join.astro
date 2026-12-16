@@ -15,7 +15,8 @@ const clubIds = ['dearborn-heights', 'wayne'] as const;
 const clubNumbers: Record<string, string> = { 'dearborn-heights': '9554', wayne: '9553' };
 const clubs = clubIds.map((id) => {
   const l = locations[id];
-  return { number: clubNumbers[id], id, name: l.name, street: l.street, city: l.city, phone: l.phone, phoneHref: l.phoneHref, mapsUrl: l.mapsUrl, hours: l.hours ?? [] };
+  return { number: clubNumbers[id], id, name: l.name, street: l.street, city: l.city, phone: l.phone, phoneHref: l.phoneHref, mapsUrl: l.mapsUrl, hours: l.hours ?? [],
+    perks: l.highlights.slice(0, 3) };   // "What you get" on step 1: the site's own facts for this gym, unchanged
 });
 ---
 <Base title="Join HYPE" description="Join HYPE Athletics online: choose your gym and plan, see every price before you pay, and pay securely."
@@ -24,8 +25,9 @@ const clubs = clubIds.map((id) => {
     <div class="wrap join-wrap">
       <header class="join-head">
         <h1 class="display h2">Join HYPE</h1>
-        <p class="muted" data-step-label>Step 1 of 3 · Choose your gym and plan</p>
-        <ol class="progress" aria-hidden="true"><li data-dot="plan"></li><li data-dot="details"></li><li data-dot="pay"></li></ol>
+        <p class="sr-only" data-step-label>Step 1 of 3 · Membership</p>
+        <!-- The bar names the real steps (prep/64 item 1). -->
+        <ol class="progress" aria-hidden="true"><li data-dot="plan"><span>Membership</span></li><li data-dot="details"><span>Your info</span></li><li data-dot="pay"><span>Payment</span></li></ol>
         {preview && <p class="preview-note mono" role="note">Preview build. Nothing here charges a card or reaches ABC as a sale.</p>}
       </header>
 
@@ -57,6 +59,8 @@ const clubs = clubIds.map((id) => {
               <p class="who-hint" data-who-hint></p>
               <p class="sample-note mono" data-sample hidden>Sample prices from ABC, pulled Dec 15, 2026. The live page reads ABC the moment you join.</p>
               <div class="offer" data-plans aria-busy="false" aria-live="polite"></div>
+              <!-- What you get: three facts already on the HYPE site (src/data/site.ts), never new claims (prep/64 item 5). -->
+              <div class="perks" data-perks hidden><p class="h4" data-perks-title></p><ul data-perks-list></ul></div>
             </div>
 
             <fieldset class="group" data-addons-group hidden>
@@ -67,15 +71,15 @@ const clubs = clubIds.map((id) => {
             <p class="err" data-err role="alert" hidden></p>
             <div class="actions">
               <span></span>
-              <button type="button" class="btn btn-primary btn-lg" data-primary="plan">Continue<Icon name="ArrowRight" size={18} /></button>
+              <button type="button" class="btn btn-primary btn-lg" data-primary="plan">Next: your info<Icon name="ArrowRight" size={18} /></button>
             </div>
           </section>
 
           <!-- 2 · Details and agreement -->
           <section class="step" data-step="details" aria-labelledby="h-details" hidden>
             <div class="chosen" data-chosen></div>
-            <h2 id="h-details" class="display h3" tabindex="-1">Your details</h2>
-            <p class="muted small">Use your name exactly as it appears on the card you’ll pay with.</p>
+            <h2 id="h-details" class="display h3" tabindex="-1">Your info</h2>
+            <p class="muted small">Your name as it appears on your photo ID.</p>
             <form class="form" data-details method="post" novalidate>
               <div class="row2">
                 <div class="field"><label for="j-first">First name</label><input class="input" id="j-first" name="firstName" autocomplete="given-name" maxlength="15" required /><p class="ferr" hidden></p></div>
@@ -86,7 +90,9 @@ const clubs = clubIds.map((id) => {
               <div class="field" data-f="birthday" hidden><label for="j-bday">Date of birth</label><input class="input" id="j-bday" name="birthday" type="date" autocomplete="bday" /><p class="ferr" hidden></p></div>
               <div class="field" data-f="gender" hidden><label for="j-gender">Gender</label>
                 <select class="select" id="j-gender" name="gender"><option value="">Choose</option><option>Female</option><option>Male</option><option value="Unknown">Prefer not to say</option></select><p class="ferr" hidden></p></div>
-              <div class="field" data-f="homePhone" hidden><label for="j-home">Second phone</label><input class="input" id="j-home" name="homePhone" type="tel" inputmode="tel" autocomplete="tel" /><p class="ferr" hidden></p></div>
+              <!-- No second phone box: ABC's homePhone is "the primary phone number for the member", so the server fills
+                   it with the mobile number (server/abc.js validateMember; prep/64 item 9). -->
+              <div class="field" data-f="homePhone" data-never hidden><label for="j-home">Another phone (optional)</label><input class="input" id="j-home" name="homePhone" type="tel" inputmode="tel" autocomplete="tel" /><p class="ferr" hidden></p></div>
               <div class="field" data-f="middleInitial" hidden><label for="j-mi">Middle initial</label><input class="input mi" id="j-mi" name="middleInitial" maxlength="1" autocomplete="additional-name" /></div>
               <fieldset class="addr" data-f="address" hidden>
                 <legend class="label">Home address</legend>
@@ -126,6 +132,8 @@ const clubs = clubIds.map((id) => {
               </details>
 
               <div class="agreement">
+                <!-- Key terms in plain view, above the unticked box (prep/64 item 10). Built from ABC's numbers. -->
+                <div class="keyterms" data-keyterms></div>
                 <details class="terms-panel" data-terms-panel>
                   <summary><Icon name="FileText" size={18} /><span>Membership agreement</span><span class="muted small">Read the full terms</span></summary>
                   <iframe class="terms-frame" title="Membership agreement terms" sandbox="" referrerpolicy="no-referrer" data-terms hidden></iframe>
@@ -135,6 +143,7 @@ const clubs = clubIds.map((id) => {
               </div>
 
               <p class="err" data-err role="alert" hidden></p>
+              <p class="trust small"><Icon name="Lock" size={14} /><span>Next you’ll pay on HYPE’s secure ABC Financial page. Nothing is charged until you confirm there.</span></p>
               <div class="actions">
                 <button type="button" class="btn btn-ghost back" data-back="plan"><Icon name="ArrowLeft" size={16} /> Back</button>
                 <button class="btn btn-primary btn-lg" type="submit" data-primary="details"><Icon name="Lock" size={16} />Continue to secure payment</button>
@@ -186,7 +195,8 @@ const clubs = clubIds.map((id) => {
                 <p class="h4">Your first visit</p>
                 <p data-visit-where></p>
                 <p class="muted small" data-visit-hours></p>
-                <p>Bring a photo ID and the front desk will get you set up.</p>
+                <p class="small" data-visit-phone></p>
+                <p>Bring a photo ID on your first visit and the front desk will get you set up.</p>
                 <a class="link-arrow" data-visit-map target="_blank" rel="noopener">Get directions<Icon name="ArrowUpRight" size={14} /></a>
               </div>
               <div class="actions start"><a class="btn btn-secondary" data-call href="#">Call the front desk</a><a class="btn btn-ghost" href="/">Back to home</a></div>
@@ -211,7 +221,7 @@ const clubs = clubIds.map((id) => {
 
     <!-- Phones: total and the next button always in reach -->
     <div class="mbar" data-mbar hidden>
-      <div><span class="small muted">Due today</span><b data-mbar-due></b></div>
+      <div><span class="small muted">Due today</span><b data-mbar-due></b><button type="button" class="linkish small" data-mbar-details aria-expanded="false">See details</button></div>
       <button type="button" class="btn btn-primary" data-mbar-go>Continue</button>
     </div>
   </section>
@@ -238,7 +248,7 @@ const clubs = clubIds.map((id) => {
   const clubInfo = () => CLUBS.find((c) => c.number === st.club) || CLUBS[0];
 
   // ------------------------------------------------------------ steps
-  const STEPS: Json = { plan: [1, 'Choose your gym and plan'], details: [2, 'Your details'], pay: [3, 'Secure payment'] };
+  const STEPS: Json = { plan: [1, 'Membership'], details: [2, 'Your info'], pay: [3, 'Payment'] };
   const ORDER = ['plan', 'details', 'pay', 'done'];
   function show(step: string, opts: { focus?: boolean } = {}) {
     if (step !== st.step && ORDER.indexOf(step) < ORDER.indexOf(st.step)) track('join_back', { from_step: st.step });
@@ -349,25 +359,6 @@ const clubs = clubIds.map((id) => {
     if (key === 'senior2') return p && p.minAge ? `Both of you ages ${p.minAge} and over. Bring a photo ID to your first visit.` : '';
     return ({ couple: 'You and your partner.', family: 'Covers your household.' } as Json)[key] || '';
   }
-  // "Plus $40 yearly maintenance fee, due June 1": ABC's fee, with the name and date HYPE's flyer uses.
-  function feeLine(p: Json) {
-    const f = p.fees.find((x: Json) => (x.amount || 0) > 0); if (!f) return '';
-    const what = /maintenance/i.test(f.name) ? 'yearly maintenance fee' : String(f.name).toLowerCase();
-    return `Plus ${money(f.amount)} ${what}${f.due ? `, ${String(f.due).replace(/^Due\b/, 'due')}` : ''}`;
-  }
-  // What happens after, only from ABC's numbers (payments and renewal). No promise ABC doesn't state.
-  function afterLine(p: Json) {
-    const key = payOf(p); const d = firstDues(p); const n = d ? Number(d.payments) : 0;
-    if (!d) return p.termMonths ? `One payment covers ${months(Number(p.termMonths))}.` : 'One payment.';
-    if (key === 'term' && n > 1) return `${n} more monthly payments${p.renewal && p.renewal.amount ? `, then ${money(p.renewal.amount)}/mo month to month` : ''}.`;
-    if (key === 'mtm') return 'Billed month to month.';
-    return '';
-  }
-  function bigPrice(p: Json) {
-    const d = firstDues(p); const fl = feeLine(p);
-    return (d ? `<p class="price"><b>${money(d.amount)}</b><span>/mo</span></p><p class="due">${money(p.dueToday.total)} due today</p>`
-      : `<p class="price"><b>${money(p.dueToday.total)}</b><span> once</span></p>`) + (fl ? `<p class="fee">${esc(fl)}</p>` : '');
-  }
   const cardTitle = (p: Json) => p.offerName ? headline(p) : PAY_WORD[payOf(p)];
   // Jamal, 2026-12-16: show the pay-in-full discount, and what month to month costs extra next to the 12-month
   // membership. Every amount is ABC's (payCompare in src/lib/join-flow.mjs, tested); nothing is shown if it isn't real.
@@ -386,35 +377,49 @@ const clubs = clubIds.map((id) => {
   }
   // Pay in full shown as what it works out to a month: ABC's total contract value over the term (fees included).
   const perMonthOfTotal = (p: Json) => (p.totalContractValue && p.termMonths ? Math.round(p.totalContractValue / Number(p.termMonths)) : null);
-  function offerCard(p: Json) {
-    const after = afterLine(p); const cmp = compareLine(p); const pm = !firstDues(p) && Number(p.termMonths) > 1 ? perMonthOfTotal(p) : null;
-    return `<div class="pick${st.plan && st.plan.planId === p.planId ? ' on' : ''}" data-main="${esc(p.planId)}">
-      ${p.offerLabel ? `<span class="offer-tag mono">${esc(p.offerLabel)}</span>` : ''}
-      <p class="pick-name">${esc(cardTitle(p))}</p>
-      ${bigPrice(p)}
-      ${pm ? `<p class="fee">Works out to ${money(pm)} a month over ${months(Number(p.termMonths))}, fees included.</p>` : ''}
-      ${cmp ? `<p class="cmp ${cmp.cls}">${esc(cmp.text)}</p>` : ''}
-      ${after ? `<p class="after">${esc(after)}</p>` : ''}
-    </div>`;   // No ABC agreementDescription here: ABC sends it base64-encoded, and it printed raw.
+  // ABC dates come as MM/DD/YYYY: "Jan 15".
+  const fmtAbcDate = (s: string) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '')); return m ? new Date(+m[3], +m[1] - 1, +m[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
+  // ABC's yearly fee in plain words: "$40 yearly fee each June 1" (the date is ABC's, via HYPE's flyer name).
+  function feeShort(p: Json) {
+    const f = p.fees.find((x: Json) => (x.amount || 0) > 0); if (!f) return '';
+    const yearly = /maintenance|annual|yearly/i.test(f.name) || f.recurring;
+    const when = f.due ? (yearly ? String(f.due).replace(/^Due\s+/i, 'each ') : String(f.due).replace(/^Due\b/, 'due')) : '';
+    return `${money(f.amount)} ${yearly ? 'yearly fee' : String(f.name).toLowerCase()}${when ? ` ${when}` : ''}`;
   }
-  // Payment options, always in view: every way to pay for this choice, the chosen one marked, each with its price
-  // and, where real, the saving or the extra cost.
-  function optionsBlock(main: Json, others: Json[]) {
+  // Plain schedule for the chosen way to pay (prep/64 item 4): Today, Then, the yearly fee. Every number is ABC's.
+  function scheduleLines(p: Json) {
+    const d = firstDues(p); const n = d ? Number(d.payments) : 0; const from = d ? fmtAbcDate(d.firstDue) : '';
+    const rows: [string, string][] = [['Today', money(p.dueToday.total)]];
+    if (d) rows.push(['Then', `${money(d.amount)} a month${from ? ` from ${from}` : ''}`]);
+    else if (Number(p.termMonths) > 1) rows.push(['Covers', months(Number(p.termMonths))]);
+    const fee = feeShort(p); if (fee) rows.push(['Plus', fee]);
+    const after = payOf(p) === 'term' && n > 1 && p.renewal && p.renewal.amount
+      ? `After ${months(Number(p.termMonths) || n + 1)}, it goes month to month at ${money(p.renewal.amount)} a month.`
+      : payOf(p) === 'mtm' ? 'Billed month to month.' : '';
+    return `<dl class="sched">${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>${after ? `<p class="after">${esc(after)}</p>` : ''}`;
+  }
+  // The one card (prep/64 item 2): the ways to pay as compact rows (the 12-month row picked first), then the plain
+  // schedule for the picked one. Each price shows once. Save $X and the extra cost to start stay on the rows (Jamal).
+  function offerCard(main: Json, others: Json[]) {
     const all = [{ pay: payOf(main), plan: main }, ...others].sort((a, b) => PAY_ORDER.indexOf(a.pay) - PAY_ORDER.indexOf(b.pay));
-    if (all.length < 2) return '';
     const c = cmpOf(main);
     const row = (o: Json) => {
       const p = o.plan; const d = firstDues(p); const on = p.planId === main.planId;
-      const sub = d ? `${money(p.dueToday.total)} due today` : (p.termMonths ? `One payment, covers ${months(Number(p.termMonths))}` : 'One payment');
       const tag = o.pay === 'pif' && c.pif ? `<span class="tag save">Save ${money(c.pif)}</span>`
-        : o.pay === 'mtm' && mtmExtra(c) ? `<span class="tag warn">${esc(mtmExtra(c).replace(/^./, (x) => x.toUpperCase()))}</span>`
-        : o.pay === 'term' ? '<span class="tag">12-month commitment</span>' : '';
+        : o.pay === 'mtm' && (c.mtmToday || c.mtmMonthly) ? [c.mtmToday ? `+${money(c.mtmToday)} to start` : '', c.mtmMonthly ? `+${money(c.mtmMonthly)} a month` : '']
+          .filter(Boolean).map((t) => `<span class="tag warn">${t}</span>`).join(' ')
+        : o.pay === 'term' && all.length > 1 ? '<span class="tag">12-month commitment</span>' : '';
       return `<button type="button" class="other${on ? ' on' : ''}" role="radio" aria-checked="${on}" data-pay="${esc(o.pay)}">
-        <span class="row-label">${esc(PAY_WORD[o.pay])}</span>
-        <span class="row-price">${d ? `${money(d.amount)}<span>/mo</span>` : `${money(p.dueToday.total)}<span> once</span>`}</span>
-        <span class="row-sub">${esc(sub)}${tag ? ' ' : ''}${tag}</span></button>`;
+        <span class="row-check" aria-hidden="true"></span>
+        <span class="row-label">${esc(PAY_WORD[o.pay])}${tag ? ' ' : ''}${tag}</span>
+        <span class="row-price">${d ? `${money(d.amount)}<span>/mo</span>` : `${money(p.dueToday.total)}<span> once</span>`}</span></button>`;
     };
-    return `<p class="h4 opt-title" id="q-pay">Payment options</p><div class="others" role="radiogroup" aria-labelledby="q-pay">${all.map(row).join('')}</div>`;
+    return `<div class="pick on" data-main="${esc(main.planId)}">
+      ${main.offerLabel ? `<span class="offer-tag mono">${esc(main.offerLabel)}</span>` : ''}
+      <p class="pick-name" id="q-pay">${esc(whoLabel())}</p>
+      <div class="others" role="radiogroup" aria-labelledby="q-pay">${all.map(row).join('')}</div>
+      ${scheduleLines(main)}
+    </div>`;   // No ABC agreementDescription here: ABC sends it base64-encoded, and it printed raw.
   }
   function renderWho(plans: Json[]) {
     const c = whoChoices(plans);
@@ -445,7 +450,7 @@ const clubs = clubIds.map((id) => {
     ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = !main && !promo;
     if (!main && !promo) {
       const c = clubInfo();
-      st.plan = null; $('[data-addons-group]').hidden = true; renderSummary();
+      st.plan = null; $('[data-addons-group]').hidden = true; renderSummary(); renderPerks();
       box.innerHTML = `<div class="card card-pad notice"><p class="h4">${esc(whoLabel())} memberships at HYPE ${esc(c.name)} are coming soon online</p>
            <p>Our front desk can sign you up today.</p>
            <p><a class="btn btn-primary" href="tel:${esc(c.phoneHref)}" data-kind-call>Call ${esc(c.phone)} to join</a></p></div>`;
@@ -455,9 +460,10 @@ const clubs = clubIds.map((id) => {
     const vetLine = vet ? `<p class="links">Veteran? <button type="button" class="linkish" data-vet>See the veteran plan${firstDues(vet) ? `, ${esc(money(firstDues(vet).amount))}/mo` : ''}</button></p>`
       : st.who === 'veteran' ? '<p class="links"><button type="button" class="linkish" data-unvet>See the regular plan</button></p>' : '';
     box.innerHTML = (promo ? promoBlock(promo) + (main ? '<p class="h4 other-plans">Other plans</p>' : '') : '')
-      + (main ? offerCard(main) + optionsBlock(main, others) : '') + vetLine;
+      + (main ? offerCard(main, others) : '') + vetLine;
     // The card is the choice. A New Year card picked by hand stays picked until another choice is made.
     if (main && !(st.plan && st.plan.offerKey) && (!st.plan || st.plan.planId !== main.planId)) { pickPlan(main.planId); $('.pick', box)?.classList.add('on'); }
+    renderPerks();
   }
   // New Year offer cards are radio cards (planCard).
   $('[data-plans]').addEventListener('change', (e) => { const t = e.target as HTMLInputElement; if (t.matches('[data-plan]')) { pickPlan(t.value); $('.pick', $('[data-plans]'))?.classList.remove('on'); } });
@@ -483,12 +489,38 @@ const clubs = clubIds.map((id) => {
     track('kind_select', { kind: st.partner ? 'senior_partner' : 'senior' });
     st.plan = null; renderPlans();
   });
+  // "What you get" (prep/64 item 5): the gym's first three highlights, word for word from the HYPE site's own
+  // location data (src/data/site.ts). No perk that isn't already on the site.
+  function renderPerks() {
+    const c = clubInfo(); const list: string[] = (c.perks || []).slice(0, 3);
+    const box = $('[data-perks]'); box.hidden = !list.length || !st.plan;
+    $('[data-perks-title]').textContent = `At HYPE ${c.name}`;
+    $('[data-perks-list]').innerHTML = list.map((t) => `<li>${esc(t)}</li>`).join('');
+  }
+  // Step 2's key terms, in plain view above the unticked box (prep/64 item 10). ABC's numbers only.
+  function renderKeyTerms() {
+    const p = st.plan; const box = $('[data-keyterms]'); if (!p) { box.innerHTML = ''; return; }
+    const d = firstDues(p); const n = d ? Number(d.payments) : 0; const key = payOf(p);
+    const fee = feeShort(p);
+    const chosen = p.addons.filter((a: Json) => st.addons.has(a.name) && !a.held);
+    const items = [
+      key === 'term' && d && p.termMonths ? `${months(Number(p.termMonths))} at ${money(d.amount)} a month.` : '',
+      key === 'mtm' && d ? `Month to month at ${money(d.amount)} a month.` : '',
+      !d ? `One payment of ${money(p.dueToday.total)}${Number(p.termMonths) > 1 ? ` covers ${months(Number(p.termMonths))}` : ''}.` : '',
+      fee ? `${fee.replace(/^./, (x) => x.toUpperCase())}.` : '',
+      key === 'term' && n > 1 && p.renewal && p.renewal.amount ? `Month to month after that, at ${money(p.renewal.amount)} a month.` : '',
+      ...chosen.map((a: Json) => `${a.description || a.name}: ${money(a.amount)} ${addonWhen(a)}, billed separately.`),
+    ].filter(Boolean);
+    box.innerHTML = items.length ? `<p class="label">Key terms</p><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
+  }
   // Step 2's top box: the chosen plan, with a Change link back to step 1.
   function renderChosen() {
     const p = st.plan; const box = $('[data-chosen]'); if (!p) { box.innerHTML = ''; return; }
-    box.innerHTML = `<p class="small muted">HYPE ${esc(clubInfo().name)} · ${esc(whoLabel())}</p><p class="pick-name">${esc(cardTitle(p))}</p>${bigPrice(p)}
-      <p class="links"><button type="button" class="linkish" data-change>Change</button></p>`;
+    // One compact line, not the price again (it is in the summary and the key terms).
+    box.innerHTML = `<p class="small"><b>${esc(whoLabel())} · ${esc(cardTitle(p))}</b> <span class="muted">at HYPE ${esc(clubInfo().name)}</span>
+      <button type="button" class="linkish" data-change>Change</button></p>`;
     $('[data-change]', box).addEventListener('click', () => show('plan'));
+    renderKeyTerms();
   }
   const fallback = (msg: string) => `<div class="card card-pad notice"><p>${msg}</p><p><a class="btn btn-secondary" href="tel:${esc(clubInfo().phoneHref)}">Call ${esc(clubInfo().name)}: ${esc(clubInfo().phone)}</a></p></div>`;
 
@@ -586,7 +618,8 @@ const clubs = clubIds.map((id) => {
     // Jamal, 2026-12-16: the membership summary shows from step 1, as soon as a plan is on screen.
     box.hidden = !p || st.step === 'done';
     bar.hidden = !p || !['plan', 'details'].includes(st.step);
-    $('[data-mbar-go]').textContent = st.step === 'details' ? 'Continue to payment' : 'Continue';
+    $('[data-mbar-go]').textContent = st.step === 'details' ? 'Continue to payment' : 'Next: your info';
+    if (st.step === 'details') renderKeyTerms();   // add-ons or plan changed: the key terms follow
     if (!p) return;
     const line = (a: string, b: string, cls = '') => `<div class="ln ${cls}"><dt>${a}</dt><dd>${b}</dd></div>`;
     const due = p.dueToday;
@@ -606,7 +639,7 @@ const clubs = clubIds.map((id) => {
       <dl class="lines">
         ${line('Covers', esc(covers))}
         ${d ? line('Monthly', `${money(d.amount)}/mo`) : ''}
-        ${perPerson ? line('Per person', esc(perPerson).replace('/mo per person', '/mo')) : ''}
+        ${perPerson ? line('Per person', esc(perPerson).replace('/mo per person', '/mo'), 'keep') : ''}
         ${pm ? line('Works out to', `${money(pm)}/mo<span class="muted small">over ${months(Number(p.termMonths))}, fees included</span>`) : ''}
       </dl>
       ${cmp ? `<p class="cmp ${cmp.cls}">${esc(cmp.text)}</p>` : ''}
@@ -631,6 +664,15 @@ const clubs = clubIds.map((id) => {
   // Step 1 on phones: the summary sits below the plan, open, so the breakdown is in view as you scroll.
   const foldSummary = () => { ($('[data-summary-details]') as HTMLDetailsElement).open = mq.matches || st.step === 'plan'; };
   mq.addEventListener('change', foldSummary); foldSummary();
+  // Phones, steps 1 and 2: the sticky bar carries Due today; "See details" opens the full summary (prep/64 item 2).
+  const detailsBtn = $('[data-mbar-details]');
+  detailsBtn.addEventListener('click', () => {
+    const open = root.dataset.sum !== 'open';
+    root.dataset.sum = open ? 'open' : '';
+    detailsBtn.setAttribute('aria-expanded', String(open)); detailsBtn.textContent = open ? 'Hide details' : 'See details';
+    if (open) { ($('[data-summary-details]') as HTMLDetailsElement).open = true; $('[data-summary-box]').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }); }
+    track('summary_toggle', { open });
+  });
   $('[data-mbar-go]').addEventListener('click', () => {
     if (st.step === 'plan') ($('[data-primary="plan"]') as HTMLButtonElement).click();
     else if (st.step === 'details') ($('[data-details]') as HTMLFormElement).requestSubmit();
@@ -640,7 +682,7 @@ const clubs = clubIds.map((id) => {
   function prepareDetails() {
     const req = new Set(st.plan.fields.required);
     $$('[data-f]').forEach((f) => {
-      const on = req.has(f.dataset.f!);
+      const on = req.has(f.dataset.f!) && !('never' in f.dataset);   // data-never: the server fills it (home phone)
       f.hidden = !on;
       f.querySelectorAll('input, select').forEach((i) => ((i as HTMLInputElement).required = on && (i as HTMLInputElement).name !== 'middleInitial'));
     });
@@ -769,7 +811,10 @@ const clubs = clubIds.map((id) => {
     st.secondaries = people;
     st.member = m;
     track('details_submit', { plan_id: st.plan.planId });
-    preparePay();
+    // The button shows it is working while the payment step gets ready (prep/64 item 14).
+    const go = $('[data-primary="details"]') as HTMLButtonElement;
+    go.classList.add('is-busy'); go.setAttribute('aria-busy', 'true'); go.disabled = true;
+    Promise.resolve(preparePay()).finally(() => { go.classList.remove('is-busy'); go.removeAttribute('aria-busy'); go.disabled = false; });
   });
 
   async function loadTerms() {
@@ -981,7 +1026,7 @@ const clubs = clubIds.map((id) => {
     const c = clubInfo();
     const first = (st.member && st.member.firstName) || '';
     const T: Json = {
-      created: [first ? `Welcome to HYPE, ${first}` : 'Welcome to HYPE', `You’re a member of HYPE ${c.name}.`],
+      created: [first ? `Welcome to HYPE, ${first}!` : 'Welcome to HYPE!', `You’re a member of HYPE ${c.name}. Your agreement is on its way to your email.`],
       queued: ['We’ve got your sign-up', 'A staff member needs to finish one step, usually because the name on the card doesn’t match or the member is under age. We’ll contact you. Please don’t sign up again.'],
       check: ['We’re confirming your sign-up', 'This took longer than usual, so our staff will confirm it and contact you. Please don’t sign up again; you won’t be charged twice.'],
       prospect: ['You’re on your way', `We saved your details. The HYPE ${c.name} front desk will contact you to finish payment.`],
@@ -997,12 +1042,17 @@ const clubs = clubIds.map((id) => {
     const facts: string[] = [];
     if (res.agreementNumber) facts.push(`<div><dt>Agreement number</dt><dd class="mono">${esc(res.agreementNumber)}</dd></div>`);
     if (st.plan) facts.push(`<div><dt>Plan</dt><dd>${esc(headline(st.plan))}</dd></div>`);
-    if (st.plan && state === 'created') facts.push(`<div><dt>Paid today</dt><dd>${money(st.plan.dueToday.total)}</dd></div>`);
+    if (st.plan && state === 'created') {
+      facts.push(`<div><dt>Paid today</dt><dd>${money(st.plan.dueToday.total)}</dd></div>`);
+      const d = firstDues(st.plan); const next = d ? fmtAbcDate(d.firstDue) : '';
+      if (d && next) facts.push(`<div><dt>Next charge</dt><dd>${money(d.amount)} on ${esc(next)}</dd></div>`);
+    }
     $('[data-result-facts]').innerHTML = facts.join('');
     const visit = $('[data-visit]');
     visit.hidden = state !== 'created';
     $('[data-visit-where]').textContent = `HYPE ${c.name}, ${c.street}, ${c.city}`;
     $('[data-visit-hours]').textContent = (c.hours || []).map((h: Json) => `${h.days}: ${h.time}`).join(' · ');
+    $('[data-visit-phone]').innerHTML = `Front desk: <a href="tel:${esc(c.phoneHref)}">${esc(c.phone)}</a>`;
     ($('[data-visit-map]') as HTMLAnchorElement).href = c.mapsUrl;
     if (state === 'created') saleEvent(res.report || {});   // one success event per sale: purchase (CTO removed join_complete)
     show('done');
@@ -1227,7 +1277,11 @@ const clubs = clubIds.map((id) => {
   /* The site's skewed buttons lean a few px past their box: keep them inside the screen at 375. */
   .join-page .actions { padding-inline-end: 8px; }
   .join-page .mbar .btn { margin-inline-end: 6px; }
-  .join-page .summary dt { white-space: nowrap; }
+  /* Bug fix (prep/64 item 15): a no-wrap label on every row pushed long ABC line names wide enough to shove the
+     values out of the box on phones. Labels wrap; values keep their room; only short fixed labels stay on one line. */
+  .join-page .ln dt { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .join-page .ln dd { flex: 0 1 auto; max-width: 62%; overflow-wrap: anywhere; }
+  .join-page .ln.keep dt { flex: 0 0 auto; white-space: nowrap; }
   .join-page .other.on .row-label { font-weight: 600; }
   .join-page .other.on { box-shadow: inset 3px 0 0 var(--fg); padding-left: 12px; }
   .join-page .tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line-strong); color: var(--fg-2); white-space: nowrap; }
@@ -1285,4 +1339,57 @@ const clubs = clubIds.map((id) => {
   @keyframes jsp-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @keyframes jsp-shimmer { to { background-position: -200% 0; } }
   @media (prefers-reduced-motion: reduce) { .join-page .pick, .join-page .skel span { animation: none; } .join-page .seg-pill { transition: none; } }
+
+  /* prep/64: easy, positive checkout */
+  /* 1. Progress bar names the real steps. */
+  .join-page .progress { max-width: 420px; margin-top: 8px; }
+  .join-page .progress li { height: auto; background: none; border-top: 4px solid var(--line); border-radius: 0; padding-top: 6px; font-size: 12px; color: var(--fg-2); }
+  .join-page .progress li.past, .join-page .progress li.on { background: none; border-top-color: var(--accent); }
+  .join-page .progress li.on { color: var(--fg); font-weight: 600; }
+  /* 3. Prices in the text color, never red; red stays on the main button; savings green. */
+  .join-page .row-price, .join-page .sched dd, .join-page .mbar b, .join-page .summary-due, .join-page .ln dd { color: var(--fg); }
+  .join-page .tag.save, .join-page .cmp.save { color: var(--ok); }
+  /* 2. Ways to pay as compact rows inside the one card, with a check on the picked row. */
+  .join-page .pick .others { margin-top: 4px; }
+  .join-page .other { grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; padding: 12px 0; }
+  .join-page .other.on { box-shadow: none; padding-left: 0; }
+  .join-page .row-label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+  .join-page .row-label .tag { margin-left: 0; }
+  .join-page .row-check { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line-strong); display: grid; place-items: center; transition: background 150ms, border-color 150ms; }
+  .join-page .other.on .row-check { background: var(--fg); border-color: var(--fg); }
+  .join-page .other.on .row-check::after { content: ''; width: 9px; height: 5px; border-left: 2px solid var(--bg); border-bottom: 2px solid var(--bg); transform: translateY(-1px) rotate(-45deg); animation: jsp-pop 160ms ease-out; }
+  @keyframes jsp-pop { from { opacity: 0; transform: translateY(-1px) rotate(-45deg) scale(0.4); } }
+  /* 4. Plain schedule under the rows. */
+  .join-page .sched { display: grid; gap: 4px; margin: 14px 0 0; }
+  .join-page .sched div { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px; font-size: 16px; }
+  .join-page .sched dt { color: var(--fg-2); }
+  .join-page .sched dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  /* 5. What you get. */
+  .join-page .perks[hidden] { display: none; }
+  .join-page .perks p { margin: 4px 0 6px; }
+  .join-page .perks ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--fg-2); }
+  /* Step 2: compact chosen line, key terms, trust line. */
+  .join-page .chosen { padding: 12px 16px; }
+  .join-page .chosen .linkish { margin-left: 6px; }
+  .join-page .keyterms:empty { display: none; }
+  .join-page .keyterms { padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 12px; margin-bottom: 12px; }
+  .join-page .keyterms p { margin: 0 0 6px; }
+  .join-page .keyterms ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+  .join-page .trust { display: flex; gap: 8px; align-items: flex-start; margin: 0; color: var(--fg-2); }
+  .join-page .trust svg { flex-shrink: 0; margin-top: 3px; }
+  /* 14. The main button shows progress while it waits. */
+  .join-page .btn.is-busy { cursor: progress; opacity: 0.85; }
+  .join-page .btn.is-busy svg { animation: jsp-pulse 900ms ease-in-out infinite; }
+  @keyframes jsp-pulse { 50% { opacity: 0.3; } }
+  /* 2. Phones, steps 1 and 2: the sticky bar carries Due today; the full summary opens from "See details". */
+  .join-page .mbar > div { gap: 0; }
+  .join-page .mbar .linkish { justify-self: start; font-size: 13px; color: var(--fg-2); }
+  @media (max-width: 959px) {
+    .join-page .join-grid:not([data-sum="open"])[data-now="plan"] .summary,
+    .join-page .join-grid:not([data-sum="open"])[data-now="details"] .summary { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .join-page .other.on .row-check::after, .join-page .btn.is-busy svg { animation: none; }
+    .join-page .row-check { transition: none; }
+  }
 </style>

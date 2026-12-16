@@ -1235,6 +1235,33 @@ test('online salesperson: unset hides the paid-in-full plans that need one; set 
   assert.equal(body.salesPersonId, GUID);
 });
 
+test('one phone: when ABC requires homeNumber, the mobile number fills it (homePhone is ABC\'s primary phone)', () => {
+  const need = ['firstName', 'lastName', 'email', 'cellPhone', 'homePhone'];
+  const v = validateMember({ ...MEMBER, cellPhone: '(313) 555-0100' }, need);
+  assert.equal(v.ok, true);
+  assert.equal(v.member.homePhone, '3135550100');
+  // A second number typed in is kept; a plan that doesn't need it gets none filled in.
+  assert.equal(validateMember({ ...MEMBER, cellPhone: '3135550100', homePhone: '7345550199' }, need).member.homePhone, '7345550199');
+  assert.equal(validateMember({ ...MEMBER, cellPhone: '3135550100' }, ['cellPhone']).member.homePhone, '');
+  // No mobile number: still an error, never a made-up number.
+  assert.equal(validateMember({ ...MEMBER, cellPhone: '' }, need).errors.homePhone, 'phone');
+});
+
+test('join page copy (prep/64): ID name line, trust line, key terms, steps named, no pressure words', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.ok(!src.includes('exactly as it appears on the card'));
+  assert.match(src, /Your name as it appears on your photo ID\./);
+  assert.match(src, /Next you’ll pay on HYPE’s secure ABC Financial page\. Nothing is charged until you confirm there\./);
+  assert.match(src, /Next: your info/);
+  assert.match(src, /data-keyterms/);
+  assert.match(src, /<span>Membership<\/span>.*<span>Your info<\/span>.*<span>Payment<\/span>/);
+  assert.match(src, /data-f="homePhone" data-never/);
+  for (const w of [/most (chosen|popular)/i, /best value/i, /limited time/i, /only \d+ left/i, /hurry/i, /cancel any ?time/i, /no contract/i]) assert.ok(!w.test(src), `no ${w}`);
+  // Add-ons are never pre-ticked.
+  assert.ok(!/data-addon[^>]*checked/.test(src));
+});
+
 test('join page: step 1 runs on join-flow.mjs; details form stays POST; /join/ stays off the pixel list', async () => {
   const { readFileSync, existsSync } = await import('node:fs');
   const { pixelAllowedOn } = await import('../src/lib/pixel-pages.mjs');

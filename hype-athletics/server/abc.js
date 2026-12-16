@@ -362,6 +362,9 @@ export function validateMember(input, required, today = new Date()) {
   if ((need.has('email') || m.email) && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(m.email)) errors.email = 'email';
   for (const k of ['cellPhone', 'homePhone']) {
     let d = digits(input[k]); if (d.length === 11 && d[0] === '1') d = d.slice(1);
+    // ABC's homePhone is "The primary phone number for the member" (members API schema), so when a plan requires
+    // it (ABC code homeNumber) and no other number was given, the mobile number fills it. /join/ asks for one phone.
+    if (k === 'homePhone' && need.has(k) && !d && m.cellPhone && m.cellPhone.length === 10) d = m.cellPhone;
     m[k] = d;
     if ((need.has(k) || d) && d.length !== 10) errors[k] = 'phone';
   }
