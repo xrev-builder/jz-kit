@@ -329,9 +329,8 @@ const clubs = clubIds.map((id) => {
     const list = data.plans.filter((p: Json) => !offerIds.has(p.planId) && kindOf(p) === kind).sort(planOrder);
     if (!list.length && !promo) {
       const c = clubInfo();
-      box.innerHTML = kind === 'single'
-        ? fallback('No plans are open for online sign-up right now.')
-        : `<div class="card card-pad notice"><p class="h4">${KIND_WORD[kind]} memberships are coming soon online</p>
+      // Also Wayne today: it sells only its own plans, and none is on ABC's online list yet.
+      box.innerHTML = `<div class="card card-pad notice"><p class="h4">${KIND_WORD[kind]} memberships at HYPE ${esc(c.name)} are coming soon online</p>
            <p>Our front desk can sign you up today.</p>
            <p><a class="btn btn-primary" href="tel:${esc(c.phoneHref)}" data-kind-call>Call ${esc(c.phone)} to join</a></p></div>`;
       $('[data-kind-call]')?.addEventListener('click', () => track('phone_click', { placement: 'join_kind', kind }));

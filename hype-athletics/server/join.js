@@ -26,7 +26,7 @@
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
-  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, minAgeOf, ageOn, campaignFor, readHeard,
+  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, minAgeOf, ageOn, campaignFor, readHeard,
 } from './abc.js';
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, bump, visitorKey, alertStaff } from './joinstore.js';
@@ -84,7 +84,8 @@ async function planDetail(env, club, planId) {
 // The club's current online plans, as ABC lists them (cached 10 minutes). Each carries `summary`: what the review
 // screen shows, sent back with the sale so any change stops it.
 async function loadPlans(env, club) {
-  const withSummary = (plans) => plans.map((p) => ({ ...p, summary: planSummary(p) }));
+  // Only the plans this gym may sell (CLUB_PLAN_RULES in server/abc.js), with their summary.
+  const withSummary = (plans) => plans.filter((p) => clubAllows(club, p)).map((p) => ({ ...p, summary: planSummary(p) }));
   if (!live(env)) {
     return { sample: true, settings: clubSettings(SAMPLE.club), plans: withSummary(SAMPLE.plans.map((p) => normalizePlan(SAMPLE.detail[p.planId])).filter(Boolean)) };
   }

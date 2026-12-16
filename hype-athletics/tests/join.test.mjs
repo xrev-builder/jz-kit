@@ -6,7 +6,7 @@ import {
   cents, normalizePlan, planFields, validateMember, normalizeTransactionId, safePayPageUrl,
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
-  sourceChannel, campaignFor, readHeard,
+  sourceChannel, campaignFor, readHeard, clubAllows,
 } from '../server/abc.js';
 import { handleJoin } from '../server/join.js';
 
@@ -80,6 +80,19 @@ test('emergency contact goes to ABC when given, and is checked', () => {
   assert.equal(b.agreementContactInfo.emergencyContact.ecPhone, '3135550100');
   const bad = validateMember({ ...MEMBER, ecFirstName: 'Sam', ecPhone: '123' }, ['email', 'cellPhone']);
   assert.ok(bad.errors.ecLastName && bad.errors.ecPhone);
+});
+
+test('each gym sells only its own plans: Wayne Only at Wayne, never the shared plans; no Wayne plan at Dearborn Heights', () => {
+  const shared = { planId: 'a'.repeat(32), name: 'individual - 12 Month Term' };
+  const wOnly = { planId: 'b'.repeat(32), name: 'Wayne Only Couple - 12 Months Term' };
+  const wFamMtm = { planId: 'c'.repeat(32), name: 'Family MTM' };
+  assert.equal(clubAllows('9553', shared), false);
+  assert.equal(clubAllows('9553', wFamMtm), false);
+  assert.equal(clubAllows('9553', wOnly), true);
+  assert.equal(clubAllows('9554', wOnly), false);
+  assert.equal(clubAllows('9554', shared), true);
+  assert.equal(sellablePlan([shared, wOnly], shared.planId, '9553', '2026-12-16'), null);
+  assert.equal(sellablePlan([shared, wOnly], wOnly.planId, '9553', '2026-12-16'), wOnly);
 });
 
 test('"How did you hear about us?": only exact matches map to an ABC campaign; Other text is cleaned and capped', () => {
@@ -337,8 +350,8 @@ test('plans: sample data without keys, Wayne open, no hash in the answer', async
   assert.equal(d.plans.length, 3);
   assert.equal(JSON.stringify(d).includes('planValidation'), false);
   const w = await (await handleJoin(req('/api/join/plans?club=9553'), { JOIN_ENABLED: 'true' }, 'plans')).json();
-  assert.equal(w.blocked, undefined);       // Wayne open: Jamal confirmed ABC's Wayne prices (2026-12-16)
-  assert.equal(w.plans.length, 3);
+  assert.equal(w.blocked, undefined);       // Wayne open, but it sells only its own "Wayne Only" plans
+  assert.equal(w.plans.length, 0);          // the shared $40 plans are never sold at Wayne (Jamal, 2026-12-16)
   const ny = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_PREVIEW: 'true', JOIN_TEST_DATE: '2027-01-03' }, 'plans')).json();
   assert.equal(ny.promo.active, false);   // switched off until Jamal says, even on the preview test date
   // Outside the preview the test date is ignored (today, 2026, is outside Jan 1 to 10, 2027).

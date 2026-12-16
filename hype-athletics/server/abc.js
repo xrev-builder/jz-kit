@@ -548,9 +548,19 @@ export function isPromoPlan(p, promo = NEW_YEAR_2027) {
 
 // The plan the person may buy right now: it must be in the club's current online list (from ABC), and a New Year
 // plan only Jan 1 to 10 (Detroit) and only when it matched its offer card. Returns the listed plan or null.
+// Which of ABC's online plans each gym may sell (Jamal, 2026-12-16, via the Chief of Staff): Wayne sells only its own
+// "Wayne Only" plans ($25 / $45 / $79), never the shared $40 plans that ABC also lists there, and never Wayne's plain
+// "Family MTM" (ABC shows $1,090 a month, a setup error). Dearborn Heights never sells a Wayne Only plan. Prices still
+// come only from ABC, and only plans in ABC's online list are ever sold; anything else shows "coming soon, call".
+export const CLUB_PLAN_RULES = {
+  '9553': (p) => /wayne\s*only/i.test(p.name || ''),
+  '9554': (p) => !/wayne/i.test(p.name || ''),
+};
+export const clubAllows = (club, p) => Boolean(p) && (!CLUB_PLAN_RULES[club] || CLUB_PLAN_RULES[club](p));
+
 export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027) {
   const p = plans.find((x) => x.planId === planId);
-  if (!p) return null;
+  if (!p || !clubAllows(club, p)) return null;
   if (!isPromoPlan(p, promo)) return p;
   const s = promoState(plans, club, today, promo);
   return s.active && s.offers.some((o) => o.planId === planId) ? p : null;
