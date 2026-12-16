@@ -548,15 +548,49 @@ export function isPromoPlan(p, promo = NEW_YEAR_2027) {
 
 // The plan the person may buy right now: it must be in the club's current online list (from ABC), and a New Year
 // plan only Jan 1 to 10 (Detroit) and only when it matched its offer card. Returns the listed plan or null.
-// Which of ABC's online plans each gym may sell (Jamal, 2026-12-16, via the Chief of Staff): Wayne sells only its own
-// "Wayne Only" plans ($25 / $45 / $79), never the shared $40 plans that ABC also lists there, and never Wayne's plain
-// "Family MTM" (ABC shows $1,090 a month, a setup error). Dearborn Heights never sells a Wayne Only plan. Prices still
-// come only from ABC, and only plans in ABC's online list are ever sold; anything else shows "coming soon, call".
-export const CLUB_PLAN_RULES = {
-  '9553': (p) => /wayne\s*only/i.test(p.name || ''),
-  '9554': (p) => !/wayne/i.test(p.name || ''),
+// The plans each gym sells online: an explicit list of ABC plan ids, nothing else (Chief of Staff, 2026-12-16).
+// ABC's POST /members/agreements takes any plan id with its fresh planValidation hash, so the site sells HYPE's
+// existing in-club plans; no new plans are made in ABC. Never promo or old-deal plans, never Wayne's "Family MTM"
+// (ABC shows $1,090 a month, a setup error), never the shared $40 plans at Wayne (Jamal: Wayne sells Wayne Only).
+// Prices, fees and terms still come only from ABC's GET /clubs/plans/{planId}, read fresh before every sale.
+// tab: which Single / Couple / Family / Senior tab shows it. minAge: youngest age for everyone on the plan.
+export const SENIOR_MIN_AGE = 59;
+export const ALLOWED_PLANS = {
+  // Dearborn Heights. Singles: the 3 plans on ABC's online list (prep/56). The rest: research/abc-dh-all-plans-2026-12-16.json.
+  '9554': {
+    d088fd4dbd01421ab41bedb627535d01: { tab: 'single' },   // Individual MTM
+    '52148a47fd584eebb15e7406b05cacd5': { tab: 'single' },  // individual - 12 Month Term
+    ea7670c254c646068e9b641c197f3cc0: { tab: 'single' },   // Individual 1 Year PIF
+    '47ef7942120d4c12812bfcfdcb4afb63': { tab: 'single' },  // Veteran Individual - 12 Months Term
+    '70175f9996d440ef96e903305cc96e16': { tab: 'single' },  // Individual - One Month
+    acaeec54d3f5499e94a9fcc34f45cbc6: { tab: 'couple' },   // Individual +1 - 12 Month Term
+    a72f7d392e0a43fd804ad7dd49b76b53: { tab: 'couple' },   // Individual +1 MTM
+    '3eda6abe0f4c4b20b252079abf52cada': { tab: 'couple' },  // Individual +1 - Paid In Full
+    '4b6afc41172043bba62f3908097a35ca': { tab: 'senior', minAge: SENIOR_MIN_AGE },   // Senior - 12 Months Term
+    '29181d62d3da4e20bd8c3ca1b9f12dc6': { tab: 'senior', minAge: SENIOR_MIN_AGE },   // Senior MTM
+    '510e63b5c47d4d31b992ed3bb484a437': { tab: 'senior', minAge: SENIOR_MIN_AGE },   // Senior - Paid In Full
+    f3cbe1005c3c405eb6b2f0794b501e29: { tab: 'senior', minAge: SENIOR_MIN_AGE },     // Senior Couple - 12 Months Term
+    '67b9788f0dc844bc92d2ec3aba3feea4': { tab: 'senior', minAge: SENIOR_MIN_AGE },   // Senior Couple MTM
+    '7fefbf1a84f64bcabb6454b939f865d5': { tab: 'senior', minAge: SENIOR_MIN_AGE },   // Senior Couple - Paid In Full
+    '29174b883efe4ceb8a7e1c5a10f37c18': { tab: 'couple' },  // Couple - 12 Months Term
+    d8351cb661544f1d828c695b55cc5ab9: { tab: 'couple' },   // Couple MTM
+    '0c15892cb5754468abb81c794eef58d4': { tab: 'couple' },  // Couple - Paid In Full
+    '5be264942bb1471c8dbb35f548b82790': { tab: 'family' },  // Family - 12 Months Term
+    '92aa717568f0424cb62070335daf0a14': { tab: 'family' },  // Family MTM
+    '83d30f303d4e48979f7416035c95b87a': { tab: 'family' },  // Family - Paid In Full
+  },
+  // Wayne: its own Wayne Only plans (research/abc-wayne-all-plans-2026-12-16.json).
+  '9553': {
+    '93e8f8d6052c42bc9c45f8cd637407df': { tab: 'single' },  // Wayne Only Individual - 12 Month Term
+    dbfe1592a94946ac9d1409cc9528ee27: { tab: 'single' },   // Wayne Only Individual - MTM
+    d678bbe4525c438d84f1841fd2b48f1c: { tab: 'single' },   // Wayne Only Individual - PIF
+    af7ef0b9a58e4b748e3ca99a5c948207: { tab: 'couple' },   // Wayne Only Couple - 12 Months Term
+    '94dc5725d95247d091682782050089f1': { tab: 'family' },  // Wayne Only Family - 12 Months Term
+    c39dee8a27a3438abee810b7b06bf67a: { tab: 'senior', minAge: SENIOR_MIN_AGE },   // Wayne Only Senior - 12 Months Term
+  },
 };
-export const clubAllows = (club, p) => Boolean(p) && (!CLUB_PLAN_RULES[club] || CLUB_PLAN_RULES[club](p));
+export const allowedEntry = (club, planId) => (ALLOWED_PLANS[club] || {})[planId] || null;
+export const clubAllows = (club, p) => Boolean(p && allowedEntry(club, p.planId));
 
 export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027) {
   const p = plans.find((x) => x.planId === planId);

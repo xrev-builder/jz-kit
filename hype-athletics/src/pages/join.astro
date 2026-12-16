@@ -64,6 +64,7 @@ const clubs = clubIds.map((id) => {
                 <label class="kind"><input type="radio" name="kind" value="single" data-kind checked /><span>Single</span></label>
                 <label class="kind"><input type="radio" name="kind" value="couple" data-kind /><span>Couple</span></label>
                 <label class="kind"><input type="radio" name="kind" value="family" data-kind /><span>Family</span></label>
+                <label class="kind"><input type="radio" name="kind" value="senior" data-kind /><span>Senior</span></label>
               </div>
               <p class="sample-note mono" data-sample hidden>Sample prices from ABC, pulled Dec 15, 2026. The live page reads ABC the moment you join.</p>
               <div class="plans" data-plans aria-busy="false"></div>
@@ -134,7 +135,7 @@ const clubs = clubIds.map((id) => {
                 <details class="terms-panel" data-terms-panel>
                   <summary><Icon name="FileText" size={18} /><span>Membership agreement</span><span class="muted small">Read the full terms</span></summary>
                   <iframe class="terms-frame" title="Membership agreement terms" sandbox="" referrerpolicy="no-referrer" data-terms hidden></iframe>
-                  <p class="muted small" data-terms-missing hidden></p>
+                  <div class="small terms-facts" data-terms-missing hidden></div>
                 </details>
                 <label class="check"><input type="checkbox" data-agree /> <span>I have read and agree to the membership agreement.</span></label>
               </div>
@@ -314,8 +315,13 @@ const clubs = clubIds.map((id) => {
   }
   // Single / Couple / Family. A plan's kind comes from ABC's membership type or name. Only plans in ABC's online list
   // are ever shown or sold; a kind with none shows "coming soon online" and the gym's phone, never a price.
-  const kindOf = (p: Json) => /family/i.test(`${p.membershipType} ${p.name}`) ? 'family' : /couple/i.test(`${p.membershipType} ${p.name}`) ? 'couple' : 'single';
-  const KIND_WORD: Json = { single: 'Single', couple: 'Couple', family: 'Family' };
+  // The tab comes from the server's plan list (ALLOWED_PLANS); the name match is only a fallback.
+  const kindOf = (p: Json) => p.tab || (/senior/i.test(p.name) ? 'senior' : /family/i.test(`${p.membershipType} ${p.name}`) ? 'family' : /couple|\+ ?1/i.test(`${p.membershipType} ${p.name}`) ? 'couple' : 'single');
+  const KIND_WORD: Json = { single: 'Single', couple: 'Couple', family: 'Family', senior: 'Senior' };
+  // Plain type name from ABC's plan name, in a fixed order on each tab.
+  const TYPES: [RegExp, string][] = [[/senior\s*couple/i, 'Senior Couple'], [/senior/i, 'Senior'], [/\+\s*1/, 'Single +1'], [/veteran/i, 'Veteran'], [/couple/i, 'Couple'], [/family/i, 'Family']];
+  const typeOf = (p: Json) => (TYPES.find(([re]) => re.test(p.name || '')) || [null, 'Single'])[1];
+  const typeRank = (p: Json) => ['Single', 'Veteran', 'Couple', 'Single +1', 'Family', 'Senior', 'Senior Couple'].indexOf(typeOf(p));
   const currentKind = () => (($('[data-kind]:checked') as HTMLInputElement | null)?.value) || 'single';
   $$('[data-kind]').forEach((r) => r.addEventListener('change', () => {
     st.plan = null; st.addons.clear(); err('plan', ''); $('[data-addons-group]').hidden = true;
@@ -344,7 +350,7 @@ const clubs = clubIds.map((id) => {
   $('[data-plans]').addEventListener('change', (e) => { const t = e.target as HTMLInputElement; if (t.matches('[data-plan]')) pickPlan(t.value); });
   // Monthly plans first, lowest due today first; paid in full last.
   const recurring = (p: Json) => p.dues.some((d: Json) => (d.amount || 0) > 0 && (d.recurring || Number(d.payments) > 1));
-  const planOrder = (a: Json, b: Json) => (Number(!recurring(a)) - Number(!recurring(b))) || ((a.dueToday.total || 0) - (b.dueToday.total || 0));
+  const planOrder = (a: Json, b: Json) => (typeRank(a) - typeRank(b)) || (Number(!recurring(a)) - Number(!recurring(b))) || ((a.dueToday.total || 0) - (b.dueToday.total || 0));
   const fallback = (msg: string) => `<div class="card card-pad notice"><p>${msg}</p><p><a class="btn btn-secondary" href="tel:${esc(clubInfo().phoneHref)}">Call ${esc(clubInfo().name)}: ${esc(clubInfo().phone)}</a></p></div>`;
 
   const fmtDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -365,9 +371,10 @@ const clubs = clubIds.map((id) => {
 
   function headline(p: Json) {
     if (p.offerName) return `${p.offerName}, New Year special`;
-    if (!recurring(p)) return 'Paid in full';
-    if (p.termMonths) return `${p.termMonths}-month membership`;
-    return 'Month to month';
+    const term = !recurring(p) ? (Number(p.termMonths) === 1 ? 'One month' : 'Paid in full')
+      : /mtm|month\s*to\s*month/i.test(p.name || '') ? 'Month to month'
+      : p.termMonths ? `${p.termMonths}-month membership` : 'Month to month';
+    return `${typeOf(p)} · ${term}`;
   }
   const firstDues = (p: Json) => p.dues.find((x: Json) => (x.amount || 0) > 0);
   // One plain sentence: what you pay today and after. Built only from ABC's numbers.
@@ -389,6 +396,8 @@ const clubs = clubIds.map((id) => {
         <span class="plan-price">${price}</span>
         ${d ? `<span class="plan-due">Due today <b>${money(p.dueToday.total)}</b></span>` : ''}
         <span class="plan-terms">${esc(termLine(p))}</span>
+        ${p.additionalMembers > 0 && p.tab !== 'single' ? `<span class="plan-desc small">Covers you and up to ${esc(p.additionalMembers)} more ${p.additionalMembers === 1 ? 'person' : 'people'}.</span>` : ''}
+        ${p.minAge ? `<span class="plan-desc small">Ages ${esc(p.minAge)} and over. Bring a photo ID to your first visit.</span>` : ''}
         ${p.description ? `<span class="plan-desc small">${esc(p.description)}</span>` : ''}
       </span>
       <span class="plan-check" aria-hidden="true"></span>
@@ -480,14 +489,14 @@ const clubs = clubIds.map((id) => {
   }
 
   // Extra people (couple, family): how many comes from the ABC plan (additionalMembers).
-  const needsPeople = (p: Json) => p.additionalMembers > 0 && (/couple|family/i.test(p.membershipType || '') || p.offerKey === 'couple' || p.offerKey === 'family');
+  const needsPeople = (p: Json) => p.additionalMembers > 0 && (p.tab === 'couple' || p.tab === 'family' || /couple|family|\+\s*1/i.test(`${p.membershipType || ''} ${p.name || ''}`) || p.offerKey === 'couple' || p.offerKey === 'family');
   function personBlock(i: number) {
     const req = new Set(st.plan.secondaryFields.required);
     const f = (name: string, label: string, attrs = '') => `<div class="field"><label for="p${i}-${name}">${label}</label><input class="input" id="p${i}-${name}" name="${name}" ${attrs} /><p class="ferr" hidden></p></div>`;
     return `<div class="person" data-person="${i}">
       <p class="label">Person ${i + 2}</p>
       <div class="row2">${f('firstName', 'First name', `maxlength="15" ${i === 0 && needsPeople(st.plan) ? 'required' : ''}`)}${f('lastName', 'Last name', `maxlength="19" ${i === 0 && needsPeople(st.plan) ? 'required' : ''}`)}</div>
-      ${req.has('birthday') ? f('birthday', 'Date of birth', 'type="date" required') : ''}
+      ${f('birthday', 'Date of birth', `type="date" ${i === 0 && needsPeople(st.plan) ? 'required' : ''}`)}
       ${req.has('email') ? f('email', 'Email', 'type="email" required') : ''}
       ${req.has('cellPhone') ? f('cellPhone', 'Mobile phone', 'type="tel" inputmode="tel" required') : ''}
       ${req.has('gender') ? `<div class="field"><label for="p${i}-gender">Gender</label><select class="select" id="p${i}-gender" name="gender" required><option value="">Choose</option><option>Female</option><option>Male</option><option value="Unknown">Prefer not to say</option></select><p class="ferr" hidden></p></div>` : ''}
@@ -582,6 +591,14 @@ const clubs = clubIds.map((id) => {
     const people = readPeople();
     if (people.some((p: Json) => !p.firstName || !p.lastName)) { err('details', 'Enter a first and last name for each extra person, or leave the whole row blank.'); return; }
     if (needsPeople(st.plan) && !people.length) { err('details', 'This plan is for more than one person. Add at least one more person.'); return; }
+    if (people.some((p: Json) => !p.birthday)) { err('details', 'Enter a date of birth for each person on the membership.'); return; }
+    // Senior plans: everyone on the plan must be at least the plan's age (the server checks again).
+    if (st.plan.minAge) {
+      const ageOf = (d: string) => { const b = d.split('-').map(Number); const t = new Date(); let a = t.getFullYear() - b[0]; if (t.getMonth() + 1 < b[1] || (t.getMonth() + 1 === b[1] && t.getDate() < b[2])) a -= 1; return a; };
+      if ([m.birthday, ...people.map((p: Json) => p.birthday)].some((d) => !d || ageOf(d) < st.plan.minAge)) {
+        err('details', `This plan is for members ${st.plan.minAge} and over. Please choose a plan on another tab, or call the front desk.`); return;
+      }
+    }
     if (!st.termsOk) { err('details', 'The membership agreement must load before you can continue. Please call the front desk to join.'); return; }
     if (!($('[data-agree]') as HTMLInputElement).checked) { err('details', 'Please read and agree to the membership agreement.'); ($('[data-agree]') as HTMLInputElement).focus(); return; }
     st.secondaries = people;
@@ -600,8 +617,19 @@ const clubs = clubIds.map((id) => {
     try { const r = await fetch(`/api/join/terms?club=${st.club}&plan=${st.plan.planId}`); if (r.ok) html = (await r.json()).html || ''; } catch {}
     if (!st.plan || st.plan.planId !== forPlan) return;   // the plan changed while loading: that load sets it
     if (!html) {
-      miss.textContent = st.data.sample ? 'Sample mode: ABC’s agreement terms show here once the site reads ABC live.' : 'The agreement terms could not be loaded. Please call the front desk to join.';
-      miss.hidden = false; st.termsOk = !!st.data.sample; return;
+      // In-club plans carry no agreement text in ABC. Show the plan's own facts from ABC and HYPE's policies page
+      // (Chief of Staff, 2026-12-16). What else the agreement step needs is flagged to Jamal before any real sale.
+      const p = st.plan;
+      const facts = [
+        termLine(p),
+        p.termMonths && recurring(p) && !/mtm|month\s*to\s*month/i.test(p.name || '') ? `Term: ${p.termMonths} months.` : '',
+        ...p.fees.map((f: Json) => `${f.name}: ${money(f.amount)}${f.due ? `, ${f.due.replace(/^Due /, 'due ')}` : ''}.`),
+        p.renewal ? `After the term: ${money(p.renewal.amount)}${/month/i.test(p.renewal.frequency || '') ? ' a month' : ''}.` : '',
+        p.minAge ? `For members ${p.minAge} and over. Bring a photo ID to your first visit.` : '',
+      ].filter(Boolean);
+      miss.innerHTML = `<p><b>Your membership terms</b></p><ul>${facts.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+        <p>Membership rules and policies: <a href="/policies-2/" target="_blank" rel="noopener">HYPE policies</a>.</p>`;
+      miss.hidden = false; st.termsOk = true; return;
     }
     // ABC's HTML in a sandboxed frame: no scripts, no forms, no access to this page.
     fr.srcdoc = `<!doctype html><meta charset="utf-8"><base target="_blank"><style>body{font:15px/1.55 system-ui,sans-serif;margin:16px;color:#111;background:#fff}img{max-width:100%;height:auto}</style>${html}`;
@@ -753,6 +781,7 @@ const clubs = clubIds.map((id) => {
         err('plan', 'That plan is no longer open online. Please choose again. You have not been charged.');
         return;
       }
+      if (res.error === 'plan_age') { st.submitting = false; $('[data-paybox]').classList.remove('busy'); show('details'); err('details', `This plan is for members ${res.minAge} and over. Please choose another plan. You have not been charged.`); return; }
       if (res.error === 'too_young') { st.submitting = false; $('[data-paybox]').classList.remove('busy'); show('details'); err('details', `Members under ${res.minAge} need a parent or guardian to sign up with them at the front desk.`); return; }
       if (res.error === 'not_enabled') res.state = 'off';
       if (res.error && !res.state) res.state = 'error';
@@ -860,7 +889,7 @@ const clubs = clubIds.map((id) => {
   .join-page .gym input:checked + .gym-card .plan-check { border: 7px solid var(--accent); }
 
   /* Single / Couple / Family switch */
-  .join-page .kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--r-12); background: var(--surface); }
+  .join-page .kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--r-12); background: var(--surface); }
   .join-page .kind { position: relative; cursor: pointer; }
   .join-page .kind input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   .join-page .kind span { display: grid; place-items: center; min-height: 44px; border-radius: var(--r-10); font-weight: 600; color: var(--fg-2); }
@@ -924,6 +953,10 @@ const clubs = clubIds.map((id) => {
   .join-page .terms-panel summary .muted { margin-left: auto; }
   .join-page .terms-panel[open] summary { border-bottom: 1px solid var(--line); }
   .join-page .terms-panel > p { margin: 12px 16px; }
+  .join-page .terms-facts { padding: 12px 16px; display: grid; gap: 8px; }
+  .join-page .terms-facts[hidden] { display: none; }
+  .join-page .terms-facts > * { margin: 0; }
+  .join-page .terms-facts ul { padding-left: 18px; display: grid; gap: 4px; }
   .join-page .terms-frame { display: block; width: 100%; height: 360px; border: 0; background: #fff; border-radius: 0 0 var(--r-10) var(--r-10); }
   .join-page .terms-frame[hidden] { display: none; }
   .join-page .check { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding-top: 12px; cursor: pointer; }

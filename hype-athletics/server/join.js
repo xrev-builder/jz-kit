@@ -26,7 +26,7 @@
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
-  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, minAgeOf, ageOn, campaignFor, readHeard,
+  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, ALLOWED_PLANS, minAgeOf, ageOn, campaignFor, readHeard,
 } from './abc.js';
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
@@ -84,20 +84,21 @@ async function planDetail(env, club, planId) {
 // The club's current online plans, as ABC lists them (cached 10 minutes). Each carries `summary`: what the review
 // screen shows, sent back with the sale so any change stops it.
 async function loadPlans(env, club) {
-  // Only the plans this gym may sell (CLUB_PLAN_RULES in server/abc.js), with their summary.
-  const withSummary = (plans) => plans.filter((p) => clubAllows(club, p)).map((p) => ({ ...p, summary: planSummary(p) }));
+  // Only the plans on this gym's list (ALLOWED_PLANS in server/abc.js), each with its tab, age rule and summary.
+  const withSummary = (plans) => plans.filter((p) => clubAllows(club, p))
+    .map((p) => ({ ...p, tab: allowedEntry(club, p.planId).tab, minAge: allowedEntry(club, p.planId).minAge || null, summary: planSummary(p) }));
   if (!live(env)) {
     return { sample: true, settings: clubSettings(SAMPLE.club), plans: withSummary(SAMPLE.plans.map((p) => normalizePlan(SAMPLE.detail[p.planId])).filter(Boolean)) };
   }
   return cached(`plans-${club}`, async () => {
-    const [c, list] = await Promise.all([get(env, club, '/clubs'), get(env, club, '/clubs/plans')]);
-    if (!list.ok) return { error: 'abc_unavailable' };
-    const items = (list.body && list.body.plans) || [];
-    const details = await Promise.all(items.slice(0, 12).map((p) => planDetail(env, club, p.planId)));
+    // Each listed plan read by id (GET /clubs/plans/{planId}); in-club plans are not in ABC's default online list.
+    const ids = Object.keys(ALLOWED_PLANS[club] || {}).slice(0, 20);
+    const [c, ...details] = await Promise.all([get(env, club, '/clubs'), ...ids.map((id) => planDetail(env, club, id))]);
+    if (!details.some(Boolean)) return { error: 'abc_unavailable' };
     return {
       sample: false,
       settings: clubSettings(c.ok && c.body ? c.body.club : {}),
-      plans: withSummary(details.map(normalizePlan).filter((p) => p && p.planId)),
+      plans: withSummary(details.filter((d) => d && d.active !== false).map(normalizePlan).filter((p) => p && p.planId)),
     };
   });
 }
@@ -190,6 +191,7 @@ async function route(request, env, action) {
     const club = clubFrom(url.searchParams.get('club'));
     const planId = String(url.searchParams.get('plan') || '');
     if (!club || !CLUBS[club].online || !/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'input' });
+    if (!allowedEntry(club, planId)) return json(404, { error: 'plan' });   // only plans this gym sells
     const raw = live(env) ? await cached(`terms-${club}-${planId}`, async () => {
       const p = await planDetail(env, club, planId);
       return p ? { b64: p.agreementTerms || '' } : { error: 'plan' };
@@ -242,6 +244,12 @@ async function route(request, env, action) {
     if (minAge !== null && (age === null || age < minAge)) return json(400, { error: 'too_young', minAge });
     const sec = validateSecondaries(body.secondaries, plan);
     if (!sec.ok) return json(400, { error: 'member', fields: sec.errors });
+    // Every person's date of birth, and the plan's own age rule (Senior plans: 59 and over, everyone on the plan).
+    const others = (Array.isArray(body.secondaries) ? body.secondaries : []).filter((r) => r && (String(r.firstName || '').trim() || String(r.lastName || '').trim()));
+    const otherAges = others.map((s) => ageOn(s && s.birthday, detroitDate()));
+    if (otherAges.some((a) => a === null)) return json(400, { error: 'member', fields: { secondaryBirthday: 'birthday' } });
+    const planMin = (allowedEntry(club, planId) || {}).minAge || null;
+    if (planMin && [age, ...otherAges].some((a) => a === null || a < planMin)) return json(400, { error: 'plan_age', minAge: planMin });
 
     // Where they came from (saved by the site on their first page): one channel, and the ABC campaign it maps to.
     const source = { ...campaignFor(body.source, env), label: sourceLabel(body.source && typeof body.source === 'object' ? body.source : {}), utmCampaign: String((body.source && body.source.utm_campaign) || '').slice(0, 100) };

@@ -6,7 +6,7 @@ import {
   cents, normalizePlan, planFields, validateMember, normalizeTransactionId, safePayPageUrl,
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
-  sourceChannel, campaignFor, readHeard, clubAllows,
+  sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry,
 } from '../server/abc.js';
 import { handleJoin } from '../server/join.js';
 import { cleanTracking, adsEmail, adsPhone } from '../server/joinstore.js';
@@ -84,15 +84,20 @@ test('emergency contact goes to ABC when given, and is checked', () => {
   assert.ok(bad.errors.ecLastName && bad.errors.ecPhone);
 });
 
-test('each gym sells only its own plans: Wayne Only at Wayne, never the shared plans; no Wayne plan at Dearborn Heights', () => {
-  const shared = { planId: 'a'.repeat(32), name: 'individual - 12 Month Term' };
-  const wOnly = { planId: 'b'.repeat(32), name: 'Wayne Only Couple - 12 Months Term' };
-  const wFamMtm = { planId: 'c'.repeat(32), name: 'Family MTM' };
+test('each gym sells only the plan ids on its own list', () => {
+  const shared = { planId: '52148a47fd584eebb15e7406b05cacd5', name: 'individual - 12 Month Term' };   // DH online single
+  const wOnly = { planId: 'af7ef0b9a58e4b748e3ca99a5c948207', name: 'Wayne Only Couple - 12 Months Term' };
+  const wFamMtm = { planId: '20fbbad02ae748d7ad732e73c8f9e058', name: 'Family MTM' };   // $1,090 setup error
+  const promo = { planId: '051ac7060ba9489b86813d991822f8b6', name: 'New Years Couple 20.26' };
+  const dhSenior = { planId: '4b6afc41172043bba62f3908097a35ca', name: 'Senior - 12 Months Term' };
   assert.equal(clubAllows('9553', shared), false);
   assert.equal(clubAllows('9553', wFamMtm), false);
+  assert.equal(clubAllows('9553', promo), false);
   assert.equal(clubAllows('9553', wOnly), true);
   assert.equal(clubAllows('9554', wOnly), false);
   assert.equal(clubAllows('9554', shared), true);
+  assert.equal(clubAllows('9554', { planId: 'a'.repeat(32), name: 'Couple MTM' }), false);   // the name alone never counts
+  assert.equal(allowedEntry('9554', dhSenior.planId).minAge, 59);
   assert.equal(sellablePlan([shared, wOnly], shared.planId, '9553', '2026-12-16'), null);
   assert.equal(sellablePlan([shared, wOnly], wOnly.planId, '9553', '2026-12-16'), wOnly);
 });
@@ -467,6 +472,19 @@ test('agreement: every source field saved, hashes for Data Manager, one source n
   assert.match(text, /Ad click id: gclid\./);
   assert.equal(text.includes('G-123'), false);   // click id by type only
   assert.equal(calls.filter((c) => c.url.includes('/notes')).length, 1);
+});
+
+test('agreement: Senior plan refused under 59, before anything reaches ABC', async () => {
+  const SENIOR = '4b6afc41172043bba62f3908097a35ca';
+  const detail = { ...SAMPLE.detail[MTM_ID], planId: SENIOR, planName: 'Senior - 12 Months Term', planValidation: 5 };
+  mockAbc([[/challenges\.cloudflare\.com/, { success: true }], [/api\.resend\.com/, { id: 'email' }],
+    [/\/clubs\/plans\/4b6afc/, { paymentPlan: detail }], [/\/clubs$/, { status: { message: 'success' }, club: {} }], [/\/members\/agreements$/, OK]]);
+  const sale = { ...SALE(), planId: SENIOR, shownSummary: planSummary(normalizePlan(detail)) };   // SALE's member was born 1990
+  const r = await handleJoin(req('/api/join/agreement', sale), READY(), 'agreement');
+  const d = await r.json();
+  assert.equal(d.error, 'plan_age');
+  assert.equal(d.minAge, 59);
+  assert.equal(abcPosts().length, 0);
 });
 
 test('ads normalization and tracking clean-up', () => {
