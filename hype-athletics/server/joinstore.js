@@ -126,7 +126,11 @@ export async function startAttempt(db, { tx, draftTx = '', club, planId, member,
     channel: source.channel || '', source_label: source.label || '', campaign_id: source.campaignId || '',
     heard: source.heard || '', heard_other: source.heardOther || '',
     ...t,   // the 14 source fields (utm_campaign included) and the 6 page fields
-    gpc: tracking.gpc ? 1 : 0,   // Global Privacy Control: decided on the server (join.js gpcOn), never taken from cleanTracking
+    // Decided on the server in join.js, never taken from cleanTracking.
+    gpc: tracking.gpc ? 1 : 0,          // Global Privacy Control
+    opt_out: tracking.optOut ? 1 : 0,   // "Your privacy choices" cookie hype_dns=1
+    has_minor: tracking.minor ? 1 : 0,  // someone on the agreement under 18
+    ads_upload_ok: adsUploadOk(tracking, t),   // the future Google Data Manager upload takes ONLY rows with 1
     email_sha256: await hashOrEmpty(adsEmail(member.email)), phone_sha256: await hashOrEmpty(adsPhone(member.cellPhone)),
   };
   if (!row.utm_campaign && source.utmCampaign) row.utm_campaign = source.utmCampaign;
@@ -210,12 +214,19 @@ export function fbcFromClick(t = {}) {
 // Consent, US opt-out (Jamal chose B, 2026-12-16; legal is double-checking before launch): sent UNLESS the visitor
 // said no (consent_ad_user_data 'denied', e.g. from a "Do not sell or share my info" choice) or the browser sends
 // Global Privacy Control. A blank or unknown answer counts as allowed.
+// One rule for every ad platform (General Counsel): no sharing for a sale with GPC, the privacy-choices opt-out,
+// consent denied, or anyone under 18. Meta checks it before each call; Google's upload filters on ads_upload_ok.
+export const adsUploadOk = (tracking = {}, clean = {}) =>
+  (tracking.gpc || tracking.optOut || tracking.minor || clean.consent_ad_user_data === 'denied') ? 0 : 1;
+
 // META_CAPI_ENABLED is off by default and stays off until General Counsel answers (CTO, 2026-12-16).
-export async function sendMetaPurchase(env, { eventId, value, member, tracking = {}, gpc = false, ip = '', userAgent = '', sourceUrl = '', now = new Date() }) {
+export async function sendMetaPurchase(env, { eventId, value, member, tracking = {}, gpc = false, optOut = false, minor = false, ip = '', userAgent = '', sourceUrl = '', now = new Date() }) {
   if (String(env.META_CAPI_ENABLED || '').toLowerCase() !== 'true') return 'skipped:disabled';
   if (!env.META_PIXEL_ID || !env.META_CAPI_TOKEN) return 'skipped:not_configured';
   if (!/^\d{5,20}$/.test(String(env.META_PIXEL_ID))) return 'skipped:bad_pixel_id';
+  if (minor) return 'skipped:minor';
   if (gpc) return 'skipped:gpc';
+  if (optOut) return 'skipped:optout';
   if (tracking.consent_ad_user_data === 'denied') return 'skipped:denied';
   if (!/^[0-9a-f]{20}$/.test(String(eventId || ''))) return 'skipped:no_event_id';
   const user = {};

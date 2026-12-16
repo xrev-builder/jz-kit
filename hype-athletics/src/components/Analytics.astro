@@ -45,11 +45,20 @@ const cf = import.meta.env.PUBLIC_CF_BEACON_TOKEN ?? '';
   // HOOK for a "Do not sell or share my info" choice (wording pending legal): window.hypeDoNotSell(true) saves the
   // visitor's no; window.hypeConsent() then reports ad_user_data and ad_personalization as 'denied', which the
   // sign-up sends to the server (Meta then skips: skipped:denied). No answer means allowed.
-  window.hypeDoNotSell = function (on) { try { on ? localStorage.setItem('hype_dns', '1') : localStorage.removeItem('hype_dns'); } catch (e) {} };
+  // Saved two ways (General Counsel): a first-party cookie hype_dns=1 for 2 years, which the SERVER reads on every
+  // sign-up (skipped:optout), and the localStorage flag. Clearing removes both.
+  window.hypeDoNotSell = function (on) {
+    var secure = location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = on ? 'hype_dns=1; Max-Age=63072000; Path=/; SameSite=Lax' + secure : 'hype_dns=; Max-Age=0; Path=/; SameSite=Lax' + secure;
+    try { on ? localStorage.setItem('hype_dns', '1') : localStorage.removeItem('hype_dns'); } catch (e) {}
+  };
   window.hypeConsent = function () {
-    var no = false; try { no = localStorage.getItem('hype_dns') === '1'; } catch (e) {}
+    var no = /(?:^|;\s*)hype_dns=1(?:;|$)/.test(document.cookie);
+    try { no = no || localStorage.getItem('hype_dns') === '1'; } catch (e) {}
     return no ? { ad_user_data: 'denied', ad_personalization: 'denied' } : {};
   };
+  // A no saved only in localStorage (older hook) also gets the cookie, so the server sees it.
+  try { if (localStorage.getItem('hype_dns') === '1' && !/(?:^|;\s*)hype_dns=1(?:;|$)/.test(document.cookie)) window.hypeDoNotSell(true); } catch (e) {}
   // One rule everywhere (CTO): Global Privacy Control on, or the visitor said no, means no Meta pixel on any page.
   var adOptOut = function () { return navigator.globalPrivacyControl === true || window.hypeConsent().ad_user_data === 'denied'; };
 

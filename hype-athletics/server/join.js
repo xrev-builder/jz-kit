@@ -305,7 +305,11 @@ async function route(request, env, action, ctx) {
     // sign-up per email, club and plan a day (checked inside the same INSERT).
     // Global Privacy Control: the Sec-GPC: 1 header on this request, or the page's navigator.globalPrivacyControl.
     const gpc = request.headers.get('Sec-GPC') === '1' || Boolean(body.page && (body.page.gpc === true || body.page.gpc === '1'));
-    const tracking = { source: body.source, page: body.page, gpc };   // source/page cleaned and allow-listed in cleanTracking
+    // "Your privacy choices" opt-out: the first-party cookie hype_dns=1, read here on the server (General Counsel).
+    const optOut = /(?:^|;\s*)hype_dns=1(?:;|$)/.test(request.headers.get('Cookie') || '');
+    // Anyone on the agreement under 18 by date of birth (General Counsel): no ad sharing for this sale.
+    const minor = [age, ...otherAges].some((a) => a !== null && a < 18);
+    const tracking = { source: body.source, page: body.page, gpc, optOut, minor };   // source/page cleaned in cleanTracking
     const draftTx = body.payment.draft ? normalizeTransactionId(body.payment.draft.transactionId) : '';
     const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, member: v.member, dueToday: plan.dueToday.total, source, tracking });
     if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
@@ -347,7 +351,7 @@ async function route(request, env, action, ctx) {
         let result = 'failed';
         try {
           result = await sendMetaPurchase(env, {
-            eventId, value: (plan.dueToday.total || 0) / 100, member: v.member, tracking: clean, gpc,
+            eventId, value: (plan.dueToday.total || 0) / 100, member: v.member, tracking: clean, gpc, optOut, minor,
             ip: request.headers.get('CF-Connecting-IP') || '', userAgent: request.headers.get('User-Agent') || '',
             sourceUrl: `${new URL(request.url).origin}${clean.page_path || '/join/'}`,
           });

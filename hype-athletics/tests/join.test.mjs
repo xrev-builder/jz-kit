@@ -9,7 +9,7 @@ import {
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry,
 } from '../server/abc.js';
 import { handleJoin, agreementBlockers } from '../server/join.js';
-import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick } from '../server/joinstore.js';
+import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 
 const MTM = normalizePlan(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01);
@@ -726,6 +726,51 @@ test('Meta: the sale sends one Purchase with the GA4 id, hashed contact only, an
   const outside = JSON.stringify({ ...ev, user_data: undefined });
   for (const bad of [MEMBER.email, MEMBER.firstName, MEMBER.lastName, MEMBER.cellPhone, 'Sam', '12345', 'e'.repeat(32), TX32]) assert.equal(outside.includes(bad), false, bad);
   assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'sent');
+});
+
+const SALE_WITH = (env, headers = {}, body = SALE()) => handleJoin(new Request('https://hype.test/api/join/agreement',
+  { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }), env, 'agreement');
+const META_ROUTES = () => [...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }],
+  [/graph\.facebook\.com/, { events_received: 1 }]];
+
+test('privacy choices: the hype_dns=1 cookie skips Meta (skipped:optout) and saves opt_out = 1, ads_upload_ok = 0', async () => {
+  mockAbc(META_ROUTES());
+  const env = { ...READY(), ...META_ENV };
+  assert.equal((await (await SALE_WITH(env, { Cookie: '_ga=GA1.1.1.2; hype_dns=1' })).json()).state, 'created');
+  assert.equal(calls.filter((c) => c.url.includes('graph.facebook.com')).length, 0);
+  const row = env.JOIN_DB.attempts.get(TX32);
+  assert.deepEqual([row.opt_out, row.ads_upload_ok, row.meta_state], [1, 0, 'skipped:optout']);
+});
+
+test('minors: anyone on the agreement under 18 skips Meta (skipped:minor), has_minor = 1, ads_upload_ok = 0', async () => {
+  mockAbc(META_ROUTES());
+  const env = { ...READY(), ...META_ENV };
+  await SALE_WITH(env, {}, { ...SALE(), member: { ...MEMBER, birthday: `${new Date().getFullYear() - 17}-01-01` } });   // 17 all year
+  const row = env.JOIN_DB.attempts.get(TX32);
+  assert.deepEqual([row.has_minor, row.ads_upload_ok, row.meta_state], [1, 0, 'skipped:minor']);
+  assert.equal(calls.filter((c) => c.url.includes('graph.facebook.com')).length, 0);
+});
+
+test('ads_upload_ok: 1 only with no GPC, no opt-out, no denied consent and no minor', async () => {
+  assert.equal(adsUploadOk({}, {}), 1);
+  assert.equal(adsUploadOk({}, { consent_ad_user_data: 'granted' }), 1);
+  assert.equal(adsUploadOk({ gpc: true }, {}), 0);
+  assert.equal(adsUploadOk({ optOut: true }, {}), 0);
+  assert.equal(adsUploadOk({ minor: true }, {}), 0);
+  assert.equal(adsUploadOk({}, { consent_ad_user_data: 'denied' }), 0);
+  mockAbc(META_ROUTES());
+  const env = { ...READY(), ...META_ENV };
+  await SALE_WITH(env);
+  const row = env.JOIN_DB.attempts.get(TX32);
+  assert.deepEqual([row.gpc, row.opt_out, row.has_minor, row.ads_upload_ok], [0, 0, 0, 1]);
+});
+
+test('Meta custom_data is exactly value and currency (no plan names or program text)', async () => {
+  mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
+  await sendMetaPurchase(META_ENV, { eventId: 'a'.repeat(20), value: 25, member: MEMBER, tracking: {} });
+  const ev = JSON.parse(calls[0].body).data[0];
+  assert.deepEqual(Object.keys(ev.custom_data).sort(), ['currency', 'value']);
+  assert.deepEqual(Object.keys(ev).sort(), ['action_source', 'custom_data', 'event_id', 'event_name', 'event_source_url', 'event_time', 'user_data']);
 });
 
 test('Meta: the Sec-GPC header on the sale skips Meta, saves gpc = 1 and skipped:gpc', async () => {

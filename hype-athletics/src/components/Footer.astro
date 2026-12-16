@@ -42,7 +42,7 @@ const cols = [
     </div>
 
     <div class="bottom small">
-      <p class="muted">© {org.founded}–{year} HYPE Athletics · Nonprofit organization · <a href="/policies-2/">Policies</a> · <a href="/incident-report/">Report an incident</a></p>
+      <p class="muted">© {org.founded}–{year} HYPE Athletics · Nonprofit organization · <a href="/policies-2/">Policies</a> · <a href="/incident-report/">Report an incident</a> · <button type="button" class="linkish" data-privacy-open>Your privacy choices</button></p>
       <div class="tools">
         <a href={portals.membershipLogin} rel="noopener" target="_blank" class="tool" data-track="portal_click" data-portal="iclub">Member login</a>
         <button type="button" class="tool" data-theme-toggle><Icon name="SunMoon" size={16} /><span data-theme-label>Light mode</span></button>
@@ -52,6 +52,40 @@ const cols = [
     </div>
   </div>
 </footer>
+
+<!-- "Your privacy choices" (General Counsel condition). DRAFT WORDING: legal approves the final text. -->
+<dialog class="privacy-panel card card-pad" data-privacy-panel aria-labelledby="privacy-title">
+  <h2 id="privacy-title" class="h4">Your privacy choices</h2>
+  <p class="small">When you join online, we may share limited information with advertising partners (Meta and Google) to measure our ads. You can opt out. Your choice is saved in this browser. If your browser sends a Global Privacy Control signal, we treat it as an opt-out too.</p>
+  <p class="small" data-privacy-status aria-live="polite"></p>
+  <div class="privacy-actions">
+    <button type="button" class="btn btn-primary" data-privacy-optout>Opt out of ad sharing</button>
+    <button type="button" class="btn btn-secondary" data-privacy-optin hidden>Allow ad sharing</button>
+    <button type="button" class="btn btn-secondary" data-privacy-close>Close</button>
+  </div>
+</dialog>
+
+<script>
+  // Privacy choices panel. window.hypeDoNotSell / hypeConsent live in Analytics.astro (cookie hype_dns + localStorage).
+  {
+    const panel = document.querySelector<HTMLDialogElement>('[data-privacy-panel]');
+    const status = panel?.querySelector<HTMLElement>('[data-privacy-status]');
+    const out = panel?.querySelector<HTMLButtonElement>('[data-privacy-optout]');
+    const inn = panel?.querySelector<HTMLButtonElement>('[data-privacy-optin]');
+    const render = () => {
+      const w = window as any;
+      const no = w.hypeConsent?.().ad_user_data === 'denied';
+      const gpc = (navigator as any).globalPrivacyControl === true;
+      if (status) status.textContent = no ? 'You have opted out of ad sharing in this browser.' : gpc ? 'Your browser sends Global Privacy Control, so we treat you as opted out.' : 'You have not opted out.';
+      if (out) out.hidden = no;
+      if (inn) inn.hidden = !no;
+    };
+    document.querySelectorAll('[data-privacy-open]').forEach((b) => b.addEventListener('click', () => { render(); panel?.showModal(); }));
+    panel?.querySelector('[data-privacy-close]')?.addEventListener('click', () => panel.close());
+    out?.addEventListener('click', () => { (window as any).hypeDoNotSell?.(true); render(); });
+    inn?.addEventListener('click', () => { (window as any).hypeDoNotSell?.(false); render(); });
+  }
+</script>
 
 <script>
   const btn = document.querySelector<HTMLButtonElement>('[data-theme-toggle]')!;
@@ -93,5 +127,12 @@ const cols = [
   .tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
   .tool { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 0; background: none; color: var(--fg-2); font-size: var(--t-13); text-decoration: none; cursor: pointer; border-radius: var(--r-8); }
   .tool:hover, .icon-link:hover { background: var(--surface-2); color: var(--fg); }
+  .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--fg-3); text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; cursor: pointer; }
+  .linkish:hover { color: var(--fg); }
+  .privacy-panel { max-width: min(480px, calc(100vw - 32px)); border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+  .privacy-panel::backdrop { background: rgb(0 0 0 / 0.5); }
+  .privacy-panel h2 { margin-bottom: 12px; }
+  .privacy-panel p { margin-bottom: 12px; color: var(--fg-2); }
+  .privacy-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .icon-link { width: 40px; height: 40px; display: inline-grid; place-items: center; border-radius: var(--r-8); color: var(--fg-2); }
 </style>
