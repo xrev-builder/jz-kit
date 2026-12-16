@@ -215,8 +215,7 @@ const clubs = [
     st.data = data;
     $('[data-sample]').hidden = !data.sample;
     if (data.blocked) {
-      box.innerHTML = fallback(`Online sign-up for ${esc(clubInfo().name)} is coming soon. Our front desk can sign you up today.`)
-        + (preview ? '<p class="mono small">Preview note: blocked until HYPE confirms the Wayne price (ABC returns $40 a month; the site lists $25).</p>' : '');
+      box.innerHTML = fallback(`Online sign-up for ${esc(clubInfo().name)} is coming soon. Our front desk can sign you up today.`);
       return;
     }
     // New Year offer (the server decides whether today is inside the dates). A card sells only the ABC plan the

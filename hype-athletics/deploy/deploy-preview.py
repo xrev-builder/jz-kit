@@ -156,6 +156,8 @@ def upload_worker():
             {'type': 'plain_text', 'name': 'JOIN_TEST_DATE', 'text': '2027-01-03'},
             # Marks this Worker as the preview: the only place JOIN_TEST_DATE is honored.
             {'type': 'plain_text', 'name': 'JOIN_PREVIEW', 'text': 'true'},
+            # Staff sign-up alerts while testing: HYPE marketing inbox only (Jamal, 2026-12-16).
+            {'type': 'plain_text', 'name': 'JOIN_ALERT_TO', 'text': 'marketing@hypeathletics.org'},
         ],
         # Secrets set by hand on the Worker (LEAD_RESEND_API_KEY, LEAD_ALERT_TO, LEAD_FROM) survive a redeploy.
         'keep_bindings': ['secret_text'],

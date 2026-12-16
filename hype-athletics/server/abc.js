@@ -15,10 +15,10 @@ export const payPageUrl = (ppsId, accountTypes) =>
   safePayPageUrl(`${PAYPAGE_ORIGIN}/ABC-API-CollectBillingPayPage.jsp?ppsId=${encodeURIComponent(ppsId || HYPE_PPS_ID)}`, accountTypes);
 
 // Clubs offered on /join/. `online: false` shows the club but routes people to the front desk.
-// Wayne: ABC returns $40 a month for 9553 while the site lists $25 (CMO chat, prep/57). Blocked until HYPE settles it.
+// Wayne: open. Jamal, 2026-12-16: ABC's Wayne prices are right (the site's old $25 was wrong).
 export const CLUBS = {
   '9554': { id: 'dearborn-heights', name: 'Dearborn Heights', online: true },
-  '9553': { id: 'wayne', name: 'Wayne', online: false, blockedReason: 'price_check' },
+  '9553': { id: 'wayne', name: 'Wayne', online: true },
 };
 export const clubByNumber = (n) => CLUBS[String(n)] || null;
 

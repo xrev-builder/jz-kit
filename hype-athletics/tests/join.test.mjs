@@ -267,7 +267,7 @@ test('API is off unless JOIN_ENABLED', async () => {
   assert.equal(r.status, 404);
 });
 
-test('plans: sample data without keys, Wayne blocked, no hash in the answer', async () => {
+test('plans: sample data without keys, Wayne open, no hash in the answer', async () => {
   globalThis.fetch = () => { throw new Error('no network in sample mode'); };
   const r = await handleJoin(req('/api/join/plans?club=dearborn-heights'), { JOIN_ENABLED: 'true' }, 'plans');
   const d = await r.json();
@@ -275,7 +275,8 @@ test('plans: sample data without keys, Wayne blocked, no hash in the answer', as
   assert.equal(d.plans.length, 3);
   assert.equal(JSON.stringify(d).includes('planValidation'), false);
   const w = await (await handleJoin(req('/api/join/plans?club=9553'), { JOIN_ENABLED: 'true' }, 'plans')).json();
-  assert.equal(w.blocked, 'price_check');
+  assert.equal(w.blocked, undefined);       // Wayne open: Jamal confirmed ABC's Wayne prices (2026-12-16)
+  assert.equal(w.plans.length, 3);
   const ny = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_PREVIEW: 'true', JOIN_TEST_DATE: '2027-01-03' }, 'plans')).json();
   assert.equal(ny.promo.active, false);   // switched off until Jamal says, even on the preview test date
   // Outside the preview the test date is ignored (today, 2026, is outside Jan 1 to 10, 2027).
@@ -335,7 +336,9 @@ test('paypage: HYPE ppsId on ABC host, no ABC call, can be switched off', async 
   const off = await handleJoin(req('/api/join/paypage', { club: '9554' }), { JOIN_ENABLED: 'true', ABC_PAYPAGE_OFF: 'true' }, 'paypage');
   assert.equal(off.status, 503);
   const wayne = await handleJoin(req('/api/join/paypage', { club: '9553' }), { JOIN_ENABLED: 'true' }, 'paypage');
-  assert.equal(wayne.status, 400);
+  assert.equal(wayne.status, 200);
+  const nowhere = await handleJoin(req('/api/join/paypage', { club: '1234' }), { JOIN_ENABLED: 'true' }, 'paypage');
+  assert.equal(nowhere.status, 400);
 });
 
 test('agreement: refused unless the database, Turnstile and staff alerts are all set', async () => {

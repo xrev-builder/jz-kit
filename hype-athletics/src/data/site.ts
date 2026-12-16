@@ -207,13 +207,16 @@ export const membership = {
     {
       id: 'wayne' as LocationId,
       access: 'Access to the Wayne facility',
+      // Jamal, 2026-12-16: ABC is right for Wayne; the old site's $25/$45/$79/$20/$38 were wrong. Wayne prices come
+      // from ABC. ABC sells only Individual online ($40 a month, prep/56), so the other Wayne plans show "Call"
+      // (null) until ABC has them. Card price: $3 more, the same "Cc fee" as Dearborn Heights (VERIFY).
       tiers: [
-        { name: 'Individual', eft: 25, card: 28 },
-        { name: 'Adult Couple', eft: 45, card: 48 },
-        { name: 'Family', eft: 79, card: 82 },
-        { name: 'Senior (59+)', eft: 20, card: 23 },
-        { name: 'Senior Couple', eft: 38, card: 38 }, // VERIFY: old site lists the same price for both
-      ],
+        { name: 'Individual', eft: 40, card: 43 },
+        { name: 'Adult Couple', eft: null, card: null },
+        { name: 'Family', eft: null, card: null },
+        { name: 'Senior (59+)', eft: null, card: null },
+        { name: 'Senior Couple', eft: null, card: null },
+      ] as { name: string; eft: number | null; card: number | null }[],
     },
   ],
   // Perks by center. VERIFY every line with HYPE's membership lead (questions sheet, prep/33).

@@ -28,7 +28,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site).href;
 const og = await getImage({ src: photo(ogPhoto), width: 1200, height: 630, format: 'jpg', quality: 78, fit: 'cover' });
 const ogUrl = new URL(og.src, Astro.site).href;
 const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
-const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')!.eft));
+const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')?.eft ?? Infinity));
 
 const orgLd = {
   '@context': 'https://schema.org', '@type': 'NGO', '@id': 'https://hypeathletics.org/#org',

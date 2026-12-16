@@ -7,7 +7,7 @@ import DayPass from '../components/DayPass.astro';
 import FacilityTour from '../components/FacilityTour.astro';
 import { membership, locations, hours, dayPassEnabled } from '../data/site';
 
-const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')!.eft));
+const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')?.eft ?? Infinity));
 const perks = [
   { icon: 'Dumbbell', t: 'Full gym', d: 'Cardio, machines and free weights.' },
   { icon: 'Music', t: 'Group classes', d: 'Zumba, HIIT and more. Free for members.' },
@@ -30,7 +30,7 @@ const ld = [
     '@context': 'https://schema.org', '@type': 'Product', name: 'HYPE Athletics membership',
     description: 'Gym membership at HYPE Athletics, a nonprofit recreation center in Dearborn Heights and Wayne, MI. Monthly price shown; an enrollment fee applies.',
     brand: { '@id': 'https://hypeathletics.org/#org' },
-    offers: membership.locations.flatMap((m) => m.tiers.map((t) => ({
+    offers: membership.locations.flatMap((m) => m.tiers.filter((t) => t.eft != null).map((t) => ({
       '@type': 'Offer', name: `${locations[m.id].name} · ${t.name}`, price: t.eft, priceCurrency: 'USD',
       priceSpecification: { '@type': 'UnitPriceSpecification', price: t.eft, priceCurrency: 'USD', unitCode: 'MON' },
       url: 'https://hypeathletics.org/membership/', availability: 'https://schema.org/InStock',

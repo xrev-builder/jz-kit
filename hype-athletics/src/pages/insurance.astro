@@ -6,7 +6,7 @@ import { membership, locations, dayPassEnabled } from '../data/site';
 import { insurancePrograms, picks, pickGroups } from '../data/insurance';
 
 const centers = (['dearborn-heights', 'wayne'] as const).map((id) => locations[id]);
-const seniors = membership.locations.map((m) => ({ name: locations[m.id].name, price: m.tiers.find((t) => t.name === 'Senior (59+)')!.eft }));
+const seniors = membership.locations.map((m) => ({ name: locations[m.id].name, price: m.tiers.find((t) => t.name === 'Senior (59+)')?.eft ?? null }));
 const help = picks.find((p) => p.group === 'help')!;
 const data = JSON.stringify({
   picks,
@@ -110,7 +110,7 @@ const ld = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: f
       <div class="nocover">
         <p class="eyebrow">Not covered?</p>
         <h2 class="display h3">Senior plans, 59+</h2>
-        <ul class="prices">{seniors.map((s) => <li><span>{s.name}</span><b class="mono">${s.price}<small>/mo</small></b></li>)}</ul>
+        <ul class="prices">{seniors.map((s) => <li><span>{s.name}</span>{s.price == null ? <b class="mono">Call</b> : <b class="mono">${s.price}<small>/mo</small></b>}</li>)}</ul>
         <div class="links"><a href="/membership/#plans" class="link-arrow">All plans<Icon name="ArrowRight" size={14} /></a>{dayPassEnabled && <a href="/day-pass/" class="link-arrow" data-track="daypass_click" data-placement="insurance">Free day pass<Icon name="ArrowRight" size={14} /></a>}</div>
       </div>
       <div>

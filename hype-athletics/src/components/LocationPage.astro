@@ -82,7 +82,7 @@ const jsonLd = {
         <div class="table-wrap">
           <table>
             <thead><tr><th>Plan</th><th class="num">Bank draft (EFT)</th><th class="num">Credit card</th></tr></thead>
-            <tbody>{plans.tiers.map((t) => <tr><td>{t.name}</td><td class="num">${t.eft}/mo</td><td class="num">${t.card}/mo</td></tr>)}</tbody>
+            <tbody>{plans.tiers.map((t) => <tr><td>{t.name}</td><td class="num">{t.eft == null ? 'Call' : `$${t.eft}/mo`}</td><td class="num">{t.card == null ? 'Call' : `$${t.card}/mo`}</td></tr>)}</tbody>
           </table>
         </div>
       </div>

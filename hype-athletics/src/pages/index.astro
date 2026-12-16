@@ -8,7 +8,7 @@ import FacilityTour from '../components/FacilityTour.astro';
 import { org, membership, locations, dayPassEnabled } from '../data/site';
 import { currentPrograms, ageBuckets } from '../data/programs';
 
-const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')!.eft));
+const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')?.eft ?? Infinity));
 const today = new Date().toISOString().slice(0, 10);
 // Next programs to start (dated, not yet started), then anything in progress
 const upcoming = currentPrograms.filter((p) => p.start && p.start > today && p.url).sort((a, b) => a.start!.localeCompare(b.start!));
