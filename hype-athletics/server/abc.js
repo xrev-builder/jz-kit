@@ -201,13 +201,22 @@ export function promoState(plans, club, today, promo = NEW_YEAR_2027) {
   return {
     active: true, id: promo.id, title: promo.title, start: promo.start, end: promo.end,
     offers: promo.offers.map((o) => {
+      const amountsMatch = (p) => p.dueToday.total === o.down && firstMonthly(p) === o.monthly;
+      // 1) The planId set by hand. 2) Until then, a plan ABC returns whose name says New Year and this offer's kind
+      // (HYPE is creating them as inactive; they go active Jan 1). Either way the amounts must equal the flyer.
+      // Each offer is matched on its own, so one, two or three cards can switch over.
       const id = promo.planIds[o.key];
-      const plan = id ? plans.find((p) => p.planId === id) : null;
-      const matches = Boolean(plan && plan.dueToday.total === o.down && firstMonthly(plan) === o.monthly);
-      return { key: o.key, name: o.name, down: o.down, monthly: o.monthly, planId: matches ? plan.planId : null };
+      let plan = id ? plans.find((p) => p.planId === id && amountsMatch(p)) : null;
+      if (!plan && !id) {
+        const hits = plans.filter((p) => NEW_YEAR_NAME.test(p.name) && OFFER_NAME[o.key].test(p.name) && amountsMatch(p));
+        plan = hits.length === 1 ? hits[0] : null;   // two candidates: don't guess
+      }
+      return { key: o.key, name: o.name, down: o.down, monthly: o.monthly, planId: plan ? plan.planId : null };
     }),
   };
 }
+const NEW_YEAR_NAME = /new\s*year|\bny\b|nye/i;
+const OFFER_NAME = { individual: /individual|single|\bind\b/i, couple: /couple/i, family: /family/i };
 
 // Recurring dues exist when any non-add-on schedule bills more than once or is marked recurring.
 export const hasRecurring = (plan) => plan.dues.some((d) => (d.amount || 0) > 0 && (d.recurring || Number(d.payments) > 1));
