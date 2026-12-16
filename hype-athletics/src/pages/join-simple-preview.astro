@@ -1,0 +1,278 @@
+---
+// MOCKUP ONLY (2026-12-16): a simpler /join/ flow for Jamal to review ("too many options under each category ...
+// information overload"). Test site only: on any other build this address sends people to /join/. It reads the same
+// live plan list as /join/ (/api/join/plans) and changes no plan, price or ABC setting. It takes no details and no
+// payment: the last screen says where the mockup ends. Not in the sitemap, noindex, and no Meta Pixel (not on the
+// pixel allowlist).
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import { locations } from '../data/site';
+const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
+if (!preview) return Astro.redirect('/join/');
+const clubs = [
+  { number: '9554', id: 'dearborn-heights', name: locations['dearborn-heights'].name, city: locations['dearborn-heights'].city },
+  { number: '9553', id: 'wayne', name: locations.wayne.name, city: locations.wayne.city },
+];
+---
+<Base title="Join HYPE (simpler flow mockup)" description="Mockup of a simpler online sign-up." bar="none" noindex>
+  <section class="js-page">
+    <div class="wrap js-wrap">
+      <p class="mock-note mono" role="note">MOCKUP for review. Live prices from ABC; nothing here signs anyone up or takes payment.</p>
+
+      <header class="js-head">
+        <h1 class="display h2">Join HYPE</h1>
+        <ol class="js-steps" aria-label="Steps">
+          <li data-dot="1" class="on">Plan</li><li data-dot="2">Your details</li><li data-dot="3">Pay</li>
+        </ol>
+      </header>
+
+      <div id="js" data-clubs={JSON.stringify(clubs)}>
+        <!-- Step 1: gym, who, one plan -->
+        <section data-step="1">
+          <h2 class="q">Which gym?</h2>
+          <div class="seg" role="radiogroup" aria-label="Gym" data-seg="gym">
+            <span class="seg-pill" aria-hidden="true"></span>
+            {clubs.map((c, i) => (
+              <button type="button" role="radio" aria-checked={i === 0 ? 'true' : 'false'} data-val={c.number}>
+                <b>{c.name}</b><span class="small">{c.city}</span>
+              </button>
+            ))}
+          </div>
+
+          <h2 class="q">Who is it for?</h2>
+          <div class="chips" role="radiogroup" aria-label="Who is it for" data-who></div>
+          <p class="hint small muted" data-who-hint></p>
+
+          <div class="offer" data-offer aria-live="polite">
+            <div class="skel" aria-hidden="true"><span></span><span></span><span></span></div>
+          </div>
+
+          <div class="cta-row">
+            <button type="button" class="btn btn-primary btn-lg go" data-next disabled>Continue<Icon name="ArrowRight" size={18} /></button>
+          </div>
+        </section>
+
+        <!-- Step 2: details, grouped, shown as a picture of the form only -->
+        <section data-step="2" hidden>
+          <div class="chosen card card-pad" data-chosen></div>
+          <form class="details" method="post" novalidate data-details-mock>
+            <h2 class="q">About you</h2>
+            <div class="grid2">
+              <label>First name<input class="input" disabled /></label>
+              <label>Last name<input class="input" disabled /></label>
+              <label>Email<input class="input" disabled /></label>
+              <label>Mobile<input class="input" disabled /></label>
+              <label>Date of birth<input class="input" disabled /></label>
+            </div>
+            <div data-others></div>
+            <details class="more"><summary>Emergency contact</summary><p class="small muted">Name and phone, one row.</p></details>
+            <details class="more"><summary>How did you hear about us? (optional)</summary><p class="small muted">The same short list as today.</p></details>
+            <p class="small muted">The agreement summary and the "I agree" box sit here, as on /join/ today.</p>
+            <div class="cta-row">
+              <button type="button" class="btn btn-secondary" data-back>Back</button>
+              <button type="submit" class="btn btn-primary btn-lg go" data-to-pay>Continue to payment<Icon name="ArrowRight" size={18} /></button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Step 3 -->
+        <section data-step="3" hidden>
+          <div class="card card-pad end">
+            <p class="h4">The mockup ends here.</p>
+            <p class="muted">Payment stays as on /join/ today: ABC's secure payment form, card or bank account.</p>
+            <button type="button" class="btn btn-secondary" data-restart>Start over</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<script>
+  type Json = Record<string, any>;
+  const root = document.getElementById('js')!;
+  const $ = (s: string) => root.querySelector(s) as HTMLElement;
+  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+  const money = (c: number | null | undefined) => c == null ? '' : '$' + (c % 100 === 0 ? (c / 100).toLocaleString('en-US') : (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Who a plan is for, and how it is paid, read from ABC's plan names (the same names /join/ shows today).
+  const whoOf = (p: Json) => {
+    const n = String(p.name || '');
+    if (/senior/i.test(n)) return /couple/i.test(n) ? 'senior2' : 'senior';
+    if (/family/i.test(n)) return 'family';
+    if (/\+ ?1/.test(n)) return 'plus1';
+    if (/couple/i.test(n)) return 'couple';
+    if (/veteran/i.test(n)) return 'veteran';
+    return 'me';
+  };
+  const payOf = (p: Json) => {
+    const n = String(p.name || '');
+    if (/one month/i.test(n)) return 'onemonth';
+    if (/pif|paid in full/i.test(n)) return 'pif';
+    if (/mtm/i.test(n)) return 'mtm';
+    return 'term';
+  };
+  const WHO = [
+    ['me', 'Just me'], ['plus1', 'Me + 1'], ['couple', 'Couple'], ['family', 'Family'], ['senior', 'Senior 59+'], ['senior2', 'Senior couple'],
+  ] as const;
+  const WHO_HINT: Json = {
+    plus1: 'You and one more person.', couple: 'You and your partner.', family: 'Covers your household.',
+    senior: 'Ages 59 and over. Bring a photo ID to your first visit.', senior2: 'Both ages 59 and over.',
+  };
+  const PAY_WORD: Json = { term: '12-month membership', mtm: 'Month to month', pif: 'Pay the year up front', onemonth: 'One month' };
+  const firstDues = (p: Json) => (p.dues || []).find((x: Json) => (x.amount || 0) > 0);
+  const fee = (p: Json) => (p.fees || []).find((f: Json) => f.amount > 0);
+
+  const st: Json = { club: '9554', who: 'me', plans: [], pay: 'term', open: false };
+
+  // Segmented pill that glides to the chosen gym (transform only; instant when reduced motion is on).
+  function placePill(seg: HTMLElement) {
+    const pill = seg.querySelector<HTMLElement>('.seg-pill')!; const on = seg.querySelector<HTMLElement>('[aria-checked="true"]')!;
+    pill.style.transition = reduce ? 'none' : '';
+    pill.style.width = `${on.offsetWidth}px`; pill.style.transform = `translateX(${on.offsetLeft - 4}px)`;
+  }
+  const gymSeg = root.querySelector<HTMLElement>('[data-seg="gym"]')!;
+  gymSeg.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button'); if (!b) return;
+    gymSeg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+    placePill(gymSeg); st.club = b.dataset.val; st.pay = 'term'; st.open = false; load();
+  });
+  addEventListener('resize', () => placePill(gymSeg));
+
+  function renderWho() {
+    const have = new Set(st.plans.map(whoOf));
+    const list = WHO.filter(([k]) => have.has(k) || (k === 'me' && have.has('veteran')));
+    if (!list.some(([k]) => k === st.who)) st.who = list[0]?.[0] || 'me';
+    $('[data-who]').innerHTML = list.map(([k, label]) => `<button type="button" role="radio" class="chip" aria-checked="${k === st.who}" data-k="${k}">${esc(label)}</button>`).join('');
+    $('[data-who-hint]').textContent = WHO_HINT[st.who] || '';
+  }
+  root.querySelector('[data-who]')!.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-k]'); if (!b) return;
+    st.who = b.dataset.k; st.pay = 'term'; st.open = false; renderWho(); renderOffer();
+  });
+
+  // One recommended plan (12 months), one clear price. The other ways to pay sit behind a small link.
+  function line(p: Json, big = false) {
+    const d = firstDues(p); const f = fee(p);
+    const price = d ? `<span class="price"><b>${money(d.amount)}</b><span>/mo</span></span>` : `<span class="price"><b>${money(p.dueToday.total)}</b><span> once</span></span>`;
+    const sub = d ? `${money(p.dueToday.total)} today` : (p.termMonths ? `Covers ${p.termMonths} months` : '');
+    return `${price}<span class="sub">${esc(sub)}${big && f ? ` · ${esc(f.name)} ${money(f.amount)}${f.due ? `, ${esc(f.due)}` : ''}` : ''}</span>`;
+  }
+  // What happens after, only from ABC's numbers (payments count and renewal). No promises ABC doesn't state.
+  function afterLine(p: Json, key: string) {
+    const d = firstDues(p); const n = d ? Number(d.payments) : 0;
+    if (key === 'pif') return p.termMonths ? `One payment covers ${p.termMonths} months.` : 'One payment.';
+    if (key === 'term' && n > 1) return `${n} more monthly payments${p.renewal && p.renewal.amount ? `, then ${money(p.renewal.amount)}/mo month to month` : ''}.`;
+    if (key === 'mtm') return 'Billed month to month.';
+    return '';
+  }
+  function renderOffer() {
+    const mine = st.plans.filter((p: Json) => whoOf(p) === st.who);
+    const byPay: Json = {}; mine.forEach((p: Json) => { byPay[payOf(p)] = p; });
+    const main = byPay[st.pay] || byPay.term || byPay.mtm || byPay.pif || mine[0];
+    const vet = st.who === 'me' ? st.plans.find((p: Json) => whoOf(p) === 'veteran') : null;
+    const others = ['term', 'mtm', 'pif', 'onemonth'].filter((k) => byPay[k] && byPay[k] !== main);
+    const btn = root.querySelector<HTMLButtonElement>('[data-next]')!;
+    if (!main) { $('[data-offer]').innerHTML = `<div class="card card-pad">This option is coming soon online. Our front desk can sign you up today.</div>`; btn.disabled = true; return; }
+    const payKey = payOf(main);
+    $('[data-offer]').innerHTML = `
+      <div class="pick card" data-in>
+        <p class="pick-name">${esc(PAY_WORD[payKey] || main.name)}</p>
+        ${line(main, true)}
+        <p class="small muted">${esc(afterLine(main, payKey))}</p>
+      </div>
+      ${others.length ? `<button type="button" class="linkish small" data-more aria-expanded="${st.open}">Other ways to pay</button>
+        <div class="others" ${st.open ? '' : 'hidden'}>${others.map((k) => `<button type="button" class="other" data-pay="${k}"><span>${esc(PAY_WORD[k])}</span>${line(byPay[k])}</button>`).join('')}</div>` : ''}
+      ${vet ? `<p class="small vet">Veteran? <button type="button" class="linkish" data-vet>See the veteran plan${firstDues(vet) ? `, ${esc(money(firstDues(vet).amount))}/mo` : ''}</button></p>` : ''}`;
+    st.chosen = main; btn.disabled = false;
+    $('[data-more]')?.addEventListener('click', () => { st.open = !st.open; renderOffer(); });
+    root.querySelectorAll<HTMLElement>('[data-pay]').forEach((b) => b.addEventListener('click', () => { st.pay = b.dataset.pay; renderOffer(); }));
+    $('[data-vet]')?.addEventListener('click', () => { st.who = 'veteran'; renderOffer(); });
+  }
+
+  async function load() {
+    $('[data-offer]').innerHTML = `<div class="skel" aria-hidden="true"><span></span><span></span><span></span></div>`;
+    root.querySelector<HTMLButtonElement>('[data-next]')!.disabled = true;
+    try {
+      const r = await fetch(`/api/join/plans?club=${encodeURIComponent(st.club)}`, { headers: { accept: 'application/json' } });
+      const d = await r.json(); st.plans = Array.isArray(d.plans) ? d.plans : [];
+    } catch { st.plans = []; }
+    renderWho(); renderOffer();
+  }
+
+  const show = (n: number) => {
+    root.querySelectorAll<HTMLElement>('[data-step]').forEach((s) => { s.hidden = s.dataset.step !== String(n); });
+    document.querySelectorAll('.js-steps li').forEach((li, i) => li.classList.toggle('on', i < n));
+    scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+  };
+  // Button shows progress on tap, then the next step (in the real flow this waits for the server).
+  root.querySelector('[data-next]')!.addEventListener('click', (e) => {
+    const b = e.currentTarget as HTMLButtonElement; b.classList.add('busy');
+    setTimeout(() => {
+      b.classList.remove('busy');
+      const p = st.chosen; const club = JSON.parse(root.dataset.clubs || '[]').find((c: Json) => c.number === st.club);
+      $('[data-chosen]').innerHTML = `<p class="small muted">HYPE ${esc(club?.name)} · ${esc(WHO.find(([k]) => k === st.who)?.[1] || 'Veteran')}</p><p class="h4">${esc(PAY_WORD[payOf(p)])}</p>${line(p, true)}<button type="button" class="linkish small" data-change>Change</button>`;
+      $('[data-chosen] [data-change]')?.addEventListener('click', () => show(1));
+      const extra = p.additionalMembers || 0;
+      $('[data-others]').innerHTML = extra > 0 && st.who !== 'me' ? `<h2 class="q">Who else is on the plan?</h2><p class="small muted">Name and date of birth for each person (up to ${extra}). One row each, added with "+ Add person".</p>` : '';
+      show(2);
+    }, reduce ? 0 : 450);
+  });
+  root.querySelector('[data-details-mock]')!.addEventListener('submit', (e) => { e.preventDefault(); show(3); });
+  root.querySelector('[data-back]')!.addEventListener('click', () => show(1));
+  root.querySelector('[data-restart]')!.addEventListener('click', () => show(1));
+
+  placePill(gymSeg); load();
+</script>
+
+<style>
+  .js-page { padding-block: 32px 96px; }
+  .js-wrap { max-width: 560px; }
+  .mock-note { font-size: var(--t-12, 12px); padding: 8px 12px; border: 1px dashed var(--line-strong); border-radius: var(--r-8, 8px); color: var(--fg-2); margin-bottom: 20px; }
+  .js-head { margin-bottom: 24px; }
+  .js-steps { list-style: none; display: flex; gap: 16px; margin-top: 12px; font-size: var(--t-13, 13px); color: var(--fg-3); padding: 0; }
+  .js-steps li { position: relative; padding-top: 10px; flex: 1; border-top: 3px solid var(--line); }
+  .js-steps li.on { color: var(--fg); border-top-color: var(--accent, currentColor); }
+  .q { font-size: var(--t-18, 18px); margin: 28px 0 12px; }
+  .seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 14px; background: var(--surface-2); }
+  .seg button { position: relative; z-index: 1; display: grid; gap: 2px; padding: 12px; border: 0; background: none; color: var(--fg-2); text-align: center; cursor: pointer; border-radius: 10px; min-height: 56px; }
+  .seg button[aria-checked="true"] { color: var(--fg); }
+  .seg-pill { position: absolute; top: 4px; bottom: 4px; left: 4px; border-radius: 10px; background: var(--bg); box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); transition: transform 220ms cubic-bezier(.2,.8,.2,1), width 220ms cubic-bezier(.2,.8,.2,1); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-strong); background: none; color: var(--fg); cursor: pointer; font-size: var(--t-14, 14px); transition: background 150ms, border-color 150ms; }
+  .chip[aria-checked="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .hint { min-height: 1.4em; margin-top: 8px; }
+  .offer { margin-top: 20px; }
+  .pick { position: relative; padding: 24px; border: 2px solid var(--fg); border-radius: 16px; animation: rise 220ms ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .pick { animation: none; } .seg-pill { transition: none; } }
+  .tag { position: absolute; top: -11px; left: 20px; padding: 2px 10px; border-radius: 999px; background: var(--fg); color: var(--bg); font-size: 11px; }
+  .pick-name { font-weight: 600; margin-bottom: 6px; }
+  .price b { font-size: var(--t-40, 40px); line-height: 1; }
+  .price span { color: var(--fg-2); }
+  .sub { display: block; margin: 6px 0 8px; color: var(--fg-2); font-size: var(--t-14, 14px); }
+  .linkish { background: none; border: 0; padding: 0; margin-top: 14px; color: var(--fg-2); text-decoration: underline; cursor: pointer; font: inherit; }
+  .others { display: grid; gap: 8px; margin-top: 10px; }
+  .other { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 12px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: none; color: var(--fg); text-align: left; cursor: pointer; }
+  .other .price b { font-size: var(--t-18, 18px); }
+  .other .sub { grid-column: 1 / -1; margin: 0; }
+  .vet { margin-top: 12px; color: var(--fg-2); }
+  .vet .linkish { margin: 0; }
+  .skel { display: grid; gap: 10px; padding: 24px; border: 1px solid var(--line); border-radius: 16px; }
+  .skel span { height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--surface-2), var(--line), var(--surface-2)); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+  .skel span:first-child { width: 40%; height: 32px; } .skel span:last-child { width: 60%; }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .skel span { animation: none; } }
+  .cta-row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 28px; }
+  .go.busy { pointer-events: none; opacity: .75; }
+  .go.busy::after { content: ''; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .grid2 { display: grid; gap: 12px; }
+  @media (min-width: 560px) { .grid2 { grid-template-columns: 1fr 1fr; } }
+  .grid2 label { display: grid; gap: 6px; font-size: var(--t-14, 14px); }
+  .more { margin-top: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .more summary { cursor: pointer; }
+  .chosen { margin-bottom: 8px; }
+  .end { text-align: center; display: grid; gap: 12px; justify-items: center; }
+</style>
