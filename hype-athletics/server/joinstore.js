@@ -189,6 +189,20 @@ export function metaPhone(phone) {
   return /^1\d{10}$/.test(d) ? d : '';
 }
 
+// No _fbc cookie (no pixel on /join/) but a saved fbclid: build fbc ourselves. Meta's "fbp and fbc parameters" page
+// (developers.facebook.com/docs/marketing-api/conversions-api/parameters/fbp-and-fbc, read 2026-12-16): format
+// "version.subdomainIndex.creationTime.fbclid"; "If you're generating this field on a server, and not saving an _fbc
+// cookie, use the value 1"; creationTime in milliseconds, "the timestamp when you first observed or received this
+// fbclid value"; and "ClickID value is case sensitive - do not apply any modifications". Our first_seen is when the
+// site saved the source with this fbclid. Meta asks for the most recent fbclid; the site keeps the first one for up to
+// 90 days, so this can be an older click (a known limit, still better than none).
+export function fbcFromClick(t = {}) {
+  const id = String(t.fbclid || '');
+  const ms = Date.parse(String(t.first_seen || ''));
+  if (!/^[A-Za-z0-9_-]{1,500}$/.test(id) || !Number.isFinite(ms)) return '';
+  return `fb.1.${ms}.${id}`;
+}
+
 // Returns what happened: sent, rejected, timeout, failed, or skipped:<why>. Never throws for a missing setup.
 // Only these go to Meta: the event (Purchase, time, opaque event_id, page URL), value and USD, and user_data
 // (hashed email and phone, fbc, fbp, IP, user agent). No names, no form fields, no "Other" text, no ABC ids.
@@ -200,7 +214,8 @@ export async function sendMetaPurchase(env, { eventId, value, member, tracking =
   const user = {};
   const em = metaEmail(member && member.email); if (em) user.em = [await sha256(em)];
   const ph = metaPhone(member && member.cellPhone); if (ph) user.ph = [await sha256(ph)];
-  if (tracking.fbc) user.fbc = tracking.fbc;
+  const fbc = tracking.fbc || fbcFromClick(tracking);
+  if (fbc) user.fbc = fbc;
   if (tracking.fbp) user.fbp = tracking.fbp;
   if (ip) user.client_ip_address = ip;
   if (userAgent) user.client_user_agent = String(userAgent).slice(0, 512);

@@ -167,6 +167,7 @@ export function agreementBlockers(env) {
   if (!env.JOIN_DB) miss.push('join_db');
   if (!env.TURNSTILE_SECRET) miss.push('turnstile');
   if (!env.JOIN_ALERT_TO || !(env.LEAD_RESEND_API_KEY || env.RESEND_API_KEY)) miss.push('staff_alerts');
+  if (!env.JOIN_EVENT_SALT) miss.push('event_salt');   // never hash an IP or a sale id unsalted (CTO)
   return miss;
 }
 
@@ -175,6 +176,8 @@ const NOTE_TIMEOUT_MS = 8000;   // the ABC note runs after the reply; the CTO's 
 // ctx: the Worker or Pages Function context, for waitUntil (work that finishes after the reply). Optional in tests.
 export async function handleJoin(request, env, action, ctx) {
   if (!on(env, 'JOIN_ENABLED')) return json(404, { error: 'not_found' });
+  // Live ABC or a database means IPs and sale ids get hashed: refuse without the secret salt (CTO), never unsalted.
+  if ((live(env) || env.JOIN_DB) && !env.JOIN_EVENT_SALT) return json(503, { error: 'not_configured' });
   if (live(env) && !env.JOIN_DB) return json(503, { error: 'not_configured' });   // no cap, no limits: no ABC calls
   try {
     if (env.JOIN_DB && VISITOR_LIMITS[action]) {

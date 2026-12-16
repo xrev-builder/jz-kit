@@ -146,6 +146,9 @@ def upload_worker():
             {'type': 'd1', 'name': 'JOIN_DB', 'id': 'd50d4aba-b59f-4e1b-a1ff-517dd098d70d'},
             # Preview only: lower ABC call cap (the preview reads live ABC on a public URL). The live site keeps its own.
             {'type': 'plain_text', 'name': 'ABC_DAILY_CAP', 'text': '300'},
+            # Preview only: Meta Events Manager "Test events" code. Fill in once Jamal has it; empty = normal events.
+            # (Secrets set by hand, not here: JOIN_EVENT_SALT, META_PIXEL_ID, META_CAPI_TOKEN.)
+            {'type': 'plain_text', 'name': 'META_TEST_EVENT_CODE', 'text': ''},
             # Preview only: show verification codes on screen until SMS/email providers are configured.
             {'type': 'plain_text', 'name': 'DAYPASS_DEMO', 'text': 'true'},
             # Lead alerts on the preview: marked TEST, logo and links point at the preview address.

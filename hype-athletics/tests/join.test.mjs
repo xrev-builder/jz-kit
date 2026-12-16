@@ -8,8 +8,8 @@ import {
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry,
 } from '../server/abc.js';
-import { handleJoin } from '../server/join.js';
-import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase } from '../server/joinstore.js';
+import { handleJoin, agreementBlockers } from '../server/join.js';
+import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 
 const MTM = normalizePlan(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01);
@@ -289,7 +289,7 @@ let calls; let realFetch;
 beforeEach(() => { calls = []; realFetch = globalThis.fetch; });
 afterEach(() => { globalThis.fetch = realFetch; });
 const req = (path, body) => new Request(`https://hype.test${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
-const LIVE = { JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key' };
+const LIVE = { JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key', JOIN_EVENT_SALT: 'test-salt' };
 
 // A small stand-in for Cloudflare D1: handles exactly the statements server/joinstore.js runs.
 class FakeD1 {
@@ -724,6 +724,23 @@ test('Meta: no consent on the sale means no call, and meta_state says why', asyn
   await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
   assert.equal(calls.filter((c) => c.url.includes('graph.facebook.com')).length, 0);
   assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:no_consent');
+});
+
+test('salt: live mode or a database without JOIN_EVENT_SALT is refused; it is a sale blocker', async () => {
+  const { JOIN_EVENT_SALT, ...noSalt } = LIVE;
+  assert.equal((await handleJoin(req('/api/join/plans?club=9554'), noSalt, 'plans')).status, 503);
+  assert.equal((await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_DB: new FakeD1() }, 'plans')).status, 503);
+  assert.equal((await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true' }, 'plans')).status, 200);   // sample plans, nothing hashed
+  const { JOIN_EVENT_SALT: _s, ...readyNoSalt } = READY();
+  assert.ok(agreementBlockers(readyNoSalt).includes('event_salt'));
+  assert.equal(agreementBlockers(READY()).includes('event_salt'), false);
+});
+
+test('Meta fbc: built from a saved fbclid when there is no _fbc cookie (Meta format, click id unchanged)', () => {
+  assert.equal(fbcFromClick({ fbclid: 'IwAR2F4-dbP0l7Mn1Iaw_Q', first_seen: '2026-12-01T12:00:00.000Z' }), `fb.1.${Date.parse('2026-12-01T12:00:00.000Z')}.IwAR2F4-dbP0l7Mn1Iaw_Q`);
+  assert.equal(fbcFromClick({ fbclid: 'IwAR2', first_seen: '' }), '');
+  assert.equal(fbcFromClick({ fbclid: 'bad id<script>', first_seen: '2026-12-01T12:00:00Z' }), '');
+  assert.equal(fbcFromClick({}), '');
 });
 
 test('ads normalization and tracking clean-up', () => {
