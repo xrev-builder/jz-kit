@@ -6,7 +6,7 @@
 // Prices, fees and terms come only from ABC (server/join.js). Not live: see joinOnlineEnabled in src/data/site.ts.
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
-import { joinOnlineEnabled, joinCancelPolicy, locations } from '../data/site';
+import { joinOnlineEnabled, locations } from '../data/site';
 import { HEARD_OPTIONS } from '../../server/abc.js';
 const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
 if (!joinOnlineEnabled && !preview) return Astro.redirect('/membership/');
@@ -29,7 +29,7 @@ const clubs = clubIds.map((id) => {
         {preview && <p class="preview-note mono" role="note">Preview build. Nothing here charges a card or reaches ABC as a sale.</p>}
       </header>
 
-      <div id="join" class="join-grid" data-preview={preview ? '1' : ''} data-turnstile={turnstileKey} data-clubs={JSON.stringify(clubs)} data-cancel={joinCancelPolicy}>
+      <div id="join" class="join-grid" data-preview={preview ? '1' : ''} data-turnstile={turnstileKey} data-clubs={JSON.stringify(clubs)}>
         <p class="sr-only" aria-live="polite" data-live></p>
 
         <div class="join-main">
@@ -140,8 +140,7 @@ const clubs = clubIds.map((id) => {
                   <iframe class="terms-frame" title="Membership agreement terms" sandbox="" referrerpolicy="no-referrer" data-terms hidden></iframe>
                   <div class="small terms-facts" data-terms-missing hidden></div>
                 </details>
-                <!-- Word for word from General Counsel, 2026-12-16 (R6 here; the script swaps in R5 for pay in full,
-                     consentText). Never pre-ticked. -->
+                <!-- Word for word from General Counsel, 2026-12-16 (R6, every plan; R5 withdrawn in round 3). Never pre-ticked. -->
                 <label class="check"><input type="checkbox" data-agree /> <span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span></label>
               </div>
 
@@ -233,7 +232,7 @@ const clubs = clubIds.map((id) => {
 
 <script>
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
-    YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees } from '../lib/join-flow.mjs';
+    YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, pifRenewalMonthly, offerable } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -419,24 +418,26 @@ const clubs = clubIds.map((id) => {
     const parts = p.dueToday.lines.filter((l: Json) => (l.total || 0) > 0).map((l: Json) => `${money(l.total)} ${plainLine(l.name, p)}`);
     return `Due today: ${money(p.dueToday.total)}${parts.length ? ` (${parts.join(', ')})` : ''}.`;
   }
-  // Pay in full (one payment, nothing billed after): its own consent label (counsel R5); everything else R6.
-  // A monthly add-on (e.g. a locker) on a pay-in-full plan is an ongoing charge, so it takes the recurring label.
-  const oneTime = (p: Json) => !firstDues(p) && !p.addons.some((a: Json) => st.addons.has(a.name) && !a.held && addonWhen(a) === 'a month');
-  const consentText = (p: Json) => (oneTime(p)
-    ? `I am 18 or older and agree to the key terms above and the membership agreement, including the payment of ${money(p.dueToday.total)} today.`
-    : 'I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.');
   // End of term in plain words (General Counsel, 2026-12-16). 12-month plans are only offered with ABC's renewal amount
-  // (termEndKnown in join-flow.mjs). Pay in full ends unless ABC gives a real renewal amount.
+  // (termEndKnown). Pay in full renews month to month on the same card at ABC's MTM price for the same group
+  // (pifRenewalMonthly); pay in full without one is never offered (offerable).
   function endOfTerm(p: Json) {
     const key = payOf(p); const mo = Number(p.termMonths) || 12; const r = p.renewal && Number(p.renewal.amount) > 0 ? p.renewal.amount : 0;
     if (key === 'term' && r) return `After ${months(mo)}, it goes month to month at ${money(r)} a month until you cancel.`;
     if (key === 'mtm') return 'Billed month to month until you cancel.';
-    if (key === 'pif') return r ? `After ${months(mo)}, it goes month to month at ${money(r)} a month until you cancel.` : `Your membership ends after ${months(mo)} unless you renew.`;
+    if (key === 'pif') {
+      const m = pifRenewalMonthly(st.groupPlans || [], p);
+      return m ? `After ${months(mo)}, it continues month to month at ${money(m)} a month on the same card, until you cancel. No refund after the 3-day cancel period.` : '';
+    }
     return '';
   }
-  // HYPE's own cancellation wording, word for word, once HYPE supplies it (src/data/site.ts joinCancelPolicy). Empty
-  // now, so nothing renders. Online sales can't go live without it (General Counsel, 2026-12-16).
-  const CANCEL_POLICY = String(root.dataset.cancel || '').trim();
+  // How to cancel (General Counsel round 3), shown only once HYPE's cancel email is set (server JOIN_CANCEL_EMAIL,
+  // sent in the plans settings). Empty now, so nothing renders; the server refuses sales until it's set.
+  const cancelLine = () => {
+    const e = String((st.data && st.data.settings && st.data.settings.cancelEmail) || '').trim();
+    return e ? `To cancel, email ${e} or fill out the form at the front desk. Cancelling takes 30 days’ notice.` : '';
+  };
+  const agreementLink = () => String((st.data && st.data.settings && st.data.settings.agreementUrl) || '').trim();
   // Plain schedule for the chosen way to pay (prep/64 item 4): Today, Then, the yearly fee. Every number is ABC's.
   function scheduleLines(p: Json) {
     const d = firstDues(p); const from = d ? fmtAbcDate(d.firstDue) : '';
@@ -488,7 +489,8 @@ const clubs = clubIds.map((id) => {
     const offerIds = new Set((st.promo ? st.promo.offers : []).map((o: Json) => o.planId).filter(Boolean));
     // Only plans /join/ can complete: one that needs a field the form can't collect (e.g. ABC's salesPersonId on
     // some paid-in-full plans) is not offered, so the card shown is always a valid pick and Continue always works.
-    const plans = data.plans.filter((p: Json) => !offerIds.has(p.planId) && joinable(p));
+    // (offerable: joinable, and pay in full only with its month-to-month renewal price known; join-flow.mjs.)
+    const plans = offerable(data.plans.filter((p: Json) => !offerIds.has(p.planId)));
     renderWho(plans);
     const key = groupKey(st.who, st.partner);
     const promo = st.who === 'me' ? st.promo : null;
@@ -566,10 +568,13 @@ const clubs = clubIds.map((id) => {
       key === 'term' && r ? `Month to month after that, at ${money(r)} a month, until you cancel.` : '',
       key === 'pif' ? endOfTerm(p) : '',
       ...chosen.map((a: Json) => `${a.description || a.name}: ${money(a.amount)} ${addonWhen(a)}${addonWhen(a) === 'a month' ? ' until you cancel' : ''}, billed separately.`),
-      CANCEL_POLICY,   // HYPE's own words, only once supplied
+      key === 'term' && d ? `Ending the ${months(Number(p.termMonths) || 12)} early costs 50% of your remaining dues.` : '',   // counsel round 3, 12-month plans
+      'You can cancel within 3 business days of signing for a full refund.',   // counsel round 3, every plan
+      cancelLine(),   // only once HYPE's cancel email is set
     ].filter(Boolean);
-    box.innerHTML = items.length ? `<p class="label">Key terms</p><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
-    $('[data-agree-text]').textContent = consentText(p);   // counsel R5 (pay in full) or R6 (ongoing charges)
+    const link = agreementLink();
+    box.innerHTML = items.length ? `<p class="label">Key terms</p><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`
+      + (link ? `<p class="small"><a href="${esc(link)}" target="_blank" rel="noopener">Read the full membership agreement</a></p>` : '') : '';
   }
   // Step 2's top box: the chosen plan, with a Change link back to step 1.
   function renderChosen() {
@@ -1112,7 +1117,7 @@ const clubs = clubIds.map((id) => {
     $('[data-visit-where]').textContent = `HYPE ${c.name}, ${c.street}, ${c.city}`;
     $('[data-visit-hours]').textContent = (c.hours || []).map((h: Json) => `${h.days}: ${h.time}`).join(' · ');
     $('[data-visit-phone]').innerHTML = `Front desk: <a href="tel:${esc(c.phoneHref)}">${esc(c.phone)}</a>`;
-    $('[data-visit-cancel]').textContent = CANCEL_POLICY; $('[data-visit-cancel]').hidden = !CANCEL_POLICY;   // HYPE's words, once set
+    $('[data-visit-cancel]').textContent = cancelLine(); $('[data-visit-cancel]').hidden = !cancelLine();   // once HYPE's cancel email is set
     ($('[data-visit-map]') as HTMLAnchorElement).href = c.mapsUrl;
     if (state === 'created') saleEvent(res.report || {});   // one success event per sale: purchase (CTO removed join_complete)
     show('done');

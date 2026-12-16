@@ -50,6 +50,17 @@ export const joinable = (p) => Boolean(p && p.fields && Array.isArray(p.fields.u
 // The plan group shown: Senior plus "With partner" means the Senior Couple plans.
 export const groupKey = (who, partner) => (who === 'senior' && partner ? 'senior2' : who);
 
+// Pay in full renews into month to month on the same card (HYPE's agreement; General Counsel, 2026-12-16), at ABC's
+// month-to-month price for the same group (e.g. DH Just me MTM). No matching MTM plan: pay in full isn't offered.
+export function pifRenewalMonthly(plans, p) {
+  if (!p || payOf(p) !== 'pif') return null;
+  const key = whoOf(p);
+  const mtm = (plans || []).find((x) => whoOf(x) === key && payOf(x) === 'mtm' && monthlyOf(x) > 0);
+  return mtm ? monthlyOf(mtm) : null;
+}
+// Which plans may be shown: joinable, and pay in full only with its month-to-month price known.
+export const offerable = (plans) => (plans || []).filter((p) => joinable(p) && (payOf(p) !== 'pif' || pifRenewalMonthly(plans, p) != null));
+
 // The yearly fee date by join month, from HYPE's agreement (research/hype-abc-agreement-2023-12-26/KEY-CLAUSES.md,
 // 2026-12-16): joins December through April pay each June 1; joins May through November pay each January 1.
 // The month is the join day in Detroit.

@@ -358,7 +358,8 @@ class FakeD1 {
 }
 // Everything real agreements need, with the switch on.
 // JOIN_MIN_AGE '16' here is only a test value; the real number is Jamal's to set.
-const READY = () => ({ ...LIVE, ABC_AGREEMENTS_ENABLED: 'true', JOIN_DB: new FakeD1(), TURNSTILE_SECRET: 's', JOIN_ALERT_TO: 'staff@example.com', RESEND_API_KEY: 'r', JOIN_MIN_AGE: '16' });
+const READY = () => ({ ...LIVE, ABC_AGREEMENTS_ENABLED: 'true', JOIN_DB: new FakeD1(), TURNSTILE_SECRET: 's', JOIN_ALERT_TO: 'staff@example.com', RESEND_API_KEY: 'r', JOIN_MIN_AGE: '16',
+  JOIN_CANCEL_EMAIL: 'cancel@example.com', JOIN_AGREEMENT_URL: 'https://example.com/agreement' });
 const MTM_ID = 'd088fd4dbd01421ab41bedb627535d01';
 // ABC plan list + detail, Turnstile and Resend. `agreement` is the reply to POST /members/agreements.
 const routes = (agreement, hash = 5) => [
@@ -1276,9 +1277,9 @@ test('pay in full (counsel round 2): no June 1 override, "Includes your $40 year
   assert.match(src, /parts\.join\(', '\)/);
   assert.match(src, /`Next payment: \$\{money\(d\.amount\)\} on \$\{next\}, then every month\.`/);
   assert.ok(!src.includes('First monthly payment on'));
-  // Consent labels, word for word (R5 pay in full, R6 ongoing).
-  assert.ok(src.includes('`I am 18 or older and agree to the key terms above and the membership agreement, including the payment of ${money(p.dueToday.total)} today.`'));
-  assert.ok(src.includes("'I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.'"));
+  // Consent label: R5 (pay in full) withdrawn in counsel round 3; every plan uses R6, fixed in the HTML, never swapped.
+  assert.ok(!src.includes('including the payment of'));
+  assert.ok(!/data-agree-text\]'\)\.textContent/.test(src));
   assert.ok(src.includes('<span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span>'));
   // A pay-in-full plan carrying a second yearly fee (in today's payment AND as a club fee): no saving claimed.
   const { payCompare } = await import('../src/lib/join-flow.mjs');
@@ -1286,6 +1287,51 @@ test('pay in full (counsel round 2): no June 1 override, "Includes your $40 year
   const P = { name: 'Individual PIF', tab: 'single', termMonths: 12, dueToday: { total: 48900, lines: [{ name: 'Enrollment Fee', total: 4900 }, { name: 'Paid In Full Dues', total: 40000 }, { name: 'PIF Annual Fee', total: 4000 }] }, dues: [], fees: [{ amount: 4000 }], totalContractValue: 52900 };
   assert.equal(payCompare([T, P], 'me').pif, undefined);
   assert.equal(payCompare([T, { ...P, fees: [] , totalContractValue: 48900 }], 'me').pif, 8000);   // one fee each: like for like
+});
+
+test('launch guard (counsel round 3): no sale until HYPE\'s cancel email AND the agreement link are both set', async () => {
+  for (const drop of [['JOIN_CANCEL_EMAIL', 'JOIN_AGREEMENT_URL'], ['JOIN_CANCEL_EMAIL'], ['JOIN_AGREEMENT_URL']]) {
+    mockAbc(routes(OK));
+    const env = READY(); for (const k of drop) delete env[k];
+    const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+    assert.equal(r.status, 409, drop.join('+'));
+    assert.equal((await r.json()).error, 'needs_staff');
+    assert.equal(abcPosts().length, 0);
+  }
+  // Bad values count as unset.
+  for (const bad of [{ JOIN_CANCEL_EMAIL: 'not an email' }, { JOIN_AGREEMENT_URL: 'http://example.com/agreement' }, { JOIN_AGREEMENT_URL: 'javascript:alert(1)' }]) {
+    mockAbc(routes(OK));
+    assert.equal((await handleJoin(req('/api/join/agreement', SALE()), { ...READY(), ...bad }, 'agreement')).status, 409, JSON.stringify(bad));
+  }
+  // Both set: the sale goes ahead (READY has both).
+  mockAbc(routes(OK));
+  assert.equal((await (await handleJoin(req('/api/join/agreement', SALE()), READY(), 'agreement')).json()).state, 'created');
+  // The page gets them through the plans settings, empty when unset.
+  mockAbc(routes(OK));
+  const s = (await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json()).settings;
+  assert.equal(s.cancelEmail, 'cancel@example.com'); assert.equal(s.agreementUrl, 'https://example.com/agreement');
+  mockAbc(routes(OK));
+  const env = READY(); delete env.JOIN_CANCEL_EMAIL; delete env.JOIN_AGREEMENT_URL;
+  const s2 = (await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json()).settings;
+  assert.equal(s2.cancelEmail, ''); assert.equal(s2.agreementUrl, '');
+});
+
+test('pay in full renews at the group\'s month-to-month price; without one it is neither offered nor sold', async () => {
+  const { pifRenewalMonthly, offerable } = await import('../src/lib/join-flow.mjs');
+  const mtm = { ...normalizePlan(SAMPLE.detail[MTM_ID]), tab: 'single' };
+  const pif = { ...normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0), tab: 'single' };
+  const term = { ...normalizePlan(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']), tab: 'single' };
+  assert.equal(pifRenewalMonthly([mtm, pif, term], pif), 4000);   // DH Just me MTM: $40
+  assert.deepEqual(offerable([mtm, pif, term]).map((p) => p.planId).sort(), [mtm, pif, term].map((p) => p.planId).sort());
+  assert.equal(pifRenewalMonthly([pif, term], pif), null);
+  assert.deepEqual(offerable([pif, term]).map((p) => p.planId), [term.planId]);
+  // Another group's MTM doesn't count.
+  assert.equal(pifRenewalMonthly([{ ...mtm, name: 'Couple MTM', tab: 'couple' }, pif], pif), null);
+  // Saved ABC plans: Wayne Just me PIF renews at Wayne's Individual MTM price.
+  const { readFileSync } = await import('node:fs');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  const w = ['9553 Wayne Only Individual - PIF', '9553 Wayne Only Individual - MTM'].map((k) => ({ ...normalizePlan(saved[k]), tab: 'single' }));
+  assert.equal(pifRenewalMonthly(w, w[0]), w[1].dues.find((d) => d.amount > 0).amount);
 });
 
 test('yearly fee date follows the join month (Detroit): Dec to Apr joins pay each June 1, May to Nov each January 1', async () => {
@@ -1361,12 +1407,16 @@ test('join page copy (prep/64): ID name line, trust line, key terms, steps named
   assert.match(src, /a month until you cancel\./);
   assert.match(src, /a month, until you cancel\./);
   assert.match(src, /while you’re a member/);
-  assert.match(src, /Your membership ends after \$\{months\(mo\)\} unless you renew\./);
+  // Counsel round 3: pay in full continues month to month; 3-day cancel for everyone; 50% early-end cost on 12-month
+  // plans; the cancel line only with HYPE's cancel email (server setting, empty now).
+  assert.ok(!src.includes('unless you renew'));
+  assert.ok(src.includes('`After ${months(mo)}, it continues month to month at ${money(m)} a month on the same card, until you cancel. No refund after the 3-day cancel period.`'));
+  assert.ok(src.includes("'You can cancel within 3 business days of signing for a full refund.'"));
+  assert.ok(src.includes("key === 'term' && d ? `Ending the ${months(Number(p.termMonths) || 12)} early costs 50% of your remaining dues.` : ''"));
+  assert.ok(src.includes('`To cancel, email ${e} or fill out the form at the front desk. Cancelling takes 30 days’ notice.`'));
+  assert.match(src, /return e \? `To cancel/);
   assert.match(src, /Due today: \$\{money\(p\.dueToday\.total\)\}/);
   assert.match(src, /Next payment: \$\{money\(d\.amount\)\} on \$\{next\}, then every month\./);
-  assert.match(src, /data-cancel=\{joinCancelPolicy\}/);
-  const site = readFileSync(new URL('../src/data/site.ts', import.meta.url), 'utf8');
-  assert.match(site, /export const joinCancelPolicy = '';/, 'cancel wording stays empty until HYPE supplies it');
   assert.match(src, /Next: your info/);
   assert.match(src, /data-keyterms/);
   assert.match(src, /<span>Membership<\/span>.*<span>Your info<\/span>.*<span>Payment<\/span>/);

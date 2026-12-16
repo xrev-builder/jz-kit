@@ -155,6 +155,9 @@ def upload_worker():
             # ids from GET /{club}/employees/salespersons. Empty = paid-in-full plans that require one stay hidden.
             # Which employee gets online sales is HYPE's choice (Ali), not ours.
             {'type': 'plain_text', 'name': 'JOIN_SALESPERSON_MAP', 'text': ''},
+            # Launch guard (General Counsel): no online sale until both are set. Empty until HYPE supplies them.
+            {'type': 'plain_text', 'name': 'JOIN_CANCEL_EMAIL', 'text': ''},
+            {'type': 'plain_text', 'name': 'JOIN_AGREEMENT_URL', 'text': ''},
             # Preview only: show verification codes on screen until SMS/email providers are configured.
             {'type': 'plain_text', 'name': 'DAYPASS_DEMO', 'text': 'true'},
             # Lead alerts on the preview: marked TEST, logo and links point at the preview address.

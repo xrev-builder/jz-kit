@@ -20,6 +20,18 @@
   - each of ABC's totals adds up from its own lines: due today, plus every counted monthly payment, plus fees.
   - Example, DH Couple: $118 + 11 × $69 + $40 = $917, against $739 + $40 = $779. Both include the $49 enrollment fee and the $40 fee, so the saving is $138.
 
+## Round 5: counsel round 3, as built. Replaces earlier rounds where they differ.
+- Pay in full, on the card and in the key terms: "After 12 months, it continues month to month at $[X] a month on the same card, until you cancel. No refund after the 3-day cancel period."
+  - $[X] is ABC's month-to-month monthly price for the same group (DH Just me: $40).
+  - If a group has no month-to-month plan, pay in full is not offered, and the server refuses it.
+- The checkbox for every plan, pay in full included: "I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel." (R5 is withdrawn.)
+- Key terms, every plan: "You can cancel within 3 business days of signing for a full refund."
+- Key terms, 12-month plans only: "Ending the 12 months early costs 50% of your remaining dues."
+- Cancel line, in the key terms and on the welcome page: "To cancel, email [cancel email] or fill out the form at the front desk. Cancelling takes 30 days' notice." It shows only when the Cloudflare setting JOIN_CANCEL_EMAIL is set, which is empty now.
+- Agreement link: "Read the full membership agreement" under the key terms. It shows only when JOIN_AGREEMENT_URL (https) is set, which is empty now.
+- Launch guard: the sign-up step answers 409 needs_staff unless both JOIN_CANCEL_EMAIL and JOIN_AGREEMENT_URL are set.
+- The yearly fee date still follows the join month: "each June 1" for December to April joins, "each January 1" for May to November joins.
+
 ## Round 4: counsel round 2 (R3 to R7), as built. Replaces Round 3 where they differ.
 - Due today, with amounts from ABC's own lines:
   - "Due today: $118 ($49 enrollment fee, $69 first month)."

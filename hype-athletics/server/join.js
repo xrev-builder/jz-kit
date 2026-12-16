@@ -21,6 +21,9 @@
 //   TURNSTILE_SECRET        spam check on the two write steps
 //   JOIN_MIN_AGE            youngest age that may join online without a parent or guardian (Jamal sets it; real
 //                           sales stay off while it is unset)
+//   JOIN_CANCEL_EMAIL       HYPE's email for cancelling (from HYPE). Shown in the key terms and welcome page.
+//   JOIN_AGREEMENT_URL      https link to HYPE's online membership agreement (HYPE's counsel writes it). The sign-up
+//                           step refuses (409 needs_staff) until both of these are set (General Counsel, 2026-12-16).
 // Never logs or returns member details, transaction ids or ABC keys.
 
 import {
@@ -29,7 +32,7 @@ import {
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields,
 } from './abc.js';
-import { termEndKnown } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
+import { termEndKnown, payOf, pifRenewalMonthly } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend,readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
 
@@ -168,6 +171,12 @@ async function readBody(request) {
   try { const v = JSON.parse(new TextDecoder().decode(all)); return v && typeof v === 'object' ? v : null; } catch { return null; }
 }
 
+// HYPE's cancel email and the link to the online membership agreement (HYPE's counsel writes it). Both empty now.
+// They reach the page through the plans response (settings) and must both be set before any online sale.
+export const cancelEmail = (env) => { const e = String((env && env.JOIN_CANCEL_EMAIL) || '').trim(); return /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/i.test(e) ? e : ''; };
+export const agreementUrl = (env) => { const u = String((env && env.JOIN_AGREEMENT_URL) || '').trim(); return /^https:\/\/[^\s<>"]+$/i.test(u) ? u : ''; };
+export const launchTermsReady = (env) => Boolean(cancelEmail(env) && agreementUrl(env));
+
 // What is missing before real agreements may run. Empty: ready.
 export function agreementBlockers(env) {
   const miss = [];
@@ -218,7 +227,7 @@ async function route(request, env, action, ctx) {
     const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
     const plans = data.plans.filter((p) => !isPromoPlan(p) || offered.has(p.planId));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
-    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env) }, plans, promo });
+    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), cancelEmail: cancelEmail(env), agreementUrl: agreementUrl(env) }, plans, promo });
   }
 
   // GET /api/join/terms?club=9554&plan=<planId>: the agreement terms exactly as ABC returns them.
@@ -252,6 +261,9 @@ async function route(request, env, action, ctx) {
   // POST /api/join/agreement: create the membership. One attempt only, never retried.
   if (action === 'agreement') {
     if (!on(env, 'ABC_AGREEMENTS_ENABLED') || agreementBlockers(env).length) return json(503, { error: 'not_enabled' });
+    // Launch guard (General Counsel, 2026-12-16): no online sale until HYPE's cancel email AND the online agreement
+    // link are both set. Online joiners must see the agreement and know how to cancel.
+    if (!launchTermsReady(env)) return json(409, { error: 'needs_staff' });
     if (!(await turnstileOk(request, env, body.turnstile))) return json(403, { error: 'verify' });
     const planId = String(body.planId || '');
     if (!/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'plan' });
@@ -263,6 +275,8 @@ async function route(request, env, action, ctx) {
     if (list.error) return json(502, { error: list.error });
     const listed = sellablePlan(list.plans, planId, club, todayFor(env));
     if (!listed) return json(409, { error: 'plan_unavailable' });
+    // Pay in full renews at the group's month-to-month price; without one it isn't offered, and isn't sold either.
+    if (payOf(listed) === 'pif' && pifRenewalMonthly(list.plans, listed) == null) return json(409, { error: 'needs_staff' });
 
     // Fresh plan and hash right before the sign-up (never cached, never taken from the browser).
     const raw = await planDetail(env, club, planId);
