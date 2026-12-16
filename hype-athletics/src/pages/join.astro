@@ -6,6 +6,7 @@
 // Prices, fees and terms come only from ABC (server/join.js). Not live: see joinOnlineEnabled in src/data/site.ts.
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
+import Photo from '../components/Photo.astro';
 import { joinOnlineEnabled, locations } from '../data/site';
 import { HEARD_OPTIONS } from '../../server/abc.js';
 const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
@@ -13,6 +14,7 @@ if (!joinOnlineEnabled && !preview) return Astro.redirect('/membership/');
 const turnstileKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? '';
 const clubIds = ['dearborn-heights', 'wayne'] as const;
 const clubNumbers: Record<string, string> = { 'dearborn-heights': '9554', wayne: '9553' };
+const photoFor: Record<string, string> = { 'dearborn-heights': 'dh-exterior', wayne: 'wayne-exterior' };
 const clubs = clubIds.map((id) => {
   const l = locations[id];
   return { number: clubNumbers[id], id, name: l.name, street: l.street, city: l.city, phone: l.phone, phoneHref: l.phoneHref, mapsUrl: l.mapsUrl, hours: l.hours ?? [] };
@@ -24,7 +26,7 @@ const clubs = clubIds.map((id) => {
     <div class="wrap join-wrap">
       <header class="join-head">
         <h1 class="display h2">Join HYPE</h1>
-        <p class="muted" data-step-label>Step 1 of 3 · Choose your plan</p>
+        <p class="muted" data-step-label>Step 1 of 3 · Choose your gym and plan</p>
         <ol class="progress" aria-hidden="true"><li data-dot="plan"></li><li data-dot="details"></li><li data-dot="pay"></li></ol>
         {preview && <p class="preview-note mono" role="note">Preview build. Nothing here charges a card or reaches ABC as a sale.</p>}
       </header>
@@ -35,23 +37,36 @@ const clubs = clubIds.map((id) => {
         <div class="join-main">
           <!-- 1 · Gym and plan -->
           <section class="step" data-step="plan" aria-labelledby="h-plan">
-            <h2 id="h-plan" class="sr-only" tabindex="-1">Step 1 of 3: Choose your plan</h2>
+            <h2 id="h-plan" class="sr-only" tabindex="-1">Step 1 of 3: Choose your gym and plan</h2>
             <fieldset class="group">
-              <legend class="h4">Your gym</legend>
-              <div class="clubs" role="radiogroup" aria-label="Your gym">
-                {clubs.map((c) => (
-                  <label class="club">
+              <legend class="h4">Choose your gym</legend>
+              <div class="gyms">
+                {clubs.map((c, i) => (
+                  <label class="gym">
                     <input type="radio" name="club" value={c.number} data-club />
-                    <span class="club-body"><b>{c.name}</b><span class="muted small">{c.street}, {c.city}</span></span>
+                    <span class="gym-card">
+                      <span class="gym-photo"><Photo src={photoFor[c.id]} alt={`HYPE ${c.name} building`} sizes="(min-width: 640px) 340px, 100vw" widths={[480, 720, 960]} eager={i === 0} aspect="16/9" /></span>
+                      <span class="gym-body">
+                        <span class="gym-name">HYPE {c.name}</span>
+                        <span class="small muted">{c.street}, {c.city}</span>
+                        <span class="gym-hours small">{c.hours.map((h) => <span>{h.days}: {h.time}</span>)}</span>
+                      </span>
+                      <span class="plan-check" aria-hidden="true"></span>
+                    </span>
                   </label>
                 ))}
               </div>
             </fieldset>
 
-            <fieldset class="group" data-plan-group>
-              <legend class="h4">Your plan</legend>
+            <fieldset class="group" data-plan-group hidden>
+              <legend class="h4">Choose your plan</legend>
+              <div class="kinds" role="radiogroup" aria-label="Who the membership is for">
+                <label class="kind"><input type="radio" name="kind" value="single" data-kind checked /><span>Single</span></label>
+                <label class="kind"><input type="radio" name="kind" value="couple" data-kind /><span>Couple</span></label>
+                <label class="kind"><input type="radio" name="kind" value="family" data-kind /><span>Family</span></label>
+              </div>
               <p class="sample-note mono" data-sample hidden>Sample prices from ABC, pulled Dec 15, 2026. The live page reads ABC the moment you join.</p>
-              <div class="plans" data-plans aria-busy="false"><p class="muted">Choose your gym to see plans and prices.</p></div>
+              <div class="plans" data-plans aria-busy="false"></div>
             </fieldset>
 
             <fieldset class="group" data-addons-group hidden>
@@ -225,7 +240,7 @@ const clubs = clubIds.map((id) => {
   const clubInfo = () => CLUBS.find((c) => c.number === st.club) || CLUBS[0];
 
   // ------------------------------------------------------------ steps
-  const STEPS: Json = { plan: [1, 'Choose your plan'], details: [2, 'Your details'], pay: [3, 'Secure payment'] };
+  const STEPS: Json = { plan: [1, 'Choose your gym and plan'], details: [2, 'Your details'], pay: [3, 'Secure payment'] };
   const ORDER = ['plan', 'details', 'pay', 'done'];
   function show(step: string, opts: { focus?: boolean } = {}) {
     if (step !== st.step && ORDER.indexOf(step) < ORDER.indexOf(st.step)) track('join_back', { from_step: st.step });
@@ -268,6 +283,9 @@ const clubs = clubIds.map((id) => {
     st.club = n; st.plan = null; st.addons.clear(); setCall(); err('plan', '');
     ($(`[data-club][value="${n}"]`) as HTMLInputElement).checked = true;
     track('club_select', { location: clubInfo().id });
+    const group = $('[data-plan-group]'); const firstTime = group.hidden;
+    group.hidden = false;
+    if (firstTime) group.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
     const box = $('[data-plans]');
     box.setAttribute('aria-busy', 'true'); box.innerHTML = '<div class="plan skeleton"></div><div class="plan skeleton"></div><div class="plan skeleton"></div>';
     $('[data-addons-group]').hidden = true;
@@ -290,10 +308,36 @@ const clubs = clubIds.map((id) => {
       const p = data.plans.find((x: Json) => x.planId === o.planId);
       if (p) { p.offerName = o.name; p.offerKey = o.key; }
     }
-    const regular = data.plans.filter((p: Json) => !offerPlanIds.has(p.planId)).sort(planOrder);
-    if (!regular.length && !promo) { box.innerHTML = fallback('No plans are open for online sign-up right now.'); return; }
-    box.innerHTML = (promo ? promoBlock(promo) : '') + (promo && regular.length ? '<p class="h4 other-plans">Other plans</p>' : '') + regular.map(planCard).join('');
+    st.promo = promo;
+    renderPlans();
     track('plan_view', { location: clubInfo().id, plan_count: data.plans.length, load_ms: Math.round(performance.now() - t0) });
+  }
+  // Single / Couple / Family. A plan's kind comes from ABC's membership type or name. Only plans in ABC's online list
+  // are ever shown or sold; a kind with none shows "coming soon online" and the gym's phone, never a price.
+  const kindOf = (p: Json) => /family/i.test(`${p.membershipType} ${p.name}`) ? 'family' : /couple/i.test(`${p.membershipType} ${p.name}`) ? 'couple' : 'single';
+  const KIND_WORD: Json = { single: 'Single', couple: 'Couple', family: 'Family' };
+  const currentKind = () => (($('[data-kind]:checked') as HTMLInputElement | null)?.value) || 'single';
+  $$('[data-kind]').forEach((r) => r.addEventListener('change', () => {
+    st.plan = null; st.addons.clear(); err('plan', ''); $('[data-addons-group]').hidden = true;
+    track('kind_select', { kind: currentKind() });
+    renderPlans(); renderSummary();
+  }));
+  function renderPlans() {
+    const box = $('[data-plans]'); const data = st.data; if (!data || data.blocked) return;
+    const kind = currentKind(); const promo = kind === 'single' ? st.promo : null;
+    const offerIds = new Set((promo ? promo.offers : []).map((o: Json) => o.planId).filter(Boolean));
+    const list = data.plans.filter((p: Json) => !offerIds.has(p.planId) && kindOf(p) === kind).sort(planOrder);
+    if (!list.length && !promo) {
+      const c = clubInfo();
+      box.innerHTML = kind === 'single'
+        ? fallback('No plans are open for online sign-up right now.')
+        : `<div class="card card-pad notice"><p class="h4">${KIND_WORD[kind]} memberships are coming soon online</p>
+           <p>Our front desk can sign you up today.</p>
+           <p><a class="btn btn-primary" href="tel:${esc(c.phoneHref)}" data-kind-call>Call ${esc(c.phone)} to join</a></p></div>`;
+      $('[data-kind-call]')?.addEventListener('click', () => track('phone_click', { placement: 'join_kind', kind }));
+      return;
+    }
+    box.innerHTML = (promo ? promoBlock(promo) : '') + (promo && list.length ? '<p class="h4 other-plans">Other plans</p>' : '') + list.map(planCard).join('');
   }
   // One listener for every plan card, including cards re-drawn later.
   $('[data-plans]').addEventListener('change', (e) => { const t = e.target as HTMLInputElement; if (t.matches('[data-plan]')) pickPlan(t.value); });
@@ -774,7 +818,7 @@ const clubs = clubIds.map((id) => {
     .join-page .summary { order: 0; position: sticky; top: 96px; }
   }
   .join-page .step { display: grid; gap: 24px; }
-  .join-page .step[hidden], .join-page [data-summary-box][hidden], .join-page .mbar[hidden], .join-page [hidden].group { display: none; }
+  .join-page .step[hidden], .join-page [data-summary-box][hidden], .join-page .mbar[hidden], .join-page [hidden].group, .join-page .group[hidden] { display: none; }
   .join-page .step h2:focus { outline: none; }
   .join-page .group { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 12px; }
   .join-page .group legend { padding: 0; margin-bottom: 12px; }
@@ -787,6 +831,31 @@ const clubs = clubIds.map((id) => {
   .join-page .club:hover .club-body { border-color: var(--fg-3); }
   .join-page .club input:checked + .club-body { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .join-page .club input:focus-visible + .club-body, .join-page .plan input:focus-visible ~ .plan-body { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* Gym first: two big photo cards, stacked on phones, side by side from 640px */
+  .join-page .gyms { display: grid; gap: 14px; }
+  @media (min-width: 640px) { .join-page .gyms { grid-template-columns: 1fr 1fr; } }
+  .join-page .gym { position: relative; cursor: pointer; display: block; }
+  .join-page .gym input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .join-page .gym-card { position: relative; display: grid; overflow: hidden; border: 1.5px solid var(--line-strong); border-radius: var(--r-12); background: var(--surface); transition: border-color var(--d-micro) var(--ease), box-shadow var(--d-micro) var(--ease); }
+  .join-page .gym:hover .gym-card { border-color: var(--fg-3); }
+  .join-page .gym input:checked + .gym-card { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 1px var(--accent); }
+  .join-page .gym input:focus-visible + .gym-card { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .join-page .gym-photo { display: block; aspect-ratio: 16 / 9; background: var(--line); }
+  .join-page .gym-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .join-page .gym-body { display: grid; gap: 4px; padding: 16px 52px 18px 18px; }
+  .join-page .gym-name { font-weight: 700; font-size: var(--t-18); }
+  .join-page .gym-hours { display: grid; gap: 1px; color: var(--fg-2); margin-top: 4px; }
+  .join-page .gym .plan-check { position: absolute; right: 16px; bottom: 18px; background: var(--surface); }
+  .join-page .gym input:checked + .gym-card .plan-check { border: 7px solid var(--accent); }
+
+  /* Single / Couple / Family switch */
+  .join-page .kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--r-12); background: var(--surface); }
+  .join-page .kind { position: relative; cursor: pointer; }
+  .join-page .kind input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .join-page .kind span { display: grid; place-items: center; min-height: 44px; border-radius: var(--r-10); font-weight: 600; color: var(--fg-2); }
+  .join-page .kind input:checked + span { background: var(--accent); color: var(--on-accent); }
+  .join-page .kind input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
 
   /* Plans: selectable cards, monthly price big, due today right under it */
   .join-page .plans { display: grid; gap: 10px; }
