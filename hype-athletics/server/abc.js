@@ -447,7 +447,8 @@ export function safePayPageUrl(raw, accountTypes) {
 export class AgreementInputError extends Error {}
 
 // Build the POST /members/agreements body. Payment only through payPageBillingInfo (never typed card or bank fields).
-// sendAgreementEmail stays "false" (Jamal's rule on indirect sends). Booleans are strings in ABC's API.
+// sendAgreementEmail "true": ABC emails the member a copy of their agreement (Jamal's decision, 2026-12-16, via the
+// Chief of Staff). It only fires on a real sale, which still needs his go. Booleans are strings in ABC's API.
 export function buildAgreementBody({ plan, hash, member, secondaries = [], addons = [], payment, campaignId, salesPersonId }) {
   if (!plan || !plan.planId) throw new AgreementInputError('plan');
   if (hash === undefined || hash === null || hash === '') throw new AgreementInputError('hash');
@@ -494,7 +495,7 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
     paymentPlanId: plan.planId,
     planValidationHash: String(hash),
     activePresale: 'false',
-    sendAgreementEmail: 'false',
+    sendAgreementEmail: 'true',
     agreementContactInfo: contact,
   };
   if (campaignId) body.campaignId = String(campaignId);
@@ -546,8 +547,8 @@ export function isPromoPlan(p, promo = NEW_YEAR_2027) {
   return Object.values(promo.planIds).some((byOffer) => Object.values(byOffer).includes(p.planId)) || NEW_YEAR_NAME.test(p.name || '');
 }
 
-// The plan the person may buy right now: it must be in the club's current online list (from ABC), and a New Year
-// plan only Jan 1 to 10 (Detroit) and only when it matched its offer card. Returns the listed plan or null.
+// sellablePlan, further down: the plan the person may buy right now. A regular plan must be on the gym's list
+// (ALLOWED_PLANS); a New Year plan only Jan 1 to 10 (Detroit), switched on, and matched to its offer card.
 // The plans each gym sells online: an explicit list of ABC plan ids, nothing else (Chief of Staff, 2026-12-16).
 // ABC's POST /members/agreements takes any plan id with its fresh planValidation hash, so the site sells HYPE's
 // existing in-club plans; no new plans are made in ABC. Never promo or old-deal plans, never Wayne's "Family MTM"
@@ -594,8 +595,10 @@ export const clubAllows = (club, p) => Boolean(p && allowedEntry(club, p.planId)
 
 export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027) {
   const p = plans.find((x) => x.planId === planId);
-  if (!p || !clubAllows(club, p)) return null;
-  if (!isPromoPlan(p, promo)) return p;
+  if (!p) return null;
+  // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
+  // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
+  if (!isPromoPlan(p, promo)) return clubAllows(club, p) ? p : null;
   const s = promoState(plans, club, today, promo);
   return s.active && s.offers.some((o) => o.planId === planId) ? p : null;
 }

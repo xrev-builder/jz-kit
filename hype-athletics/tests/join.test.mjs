@@ -165,7 +165,7 @@ test('decodeTerms reads base64 UTF-8 HTML', () => {
 test('card sign-up with money due today and recurring dues', () => {
   const b = buildAgreementBody({ plan: MTM, hash: -102505, member: MEMBER, addons: ['Locker', 'Cc fee', 'Nope'], payment: { transactionId: TX, paymentType: 'Credit Card' } });
   assert.equal(b.planValidationHash, '-102505');
-  assert.equal(b.sendAgreementEmail, 'false');
+  assert.equal(b.sendAgreementEmail, 'true');
   assert.equal(b.activePresale, 'false');
   assert.deepEqual(b.schedules, ['Locker']);                       // held and unknown add-ons never go
   assert.deepEqual(b.payPageBillingInfo, {
@@ -205,7 +205,10 @@ test('New Year plans are sellable only inside the dates and only when matched', 
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-11', ON), null);
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2026-12-31', ON), null);
   assert.equal(sellablePlan(plans, MTM.planId, '9554', '2026-12-31', ON).planId, MTM.planId);
-  assert.equal(sellablePlan(plans, 'b'.repeat(32), '9554', '2027-01-05', ON), null);   // not in the online list
+  assert.equal(sellablePlan(plans, 'b'.repeat(32), '9554', '2027-01-05', ON), null);   // not loaded at all
+  // A regular plan that is loaded but not on the gym's list is never sold; New Year plans pass only their own gate.
+  const offList = { ...MTM, planId: 'c'.repeat(32), name: 'Couple MTM' };
+  assert.equal(sellablePlan([...plans, offList], offList.planId, '9554', '2027-01-05', ON), null);
   // Switched off (Jamal, 2026-12-16): never sold, even inside the dates.
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05'), null);
   assert.equal(promoState(plans, '9554', '2027-01-05').active, false);
@@ -521,7 +524,7 @@ test('agreement: fresh hash, one POST, never retried on time-out; result saved a
   assert.equal(abcPosts().length, 1);
   const sent = JSON.parse(abcPosts()[0].body);
   assert.equal(sent.planValidationHash, '-42');
-  assert.equal(sent.sendAgreementEmail, 'false');
+  assert.equal(sent.sendAgreementEmail, 'true');   // ABC emails the member their agreement (Jamal, 2026-12-16)
   assert.equal(env.JOIN_DB.attempts.get(TX32).state, 'check');
   assert.ok(calls.some((c) => c.url.includes('api.resend.com')));
 });

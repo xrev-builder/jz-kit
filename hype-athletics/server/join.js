@@ -26,7 +26,7 @@
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
-  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, ALLOWED_PLANS, minAgeOf, ageOn, campaignFor, readHeard,
+  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
 } from './abc.js';
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
@@ -85,14 +85,16 @@ async function planDetail(env, club, planId) {
 // screen shows, sent back with the sale so any change stops it.
 async function loadPlans(env, club) {
   // Only the plans on this gym's list (ALLOWED_PLANS in server/abc.js), each with its tab, age rule and summary.
-  const withSummary = (plans) => plans.filter((p) => clubAllows(club, p))
-    .map((p) => ({ ...p, tab: allowedEntry(club, p.planId).tab, minAge: allowedEntry(club, p.planId).minAge || null, summary: planSummary(p) }));
+  const withSummary = (plans) => plans.filter((p) => clubAllows(club, p) || isPromoPlan(p))
+    .map((p) => { const e = allowedEntry(club, p.planId) || {}; return { ...p, tab: e.tab || null, minAge: e.minAge || null, summary: planSummary(p) }; });
   if (!live(env)) {
     return { sample: true, settings: clubSettings(SAMPLE.club), plans: withSummary(SAMPLE.plans.map((p) => normalizePlan(SAMPLE.detail[p.planId])).filter(Boolean)) };
   }
   return cached(`plans-${club}`, async () => {
     // Each listed plan read by id (GET /clubs/plans/{planId}); in-club plans are not in ABC's default online list.
-    const ids = Object.keys(ALLOWED_PLANS[club] || {}).slice(0, 20);
+    // Plus any New Year plan ids set for this gym (empty today); those sell only through the offer's own gate.
+    const promoIds = Object.values(NEW_YEAR_2027.planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id)));
+    const ids = [...new Set([...Object.keys(ALLOWED_PLANS[club] || {}), ...promoIds])].slice(0, 24);
     const [c, ...details] = await Promise.all([get(env, club, '/clubs'), ...ids.map((id) => planDetail(env, club, id))]);
     if (!details.some(Boolean)) return { error: 'abc_unavailable' };
     return {
