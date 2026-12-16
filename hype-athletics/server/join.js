@@ -29,7 +29,7 @@ import {
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields,
 } from './abc.js';
-import { termEndKnown } from '../src/lib/join-flow.mjs';
+import { termEndKnown } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend,readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
 

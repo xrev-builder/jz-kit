@@ -194,6 +194,8 @@ def upload_worker():
             '-F', f'join.js=@{jpath};filename=join.js;type=application/javascript+module',
             '-F', f'abc.js=@{apath};filename=abc.js;type=application/javascript+module',
             '-F', f'joinstore.js=@{os.path.join(ROOT, "server", "joinstore.js")};filename=joinstore.js;type=application/javascript+module',
+            # The /join/ flow rules, shared with the page (src/lib/join-flow.mjs re-exports this file).
+            '-F', f'join-flow.mjs=@{os.path.join(ROOT, "server", "join-flow.mjs")};filename=join-flow.mjs;type=application/javascript+module',
             '-F', f'site.js=@{spath};filename=site.js;type=application/javascript+module')
 
 
