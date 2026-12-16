@@ -4,19 +4,27 @@
 // Switches (Cloudflare variables; every one is off unless set to "true"):
 //   JOIN_ENABLED            the API answers at all (preview: on; production: off until Jamal's go)
 //   ABC_APP_ID, ABC_APP_KEY ABC keys, encrypted secrets only. With no keys the API serves the labeled sample plans.
+//                           With keys, JOIN_DB is required too (daily cap on ABC requests, per-visitor limits).
 //   ABC_MOCK                force the sample plans even when keys are set
 //   ABC_PPS_ID              HYPE's Pay Page id (default in server/abc.js); ABC_PAYPAGE_OFF="true" hides the Pay Page
-//   ABC_AGREEMENTS_ENABLED  create real agreements (a real sale on a real card; needs Jamal's go)
+//   ABC_AGREEMENTS_ENABLED  create real agreements (a real sale on a real card; needs Jamal's go). Refused unless
+//                           JOIN_DB, TURNSTILE_SECRET, JOIN_ALERT_TO and the Resend key are all set.
 //   ABC_PROSPECTS_ENABLED   "start your membership" without paying online (needs Jamal's go)
 //   ABC_CAMPAIGN_ID         optional ABC campaign id for web sign-ups (lead source)
+//   ABC_DAILY_CAP           most ABC requests per Detroit day (default 1500)
+//   JOIN_DB                 D1 binding: double-charge lock, attempt records, counters (deploy/join-schema.sql)
+//   JOIN_ALERT_TO           staff who get the sign-up alerts (comma list; who it is needs Jamal's go)
+//   JOIN_PREVIEW            "true" only on the preview Worker. Marks alerts [TEST] and allows JOIN_TEST_DATE.
 //   JOIN_TEST_DATE          preview only: pretend today is this date (YYYY-MM-DD) to show the New Year offer
-//   TURNSTILE_SECRET        spam check on the two write steps, when set
+//   TURNSTILE_SECRET        spam check on the two write steps
 // Never logs or returns member details, transaction ids or ABC keys.
 
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
-  payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody, AgreementInputError, SUPPORTED_FIELDS,
+  payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
+  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan,
 } from './abc.js';
+import { startAttempt, finishAttempt, bump, visitorKey, alertStaff } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -24,6 +32,11 @@ const json = (status, data) => new Response(JSON.stringify(data), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
 });
 const CACHE_SECONDS = 600;   // every ABC request is a billed hit (prep/54); plans change rarely, hashes are never cached
+const MAX_BODY = 20000;
+// Requests per visitor per hour, by step.
+const VISITOR_LIMITS = { plans: 60, terms: 60, paypage: 20, agreement: 5, prospect: 5 };
+
+class CapReached extends Error {}
 
 function clubFrom(v) {
   const n = String(v || '');
@@ -31,6 +44,19 @@ function clubFrom(v) {
   const byId = Object.keys(CLUBS).find((k) => CLUBS[k].id === n);
   return byId || null;
 }
+
+// Today in Detroit. JOIN_TEST_DATE is honored only on the preview Worker (JOIN_PREVIEW), never on hypeathletics.org.
+function todayFor(env) {
+  if (on(env, 'JOIN_PREVIEW') && /^\d{4}-\d{2}-\d{2}$/.test(env.JOIN_TEST_DATE || '')) return env.JOIN_TEST_DATE;
+  return detroitDate();
+}
+
+// Counts one ABC request against the daily cap before it is made.
+async function abcBudget(env) {
+  const n = await bump(env.JOIN_DB, `abc:${detroitDate()}`);
+  if (n > (Number(env.ABC_DAILY_CAP) || 1500)) throw new CapReached();
+}
+const get = async (env, club, path) => { await abcBudget(env); return abcGet(env, club, path); };
 
 async function cached(key, fn) {
   const cache = typeof caches !== 'undefined' ? caches.default : null;
@@ -46,23 +72,26 @@ async function cached(key, fn) {
 // Raw plan detail from ABC (includes planValidation). Server use only.
 async function planDetail(env, club, planId) {
   if (!live(env)) return SAMPLE.detail[planId] || null;
-  const r = await abcGet(env, club, `/clubs/plans/${encodeURIComponent(planId)}`);
+  const r = await get(env, club, `/clubs/plans/${encodeURIComponent(planId)}`);
   return r.ok && r.body ? r.body.paymentPlan || null : null;
 }
 
+// The club's current online plans, as ABC lists them (cached 10 minutes). Each carries `summary`: what the review
+// screen shows, sent back with the sale so any change stops it.
 async function loadPlans(env, club) {
+  const withSummary = (plans) => plans.map((p) => ({ ...p, summary: planSummary(p) }));
   if (!live(env)) {
-    return { sample: true, settings: clubSettings(SAMPLE.club), plans: SAMPLE.plans.map((p) => normalizePlan(SAMPLE.detail[p.planId])).filter(Boolean) };
+    return { sample: true, settings: clubSettings(SAMPLE.club), plans: withSummary(SAMPLE.plans.map((p) => normalizePlan(SAMPLE.detail[p.planId])).filter(Boolean)) };
   }
   return cached(`plans-${club}`, async () => {
-    const [c, list] = await Promise.all([abcGet(env, club, '/clubs'), abcGet(env, club, '/clubs/plans')]);
+    const [c, list] = await Promise.all([get(env, club, '/clubs'), get(env, club, '/clubs/plans')]);
     if (!list.ok) return { error: 'abc_unavailable' };
     const items = (list.body && list.body.plans) || [];
     const details = await Promise.all(items.slice(0, 12).map((p) => planDetail(env, club, p.planId)));
     return {
       sample: false,
       settings: clubSettings(c.ok && c.body ? c.body.club : {}),
-      plans: details.map(normalizePlan).filter((p) => p && p.planId),
+      plans: withSummary(details.map(normalizePlan).filter((p) => p && p.planId)),
     };
   });
 }
@@ -78,7 +107,7 @@ function clubSettings(c) {
 }
 
 async function turnstileOk(request, env, token) {
-  if (!env.TURNSTILE_SECRET) return true;
+  if (!env.TURNSTILE_SECRET) return false;   // write steps never run without the spam check
   try {
     const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',
@@ -88,14 +117,49 @@ async function turnstileOk(request, env, token) {
   } catch { return false; }
 }
 
+// Body read as text and capped, whatever content-length says, then parsed.
 async function readBody(request) {
-  if (request.method !== 'POST') return null;
-  if (Number(request.headers.get('content-length') || 0) > 20000) return null;
-  try { return await request.json(); } catch { return null; }
+  if (request.method !== 'POST' || !request.body) return null;
+  const reader = request.body.getReader();
+  const chunks = []; let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY) { try { await reader.cancel(); } catch { /* ignore */ } return null; }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size); let at = 0;
+  for (const c of chunks) { all.set(c, at); at += c.byteLength; }
+  try { const v = JSON.parse(new TextDecoder().decode(all)); return v && typeof v === 'object' ? v : null; } catch { return null; }
+}
+
+// What is missing before real agreements may run. Empty: ready.
+export function agreementBlockers(env) {
+  const miss = [];
+  if (!live(env)) miss.push('abc_keys');
+  if (!env.JOIN_DB) miss.push('join_db');
+  if (!env.TURNSTILE_SECRET) miss.push('turnstile');
+  if (!env.JOIN_ALERT_TO || !(env.LEAD_RESEND_API_KEY || env.RESEND_API_KEY)) miss.push('staff_alerts');
+  return miss;
 }
 
 export async function handleJoin(request, env, action) {
   if (!on(env, 'JOIN_ENABLED')) return json(404, { error: 'not_found' });
+  if (live(env) && !env.JOIN_DB) return json(503, { error: 'not_configured' });   // no cap, no limits: no ABC calls
+  try {
+    if (env.JOIN_DB && VISITOR_LIMITS[action]) {
+      const n = await bump(env.JOIN_DB, await visitorKey(request, action));
+      if (n > VISITOR_LIMITS[action]) return json(429, { error: 'slow_down' });
+    }
+    return await route(request, env, action);
+  } catch (e) {
+    if (e instanceof CapReached) return json(503, { error: 'busy' });
+    throw e;
+  }
+}
+
+async function route(request, env, action) {
   const url = new URL(request.url);
 
   // GET /api/join/plans?club=9554
@@ -107,10 +171,12 @@ export async function handleJoin(request, env, action) {
     if (!info.online) return json(200, { club, clubName: info.name, blocked: info.blockedReason || 'closed', plans: [] });
     const data = await loadPlans(env, club);
     if (data.error) return json(502, { error: data.error });
-    // New Year offer: dates checked here on the server, Detroit time. JOIN_TEST_DATE (YYYY-MM-DD) lets the preview
-    // show the offer early; never set it in production.
-    const today = /^\d{4}-\d{2}-\d{2}$/.test(env.JOIN_TEST_DATE || '') ? env.JOIN_TEST_DATE : detroitDate();
-    return json(200, { club, clubName: info.name, ...data, promo: promoState(data.plans, club, today) });
+    // New Year offer: dates checked here on the server, Detroit time. New Year plans are listed only when their card
+    // matched them inside the dates; outside, only the regular plans.
+    const promo = promoState(data.plans, club, todayFor(env));
+    const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
+    const plans = data.plans.filter((p) => !isPromoPlan(p) || offered.has(p.planId));
+    return json(200, { club, clubName: info.name, ...data, plans, promo });
   }
 
   // GET /api/join/terms?club=9554&plan=<planId>: the agreement terms exactly as ABC returns them.
@@ -142,29 +208,32 @@ export async function handleJoin(request, env, action) {
 
   // POST /api/join/agreement: create the membership. One attempt only, never retried.
   if (action === 'agreement') {
-    if (!on(env, 'ABC_AGREEMENTS_ENABLED') || !live(env)) return json(503, { error: 'not_enabled' });
+    if (!on(env, 'ABC_AGREEMENTS_ENABLED') || agreementBlockers(env).length) return json(503, { error: 'not_enabled' });
     if (!(await turnstileOk(request, env, body.turnstile))) return json(403, { error: 'verify' });
     const planId = String(body.planId || '');
     if (!/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'plan' });
     const tx = normalizeTransactionId(body.payment && body.payment.transactionId);
     if (!tx) return json(400, { error: 'payment' });
 
+    // Only a plan in the club's current online list, and a New Year plan only inside its dates.
+    const list = await loadPlans(env, club);
+    if (list.error) return json(502, { error: list.error });
+    const listed = sellablePlan(list.plans, planId, club, todayFor(env));
+    if (!listed) return json(409, { error: 'plan_unavailable' });
+
     // Fresh plan and hash right before the sign-up (never cached, never taken from the browser).
     const raw = await planDetail(env, club, planId);
     const plan = normalizePlan(raw);
     if (!plan || raw.planValidation === undefined || raw.planValidation === null) return json(502, { error: 'abc_unavailable' });
-    if (plan.fields.unknownRequired.length) return json(409, { error: 'needs_staff' });
-    // The person saw a price; if ABC's due-today total changed since, show the new summary instead of charging.
-    if (Number(body.shownDueToday) !== plan.dueToday.total) return json(409, { error: 'plan_changed', plan });
+    if (plan.fields.unknownRequired.length || plan.secondaryFields.unknownRequired.length) return json(409, { error: 'needs_staff' });
+    // The person saw a summary; if anything in it changed since (amounts, dates, fees, term), show the new one.
+    if (String(body.shownSummary || '') !== planSummary(plan)) return json(409, { error: 'plan_changed', plan: { ...plan, summary: planSummary(plan) } });
 
     const v = validateMember(body.member || {}, plan.fields.required);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
-    if (plan.secondaryFields.unknownRequired.length) return json(409, { error: 'needs_staff' });
     const sec = validateSecondaries(body.secondaries, plan);
     if (!sec.ok) return json(400, { error: 'member', fields: sec.errors });
 
-    // No separate token check: ABC retired GET paypage/transactiondetails ("no longer active", 2026-12-16).
-    // The agreement POST result confirms the payment; a card name mismatch comes back queued (API-MEM-MEM-0018).
     let agreement;
     try {
       agreement = buildAgreementBody({
@@ -175,7 +244,21 @@ export async function handleJoin(request, env, action) {
       if (e instanceof AgreementInputError) return json(400, { error: e.message });
       throw e;
     }
+
+    // Double-charge lock: one record per transaction id (UNIQUE), and one live sign-up per email, club and plan a day.
+    const lock = await startAttempt(env.JOIN_DB, { tx, club, planId, member: v.member, dueToday: plan.dueToday.total });
+    if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
+
+    // No separate token check: ABC retired GET paypage/transactiondetails ("no longer active", 2026-12-16).
+    await abcBudget(env);
     const outcome = agreementOutcome(await abcPost(env, club, '/members/agreements', agreement));
+    try { await finishAttempt(env.JOIN_DB, tx, outcome); } catch { /* the alert below still goes out */ }
+    if (['created', 'queued', 'check'].includes(outcome.state)) {
+      await alertStaff(env, {
+        state: outcome.state, club, clubName: CLUBS[club].name, planName: plan.name, member: v.member,
+        agreementNumber: outcome.agreementNumber, code: outcome.code, tx,
+      });
+    }
     const status = outcome.state === 'created' ? 200 : outcome.state === 'error' ? 422 : 202;
     return json(status, { ...outcome, memberId: undefined });   // the member id stays with ABC and staff
   }
@@ -186,6 +269,7 @@ export async function handleJoin(request, env, action) {
     if (!(await turnstileOk(request, env, body.turnstile))) return json(403, { error: 'verify' });
     const v = validateMember(body.member || {}, ['firstName', 'lastName', 'email', 'cellPhone']);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
+    await abcBudget(env);
     const r = await abcPost(env, club, '/prospects', buildProspectBody({ member: v.member, campaignId: env.ABC_CAMPAIGN_ID }));
     return r.ok ? json(200, { state: 'prospect' }) : json(r.timedOut ? 202 : 502, { state: r.timedOut ? 'check' : 'error' });
   }

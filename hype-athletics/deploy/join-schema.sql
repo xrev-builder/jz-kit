@@ -1,0 +1,26 @@
+-- D1 tables for the online sign-up (server/joinstore.js). Binding name: JOIN_DB.
+-- Create once in HYPE's Cloudflare account, then: wrangler d1 execute <db> --file deploy/join-schema.sql
+
+CREATE TABLE IF NOT EXISTS join_attempts (
+  tx               TEXT PRIMARY KEY,   -- ABC Pay Page transaction id. PRIMARY KEY = the double-charge lock.
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL,
+  club             TEXT NOT NULL,
+  plan_id          TEXT NOT NULL,
+  email_hash       TEXT NOT NULL,      -- SHA-256 of the lowercased email, for the 24-hour repeat check
+  state            TEXT NOT NULL,      -- pending, created, queued, check, plan_changed, error
+  code             TEXT,
+  agreement_number TEXT,
+  member_id        TEXT,
+  first_name       TEXT,
+  last_name        TEXT,
+  email            TEXT,
+  phone            TEXT,
+  due_today        INTEGER              -- cents
+);
+CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);
+
+CREATE TABLE IF NOT EXISTS join_counters (
+  k TEXT PRIMARY KEY,                  -- ip:<hash>:<action>:<hour> or abc:<YYYY-MM-DD>
+  n INTEGER NOT NULL
+);

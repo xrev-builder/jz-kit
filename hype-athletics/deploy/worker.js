@@ -73,6 +73,10 @@ export default {
       ? 'public, max-age=31536000, immutable'
       : ext === 'html' ? 'public, max-age=0, must-revalidate' : 'public, max-age=3600');
     if (PREVIEW) headers.set('x-robots-tag', 'noindex, nofollow');
+    // /join/: frames only from ABC's Pay Page and Turnstile (same rule as public/_headers for production).
+    if (key === 'join/index.html') {
+      headers.set('content-security-policy', "frame-src 'self' https://apipayservice.abcfinancial.net https://challenges.cloudflare.com; frame-ancestors 'self'");
+    }
 
     // Video: Safari and iOS only play a file served with byte ranges.
     if (ext === 'mp4' && status === 200 && body instanceof ArrayBuffer) {

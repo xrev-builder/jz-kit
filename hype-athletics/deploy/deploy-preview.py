@@ -31,9 +31,20 @@ BATCH_BYTES = 40 * 1024 * 1024
 def api(method, url, *args):
     cmd = ['curl', '-sS', '-X', method, url]
     token = os.environ.get('CLOUDFLARE_API_TOKEN')
+    hdr = None
     if token:
-        cmd += ['-H', f'authorization: Bearer {token}']
-    out = subprocess.run(cmd + list(args), capture_output=True, text=True, check=True).stdout
+        # The token goes to curl in a private temp file (curl -H @file), never on the command line,
+        # where other processes on the machine could read it.
+        fd, hdr = tempfile.mkstemp(prefix='cf-auth-')
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, 'w') as f:
+            f.write(f'authorization: Bearer {token}\n')
+        cmd += ['-H', f'@{hdr}']
+    try:
+        out = subprocess.run(cmd + list(args), capture_output=True, text=True, check=True).stdout
+    finally:
+        if hdr:
+            os.unlink(hdr)
     data = json.loads(out)
     if not data.get('success'):
         raise SystemExit(f'{method} {url} failed: {data.get("errors")}')
@@ -143,6 +154,8 @@ def upload_worker():
             # Preview only: pretend it is Jan 3, 2027 so the New Year offer cards can be reviewed. Remove to see
             # the real-date behavior. Never set on the live site.
             {'type': 'plain_text', 'name': 'JOIN_TEST_DATE', 'text': '2027-01-03'},
+            # Marks this Worker as the preview: the only place JOIN_TEST_DATE is honored.
+            {'type': 'plain_text', 'name': 'JOIN_PREVIEW', 'text': 'true'},
         ],
         # Secrets set by hand on the Worker (LEAD_RESEND_API_KEY, LEAD_ALERT_TO, LEAD_FROM) survive a redeploy.
         'keep_bindings': ['secret_text'],
@@ -165,6 +178,7 @@ def upload_worker():
             '-F', f'lead.js=@{lpath};filename=lead.js;type=application/javascript+module',
             '-F', f'join.js=@{jpath};filename=join.js;type=application/javascript+module',
             '-F', f'abc.js=@{apath};filename=abc.js;type=application/javascript+module',
+            '-F', f'joinstore.js=@{os.path.join(ROOT, "server", "joinstore.js")};filename=joinstore.js;type=application/javascript+module',
             '-F', f'site.js=@{spath};filename=site.js;type=application/javascript+module')
 
 

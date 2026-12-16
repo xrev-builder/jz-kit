@@ -167,12 +167,15 @@ const clubs = [
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
   const money = (c: number | null | undefined) => c == null ? '' : '$' + (c % 100 === 0 ? (c / 100).toLocaleString('en-US') : (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
-  const st: Json = { club: null, data: null, plan: null, addons: new Set<string>(), member: null, payType: null, submitting: false, done: false };
+  const st: Json = { club: null, data: null, plan: null, addons: new Set<string>(), member: null, payType: null, submitting: false, done: false, termsOk: false, step: 'club' };
+  let tsToken = '';
   const clubInfo = () => CLUBS.find((c) => c.number === st.club) || CLUBS[0];
 
   // ------------------------------------------------------------ steps
   const ORDER = ['club', 'plan', 'details', 'review', 'pay', 'done'];
   function show(step: string) {
+    st.step = step;
+    if (step !== 'pay') $('[data-paybox]')?.querySelector('iframe')?.remove();   // a Pay Page only lives on the pay step
     $$('[data-step]').forEach((s) => { s.hidden = s.dataset.step !== step; });
     const i = ORDER.indexOf(step);
     $$('[data-dot]').forEach((d) => {
@@ -282,6 +285,7 @@ const clubs = [
   }
   function pickPlan(id: string) {
     st.plan = st.data.plans.find((p: Json) => p.planId === id);
+    st.termsOk = false; tsToken = '';
     if (!st.plan) return;
     if (st.plan.fields.unknownRequired.length) {
       $('[data-plans]').insertAdjacentHTML('afterbegin', fallback('This plan needs a few details our front desk will take with you.'));
@@ -422,8 +426,11 @@ const clubs = [
     const fr = $('[data-terms]') as HTMLIFrameElement;
     const miss = $('[data-terms-missing]');
     fr.hidden = true; miss.hidden = true;
+    st.termsOk = false;   // fresh for every plan and every load
+    const forPlan = st.plan.planId;
     let html = '';
     try { const r = await fetch(`/api/join/terms?club=${st.club}&plan=${st.plan.planId}`); if (r.ok) html = (await r.json()).html || ''; } catch {}
+    if (!st.plan || st.plan.planId !== forPlan) return;   // the plan changed while loading: that load sets it
     if (!html) {
       miss.textContent = st.data.sample ? 'Sample mode: ABC’s agreement terms show here once the site reads ABC live.' : 'The agreement terms could not be loaded. Please call the front desk to join.';
       miss.hidden = false; st.termsOk = !!st.data.sample; return;
@@ -439,15 +446,19 @@ const clubs = [
   });
 
   // ------------------------------------------------------------ 5 · pay
-  let tsToken = '';
   function turnstile() {
     const key = root.dataset.turnstile;
     if (!key || (window as any).turnstile) return render();
     const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.onload = render; document.head.appendChild(s);
     function render() { const t = (window as any).turnstile; if (key && t && !$('[data-ts]').childElementCount) t.render($('[data-ts]'), { sitekey: key, callback: (v: string) => (tsToken = v) }); }
   }
+  function resetTurnstile() {
+    tsToken = '';   // a token works once: every attempt gets a fresh one
+    const t = (window as any).turnstile;
+    if (t && $('[data-ts]').childElementCount) { try { t.reset($('[data-ts]')); } catch {} }
+  }
   async function preparePay() {
-    show('pay'); err('pay', '');
+    show('pay'); err('pay', ''); resetTurnstile();
     $('[data-pay-total]').textContent = `Due today: ${money(st.plan.dueToday.total)}`;
     turnstile();
     const box = $('[data-paybox]');
@@ -490,9 +501,12 @@ const clubs = [
     result(res.state === 'prospect' ? 'prospect' : res.state === 'check' ? 'check' : 'error');
   });
 
-  // ABC's Pay Page posts the transaction id back. Accept messages from ABC's exact origin only.
+  // ABC's Pay Page posts the transaction id back. Accept it only from ABC's exact origin, only from the Pay Page frame
+  // on this page, and only while the pay step is showing.
   window.addEventListener('message', async (e) => {
-    if (e.origin !== PAYPAGE_ORIGIN || st.submitting || st.done) return;
+    if (e.origin !== PAYPAGE_ORIGIN || st.submitting || st.done || st.step !== 'pay') return;
+    const frame = $('[data-paybox]').querySelector('iframe') as HTMLIFrameElement | null;
+    if (!frame || e.source !== frame.contentWindow) return;
     let d: Json = e.data;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch { return; } }
     if (!d || typeof d !== 'object') return;
@@ -512,15 +526,20 @@ const clubs = [
       const r = await fetch('/api/join/agreement', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          club: st.club, planId: st.plan.planId, shownDueToday: st.plan.dueToday.total, addons: [...st.addons],
+          club: st.club, planId: st.plan.planId, shownSummary: st.plan.summary, addons: [...st.addons],
           member: st.member, secondaries: st.secondaries || [], payment: { transactionId, paymentType }, turnstile: tsToken,
         }),
       });
       res = await r.json().catch(() => ({ state: 'check' }));
       if (res.error === 'plan_changed' && res.plan) {
         st.submitting = false; $('[data-paybox]').classList.remove('busy');
-        st.plan = res.plan; renderReview(); show('review');
-        err('review', 'The price of this plan changed since you loaded it. Please review the new total. You have not been charged.');
+        st.plan = res.plan; st.addons.clear(); renderReview(); show('review');
+        err('review', 'This plan changed since you loaded it. Please review it again. You have not been charged.');
+        return;
+      }
+      if (res.error === 'plan_unavailable') {
+        st.submitting = false; $('[data-paybox]').classList.remove('busy');
+        show('plan'); pickClub(st.club);
         return;
       }
       if (res.error === 'not_enabled') res.state = 'off';

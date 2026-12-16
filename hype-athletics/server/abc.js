@@ -378,18 +378,51 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
 }
 
 // Read ABC's answer to a create-agreement call. Codes: CREATE-AGR p9 to p12 (prep/54 section 1).
+// ABC codes that ABC has confirmed are returned BEFORE any charge, so the person may simply try again.
+// Empty until ABC confirms them in writing: until then every failure is "check" (staff look before anyone retries).
+export const PRE_CHARGE_CODES = [];
+
 export function agreementOutcome(r) {
   if (r.timedOut || r.http === 0) return { state: 'check' };                 // may have gone through: staff check, no retry
-  const st = (r.body && r.body.status) || {};
+  if (!r.body || typeof r.body !== 'object') return { state: 'check' };      // unreadable reply, even with a 200
+  const st = r.body.status || {};
   const code = String(st.messageCode || '');
-  const result = (r.body && r.body.result) || {};
-  if (r.ok && (code === 'API-MEM-MEM-0000' || String(st.message).toLowerCase() === 'success')) {
+  const result = r.body.result || {};
+  if (r.ok && (code === 'API-MEM-MEM-0000' || (!code && String(st.message).toLowerCase() === 'success'))) {
     return { state: 'created', memberId: result.memberId || '', agreementNumber: result.agreementNumber || '' };
   }
-  if (code === 'API-MEM-MEM-0018') return { state: 'queued' };              // name mismatch or minor: staff finish it
-  if (code === 'API-MEM-DT-0020') return { state: 'plan_changed' };         // stale hash
-  if (r.http >= 500) return { state: 'check', code };
-  return { state: 'error', code };
+  if (code === 'API-MEM-MEM-0018') return { state: 'queued', code };        // name mismatch or minor: staff finish it
+  if (code === 'API-MEM-DT-0020') return { state: 'plan_changed', code };   // stale hash
+  if (PRE_CHARGE_CODES.includes(code)) return { state: 'error', code };
+  return { state: 'check', code };                                           // unknown code, 4xx or 5xx: staff check
+}
+
+// Everything the review screen shows for a plan, as one string. The browser sends back the one it showed; the server
+// compares it with a fresh copy from ABC right before the sale, so any change (not only "due today") stops the sale.
+export function planSummary(p) {
+  return JSON.stringify([
+    p.planId, p.dueToday.total, p.dueToday.lines.map((l) => [l.name, l.total, l.tax]),
+    p.dues.map((d) => [d.name, d.amount, d.firstDue, d.payments, d.recurring]),
+    p.addons.map((a) => [a.name, a.amount, a.firstDue, a.payments, a.recurring, a.held]),
+    p.fees.map((f) => [f.name, f.amount, f.due, f.recurring]),
+    p.renewal ? [p.renewal.term, p.renewal.amount, p.renewal.frequency] : null,
+    p.termMonths, p.term, p.frequency, p.firstDueDate, p.totalContractValue, p.additionalMembers,
+  ]);
+}
+
+// A New Year plan: named in NEW_YEAR_2027.planIds or named like one. Sold only inside the dates (sellable below).
+export function isPromoPlan(p, promo = NEW_YEAR_2027) {
+  return Object.values(promo.planIds).includes(p.planId) || NEW_YEAR_NAME.test(p.name || '');
+}
+
+// The plan the person may buy right now: it must be in the club's current online list (from ABC), and a New Year
+// plan only Jan 1 to 10 (Detroit) and only when it matched its offer card. Returns the listed plan or null.
+export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027) {
+  const p = plans.find((x) => x.planId === planId);
+  if (!p) return null;
+  if (!isPromoPlan(p, promo)) return p;
+  const s = promoState(plans, club, today, promo);
+  return s.active && s.offers.some((o) => o.planId === planId) ? p : null;
 }
 
 // ---------------------------------------------------------------- Prospect ("start your membership", staff finish payment)

@@ -1,0 +1,4 @@
+# Cloudflare Pages response headers (production). The preview Worker sets the same in deploy/worker.js.
+# /join/: frames only from ABC's Pay Page and Cloudflare Turnstile, and the page itself can't be framed elsewhere.
+/join/
+  Content-Security-Policy: frame-src 'self' https://apipayservice.abcfinancial.net https://challenges.cloudflare.com; frame-ancestors 'self'

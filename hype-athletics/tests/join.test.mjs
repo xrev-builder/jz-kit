@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   cents, normalizePlan, planFields, validateMember, normalizeTransactionId, safePayPageUrl,
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
-  promoState, detroitDate, NEW_YEAR_2027, validateSecondaries,
+  promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary,
 } from '../server/abc.js';
 import { handleJoin } from '../server/join.js';
 
@@ -108,7 +108,30 @@ test('agreementOutcome maps ABC codes', () => {
   assert.equal(agreementOutcome({ ok: false, http: 400, body: { status: { messageCode: 'API-MEM-MEM-0018' } } }).state, 'queued');
   assert.equal(agreementOutcome({ ok: false, http: 400, body: { status: { messageCode: 'API-MEM-DT-0020' } } }).state, 'plan_changed');
   assert.equal(agreementOutcome({ ok: false, http: 0, timedOut: true, body: null }).state, 'check');
-  assert.equal(agreementOutcome({ ok: false, http: 400, body: { status: { messageCode: 'API-MEM-VAL-0001' } } }).state, 'error');
+  // Not confirmed by ABC as "before any charge": staff check, never "try again".
+  assert.equal(agreementOutcome({ ok: false, http: 400, body: { status: { messageCode: 'API-MEM-VAL-0001' } } }).state, 'check');
+  assert.equal(agreementOutcome({ ok: true, http: 200, body: null }).state, 'check');
+  assert.equal(agreementOutcome({ ok: true, http: 200, body: { status: { messageCode: 'API-XYZ' } } }).state, 'check');
+  assert.equal(agreementOutcome({ ok: false, http: 503, body: {} }).state, 'check');
+});
+
+test('New Year plans are sellable only inside the dates and only when matched', () => {
+  const ny = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'a'.repeat(32), planName: 'New Year Individual',
+    downPaymentTotalAmount: '27.00', schedules: [{ profitCenter: 'Dues', scheduleAmount: '27.00', recurring: true, addon: false }] });
+  const plans = [MTM, ny];
+  assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05').planId, ny.planId);
+  assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-11'), null);
+  assert.equal(sellablePlan(plans, ny.planId, '9554', '2026-12-31'), null);
+  assert.equal(sellablePlan(plans, MTM.planId, '9554', '2026-12-31').planId, MTM.planId);
+  assert.equal(sellablePlan(plans, 'b'.repeat(32), '9554', '2027-01-05'), null);   // not in the online list
+});
+
+test('planSummary changes when anything on the review screen changes', () => {
+  const base = planSummary(MTM);
+  assert.notEqual(planSummary({ ...MTM, dues: MTM.dues.map((d) => ({ ...d, amount: d.amount + 100 })) }), base);
+  assert.notEqual(planSummary({ ...MTM, fees: [{ name: 'Annual', amount: 4900, due: '', recurring: false }] }), base);
+  assert.notEqual(planSummary({ ...MTM, firstDueDate: '02/01/2027' }), base);
+  assert.equal(planSummary({ ...MTM }), base);
 });
 
 test('prospect body is a fixed field list with sendEmail false', () => {
@@ -168,6 +191,50 @@ beforeEach(() => { calls = []; realFetch = globalThis.fetch; });
 afterEach(() => { globalThis.fetch = realFetch; });
 const req = (path, body) => new Request(`https://hype.test${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
 const LIVE = { JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key' };
+
+// A small stand-in for Cloudflare D1: handles exactly the statements server/joinstore.js runs.
+class FakeD1 {
+  constructor() { this.attempts = new Map(); this.counters = new Map(); }
+  prepare(sql) {
+    const db = this;
+    return { bind: (...a) => ({
+      async first() {
+        if (/^\s*SELECT 1 FROM join_attempts/.test(sql)) {
+          const [eh, club, plan, since] = a;
+          return [...db.attempts.values()].some((r) => r.email_hash === eh && r.club === club && r.plan_id === plan && r.created_at > since
+            && ['pending', 'created', 'queued', 'check'].includes(r.state)) ? { 1: 1 } : null;
+        }
+        if (/INSERT INTO join_counters/.test(sql)) { const n = (db.counters.get(a[0]) || 0) + 1; db.counters.set(a[0], n); return { n }; }
+        throw new Error('unexpected sql ' + sql);
+      },
+      async run() {
+        if (/INSERT INTO join_attempts/.test(sql)) {
+          if (db.attempts.has(a[0])) throw new Error('D1_ERROR: UNIQUE constraint failed: join_attempts.tx');
+          db.attempts.set(a[0], { tx: a[0], created_at: a[1], club: a[2], plan_id: a[3], email_hash: a[4], state: 'pending' });
+          return {};
+        }
+        if (/UPDATE join_attempts/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.state = a[1]; return {}; }
+        throw new Error('unexpected sql ' + sql);
+      },
+    }) };
+  }
+}
+// Everything real agreements need, with the switch on.
+const READY = () => ({ ...LIVE, ABC_AGREEMENTS_ENABLED: 'true', JOIN_DB: new FakeD1(), TURNSTILE_SECRET: 's', JOIN_ALERT_TO: 'staff@example.com', RESEND_API_KEY: 'r' });
+const MTM_ID = 'd088fd4dbd01421ab41bedb627535d01';
+// ABC plan list + detail, Turnstile and Resend. `agreement` is the reply to POST /members/agreements.
+const routes = (agreement, hash = 5) => [
+  [/challenges\.cloudflare\.com/, { success: true }],
+  [/api\.resend\.com/, { id: 'email' }],
+  [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail[MTM_ID], planValidation: hash } }],
+  [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: MTM_ID }] }],
+  [/\/clubs$/, { status: { message: 'success' }, club: {} }],
+  [/\/members\/agreements$/, agreement],
+];
+const abcPosts = () => calls.filter((c) => c.method === 'POST' && c.url.includes('/members/agreements'));
+const SALE = () => ({ club: '9554', planId: MTM_ID, shownSummary: planSummary(MTM), member: MEMBER, payment: { transactionId: TX, paymentType: 'Credit Card' }, turnstile: 't' });
+const OK = { status: { message: 'success', messageCode: 'API-MEM-MEM-0000' }, result: { agreementNumber: '12345' } };
+
 function mockAbc(routes) {
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url); calls.push({ url: u, method: init.method || 'GET', body: init.body, headers: init.headers });
@@ -194,19 +261,47 @@ test('plans: sample data without keys, Wayne blocked, no hash in the answer', as
   assert.equal(JSON.stringify(d).includes('planValidation'), false);
   const w = await (await handleJoin(req('/api/join/plans?club=9553'), { JOIN_ENABLED: 'true' }, 'plans')).json();
   assert.equal(w.blocked, 'price_check');
-  const ny = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_TEST_DATE: '2027-01-03' }, 'plans')).json();
+  const ny = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_PREVIEW: 'true', JOIN_TEST_DATE: '2027-01-03' }, 'plans')).json();
   assert.equal(ny.promo.active, true);
   assert.equal(ny.promo.offers.every((o) => o.planId === null), true);
+  // Outside the preview the test date is ignored (today, 2026, is outside Jan 1 to 10, 2027).
+  const prod = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_TEST_DATE: '2027-01-03' }, 'plans')).json();
+  if (detroitDate() < '2027-01-01') assert.equal(prod.promo.active, false);
 });
 
 test('plans: live mode sends keys only as headers to ABC', async () => {
   mockAbc([[/\/clubs\/plans\/[0-9a-f]{32}$/, { paymentPlan: { ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planValidation: 7 } }],
     [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: 'd088fd4dbd01421ab41bedb627535d01' }] }],
     [/\/clubs$/, { status: { message: 'success' }, club: {} }]]);
-  const r = await handleJoin(req('/api/join/plans?club=9554'), LIVE, 'plans');
+  const env = { ...LIVE, JOIN_DB: new FakeD1() };
+  const r = await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');
   const d = await r.json();
   assert.equal(d.plans[0].dueToday.total, 13900);
   assert.ok(calls.every((c) => c.url.startsWith('https://api.abcfinancial.com/rest/9554/') && c.headers.app_key === 'key' && !c.url.includes('key')));
+  assert.equal(env.JOIN_DB.counters.get(`abc:${detroitDate()}`), calls.length);   // every ABC request counted
+});
+
+test('live keys without the database: no ABC calls at all', async () => {
+  mockAbc([]);
+  const r = await handleJoin(req('/api/join/plans?club=9554'), LIVE, 'plans');
+  assert.equal(r.status, 503);
+  assert.equal(calls.length, 0);
+});
+
+test('daily cap on ABC requests and per-visitor limit', async () => {
+  mockAbc(routes(OK));
+  const env = { ...LIVE, JOIN_DB: new FakeD1(), ABC_DAILY_CAP: '1' };
+  assert.equal((await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).status, 503);
+  const env2 = { ...LIVE, JOIN_DB: new FakeD1() };
+  let last;
+  for (let i = 0; i < 21; i++) last = await handleJoin(req('/api/join/paypage', { club: '9554' }), env2, 'paypage');
+  assert.equal(last.status, 429);
+});
+
+test('request bodies over 20 KB are refused whatever content-length says', async () => {
+  const big = { club: '9554', pad: 'x'.repeat(25000) };
+  const r = await handleJoin(new Request('https://hype.test/api/join/paypage', { method: 'POST', body: JSON.stringify(big) }), { JOIN_ENABLED: 'true' }, 'paypage');
+  assert.equal(r.status, 400);
 });
 
 test('write steps stay off without their switches, and never call ABC', async () => {
@@ -229,40 +324,67 @@ test('paypage: HYPE ppsId on ABC host, no ABC call, can be switched off', async 
   assert.equal(wayne.status, 400);
 });
 
-test('agreement: no transactiondetails call; the POST result confirms the sign-up', async () => {
-  const env = { ...LIVE, ABC_AGREEMENTS_ENABLED: 'true' };
-  mockAbc([
-    [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planValidation: 5 } }],
-    [/\/members\/agreements$/, { status: { message: 'success', messageCode: 'API-MEM-MEM-0000' }, result: { agreementNumber: '12345' } }],
-  ]);
-  const body = { club: '9554', planId: 'd088fd4dbd01421ab41bedb627535d01', shownDueToday: 13900, member: MEMBER, payment: { transactionId: TX, paymentType: 'Credit Card' } };
-  const d = await (await handleJoin(req('/api/join/agreement', body), env, 'agreement')).json();
+test('agreement: refused unless the database, Turnstile and staff alerts are all set', async () => {
+  mockAbc(routes(OK));
+  for (const drop of ['JOIN_DB', 'TURNSTILE_SECRET', 'JOIN_ALERT_TO', 'RESEND_API_KEY']) {
+    const env = READY(); delete env[drop];
+    const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+    assert.equal(r.status, 503, drop);
+  }
+  assert.equal(abcPosts().length, 0);
+});
+
+test('agreement: no transactiondetails call; the POST result confirms the sign-up, saved and alerted', async () => {
+  mockAbc(routes(OK));
+  const env = READY();
+  const d = await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json();
   assert.equal(d.state, 'created');
   assert.equal(d.agreementNumber, '12345');
   assert.equal(calls.some((c) => c.url.includes('transactiondetails')), false);
+  assert.equal(env.JOIN_DB.attempts.get(TX32).state, 'created');
+  const alert = calls.find((c) => c.url.includes('api.resend.com'));
+  assert.ok(alert);
+  assert.equal(JSON.stringify(JSON.parse(alert.body).to), '["staff@example.com"]');
+  assert.equal(alert.body.includes(TX32), false);   // only the last 8 characters of the transaction id
 });
 
-test('agreement: fresh hash, one POST, never retried on time-out', async () => {
-  const env = { ...LIVE, ABC_AGREEMENTS_ENABLED: 'true' };
-  mockAbc([
-    [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planValidation: -42 } }],
-    [/\/members\/agreements$/, () => { throw Object.assign(new Error('timeout'), { name: 'AbortError' }); }],
-  ]);
-  const body = { club: '9554', planId: 'd088fd4dbd01421ab41bedb627535d01', shownDueToday: 13900, member: MEMBER, payment: { transactionId: TX, paymentType: 'Credit Card' } };
-  const r = await handleJoin(req('/api/join/agreement', body), env, 'agreement');
+test('agreement: the same transaction id never reaches ABC twice', async () => {
+  mockAbc(routes(OK));
+  const env = READY();
+  await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+  const again = await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json();
+  assert.equal(again.state, 'check');
+  assert.equal(abcPosts().length, 1);
+  // Same email, club and plan within 24 hours, new transaction id: also stopped.
+  const other = { ...SALE(), payment: { transactionId: 'f'.repeat(32), paymentType: 'Credit Card' } };
+  const third = await (await handleJoin(req('/api/join/agreement', other), env, 'agreement')).json();
+  assert.equal(third.reason, 'recent_signup');
+  assert.equal(abcPosts().length, 1);
+});
+
+test('agreement: fresh hash, one POST, never retried on time-out; result saved as check', async () => {
+  mockAbc(routes(() => { throw Object.assign(new Error('timeout'), { name: 'AbortError' }); }, -42));
+  const env = READY();
+  const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
   assert.equal((await r.json()).state, 'check');
-  const posts = calls.filter((c) => c.method === 'POST');
-  assert.equal(posts.length, 1);
-  const sent = JSON.parse(posts[0].body);
+  assert.equal(abcPosts().length, 1);
+  const sent = JSON.parse(abcPosts()[0].body);
   assert.equal(sent.planValidationHash, '-42');
   assert.equal(sent.sendAgreementEmail, 'false');
+  assert.equal(env.JOIN_DB.attempts.get(TX32).state, 'check');
+  assert.ok(calls.some((c) => c.url.includes('api.resend.com')));
 });
 
-test('agreement: refuses when the price changed, before any POST', async () => {
-  const env = { ...LIVE, ABC_AGREEMENTS_ENABLED: 'true' };
-  mockAbc([[/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planValidation: 1 } }]]);
-  const base = { club: '9554', planId: 'd088fd4dbd01421ab41bedb627535d01', member: MEMBER, payment: { transactionId: TX, paymentType: 'Credit Card' } };
-  const changed = await handleJoin(req('/api/join/agreement', { ...base, shownDueToday: 9900 }), env, 'agreement');
+test('agreement: refuses when anything shown changed, before any POST', async () => {
+  mockAbc(routes(OK));
+  const changed = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: planSummary({ ...MTM, firstDueDate: 'other' }) }), READY(), 'agreement');
   assert.equal((await changed.json()).error, 'plan_changed');
-  assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
+  assert.equal(abcPosts().length, 0);
+});
+
+test('agreement: a plan outside the club online list is refused, before any POST', async () => {
+  mockAbc(routes(OK));
+  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), planId: 'c'.repeat(32) }), READY(), 'agreement');
+  assert.equal((await r.json()).error, 'plan_unavailable');
+  assert.equal(abcPosts().length, 0);
 });
