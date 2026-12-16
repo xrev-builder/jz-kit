@@ -141,9 +141,10 @@ export async function readPlanCache(db, club, now = new Date()) {
   try { return JSON.parse(row.data); } catch { return null; }
 }
 export async function writePlanCache(db, club, data, now = new Date()) {
-  if (JSON.stringify(data).includes('planValidation')) return;   // never store a hash
+  if (JSON.stringify(data).includes('planValidation')) return false;   // never store a hash
   await db.prepare('INSERT INTO join_plan_cache (club, saved_at, data) VALUES (?1, ?2, ?3) ON CONFLICT(club) DO UPDATE SET saved_at = ?2, data = ?3')
     .bind(club, now.toISOString(), JSON.stringify(data)).run();
+  return true;
 }
 
 // Opaque id for the analytics sale event (CTO): a salted hash of the Pay Page id, cut to 20 characters. It can't be

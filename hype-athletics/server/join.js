@@ -81,8 +81,11 @@ async function planDetail(env, club, planId) {
   return r.ok && r.body ? r.body.paymentPlan || null : null;
 }
 
-// The club's current online plans, as ABC lists them (cached 10 minutes). Each carries `summary`: what the review
+// The club's current online plans, as ABC lists them (shared in D1 for 60 minutes). Each carries `summary`: what the review
 // screen shows, sent back with the sale so any change stops it.
+// A short, safe label for an error (letters, digits and _ only): D1 error text about the plan table, never member data.
+const errReason = (e) => String((e && e.message) || 'unknown').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 60);
+
 async function loadPlans(env, club) {
   // Only the plans on this gym's list (ALLOWED_PLANS in server/abc.js), each with its tab, age rule and summary.
   const withSummary = (plans) => plans.filter((p) => clubAllows(club, p) || isPromoPlan(p))
@@ -90,13 +93,20 @@ async function loadPlans(env, club) {
   if (!live(env)) {
     return { sample: true, settings: clubSettings(SAMPLE.club), plans: withSummary(SAMPLE.plans.map((p) => normalizePlan(SAMPLE.detail[p.planId])).filter(Boolean)) };
   }
-  return cached(`plans-${club}`, async () => {
-    // Shared list in D1 first (60 minutes, every Worker). A database error just means reading ABC.
-    try { const hit = await readPlanCache(env.JOIN_DB, club); if (hit) return hit; } catch { /* read ABC below */ }
-    const fresh = await readPlansFromAbc();
-    if (!fresh.error) { try { await writePlanCache(env.JOIN_DB, club, fresh); } catch { /* next load tries again */ } }
-    return fresh;
-  });
+  // No database (local dev): the 10-minute edge cache, as before.
+  if (!env.JOIN_DB) return cached(`plans-${club}`, readPlansFromAbc);
+  // Shared list in D1 (60 minutes, every Worker). It is the only shared cache for plans: the edge cache used to sit
+  // in front of it and answer first (copies even outlive a deploy), so D1 was never reached and stayed empty.
+  // A database error just means reading ABC; the reason is counted (join_counters plancache_err:<reason>, no
+  // personal data) so a silent failure shows up.
+  const note = (what) => bump(env.JOIN_DB, `plancache_${what}:${todayFor(env)}`).catch(() => 0);
+  try { const hit = await readPlanCache(env.JOIN_DB, club); if (hit) return hit; } catch (e) { await note(`err:read:${errReason(e)}`); }
+  const fresh = await readPlansFromAbc();
+  if (!fresh.error) {
+    try { await note((await writePlanCache(env.JOIN_DB, club, fresh)) ? 'write' : 'skip:hash'); }
+    catch (e) { await note(`err:write:${errReason(e)}`); }
+  }
+  return fresh;
   async function readPlansFromAbc() {
     // Each listed plan read by id (GET /clubs/plans/{planId}); in-club plans are not in ABC's default online list.
     // Plus any New Year plan ids set for this gym (empty today); those sell only through the offer's own gate.

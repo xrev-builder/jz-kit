@@ -524,6 +524,30 @@ test('plans: the list is shared in D1 for 60 minutes, without hashes', async () 
   env.JOIN_DB.planCache.get('9554').saved_at = new Date(Date.now() - 61 * 60 * 1000).toISOString();
   await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');
   assert.ok(calls.length > gets);                       // older than 60 minutes: read ABC again
+  assert.ok([...env.JOIN_DB.counters.keys()].some((k) => k.startsWith('plancache_write:')));
+});
+
+test('plans: an edge cache that already has the list never keeps D1 from being filled (the bug on the test site)', async () => {
+  const stale = { sample: false, settings: {}, plans: [{ planId: 'stale' }] };
+  globalThis.caches = { default: { match: async () => new Response(JSON.stringify(stale)), put: async () => {} } };
+  try {
+    mockAbc(routes(OK));
+    const env = READY();
+    const d = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+    assert.ok(env.JOIN_DB.planCache.has('9554'));
+    assert.equal(d.plans.some((p) => p.planId === 'stale'), false);
+  } finally { delete globalThis.caches; }
+});
+
+test('plans: a D1 write failure is counted with its reason, and the plans still load', async () => {
+  mockAbc(routes(OK));
+  const env = READY();
+  const prep = env.JOIN_DB.prepare.bind(env.JOIN_DB);
+  env.JOIN_DB.prepare = (sql) => (/INSERT INTO join_plan_cache/.test(sql)
+    ? { bind: () => ({ run: async () => { throw new Error('D1_ERROR: no such table: join_plan_cache'); } }) } : prep(sql));
+  const d = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+  assert.ok(d.plans.length > 0);
+  assert.ok([...env.JOIN_DB.counters.keys()].some((k) => k.startsWith('plancache_err:write:D1_ERROR_no_such_table_join_plan_cache:')));
 });
 
 test('agreement: a waitUntil that throws never breaks the answer after a charge; the note still runs', async () => {
