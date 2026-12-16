@@ -53,8 +53,9 @@ const cf = import.meta.env.PUBLIC_CF_BEACON_TOKEN ?? '';
   // sign-up sends to the server (Meta then skips: skipped:denied). No answer means allowed.
   // Saved two ways (General Counsel): a first-party cookie hype_dns=1 for 2 years, which the SERVER reads on every
   // sign-up (skipped:optout), and the localStorage flag. Clearing removes both.
-  // Google too (CTO): while a no stands, Google consent mode gets ad_user_data and ad_personalization 'denied'.
-  var googleDenied = function () { window.gtag('consent', 'update', { ad_user_data: 'denied', ad_personalization: 'denied' }); };
+  // Google too (CTO; General Counsel E4): while a no or GPC stands, Google consent mode gets ad_storage, ad_user_data
+  // and ad_personalization 'denied' on every page. GA4 keeps running for analytics (analytics_storage is untouched).
+  var googleDenied = function () { window.gtag('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' }); };
   window.hypeDoNotSell = function (on) {
     if (on) googleDenied();
     // Meta pixel already loaded on this page: pause it. Meta, "Cookie Consent"

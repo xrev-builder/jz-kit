@@ -57,6 +57,9 @@ const cols = [
 <dialog class="privacy-panel card card-pad" data-privacy-panel aria-labelledby="privacy-title">
   <h2 id="privacy-title" class="h4">Your privacy choices</h2>
   <p class="small">When you join online, we may share limited information with advertising partners (Meta and Google) to measure our ads. You can opt out. Your choice is saved in this browser. If your browser sends a Global Privacy Control signal, we treat it as an opt-out too.</p>
+  <!-- The per-page notice Meta's Business Tools Terms require: link to the policy section (General Counsel). The section
+       is not on the site yet; its id must be "ads-measurement" when it ships (prep/61). -->
+  <p class="small"><a href="/policies-2/#ads-measurement">Read how ads measurement works and your choices</a></p>
   <p class="small" data-privacy-status aria-live="polite"></p>
   <div class="privacy-actions">
     <button type="button" class="btn btn-primary" data-privacy-optout>Opt out of ad sharing</button>
