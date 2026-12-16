@@ -27,6 +27,7 @@ import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
+  onlineSalesperson, withServerFields,
 } from './abc.js';
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend,readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
@@ -88,7 +89,14 @@ async function planDetail(env, club, planId) {
 // A short, safe label for an error (letters, digits and _ only): D1 error text about the plan table, never member data.
 const errReason = (e) => String((e && e.message) || 'unknown').replace(/[^A-Za-z0-9]+/g, '_').slice(0, 60);
 
+// The cached list, then what the server itself fills (the online salesperson, if set). Applied on every read, so a
+// change to JOIN_SALESPERSON_MAP takes effect at once, never waiting on the plan cache.
 async function loadPlans(env, club) {
+  const d = await loadPlansCached(env, club);
+  return d && Array.isArray(d.plans) ? { ...d, plans: d.plans.map((p) => withServerFields(p, env, club)) } : d;
+}
+
+async function loadPlansCached(env, club) {
   // Only the plans on this gym's list (ALLOWED_PLANS in server/abc.js), each with its tab, age rule and summary.
   const withSummary = (plans) => plans.filter((p) => clubAllows(club, p) || isPromoPlan(p))
     .map((p) => { const e = allowedEntry(club, p.planId) || {}; return { ...p, tab: e.tab || null, minAge: e.minAge || null, summary: planSummary(p) }; });
@@ -257,7 +265,7 @@ async function route(request, env, action, ctx) {
 
     // Fresh plan and hash right before the sign-up (never cached, never taken from the browser).
     const raw = await planDetail(env, club, planId);
-    const plan = normalizePlan(raw);
+    const plan = withServerFields(normalizePlan(raw), env, club);
     if (!plan || raw.planValidation === undefined || raw.planValidation === null) return json(502, { error: 'abc_unavailable' });
     if (plan.fields.unknownRequired.length || plan.secondaryFields.unknownRequired.length) return json(409, { error: 'needs_staff' });
     // The person saw a summary; if anything in it changed since (amounts, dates, fees, term), show the new one.
@@ -291,6 +299,7 @@ async function route(request, env, action, ctx) {
         plan, hash: raw.planValidation, member: v.member, secondaries: sec.members, addons: Array.isArray(body.addons) ? body.addons : [],
         payment: { transactionId: tx, paymentType: body.payment.paymentType, draft: body.payment.draft || undefined },
         campaignId: source.campaignId,
+        salesPersonId: onlineSalesperson(env, club) || undefined,   // HYPE's online salesperson, when set
       });
     } catch (e) {
       if (e instanceof AgreementInputError) return json(400, { error: e.message });

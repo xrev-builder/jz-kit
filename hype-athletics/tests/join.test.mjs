@@ -7,6 +7,7 @@ import {
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
+  onlineSalesperson, withServerFields,
 } from '../server/abc.js';
 import { handleJoin, agreementBlockers } from '../server/join.js';
 import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, metaName, metaCity, metaState, metaZip, metaExternalId } from '../server/joinstore.js';
@@ -1199,6 +1200,39 @@ test('join flow: pay-in-full saving and month-to-month extra come only from ABC 
   if (t.totalContractValue > f.totalContractValue) assert.equal(c.pif, t.totalContractValue - f.totalContractValue); else assert.equal(c.pif, undefined);
   const extraToday = m.dueToday.total - t.dueToday.total;
   assert.equal(c.mtmToday, extraToday > 0 ? extraToday : undefined);
+});
+
+test('online salesperson: unset hides the paid-in-full plans that need one; set (per gym) offers them and sends the id', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { joinable, offerFor, payCompare } = await import('../src/lib/join-flow.mjs');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  const raw = saved['9554 Couple - Paid In Full'];
+  const pif = normalizePlan(raw);
+  assert.deepEqual(pif.fields.unknownRequired, ['salesPersonId']);
+  const GUID = 'ab'.repeat(16);
+  // Unset, empty, broken JSON, a bad id or another gym's id: nothing changes.
+  for (const env of [{}, { JOIN_SALESPERSON_MAP: '' }, { JOIN_SALESPERSON_MAP: '{bad' }, { JOIN_SALESPERSON_MAP: '{"9554":"Jim"}' }, { JOIN_SALESPERSON_MAP: `{"9553":"${GUID}"}` }]) {
+    assert.equal(onlineSalesperson(env, '9554'), '');
+    assert.equal(withServerFields(pif, env, '9554'), pif);
+    assert.equal(joinable(withServerFields(pif, env, '9554')), false);
+  }
+  const env = { JOIN_SALESPERSON_MAP: `{"9554":"${GUID}"}` };
+  assert.equal(onlineSalesperson(env, '9554'), GUID);
+  const filled = withServerFields(pif, env, '9554');
+  assert.deepEqual(filled.fields.unknownRequired, []);
+  assert.deepEqual(pif.fields.unknownRequired, ['salesPersonId']);   // the original is not changed
+  assert.equal(joinable(filled), true);
+  // With it set, DH Couple offers Pay in full, and the saving is ABC's own difference.
+  const couple = ['9554 Couple - 12 Months Term', '9554 Couple MTM', '9554 Couple - Paid In Full'].map((k) => ({ ...withServerFields(normalizePlan(saved[k]), env, '9554'), tab: 'couple' }));
+  const { main, others } = offerFor(couple.filter(joinable), 'couple');
+  assert.ok(others.some((o) => o.pay === 'pif'));
+  const c = payCompare(couple.filter(joinable), 'couple');
+  if (main.totalContractValue > couple[2].totalContractValue) assert.equal(c.pif, main.totalContractValue - couple[2].totalContractValue);
+  // The agreement body carries it.
+  const body = buildAgreementBody({ plan: filled, hash: 'h', member: { firstName: 'A', lastName: 'B', email: 'a@b.co', cellPhone: '3135550100' },
+    payment: { transactionId: TX32, paymentType: 'Credit Card' }, salesPersonId: GUID });
+  assert.equal(buildAgreementBody({ plan: filled, hash: 'h', member: MEMBER, payment: { transactionId: TX32, paymentType: 'Credit Card' } }).salesPersonId, undefined);
+  assert.equal(body.salesPersonId, GUID);
 });
 
 test('join page: step 1 runs on join-flow.mjs; details form stays POST; /join/ stays off the pixel list', async () => {

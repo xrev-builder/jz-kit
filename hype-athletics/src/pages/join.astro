@@ -553,6 +553,9 @@ const clubs = clubIds.map((id) => {
     prepareDetails();
     loadTerms();
   }
+  // Every add-on says how often, from ABC's schedule: monthly when ABC marks it recurring or gives more than one
+  // payment, otherwise "once". (Before, a one-time add-on showed a bare price next to a monthly one.)
+  const addonWhen = (a: Json) => (a.recurring || Number(a.payments) > 1 ? 'a month' : 'one time');
   function renderAddons() {
     // Held add-ons (server/abc.js HELD_ADDONS, e.g. "Cc fee") are never shown.
     const list = st.plan.addons.filter((a: Json) => !a.held);
@@ -560,7 +563,7 @@ const clubs = clubIds.map((id) => {
     $('[data-addons]').innerHTML = list.map((a: Json) => `<label class="addon">
       <input type="checkbox" value="${esc(a.name)}" data-addon />
       <span class="addon-name">${esc(a.description || a.name)}</span>
-      <span class="addon-price">${money(a.amount)}${a.recurring ? ' a month' : ''}</span></label>`).join('');
+      <span class="addon-price">${money(a.amount)} ${addonWhen(a)}</span></label>`).join('');
     $$('[data-addon]').forEach((c) => c.addEventListener('change', () => {
       const i = c as HTMLInputElement; if (i.checked) st.addons.add(i.value); else st.addons.delete(i.value);
       track('addon_toggle', { on: i.checked });
@@ -613,7 +616,7 @@ const clubs = clubIds.map((id) => {
       </dl>
       <dl class="lines after">
         ${p.dues.filter((x: Json) => (x.amount || 0) > 0).map((x: Json) => line(`Then${Number(x.payments) > 1 ? ` ${esc(x.payments)} payments of` : ''}`, `${money(x.amount)}${Number(x.payments) > 1 ? '' : '/mo'}${x.firstDue ? `<span class="muted small">from ${esc(x.firstDue)}</span>` : ''}`)).join('')}
-        ${chosen.map((a: Json) => line(esc(a.description || a.name), `${money(a.amount)}${a.recurring ? '/mo' : ''}`)).join('')}
+        ${chosen.map((a: Json) => line(esc(a.description || a.name), `${money(a.amount)} ${addonWhen(a)}`)).join('')}
         ${p.fees.map((f: Json) => line(esc(f.name), `${money(f.amount)}${f.due ? `<span class="muted small">${esc(f.due)}</span>` : ''}`)).join('')}
         ${p.renewal ? line('After the term', `${money(p.renewal.amount)}${/month/i.test(p.renewal.frequency || '') ? '/mo' : ''}`) : ''}
       </dl>
@@ -1221,6 +1224,10 @@ const clubs = clubIds.map((id) => {
   .join-page .pick, .join-page .other, .join-page .chosen, .join-page .who-hint, .join-page .links { overflow-wrap: anywhere; }
   @media (max-width: 959px) { .join-page .join-grid[data-now="plan"] .summary { order: 3; } }
   .join-page .opt-title { margin: 20px 0 0; }
+  /* The site's skewed buttons lean a few px past their box: keep them inside the screen at 375. */
+  .join-page .actions { padding-inline-end: 8px; }
+  .join-page .mbar .btn { margin-inline-end: 6px; }
+  .join-page .summary dt { white-space: nowrap; }
   .join-page .other.on .row-label { font-weight: 600; }
   .join-page .other.on { box-shadow: inset 3px 0 0 var(--fg); padding-left: 12px; }
   .join-page .tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line-strong); color: var(--fg-2); white-space: nowrap; }

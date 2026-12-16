@@ -151,6 +151,10 @@ def upload_worker():
             {'type': 'plain_text', 'name': 'META_TEST_EVENT_CODE', 'text': ''},
             # Meta Conversions API switch: off until General Counsel answers (CTO, 2026-12-16). Off = skipped:disabled.
             {'type': 'plain_text', 'name': 'META_CAPI_ENABLED', 'text': 'false'},
+            # ABC salesperson for online sign-ups, per gym: JSON {"9554": "<employee GUID>", "9553": "<employee GUID>"},
+            # ids from GET /{club}/employees/salespersons. Empty = paid-in-full plans that require one stay hidden.
+            # Which employee gets online sales is HYPE's choice (Ali), not ours.
+            {'type': 'plain_text', 'name': 'JOIN_SALESPERSON_MAP', 'text': ''},
             # Preview only: show verification codes on screen until SMS/email providers are configured.
             {'type': 'plain_text', 'name': 'DAYPASS_DEMO', 'text': 'true'},
             # Lead alerts on the preview: marked TEST, logo and links point at the preview address.

@@ -592,6 +592,25 @@ export const ALLOWED_PLANS = {
     c39dee8a27a3438abee810b7b06bf67a: { tab: 'senior', minAge: SENIOR_MIN_AGE },   // Wayne Only Senior - 12 Months Term
   },
 };
+// ABC's salesperson for online sign-ups (salesPersonId on POST /members/agreements: "The GUID for the salesperson
+// associated with this agreement"; valid ids from GET /{club}/employees/salespersons, read-only). Some HYPE plans
+// (the Couple, Family, Senior and Senior Couple paid-in-full plans, 2026-12-16) require it. Set per gym in the
+// Cloudflare variable JOIN_SALESPERSON_MAP; which employee gets online sales is HYPE's decision. Unset: those plans
+// keep 'salesPersonId' in unknownRequired and are not offered online.
+export function onlineSalesperson(env, club) {
+  let map = {};
+  try { map = JSON.parse(String((env && env.JOIN_SALESPERSON_MAP) || '{}')) || {}; } catch { map = {}; }
+  const id = String(map[club] || '').trim();
+  return /^[0-9a-f]{32}$/i.test(id) ? id : '';
+}
+// The plan as the site can fill it: with a salesperson set for the gym, ABC's salesPersonId requirement is met by
+// the server, so it is no longer "unknown". Nothing else changes.
+export function withServerFields(plan, env, club) {
+  if (!plan || !plan.fields || !onlineSalesperson(env, club)) return plan;
+  const unknownRequired = plan.fields.unknownRequired.filter((c) => String(c).toLowerCase() !== 'salespersonid');
+  return unknownRequired.length === plan.fields.unknownRequired.length ? plan : { ...plan, fields: { ...plan.fields, unknownRequired } };
+}
+
 export const allowedEntry = (club, planId) => (ALLOWED_PLANS[club] || {})[planId] || null;
 
 // Insurance-paid memberships (Silver-type plans): never shared with Meta (skipped:insurance) and never uploaded to
