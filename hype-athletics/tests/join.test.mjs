@@ -1347,7 +1347,7 @@ test('yearly fee date follows the join month (Detroit): Dec to Apr joins pay eac
   // The page takes its fee lines from this module's shownFees (card, key terms, summary and panel all use it).
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
-  assert.match(src, /YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees \} from '\.\.\/lib\/join-flow\.mjs'/);
+  assert.match(src, /YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees\b[^}]*\} from '\.\.\/lib\/join-flow\.mjs'/);
   assert.ok(!/const shownFees\b/.test(src), 'no second copy on the page');
 });
 
