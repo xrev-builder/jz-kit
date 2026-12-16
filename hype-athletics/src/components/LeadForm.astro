@@ -15,7 +15,7 @@ const locOptions = kind === 'rental'
   ? [['dearborn-heights', 'Dearborn Heights · courts & gym'], ['wayne', 'Wayne · event hall & courts'], ['belle-isle', 'Belle Isle · fields & courts']]
   : [['dearborn-heights', 'Dearborn Heights'], ['wayne', 'Wayne']];
 ---
-<form class="lead" id={id} data-lead data-kind={kind} data-submit-label={COPY.submit} data-subject={COPY.subject} data-event={COPY.event} novalidate>
+<form class="lead" id={id} method="post" data-lead data-kind={kind} data-submit-label={COPY.submit} data-subject={COPY.subject} data-event={COPY.event} novalidate>
   <input type="hidden" name="kind" value={kind} />
   <div class="hp" aria-hidden="true"><label>Company<input type="text" name="company" tabindex="-1" autocomplete="off" /></label></div>
   <div class="row">

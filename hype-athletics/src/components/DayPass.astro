@@ -7,7 +7,7 @@ const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
 ---
 <div class="dp" id={id} data-daypass>
   <!-- Step 1 -->
-  <form class="step" data-step="1" novalidate>
+  <form class="step" data-step="1" method="post" novalidate>
     <div class="hp" aria-hidden="true"><label>Company<input name="company" tabindex="-1" autocomplete="off" /></label></div>
     <div class="field">
       <label for={`${id}-name`}>Full name</label>
@@ -47,7 +47,7 @@ const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
   </form>
 
   <!-- Step 2 -->
-  <form class="step" data-step="2" hidden novalidate>
+  <form class="step" data-step="2" hidden method="post" novalidate>
     <div>
       <p class="h4">Check your phone and inbox</p>
       <p class="sub">We sent one code by text to <b data-to-phone></b> and one by email to <b data-to-email></b>.</p>

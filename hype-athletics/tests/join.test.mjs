@@ -829,6 +829,30 @@ test('insurance plans (General Counsel P4): skipped:insurance, ads_upload_ok 0; 
   for (const [club, plans] of Object.entries(ALLOWED_PLANS)) for (const id of Object.keys(plans)) assert.equal(Boolean(plans[id].insurance), false, `${club} ${id}`);
 });
 
+test('every form with personal fields uses method="post" (no personal data in a URL, even before the script loads)', async () => {
+  const { readdirSync, readFileSync, statSync } = await import('node:fs');
+  const { join, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+  const files = []; const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); statSync(p).isDirectory() ? walk(p) : /\.(astro|html|jsx?|tsx?|mjs)$/.test(f) && files.push(p); } };
+  walk(root);
+  const PERSONAL = /type="(email|tel)"|autocomplete="(name|given-name|family-name|email|tel|tel-national|bday[\w-]*)"|name="(name|firstName|lastName|email|phone|cellPhone|homePhone|birthday|insurer)"|data-f=/i;
+  let forms = 0; const bad = [];
+  for (const f of files) {
+    const src = readFileSync(f, 'utf8');
+    for (const m of src.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g)) {
+      forms++;
+      const [, attrs, inner] = m;
+      const post = /\bmethod="post"/i.test(attrs);
+      const inert = /onsubmit="return false"/.test(attrs);   // filter-only forms that never submit
+      // Personal fields seen in the markup, or a real form whose fields are added by script (e.g. /join/): must be POST.
+      if (!post && (PERSONAL.test(inner) || !inert)) bad.push(`${f.slice(root.length)}: <form${attrs.slice(0, 60)}>`);
+    }
+  }
+  assert.ok(forms >= 7, `found ${forms} forms`);
+  assert.deepEqual(bad, []);
+});
+
 test('ads_upload_ok: 1 only with no GPC, no opt-out, no denied consent and no minor', async () => {
   assert.equal(adsUploadOk({}, {}), 1);
   assert.equal(adsUploadOk({}, { consent_ad_user_data: 'granted' }), 1);

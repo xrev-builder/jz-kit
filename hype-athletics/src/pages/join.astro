@@ -86,7 +86,7 @@ const clubs = clubIds.map((id) => {
           <section class="step" data-step="details" aria-labelledby="h-details" hidden>
             <h2 id="h-details" class="display h3" tabindex="-1">Your details</h2>
             <p class="muted small">Use your name exactly as it appears on the card you’ll pay with.</p>
-            <form class="form" data-details novalidate>
+            <form class="form" data-details method="post" novalidate>
               <div class="row2">
                 <div class="field"><label for="j-first">First name</label><input class="input" id="j-first" name="firstName" autocomplete="given-name" maxlength="15" required /><p class="ferr" hidden></p></div>
                 <div class="field"><label for="j-last">Last name</label><input class="input" id="j-last" name="lastName" autocomplete="family-name" maxlength="19" required /><p class="ferr" hidden></p></div>
