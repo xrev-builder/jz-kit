@@ -41,6 +41,11 @@ const clubs = [
 
           <h2 class="q">Who is it for?</h2>
           <div class="chips" role="radiogroup" aria-label="Who is it for" data-who></div>
+          <div class="seg seg-sm" role="radiogroup" aria-label="Senior plan for" data-seg="partner" hidden>
+            <span class="seg-pill" aria-hidden="true"></span>
+            <button type="button" role="radio" aria-checked="true" data-val="">Just me</button>
+            <button type="button" role="radio" aria-checked="false" data-val="1">With partner</button>
+          </div>
           <p class="hint small muted" data-who-hint></p>
 
           <div class="offer" data-offer aria-live="polite">
@@ -113,18 +118,20 @@ const clubs = [
     if (/mtm/i.test(n)) return 'mtm';
     return 'term';
   };
-  const WHO = [
-    ['me', 'Just me'], ['plus1', 'Me + 1'], ['couple', 'Couple'], ['family', 'Family'], ['senior', 'Senior 59+'], ['senior2', 'Senior couple'],
-  ] as const;
+  // Jamal, 2026-12-16: show only Couple (Me + 1 plans are not offered in this flow; their ids stay in ALLOWED_PLANS),
+  // and one Senior chip with a Just me / With partner switch under it.
+  const WHO = [['me', 'Just me'], ['couple', 'Couple'], ['family', 'Family'], ['senior', 'Senior 59+']] as const;
   const WHO_HINT: Json = {
-    plus1: 'You and one more person.', couple: 'You and your partner.', family: 'Covers your household.',
+    couple: 'You and your partner.', family: 'Covers your household.',
     senior: 'Ages 59 and over. Bring a photo ID to your first visit.', senior2: 'Both ages 59 and over.',
   };
   const PAY_WORD: Json = { term: '12-month membership', mtm: 'Month to month', pif: 'Pay the year up front', onemonth: 'One month' };
   const firstDues = (p: Json) => (p.dues || []).find((x: Json) => (x.amount || 0) > 0);
   const fee = (p: Json) => (p.fees || []).find((f: Json) => f.amount > 0);
 
-  const st: Json = { club: '9554', who: 'me', plans: [], pay: 'term', open: false };
+  const st: Json = { club: '9554', who: 'me', partner: false, plans: [], pay: 'term', open: false };
+  // The plan group actually shown: Senior plus "With partner" means the senior couple plans.
+  const eff = () => (st.who === 'senior' && st.partner ? 'senior2' : st.who);
 
   // Segmented pill that glides to the chosen gym (transform only; instant when reduced motion is on).
   function placePill(seg: HTMLElement) {
@@ -138,18 +145,30 @@ const clubs = [
     gymSeg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
     placePill(gymSeg); st.club = b.dataset.val; st.pay = 'term'; st.open = false; load();
   });
-  addEventListener('resize', () => placePill(gymSeg));
+  const partnerSeg = root.querySelector<HTMLElement>('[data-seg="partner"]')!;
+  partnerSeg.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button'); if (!b) return;
+    partnerSeg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+    placePill(partnerSeg); st.partner = Boolean(b.dataset.val); st.pay = 'term'; st.open = false; renderWho(); renderOffer();
+  });
+  addEventListener('resize', () => { placePill(gymSeg); if (!partnerSeg.hidden) placePill(partnerSeg); });
 
   function renderWho() {
     const have = new Set(st.plans.map(whoOf));
-    const list = WHO.filter(([k]) => have.has(k) || (k === 'me' && have.has('veteran')));
-    if (!list.some(([k]) => k === st.who)) st.who = list[0]?.[0] || 'me';
+    const list = WHO.filter(([k]) => have.has(k) || (k === 'me' && have.has('veteran')) || (k === 'senior' && have.has('senior2')));
+    if (st.who !== 'veteran' && !list.some(([k]) => k === st.who)) st.who = list[0]?.[0] || 'me';
+    // The partner switch shows only under Senior, and only where both senior plan groups are sold (Wayne has one).
+    const both = have.has('senior') && have.has('senior2');
+    if (!both) st.partner = have.has('senior2') && !have.has('senior');
+    partnerSeg.hidden = !(st.who === 'senior' && both);
+    partnerSeg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(Boolean(x.dataset.val) === st.partner)));
+    if (!partnerSeg.hidden) placePill(partnerSeg);
     $('[data-who]').innerHTML = list.map(([k, label]) => `<button type="button" role="radio" class="chip" aria-checked="${k === st.who}" data-k="${k}">${esc(label)}</button>`).join('');
-    $('[data-who-hint]').textContent = WHO_HINT[st.who] || '';
+    $('[data-who-hint]').textContent = WHO_HINT[eff()] || '';
   }
   root.querySelector('[data-who]')!.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-k]'); if (!b) return;
-    st.who = b.dataset.k; st.pay = 'term'; st.open = false; renderWho(); renderOffer();
+    st.who = b.dataset.k; st.partner = false; st.pay = 'term'; st.open = false; renderWho(); renderOffer();
   });
 
   // One recommended plan (12 months), one clear price. The other ways to pay sit behind a small link.
@@ -183,7 +202,7 @@ const clubs = [
     return '';
   }
   function renderOffer() {
-    const mine = st.plans.filter((p: Json) => whoOf(p) === st.who);
+    const mine = st.plans.filter((p: Json) => whoOf(p) === eff());
     const byPay: Json = {}; mine.forEach((p: Json) => { byPay[payOf(p)] = p; });
     const main = byPay[st.pay] || byPay.term || byPay.mtm || byPay.pif || mine[0];
     const vet = st.who === 'me' ? st.plans.find((p: Json) => whoOf(p) === 'veteran') : null;
@@ -227,14 +246,13 @@ const clubs = [
     setTimeout(() => {
       b.classList.remove('busy');
       const p = st.chosen; const club = JSON.parse(root.dataset.clubs || '[]').find((c: Json) => c.number === st.club);
-      $('[data-chosen]').innerHTML = `<p class="small muted">HYPE ${esc(club?.name)} · ${esc(WHO.find(([k]) => k === st.who)?.[1] || 'Veteran')}</p><p class="pick-name">${esc(PAY_WORD[payOf(p)])}</p>${bigPrice(p)}<p class="links"><button type="button" class="linkish" data-change>Change</button></p>`;
+      $('[data-chosen]').innerHTML = `<p class="small muted">HYPE ${esc(club?.name)} · ${esc(eff() === 'senior2' ? 'Senior 59+, with partner' : WHO.find(([k]) => k === st.who)?.[1] || 'Veteran')}</p><p class="pick-name">${esc(PAY_WORD[payOf(p)])}</p>${bigPrice(p)}<p class="links"><button type="button" class="linkish" data-change>Change</button></p>`;
       $('[data-chosen] [data-change]')?.addEventListener('click', () => show(1));
       const extra = p.additionalMembers || 0;
-      const two = st.who === 'couple' || st.who === 'senior2';
-      const othersHead = two ? 'Your partner' : st.who === 'plus1' ? 'Your +1' : 'Who else is on the plan?';
-      const othersText = two ? `Your partner's name and date of birth.` : st.who === 'plus1' ? `The other person's name and date of birth.`
-        : `Name and date of birth for each person, up to ${extra}. One row each, added with "+ Add person".`;
-      $('[data-others]').innerHTML = extra > 0 && st.who !== 'me' && st.who !== 'veteran' ? `<h2 class="q">${othersHead}</h2><p class="small muted">${esc(othersText)}</p>` : '';
+      const two = eff() === 'couple' || eff() === 'senior2';
+      const othersHead = two ? 'Your partner' : 'Who else is on the plan?';
+      const othersText = two ? `Your partner's name and date of birth.` : `Name and date of birth for each person, up to ${extra}. One row each, added with "+ Add person".`;
+      $('[data-others]').innerHTML = extra > 0 && (two || eff() === 'family') ? `<h2 class="q">${othersHead}</h2><p class="small muted">${esc(othersText)}</p>` : '';
       show(2);
     }, reduce ? 0 : 450);
   });
@@ -262,6 +280,9 @@ const clubs = [
   .js-page .seg button { position: relative; z-index: 1; display: grid; gap: 2px; padding: 12px; border: 0; background: none; color: var(--fg-2); text-align: center; cursor: pointer; border-radius: 10px; min-height: 60px; font: inherit; font-size: 16px; }
   .js-page .seg button[aria-checked="true"] { color: var(--fg); }
   .js-page .seg .street { font-size: 13px; color: var(--fg-3); }
+  .js-page .seg-sm { margin-top: 12px; max-width: 320px; }
+  .js-page .seg-sm[hidden] { display: none; }
+  .js-page .seg-sm button { min-height: 44px; padding: 8px 12px; font-size: 15px; }
   .js-page .seg-pill { position: absolute; top: 4px; bottom: 4px; left: 4px; border-radius: 10px; background: var(--bg); box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); transition: transform 220ms cubic-bezier(.2,.8,.2,1), width 220ms cubic-bezier(.2,.8,.2,1); }
 
   /* Who chips: real tap targets, chosen one filled */
