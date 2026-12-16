@@ -327,6 +327,8 @@ const clubs = clubIds.map((id) => {
     const kind = currentKind(); const promo = kind === 'single' ? st.promo : null;
     const offerIds = new Set((promo ? promo.offers : []).map((o: Json) => o.planId).filter(Boolean));
     const list = data.plans.filter((p: Json) => !offerIds.has(p.planId) && kindOf(p) === kind).sort(planOrder);
+    // Nothing to buy on this tab: the call button is the only action, so Continue goes away.
+    ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = !list.length && !promo;
     if (!list.length && !promo) {
       const c = clubInfo();
       // Also Wayne today: it sells only its own plans, and none is on ABC's online list yet.
@@ -920,6 +922,7 @@ const clubs = clubIds.map((id) => {
 
   .join-page .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
   .join-page .actions.start { justify-content: flex-start; }
+  .join-page .actions[hidden] { display: none; }
   .join-page .back { justify-self: start; }
   .join-page .err { color: var(--accent-text); font-weight: 500; margin: 0; }
   .join-page .help { margin: 8px 0 0; }
