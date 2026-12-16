@@ -9,7 +9,7 @@ import {
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
 } from '../server/abc.js';
 import { handleJoin, agreementBlockers } from '../server/join.js';
-import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl } from '../server/joinstore.js';
+import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, metaName, metaCity, metaState, metaZip, metaExternalId } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 
 const MTM = normalizePlan(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01);
@@ -547,11 +547,11 @@ test('plans: the list is shared in D1 for 60 minutes, without hashes', async () 
   const a = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
   const gets = calls.length;
   assert.ok(gets > 0 && a.plans.length > 0);
-  assert.equal(env.JOIN_DB.planCache.get('9554').data.includes('planValidation'), false);
+  assert.equal(env.JOIN_DB.planCache.get(planCacheKey('9554')).data.includes('planValidation'), false);
   const b = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
   assert.equal(calls.length, gets);                     // second load: no ABC calls
   assert.deepEqual(b.plans.map((p) => p.planId), a.plans.map((p) => p.planId));
-  env.JOIN_DB.planCache.get('9554').saved_at = new Date(Date.now() - 61 * 60 * 1000).toISOString();
+  env.JOIN_DB.planCache.get(planCacheKey('9554')).saved_at = new Date(Date.now() - 61 * 60 * 1000).toISOString();
   await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');
   assert.ok(calls.length > gets);                       // older than 60 minutes: read ABC again
   assert.ok([...env.JOIN_DB.counters.keys()].some((k) => k.startsWith('plancache_write:')));
@@ -564,9 +564,23 @@ test('plans: an edge cache that already has the list never keeps D1 from being f
     mockAbc(routes(OK));
     const env = READY();
     const d = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
-    assert.ok(env.JOIN_DB.planCache.has('9554'));
+    assert.ok(env.JOIN_DB.planCache.has(planCacheKey('9554')));
     assert.equal(d.plans.some((p) => p.planId === 'stale'), false);
   } finally { delete globalThis.caches; }
+});
+
+test('plans: the D1 cache key carries PLAN_CACHE_VERSION, so a deploy never serves plans parsed the old way', async () => {
+  assert.ok(Number.isInteger(PLAN_CACHE_VERSION) && PLAN_CACHE_VERSION >= 2);
+  assert.equal(planCacheKey('9554'), `9554:v${PLAN_CACHE_VERSION}`);
+  mockAbc(routes(OK));
+  const env = READY();
+  // A row from before the version (old parsing: every plan blocked on homeNumber) is never read.
+  const old = { sample: false, settings: {}, plans: [{ planId: 'old-parse', fields: { required: [], unknownRequired: ['homeNumber'] } }] };
+  env.JOIN_DB.planCache.set('9554', { saved_at: new Date().toISOString(), data: JSON.stringify(old) });
+  env.JOIN_DB.planCache.set(`9554:v${PLAN_CACHE_VERSION - 1}`, { saved_at: new Date().toISOString(), data: JSON.stringify(old) });
+  const d = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+  assert.equal(d.plans.some((p) => p.planId === 'old-parse'), false);
+  assert.ok(env.JOIN_DB.planCache.has(planCacheKey('9554')));
 });
 
 test('plans: a D1 write failure is counted with its reason, and the plans still load', async () => {
@@ -705,6 +719,62 @@ test('Meta opt-out (B): denied and GPC skip, switch off skips, no secrets skip; 
   assert.equal(calls.length, 0);
 });
 
+test('Meta extra fields (prep/61d): each normalization, the Meta way, before hashing', () => {
+  assert.equal(metaName('  Mary-Jane '), 'maryjane');
+  assert.equal(metaName("O'Brien"), 'obrien');
+  assert.equal(metaName('ÁLVAREZ'), 'álvarez');            // letters kept (UTF-8), only punctuation goes
+  assert.equal(metaName('Mary  Ann'), 'mary ann');
+  assert.equal(metaName('...'), '');
+  assert.equal(metaCity('Dearborn Heights'), 'dearbornheights');
+  assert.equal(metaCity('St. Clair Shores'), 'stclairshores');
+  assert.equal(metaState('MI'), 'mi');
+  assert.equal(metaState(' mi.'), 'mi');
+  assert.equal(metaState('Michigan'), '');                  // only a 2-letter code is sent
+  assert.equal(metaZip('48127'), '48127');
+  assert.equal(metaZip('48127-1234'), '48127');             // first 5 digits, never ZIP+4
+  assert.equal(metaZip('4812'), '');
+  assert.equal(metaExternalId(' ' + 'E'.repeat(32) + ' '), 'e'.repeat(32));   // same value every time
+  assert.equal(metaExternalId(''), '');
+});
+
+test('Meta extra fields: exact user_data keys, every one hashed; no street, birthday, gender or plan', async () => {
+  mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
+  const member = { ...MEMBER, firstName: 'Mary-Jane', lastName: "O'Brien", birthday: '1990-04-05', gender: 'Female',
+    address: { addressLine1: '23302 W. Warren Ave.', city: 'Dearborn Heights', state: 'MI', zipCode: '48127' } };
+  assert.equal(await sendMetaPurchase(META_ENV, { eventId: 'a'.repeat(20), value: 25, member, memberId: 'E'.repeat(32), tracking: GRANTED, ip: '203.0.113.9', userAgent: 'UA/1' }), 'sent');
+  const u = JSON.parse(calls[0].body).data[0].user_data;
+  assert.deepEqual(Object.keys(u).sort(), ['client_ip_address', 'client_user_agent', 'country', 'ct', 'em', 'external_id', 'fbc', 'fbp', 'fn', 'ln', 'ph', 'st', 'zp']);
+  assert.deepEqual(u.fn, [await sha('maryjane')]);
+  assert.deepEqual(u.ln, [await sha('obrien')]);
+  assert.deepEqual(u.ct, [await sha('dearbornheights')]);
+  assert.deepEqual(u.st, [await sha('mi')]);
+  assert.deepEqual(u.zp, [await sha('48127')]);
+  assert.deepEqual(u.country, [await sha('us')]);
+  assert.deepEqual(u.external_id, [await sha('e'.repeat(32))]);
+  for (const k of ['em', 'ph', 'fn', 'ln', 'ct', 'st', 'zp', 'country', 'external_id']) assert.match(u[k][0], /^[0-9a-f]{64}$/, k);
+  const raw = JSON.stringify(u).replace(/"[0-9a-f]{64}"/g, '"#"');   // the hashes out, so digits in them can't match
+  for (const bad of ['Mary', 'mary', 'Brien', 'Dearborn', 'dearborn', '48127', 'Warren', '23302', '1990', 'Female', 'e'.repeat(32), '"mi"', '"us"']) assert.equal(raw.includes(bad), false, bad);
+});
+
+test('Meta extra fields: without an address or member id, those keys are left out; country is always sent', async () => {
+  mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
+  assert.equal(await sendMetaPurchase(META_ENV, { eventId: 'a'.repeat(20), value: 25, member: MEMBER, tracking: {} }), 'sent');
+  const u = JSON.parse(calls[0].body).data[0].user_data;
+  assert.deepEqual(Object.keys(u).sort(), ['country', 'em', 'fn', 'ln', 'ph']);
+});
+
+test('Meta extra fields: the same skips as before (opt-out, GPC, denied, under 18, insurance, switch off)', async () => {
+  mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
+  const base = { eventId: 'a'.repeat(20), value: 25, member: { ...MEMBER, address: { city: 'Wayne', state: 'MI', zipCode: '48184' } }, memberId: 'e'.repeat(32), tracking: GRANTED };
+  assert.equal(await sendMetaPurchase(META_ENV, { ...base, optOut: true }), 'skipped:optout');
+  assert.equal(await sendMetaPurchase(META_ENV, { ...base, gpc: true }), 'skipped:gpc');
+  assert.equal(await sendMetaPurchase(META_ENV, { ...base, minor: true }), 'skipped:minor');
+  assert.equal(await sendMetaPurchase(META_ENV, { ...base, insurance: true }), 'skipped:insurance');
+  assert.equal(await sendMetaPurchase(META_ENV, { ...base, tracking: { consent_ad_user_data: 'denied' } }), 'skipped:denied');
+  assert.equal(await sendMetaPurchase({ ...META_ENV, META_CAPI_ENABLED: 'false' }, base), 'skipped:disabled');
+  assert.equal(calls.length, 0);
+});
+
 test('Meta opt-out (B): blank consent sends, granted sends', async () => {
   mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
   const base = { eventId: 'a'.repeat(20), value: 25, member: MEMBER };
@@ -732,6 +802,9 @@ test('Meta: the sale sends one Purchase with the GA4 id, hashed contact only, an
   assert.equal(ev.user_data.client_ip_address, '203.0.113.9');
   assert.equal(ev.user_data.client_user_agent, 'TestAgent/1');
   assert.equal(ev.user_data.fbc, GRANTED.fbc);
+  assert.deepEqual(ev.user_data.fn, [await sha(metaName(MEMBER.firstName))]);
+  assert.deepEqual(ev.user_data.external_id, [await sha('e'.repeat(32))]);   // the ABC member id, from ABC's reply
+  assert.deepEqual(ev.user_data.country, [await sha('us')]);
   const outside = JSON.stringify({ ...ev, user_data: undefined });
   for (const bad of [MEMBER.email, MEMBER.firstName, MEMBER.lastName, MEMBER.cellPhone, 'Sam', '12345', 'e'.repeat(32), TX32]) assert.equal(outside.includes(bad), false, bad);
   assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'sent');
@@ -1086,6 +1159,13 @@ test('join flow: the default card is a valid pick for DH Couple 12M and Wayne Fa
     assert.ok(main.fields.required.includes('homePhone'), 'ABC requires homeNumber: asked as the second phone');
     assert.equal(whoOf(main), who);
   }
+  // DH Individual 12 Month Term (saved separately; ABC sends no fieldOption and no clubFees for it).
+  const dh = JSON.parse(readFileSync(new URL('./fixtures/abc-dh-plans-52148a47-29174b88-2026-12-16.json', import.meta.url), 'utf8'));
+  const dhPlans = Object.values(dh).map((r) => normalizePlan(r.paymentPlan)).map((p) => ({ ...p, tab: allowedEntry('9554', p.planId).tab }));
+  const ind = offerFor(dhPlans.filter(joinable), 'me').main;
+  assert.equal(ind && ind.planId, '52148a47fd584eebb15e7406b05cacd5');
+  assert.deepEqual(ind.fields.unknownRequired, []);
+  assert.equal(offerFor(dhPlans.filter(joinable), 'couple').main.planId, '29174b883efe4ceb8a7e1c5a10f37c18');
   // ABC's "homeNumber" (required on every saved plan) is the second phone. The only field still out of reach is
   // salesPersonId, which ABC requires on some paid-in-full plans; those are left out of the flow.
   for (const raw of Object.values(saved)) {

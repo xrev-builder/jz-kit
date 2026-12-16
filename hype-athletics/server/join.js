@@ -353,7 +353,7 @@ async function route(request, env, action, ctx) {
         let result = 'failed';
         try {
           result = await sendMetaPurchase(env, {
-            eventId, value: (plan.dueToday.total || 0) / 100, member: v.member, tracking: clean, gpc, optOut, minor, insurance,
+            eventId, value: (plan.dueToday.total || 0) / 100, member: v.member, memberId: outcome.memberId || '', tracking: clean, gpc, optOut, minor, insurance,
             ip: request.headers.get('CF-Connecting-IP') || '', userAgent: request.headers.get('User-Agent') || '',
             sourceUrl: `${new URL(request.url).origin}${clean.page_path || '/join/'}`,
             claim: () => claimMetaSend(env.JOIN_DB, tx),

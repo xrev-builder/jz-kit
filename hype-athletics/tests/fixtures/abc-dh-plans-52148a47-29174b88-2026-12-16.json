@@ -1,0 +1,552 @@
+{
+ "52148a47fd584eebb15e7406b05cacd5": {
+  "status": {
+   "message": "success",
+   "count": "1",
+   "messageCode": "API-CLU-PLN-0000"
+  },
+  "request": {
+   "clubNumber": "9554",
+   "planId": "52148a47fd584eebb15e7406b05cacd5"
+  },
+  "paymentPlan": {
+   "planName": "individual - 12 Month Term",
+   "planId": "52148a47fd584eebb15e7406b05cacd5",
+   "active": true,
+   "membershipType": "Individual",
+   "agreementTerm": "Installment",
+   "scheduleFrequency": "Monthly",
+   "termInMonths": 12,
+   "termInDays": 0,
+   "dueDay": "0",
+   "firstDueDate": "01/16/2027",
+   "activePresale": false,
+   "expirationDate": "12/16/2027",
+   "onlineSignupAllowedPaymentMethods": "ALL",
+   "preferredPaymentMethod": "EFT",
+   "totalContractValue": "$569.00",
+   "downPaymentName": "Down Payment",
+   "downPaymentTotalAmount": "$89.00",
+   "downPayments": [
+    {
+     "name": "Enrollment Fee",
+     "subTotal": "$49.00",
+     "tax": "$0.00",
+     "total": "$49.00"
+    },
+    {
+     "name": "First Month Dues",
+     "subTotal": "$40.00",
+     "tax": "$0.00",
+     "total": "$40.00"
+    }
+   ],
+   "scheduleTotalAmount": "$40.00",
+   "schedules": [
+    {
+     "profitCenter": "Dues",
+     "scheduleDueDate": "01/16/2027",
+     "scheduleAmount": "$40.00",
+     "schedulePreTaxAmount": "$40.00",
+     "numberOfPayments": "11",
+     "recurring": false,
+     "addon": false,
+     "defaultChecked": true
+    },
+    {
+     "profitCenter": "Locker",
+     "scheduleDueDate": "01/16/2027",
+     "scheduleAmount": "$12.00",
+     "schedulePreTaxAmount": "$12.00",
+     "numberOfPayments": "Recurring",
+     "recurring": true,
+     "addon": true,
+     "defaultChecked": false
+    },
+    {
+     "profitCenter": "Cc fee",
+     "scheduleDueDate": "01/16/2027",
+     "scheduleAmount": "$3.00",
+     "schedulePreTaxAmount": "$3.00",
+     "numberOfPayments": "Recurring",
+     "recurring": true,
+     "addon": true,
+     "defaultChecked": false
+    }
+   ],
+   "renewalInformation": {
+    "term": "Auto Renew to Open",
+    "paymentAmount": "$40.00",
+    "renewalFrequency": "Monthly"
+   },
+   "agreementTerms": "PHA+PGltZyBzcmM9Imh0dHBzOi8vaW1hZ2VzLmFiY2ZpbmFuY2lhbC5jb20vcmVwbzAwMi9NSUNP\ncGxhbi85NTUzLzA5NTUzIDA5NTU0IE1JQ08gMjAyMzEyMjYgQk5GX1BhZ2VfMi5qcGciIGFsdD0i\nIiB3aWR0aD0iODAwIiAvPiA8aW1nIHNyYz0iaHR0cHM6Ly9pbWFnZXMuYWJjZmluYW5jaWFsLmNv\nbS9yZXBvMDAyL01JQ09wbGFuLzk1NTMvMDk1NTMgMDk1NTQgTUlDTyAyMDIzMTIyNiBCTkZfUGFn\nZV8zLmpwZyIgYWx0PSIiIHdpZHRoPSI4MDAiIC8+IDxpbWcgc3JjPSJodHRwczovL2ltYWdlcy5h\nYmNmaW5hbmNpYWwuY29tL3JlcG8wMDIvTUlDT3BsYW4vOTU1My8wOTU1MyAwOTU1NCBNSUNPIDIw\nMjMxMjI2IEJORl9QYWdlXzQuanBnIiBhbHQ9IiIgd2lkdGg9IjgwMCIgLz4gPGltZyBzcmM9Imh0\ndHBzOi8vaW1hZ2VzLmFiY2ZpbmFuY2lhbC5jb20vcmVwbzAwMi9NSUNPcGxhbi85NTUzLzA5NTUz\nIDA5NTU0IE1JQ08gMjAyMzEyMjYgQk5GX1BhZ2VfNS5qcGciIGFsdD0iIiB3aWR0aD0iODAwIiAv\nPiA8aW1nIHNyYz0iaHR0cHM6Ly9pbWFnZXMuYWJjZmluYW5jaWFsLmNvbS9yZXBvMDAyL01JQ09w\nbGFuLzk1NTMvMDk1NTMlMjAwOTU1NCUyME1JQ08lMjAyMDIzMTIyNiUyMEJORl9QYWdlXzYuanBn\nIiBhbHQ9IiIgd2lkdGg9IjgwMCIgLz48L3A+",
+   "agreementDescription": "PHA+SW5kaXZpZHVhbCAxMiBNb250aHMgVGVybTwvcD4=",
+   "agreementNote": "PHA+PGltZyBzcmM9Imh0dHBzOi8vaW1hZ2VzLmFiY2ZpbmFuY2lhbC5jb20vcmVwbzAwMi9NSUNP\ncGxhbi85NTUzLzA5NTUzJTIwMDk1NTQlMjBNSUNPJTIwMjAyMzEyMjYlMjBCTkZfUGFnZV8xLmpw\nZyIgYWx0PSIiIHdpZHRoPSI4MDAiIC8+PC9wPg==",
+   "userDefinedFields": [
+    {
+     "field": "UDF: Rewards Program",
+     "table": 0,
+     "index": 17,
+     "type": "Text",
+     "required": false,
+     "values": ""
+    }
+   ],
+   "clubFeeTotalAmount": "$40.00",
+   "clubFees": [
+    {
+     "feeDueDate": "01/01/2027",
+     "feeName": "Enhancement Fee - January 1",
+     "feeAmount": "$40.00",
+     "feeApply": true,
+     "feeRecurring": true
+    }
+   ],
+   "fieldOption": [
+    {
+     "fieldOptionCode": "firstName",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "middleInitial",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "lastName",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "street",
+     "state": "required"
+    },
+    {
+     "fieldOptionCode": "country",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "city",
+     "state": "required"
+    },
+    {
+     "fieldOptionCode": "state",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "zip",
+     "state": "required"
+    },
+    {
+     "fieldOptionCode": "birthDate",
+     "state": "required"
+    },
+    {
+     "fieldOptionCode": "gender",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "email",
+     "state": "required"
+    },
+    {
+     "fieldOptionCode": "dl",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "salesPersonId",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "promotion",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "homeNumber",
+     "state": "required"
+    },
+    {
+     "fieldOptionCode": "cellNumber",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "employer",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "workNumber",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "workExt",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "emergencyContactFirstName",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "emergencyContactLastName",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "emergencyContactNumber",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "emergencyContactExtension",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "healthwaysId",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "marketingEmails",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "marketingSMS",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "marketingDirectMail",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "marketingPushNotifications",
+     "state": "hide"
+    }
+   ],
+   "planValidation": 1301796723,
+   "onlinePlanDisplayLocation": "All",
+   "corporatePlanOnly": "false",
+   "additionalMembersAllowed": "0"
+  }
+ },
+ "29174b883efe4ceb8a7e1c5a10f37c18": {
+  "status": {
+   "message": "success",
+   "count": "1",
+   "messageCode": "API-CLU-PLN-0000"
+  },
+  "request": {
+   "clubNumber": "9554",
+   "planId": "29174b883efe4ceb8a7e1c5a10f37c18"
+  },
+  "paymentPlan": {
+   "planName": "Couple - 12 Months Term",
+   "planId": "29174b883efe4ceb8a7e1c5a10f37c18",
+   "active": true,
+   "membershipType": "Couple",
+   "agreementTerm": "Installment",
+   "scheduleFrequency": "Monthly",
+   "termInMonths": 12,
+   "termInDays": 0,
+   "dueDay": "0",
+   "firstDueDate": "01/16/2027",
+   "activePresale": false,
+   "expirationDate": "12/16/2027",
+   "onlineSignupAllowedPaymentMethods": "ALL",
+   "preferredPaymentMethod": "EFT",
+   "totalContractValue": "$917.00",
+   "downPaymentName": "Down Payment",
+   "downPaymentTotalAmount": "$118.00",
+   "downPayments": [
+    {
+     "name": "Enrollment Fee",
+     "subTotal": "$49.00",
+     "tax": "$0.00",
+     "total": "$49.00"
+    },
+    {
+     "name": "First Month Dues",
+     "subTotal": "$69.00",
+     "tax": "$0.00",
+     "total": "$69.00"
+    }
+   ],
+   "scheduleTotalAmount": "$69.00",
+   "schedules": [
+    {
+     "profitCenter": "Dues",
+     "scheduleDueDate": "01/16/2027",
+     "scheduleAmount": "$69.00",
+     "schedulePreTaxAmount": "$69.00",
+     "numberOfPayments": "11",
+     "recurring": false,
+     "addon": false,
+     "defaultChecked": true
+    },
+    {
+     "profitCenter": "Cc fee",
+     "scheduleDueDate": "01/16/2027",
+     "scheduleAmount": "$3.00",
+     "schedulePreTaxAmount": "$3.00",
+     "numberOfPayments": "Recurring",
+     "recurring": true,
+     "addon": true,
+     "defaultChecked": false
+    },
+    {
+     "profitCenter": "Locker",
+     "scheduleDueDate": "01/16/2027",
+     "scheduleAmount": "$12.00",
+     "schedulePreTaxAmount": "$12.00",
+     "numberOfPayments": "Recurring",
+     "recurring": true,
+     "addon": true,
+     "defaultChecked": false
+    }
+   ],
+   "renewalInformation": {
+    "term": "Auto Renew to Open",
+    "paymentAmount": "$69.00",
+    "renewalFrequency": "Monthly"
+   },
+   "userDefinedFields": [
+    {
+     "field": "UDF: Rewards Program",
+     "table": 0,
+     "index": 17,
+     "type": "Text",
+     "required": false,
+     "values": ""
+    }
+   ],
+   "clubFeeTotalAmount": "$40.00",
+   "clubFees": [
+    {
+     "feeDueDate": "01/01/2027",
+     "feeName": "Enhancement Fee - January 1",
+     "feeAmount": "$40.00",
+     "feeApply": true,
+     "feeRecurring": true
+    }
+   ],
+   "fieldOption": [
+    {
+     "fieldOptionCode": "firstName",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "middleInitial",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "lastName",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "street",
+     "state": "required"
+    },
+    {
+     "fieldOptionCode": "country",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "city",
+     "state": "required"
+    },
+    {
+     "fieldOptionCode": "state",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "zip",
+     "state": "required"
+    },
+    {
+     "fieldOptionCode": "birthDate",
+     "state": "required"
+    },
+    {
+     "fieldOptionCode": "gender",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "email",
+     "state": "required"
+    },
+    {
+     "fieldOptionCode": "dl",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "salesPersonId",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "promotion",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "homeNumber",
+     "state": "required"
+    },
+    {
+     "fieldOptionCode": "cellNumber",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "employer",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "workNumber",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "workExt",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "emergencyContactFirstName",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "emergencyContactLastName",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "emergencyContactNumber",
+     "state": "show"
+    },
+    {
+     "fieldOptionCode": "emergencyContactExtension",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "healthwaysId",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "marketingEmails",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "marketingSMS",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "marketingDirectMail",
+     "state": "hide"
+    },
+    {
+     "fieldOptionCode": "marketingPushNotifications",
+     "state": "hide"
+    }
+   ],
+   "planValidation": 1459976768,
+   "corporatePlanOnly": "false",
+   "additionalMembersAllowed": "1",
+   "secondaryFieldOptions": {
+    "fieldOption": [
+     {
+      "fieldOptionCode": "firstName",
+      "fieldOptionState": "show"
+     },
+     {
+      "fieldOptionCode": "middleInitial",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "lastName",
+      "fieldOptionState": "show"
+     },
+     {
+      "fieldOptionCode": "street",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "country",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "city",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "state",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "zip",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "birthDate",
+      "fieldOptionState": "show"
+     },
+     {
+      "fieldOptionCode": "gender",
+      "fieldOptionState": "show"
+     },
+     {
+      "fieldOptionCode": "email",
+      "fieldOptionState": "show"
+     },
+     {
+      "fieldOptionCode": "dl",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "homeNumber",
+      "fieldOptionState": "show"
+     },
+     {
+      "fieldOptionCode": "cellNumber",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "employer",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "workNumber",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "workExt",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "emergencyContactFirstName",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "emergencyContactLastName",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "emergencyContactNumber",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "emergencyContactExtension",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "healthwaysId",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "marketingEmails",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "marketingSMS",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "marketingDirectMail",
+      "fieldOptionState": "hide"
+     },
+     {
+      "fieldOptionCode": "marketingPushNotifications",
+      "fieldOptionState": "hide"
+     }
+    ]
+   }
+  }
+ }
+}

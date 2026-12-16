@@ -160,15 +160,20 @@ export async function startAttempt(db, { tx, draftTx = '', club, planId, member,
 // The gym's plan list, shared by every Worker for 60 minutes (CTO), so plan browsing stays well under the ABC cap.
 // Hash-free: normalized plans carry no planValidation. A sale still re-reads its plan from ABC and compares.
 const PLAN_CACHE_MS = 60 * 60 * 1000;
+// Bump this whenever plan parsing changes (normalizePlan, planFields, FIELD_MAP, ALLOWED_PLANS, tabs). The cached
+// rows are parsed plans, so after a deploy an old row would serve old parsing for up to an hour; a new version is
+// a new key, so old rows are never read again. (2: ABC's homeNumber read as the second phone, 2026-12-16.)
+export const PLAN_CACHE_VERSION = 2;
+export const planCacheKey = (club) => `${club}:v${PLAN_CACHE_VERSION}`;
 export async function readPlanCache(db, club, now = new Date()) {
-  const row = await db.prepare('SELECT saved_at, data FROM join_plan_cache WHERE club = ?1').bind(club).first();
+  const row = await db.prepare('SELECT saved_at, data FROM join_plan_cache WHERE club = ?1').bind(planCacheKey(club)).first();
   if (!row || now.getTime() - Date.parse(row.saved_at) > PLAN_CACHE_MS) return null;
   try { return JSON.parse(row.data); } catch { return null; }
 }
 export async function writePlanCache(db, club, data, now = new Date()) {
   if (JSON.stringify(data).includes('planValidation')) return false;   // never store a hash
   await db.prepare('INSERT INTO join_plan_cache (club, saved_at, data) VALUES (?1, ?2, ?3) ON CONFLICT(club) DO UPDATE SET saved_at = ?2, data = ?3')
-    .bind(club, now.toISOString(), JSON.stringify(data)).run();
+    .bind(planCacheKey(club), now.toISOString(), JSON.stringify(data)).run();
   return true;
 }
 
@@ -243,7 +248,15 @@ export const adsUploadOk = (tracking = {}, clean = {}) =>
   (tracking.gpc || tracking.optOut || tracking.minor || tracking.insurance || clean.consent_ad_user_data === 'denied') ? 0 : 1;
 
 // META_CAPI_ENABLED is off by default and stays off until General Counsel answers (CTO, 2026-12-16).
-export async function sendMetaPurchase(env, { eventId, value, member, tracking = {}, gpc = false, optOut = false, minor = false, insurance = false, ip = '', userAgent = '', sourceUrl = '', claim = null, now = new Date() }) {
+// Meta's normalization for customer information parameters, before hashing (prep/61d). Empty means "don't send".
+export const metaName = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
+export const metaCity = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+export const metaState = (s) => { const v = String(s || '').toLowerCase().replace(/[^a-z]/g, ''); return /^[a-z]{2}$/.test(v) ? v : ''; };
+export const metaZip = (s) => { const d = String(s || '').replace(/\D/g, ''); return d.length >= 5 ? d.slice(0, 5) : ''; };
+// The same ABC member id gives the same value every time (trimmed, lower case); hashed before it leaves.
+export const metaExternalId = (id) => { const v = String(id || '').trim().toLowerCase(); return /^[0-9a-z-]{6,64}$/.test(v) ? v : ''; };
+
+export async function sendMetaPurchase(env, { eventId, value, member, memberId = '', tracking = {}, gpc = false, optOut = false, minor = false, insurance = false, ip = '', userAgent = '', sourceUrl = '', claim = null, now = new Date() }) {
   if (String(env.META_CAPI_ENABLED || '').toLowerCase() !== 'true') return 'skipped:disabled';
   if (!env.META_PIXEL_ID || !env.META_CAPI_TOKEN) return 'skipped:not_configured';
   if (!/^\d{5,20}$/.test(String(env.META_PIXEL_ID))) return 'skipped:bad_pixel_id';
@@ -254,8 +267,20 @@ export async function sendMetaPurchase(env, { eventId, value, member, tracking =
   if (tracking.consent_ad_user_data === 'denied') return 'skipped:denied';
   if (!/^[0-9a-f]{20}$/.test(String(eventId || ''))) return 'skipped:no_event_id';
   const user = {};
-  const em = metaEmail(member && member.email); if (em) user.em = [await sha256(em)];
-  const ph = metaPhone(member && member.cellPhone); if (ph) user.ph = [await sha256(ph)];
+  const m = member || {};
+  const em = metaEmail(m.email); if (em) user.em = [await sha256(em)];
+  const ph = metaPhone(m.cellPhone); if (ph) user.ph = [await sha256(ph)];
+  // General Counsel PASS with conditions (prep/61d): name, city, state, ZIP (5 digits), country and the ABC member
+  // id, each normalized the Meta way and SHA-256 hashed here, at send time. Nothing new is stored for ads: these
+  // are read from the sign-up being sent and kept nowhere. Never street, date of birth, gender or plan.
+  const fn = metaName(m.firstName); if (fn) user.fn = [await sha256(fn)];
+  const ln = metaName(m.lastName); if (ln) user.ln = [await sha256(ln)];
+  const a = m.address || {};   // validateMember keeps the address under member.address (only when the plan asks)
+  const ct = metaCity(a.city); if (ct) user.ct = [await sha256(ct)];
+  const stt = metaState(a.state); if (stt) user.st = [await sha256(stt)];
+  const zp = metaZip(a.zipCode); if (zp) user.zp = [await sha256(zp)];
+  user.country = [await sha256('us')];   // always sent (Meta), hashed (General Counsel)
+  const xid = metaExternalId(memberId); if (xid) user.external_id = [await sha256(xid)];
   const fbc = tracking.fbc || fbcFromClick(tracking);
   if (fbc) user.fbc = fbc;
   if (tracking.fbp) user.fbp = tracking.fbp;
