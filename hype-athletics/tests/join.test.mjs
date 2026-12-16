@@ -9,6 +9,8 @@ import {
   sourceChannel, campaignFor, readHeard, clubAllows,
 } from '../server/abc.js';
 import { handleJoin } from '../server/join.js';
+import { cleanTracking, adsEmail, adsPhone } from '../server/joinstore.js';
+import { createHash } from 'node:crypto';
 
 const MTM = normalizePlan(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01);
 const TERM12 = normalizePlan(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']);
@@ -299,7 +301,8 @@ class FakeD1 {
       async run() {
         if (/INSERT INTO join_attempts/.test(sql)) {
           if (db.attempts.has(a[0])) throw new Error('D1_ERROR: UNIQUE constraint failed: join_attempts.tx');
-          db.attempts.set(a[0], { tx: a[0], created_at: a[1], club: a[2], plan_id: a[3], email_hash: a[4], state: 'pending' });
+          const cols = /\(([^)]*)\)\s*VALUES/.exec(sql)[1].split(',').map((c) => c.trim());
+          db.attempts.set(a[0], Object.fromEntries(cols.map((c, i) => [c, a[i]])));
           return {};
         }
         if (/UPDATE join_attempts/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.state = a[1]; return {}; }
@@ -438,6 +441,44 @@ test('agreement: no transactiondetails call; the POST result confirms the sign-u
   assert.ok(alert);
   assert.equal(JSON.stringify(JSON.parse(alert.body).to), '["staff@example.com"]');
   assert.equal(alert.body.includes(TX32), false);   // only the last 8 characters of the transaction id
+});
+
+test('agreement: every source field saved, hashes for Data Manager, one source note to ABC; junk dropped', async () => {
+  const MID = 'f'.repeat(32);
+  mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: MID } }), [/\/notes$/, { status: { message: 'success' } }]]);
+  const env = READY();
+  const source = { utm_source: 'instagram', utm_medium: 'paid_social', utm_campaign: 'newyear_dh_202701', utm_content: 'reel1', gclid: 'G-123', referrer: 'https://www.instagram.com/', landing_page: '/membership/', first_seen: '2026-12-16T10:00:00.000Z', evil: '<script>' };
+  const page = { ga_client_id: '123456789.1700000000', fbc: 'fb.1.1700000000000.AbC', fbp: 'fb.1.1700000000000.123456', consent_ad_user_data: 'granted', consent_ad_personalization: 'maybe', page_path: '/join/' };
+  const sale = { ...SALE(), member: { ...MEMBER, email: 'Te.St@Gmail.com', birthday: '1990-04-02' }, source, page, heard: { key: 'instagram' } };
+  const d = await (await handleJoin(req('/api/join/agreement', sale), env, 'agreement')).json();
+  assert.equal(d.state, 'created');
+  const row = env.JOIN_DB.attempts.get(TX32);
+  assert.equal(row.utm_source, 'instagram'); assert.equal(row.utm_campaign, 'newyear_dh_202701'); assert.equal(row.gclid, 'G-123');
+  assert.equal(row.landing_page, '/membership/'); assert.equal(row.ga_client_id, '123456789.1700000000'); assert.equal(row.fbp, 'fb.1.1700000000000.123456');
+  assert.equal(row.consent_ad_user_data, 'granted'); assert.equal(row.consent_ad_personalization, '');   // only granted or denied
+  assert.equal(row.heard, 'Instagram'); assert.equal('evil' in row, false);
+  assert.equal(row.email_sha256, createHash('sha256').update('test@gmail.com').digest('hex'));   // Gmail dots removed, lower case
+  assert.equal(row.phone_sha256, createHash('sha256').update('+13135550100').digest('hex'));
+  const note = calls.find((c) => c.method === 'POST' && c.url.endsWith(`/members/${MID}/notes`));
+  assert.ok(note);
+  const text = JSON.parse(note.body).note.text;
+  assert.match(text, /Heard about us: Instagram\./);
+  assert.match(text, /campaign=newyear_dh_202701/);
+  assert.match(text, /Ad click id: gclid\./);
+  assert.equal(text.includes('G-123'), false);   // click id by type only
+  assert.equal(calls.filter((c) => c.url.includes('/notes')).length, 1);
+});
+
+test('ads normalization and tracking clean-up', () => {
+  assert.equal(adsEmail('  A.B@GoogleMail.com '), 'ab@googlemail.com');
+  assert.equal(adsEmail('a.b@hype.org'), 'a.b@hype.org');
+  assert.equal(adsPhone('(313) 555-0100'), '+13135550100');
+  assert.equal(adsPhone('123'), '');
+  const t = cleanTracking({ utm_source: 'x'.repeat(500), referrer: 'r' }, { ga_client_id: 'GA1.1.1.2', page_path: 'javascript:alert(1)' });
+  assert.equal(t.utm_source.length, 200);
+  assert.equal(t.ga_client_id, '');
+  assert.equal(t.page_path, '');
+  assert.equal(Object.keys(t).length, 20);
 });
 
 test('agreement: the same transaction id never reaches ABC twice', async () => {

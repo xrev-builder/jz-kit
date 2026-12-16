@@ -29,7 +29,7 @@ import {
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, minAgeOf, ageOn, campaignFor, readHeard,
 } from './abc.js';
 import { sourceLabel } from './lead.js';
-import { startAttempt, finishAttempt, bump, visitorKey, alertStaff } from './joinstore.js';
+import { startAttempt, finishAttempt, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -263,18 +263,21 @@ async function route(request, env, action) {
     }
 
     // Double-charge lock: one record per transaction id (UNIQUE), and one live sign-up per email, club and plan a day.
-    const lock = await startAttempt(env.JOIN_DB, { tx, club, planId, member: v.member, dueToday: plan.dueToday.total, source });
+    const tracking = { source: body.source, page: body.page };   // cleaned and allow-listed in cleanTracking
+    const lock = await startAttempt(env.JOIN_DB, { tx, club, planId, member: v.member, dueToday: plan.dueToday.total, source, tracking });
     if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
 
     // No separate token check: ABC retired GET paypage/transactiondetails ("no longer active", 2026-12-16).
     await abcBudget(env);
     const outcome = agreementOutcome(await abcPost(env, club, '/members/agreements', agreement));
     try { await finishAttempt(env.JOIN_DB, tx, outcome); } catch { /* the alert below still goes out */ }
-    // Their answer goes on the new member's ABC record as a note. One try, never retried; a failure changes nothing
-    // for the member (the answer is still on our record and in the staff alert). Same switch as the agreement.
-    if (outcome.state === 'created' && heard && /^[0-9a-f]{32}$/i.test(outcome.memberId || '')) {
-      const text = `Heard about us: ${heard.text}. Website source: ${source.label}.`;
-      try { await abcBudget(env); await abcPost(env, club, `/members/${outcome.memberId}/notes`, { note: { text } }); } catch { /* staff alert carries it */ }
+    // Where they came from goes on the new member's ABC record as a note (POST /members/{memberId}/notes, body
+    // { note: { text } }): their answer, the website source, UTMs and the ad click id type. One try, never retried;
+    // a failure changes nothing for the member (all of it is on our record). Same switch as the agreement.
+    // ABC member UDFs answer 401 today (pending with ABC); once open, write udfValuesFor() here.
+    if (outcome.state === 'created' && /^[0-9a-f]{32}$/i.test(outcome.memberId || '')) {
+      const text = sourceNote(cleanTracking(body.source, body.page), { label: source.label, channel: source.channel, heard });
+      try { await abcBudget(env); await abcPost(env, club, `/members/${outcome.memberId}/notes`, { note: { text } }); } catch { /* kept on our record */ }
     }
     if (['created', 'queued', 'check'].includes(outcome.state)) {
       await alertStaff(env, {

@@ -3,7 +3,9 @@
 //
 // What is kept, per attempt: the Pay Page transaction id (not a card number; it only names ABC's stored payment),
 // club, plan, the main member's name, email and mobile (staff need them to follow up), the outcome and ABC's
-// agreement number. No card or bank details, no extra people's details, no birthday or address.
+// agreement number; where they came from (UTMs, ad click ids, referrer, first page, GA client id, Meta cookies,
+// consent) and SHA-256 of the email and phone normalized Google's way, for a later Data Manager upload.
+// No card or bank details, no extra people's details, no birthday or address.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LIVE_STATES = ['pending', 'created', 'queued', 'check'];   // an "error" (confirmed before any charge) may retry
@@ -14,10 +16,68 @@ async function sha256(s) {
 }
 export const emailKey = (email) => sha256(String(email || '').trim().toLowerCase());
 
+// ---------------------------------------------------------------- Source and ad data kept with each sign-up
+// Jamal, 2026-12-16: every sign-up carries its hidden fields and UTMs to ABC and to our marketing records, and later
+// to Google's Data Manager API. Nothing is sent to Google or Meta from here; this only stores it.
+
+// The same 14 fields the lead forms keep (server/lead.js SOURCE_FIELDS), saved by the site on the first page.
+export const SOURCE_FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'referrer', 'landing_page', 'first_seen'];
+// Read on the join page itself: GA client id (from the _ga cookie), Meta's _fbc and _fbp cookies, consent, page path.
+export const PAGE_FIELDS = ['ga_client_id', 'fbc', 'fbp', 'consent_ad_user_data', 'consent_ad_personalization', 'page_path'];
+
+const printable = (v, max) => String(v ?? '').replace(/[^\x20-\x7E]/g, '').trim().slice(0, max);
+// Allow-listed keys only, printable text only, length-capped. Anything else the browser sends is dropped.
+export function cleanTracking(source, page) {
+  const s = source && typeof source === 'object' ? source : {};
+  const p = page && typeof page === 'object' ? page : {};
+  const out = {};
+  for (const k of SOURCE_FIELDS) out[k] = printable(s[k], k === 'referrer' ? 300 : 200);
+  out.ga_client_id = /^\d{1,12}\.\d{1,12}$/.test(String(p.ga_client_id || '')) ? String(p.ga_client_id) : '';
+  out.fbc = /^fb\.\d\.\d{10,16}\.[A-Za-z0-9_-]{1,255}$/.test(String(p.fbc || '')) ? String(p.fbc) : '';
+  out.fbp = /^fb\.\d\.\d{10,16}\.\d{1,25}$/.test(String(p.fbp || '')) ? String(p.fbp) : '';
+  for (const k of ['consent_ad_user_data', 'consent_ad_personalization']) out[k] = ['granted', 'denied'].includes(p[k]) ? p[k] : '';
+  out.page_path = /^\/[A-Za-z0-9/_-]{0,100}$/.test(String(p.page_path || '')) ? String(p.page_path) : '';
+  return out;
+}
+// Which ad click id came with them, by type only (the id itself stays in our records).
+export const clickIdType = (t) => ['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid'].filter((k) => t && t[k]).join(', ');
+
+// Google's normalization before hashing (Data Manager API / Customer Match): email trimmed and lower-cased, and for
+// gmail.com and googlemail.com the dots before the @ removed; phone in E.164 (+1 and 10 digits here).
+export function adsEmail(email) {
+  const e = String(email || '').trim().toLowerCase();
+  const at = e.lastIndexOf('@'); if (at < 1) return '';
+  const local = e.slice(0, at); const domain = e.slice(at + 1);
+  return `${/^(gmail|googlemail)\.com$/.test(domain) ? local.replace(/\./g, '') : local}@${domain}`;
+}
+export function adsPhone(phone) {
+  let d = String(phone || '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '1') d = d.slice(1);
+  return d.length === 10 ? `+1${d}` : '';
+}
+export const hashOrEmpty = async (v) => (v ? sha256(v) : '');
+
+// The note added to the new member in ABC: where they came from, in one line. Ad click ids by type only.
+export function sourceNote(t, { label = '', channel = '', heard = null } = {}) {
+  const utm = ['source', 'medium', 'campaign', 'content', 'term'].map((k) => (t[`utm_${k}`] ? `${k}=${t[`utm_${k}`]}` : '')).filter(Boolean).join(', ');
+  return [
+    'Online sign-up (website).',
+    heard ? `Heard about us: ${heard.text}.` : 'Heard about us: not answered.',
+    label ? `Website source: ${label}${channel ? ` (${channel})` : ''}.` : '',
+    utm ? `UTM: ${utm}.` : '',
+    clickIdType(t) ? `Ad click id: ${clickIdType(t)}.` : '',
+  ].filter(Boolean).join(' ').slice(0, 1000);
+}
+
+// ABC member UDFs (user-defined fields) answer 401 for our key today, one of the items pending with ABC. When they
+// open, these are the values to write; nothing calls this yet.
+export function udfValuesFor(t, heard) {
+  return { utm_source: t.utm_source, utm_medium: t.utm_medium, utm_campaign: t.utm_campaign, heard: heard ? heard.label : '' };
+}
+
 // Start an attempt. Returns { ok: true } or { ok: false, reason: 'duplicate_tx' | 'recent_signup' }.
 // The INSERT on the transaction id (PRIMARY KEY) is the lock: a second request with the same id fails here and
 // never reaches ABC.
-export async function startAttempt(db, { tx, club, planId, member, dueToday, source = {}, now = new Date() }) {
+export async function startAttempt(db, { tx, club, planId, member, dueToday, source = {}, tracking = {}, now = new Date() }) {
   const eh = await emailKey(member.email);
   const since = new Date(now.getTime() - DAY_MS).toISOString();
   const recent = await db.prepare(
@@ -25,12 +85,21 @@ export async function startAttempt(db, { tx, club, planId, member, dueToday, sou
        AND state IN (${LIVE_STATES.map((s) => `'${s}'`).join(',')}) LIMIT 1`,
   ).bind(eh, club, planId, since).first();
   if (recent) return { ok: false, reason: 'recent_signup' };
+  const t = cleanTracking(tracking.source, tracking.page);
+  const row = {
+    tx, created_at: now.toISOString(), updated_at: now.toISOString(), club, plan_id: planId, email_hash: eh, state: 'pending',
+    first_name: member.firstName || '', last_name: member.lastName || '', email: member.email || '', phone: member.cellPhone || '',
+    due_today: dueToday ?? null,
+    channel: source.channel || '', source_label: source.label || '', campaign_id: source.campaignId || '',
+    heard: source.heard || '', heard_other: source.heardOther || '',
+    ...t,   // the 14 source fields (utm_campaign included) and the 6 page fields
+    email_sha256: await hashOrEmpty(adsEmail(member.email)), phone_sha256: await hashOrEmpty(adsPhone(member.cellPhone)),
+  };
+  if (!row.utm_campaign && source.utmCampaign) row.utm_campaign = source.utmCampaign;
+  const cols = Object.keys(row);   // column names come from this code only, never from the browser
   try {
-    await db.prepare(
-      `INSERT INTO join_attempts (tx, created_at, updated_at, club, plan_id, email_hash, state, first_name, last_name, email, phone, due_today, channel, source_label, utm_campaign, campaign_id, heard, heard_other)
-       VALUES (?1, ?2, ?2, ?3, ?4, ?5, 'pending', ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
-    ).bind(tx, now.toISOString(), club, planId, eh, member.firstName || '', member.lastName || '', member.email || '', member.cellPhone || '', dueToday ?? null,
-      source.channel || '', source.label || '', source.utmCampaign || '', source.campaignId || '', source.heard || '', source.heardOther || '').run();
+    await db.prepare(`INSERT INTO join_attempts (${cols.join(', ')}) VALUES (${cols.map((_, i) => `?${i + 1}`).join(', ')})`)
+      .bind(...cols.map((c) => row[c])).run();
   } catch (e) {
     if (/unique|constraint/i.test(String(e && e.message))) return { ok: false, reason: 'duplicate_tx' };
     throw e;

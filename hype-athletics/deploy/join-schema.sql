@@ -22,7 +22,18 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   utm_campaign     TEXT,                -- the ad or campaign tag, when the link had one
   campaign_id      TEXT,                -- the ABC campaign id sent with the agreement
   heard            TEXT,                -- "How did you hear about us?" as the report name in prep/60 (optional)
-  heard_other      TEXT                 -- their typed words when they chose Other
+  heard_other      TEXT,                -- their typed words when they chose Other
+  -- Source fields, the same 14 as the lead forms (server/lead.js), saved by the site on the visitor's first page
+  utm_source TEXT, utm_medium TEXT, utm_term TEXT, utm_content TEXT,
+  gclid TEXT, gbraid TEXT, wbraid TEXT, fbclid TEXT, msclkid TEXT, ttclid TEXT,
+  referrer TEXT, landing_page TEXT, first_seen TEXT,
+  -- Read on the join page
+  ga_client_id TEXT, fbc TEXT, fbp TEXT,
+  consent_ad_user_data TEXT,           -- granted, denied, or empty when the site has no answer
+  consent_ad_personalization TEXT,
+  page_path TEXT,
+  -- For a later Google Data Manager upload (not built): SHA-256 of email and phone normalized Google's way
+  email_sha256 TEXT, phone_sha256 TEXT
 );
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);
 
