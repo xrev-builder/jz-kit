@@ -50,6 +50,14 @@ export const joinable = (p) => Boolean(p && p.fields && Array.isArray(p.fields.u
 // The plan group shown: Senior plus "With partner" means the Senior Couple plans.
 export const groupKey = (who, partner) => (who === 'senior' && partner ? 'senior2' : who);
 
+// The yearly fee date by join month, from HYPE's agreement (research/hype-abc-agreement-2023-12-26/KEY-CLAUSES.md,
+// 2026-12-16): joins December through April pay each June 1; joins May through November pay each January 1.
+// The month is the join day in Detroit.
+export function detroitMonth(now = new Date()) {
+  return Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', month: 'numeric' }).format(now));
+}
+export const yearlyFeeDay = (now = new Date()) => { const m = detroitMonth(now); return m >= 5 && m <= 11 ? 'January 1' : 'June 1'; };
+
 // The monthly dues amount (cents) of a plan, or null for a one-payment plan.
 export const monthlyOf = (p) => { const d = ((p && p.dues) || []).find((x) => (x.amount || 0) > 0); return d ? d.amount : null; };
 

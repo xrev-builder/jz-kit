@@ -232,7 +232,7 @@ const clubs = clubIds.map((id) => {
 </Base>
 
 <script>
-  import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare } from '../lib/join-flow.mjs';
+  import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare, yearlyFeeDay } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -397,7 +397,9 @@ const clubs = clubIds.map((id) => {
   const YEARLY_FEE_LINE = /annual fee|maintenance|enhancement/i;
   const todayFeeLine = (p: Json) => p.dueToday.lines.find((l: Json) => (l.total || 0) > 0 && YEARLY_FEE_LINE.test(l.name));
   const feeInToday = (p: Json) => Boolean(todayFeeLine(p));
-  const shownFees = (p: Json) => (feeInToday(p) ? [] : p.fees);
+  // The yearly fee (server/abc.js FEE_FLYER, marked by abcName) is dated by join month per HYPE's agreement:
+  // each June 1 for December to April joins, each January 1 for May to November joins (yearlyFeeDay, tested).
+  const shownFees = (p: Json) => (feeInToday(p) ? [] : p.fees.map((f: Json) => (f.abcName ? { ...f, due: `Due ${yearlyFeeDay()}` } : f)));
   const feeIncluded = (p: Json) => (feeInToday(p) ? `Includes your ${money(todayFeeLine(p).total)} yearly fee.` : '');
   function feeShort(p: Json) {
     const f = shownFees(p).find((x: Json) => (x.amount || 0) > 0); if (!f) return '';

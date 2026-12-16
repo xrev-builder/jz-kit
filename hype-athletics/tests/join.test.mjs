@@ -1275,6 +1275,22 @@ test('pay in full (counsel round 2): no June 1 override, "Includes your $40 year
   assert.equal(payCompare([T, { ...P, fees: [] , totalContractValue: 48900 }], 'me').pif, 8000);   // one fee each: like for like
 });
 
+test('yearly fee date follows the join month (Detroit): Dec to Apr joins pay each June 1, May to Nov each January 1', async () => {
+  const { yearlyFeeDay, detroitMonth } = await import('../src/lib/join-flow.mjs');
+  const at = (iso) => yearlyFeeDay(new Date(iso));
+  for (const d of ['2026-12-16T17:00:00Z', '2027-01-15T17:00:00Z', '2027-04-30T17:00:00Z']) assert.equal(at(d), 'June 1', d);
+  for (const d of ['2027-05-01T17:00:00Z', '2027-08-10T17:00:00Z', '2027-11-30T17:00:00Z']) assert.equal(at(d), 'January 1', d);
+  // Edges in Detroit time: 11:30 pm Apr 30 in Detroit is already May 1 in UTC, and still counts as April.
+  assert.equal(detroitMonth(new Date('2027-05-01T03:30:00Z')), 4);
+  assert.equal(at('2027-05-01T03:30:00Z'), 'June 1');
+  assert.equal(at('2027-12-01T05:30:00Z'), 'June 1');      // Dec 1, 12:30 am Detroit
+  assert.equal(at('2027-12-01T04:30:00Z'), 'January 1');   // still Nov 30, 11:30 pm Detroit
+  // The page dates the flyer fee this way, everywhere it shows (card, key terms, summary, panel).
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.match(src, /f\.abcName \? \{ \.\.\.f, due: `Due \$\{yearlyFeeDay\(\)\}` \} : f/);
+});
+
 test('the checkbox gates payment: main button and sticky bar both go through the same submit check (R7)', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
