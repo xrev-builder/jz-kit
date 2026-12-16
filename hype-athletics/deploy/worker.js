@@ -3,6 +3,7 @@
 // REDIRECTS and PREVIEW are injected by the deploy script.
 import { handleDayPass } from './daypass.js';
 import { handleLead } from './lead.js';
+import { handleJoin } from './join.js';
 import SITE_TEXT from './site.js';   // pages, CSS, JS (bundled at deploy time)
 
 const REDIRECTS = __REDIRECTS__;
@@ -30,6 +31,10 @@ export default {
     // Day pass: verified phone + email (server/daypass.js). On the preview, codes are shown on screen.
     const dp = url.pathname.match(/^\/api\/daypass\/(start|verify|resend)\/?$/);
     if (dp) return handleDayPass(request, env, dp[1]);
+
+    // Online sign-up (server/join.js). Sample plans until ABC keys are set; every write switch is off.
+    const jn = url.pathname.match(/^\/api\/join\/(plans|terms|paypage|agreement|prospect)\/?$/);
+    if (jn) return handleJoin(request, env, jn[1]);
 
     // Lead forms (server/lead.js). On the preview every alert goes only to LEAD_ALERT_TO; with no key it answers 503.
     if (/^\/api\/lead\/?$/.test(url.pathname)) return handleLead(request, env);

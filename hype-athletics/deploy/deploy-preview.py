@@ -136,6 +136,10 @@ def upload_worker():
             # Lead alerts on the preview: marked TEST, logo and links point at the preview address.
             {'type': 'plain_text', 'name': 'LEAD_TEST', 'text': 'true'},
             {'type': 'plain_text', 'name': 'SITE_URL', 'text': f'https://{HOSTNAME}'},
+            # Online sign-up API on the preview: plans and terms only. Write switches (ABC_PAYPAGE_ENABLED,
+            # ABC_AGREEMENTS_ENABLED, ABC_PROSPECTS_ENABLED) stay unset until Jamal's go. ABC keys, if added,
+            # go in as secrets by hand (ABC_APP_ID, ABC_APP_KEY); without them the page shows labeled sample plans.
+            {'type': 'plain_text', 'name': 'JOIN_ENABLED', 'text': 'true'},
         ],
         # Secrets set by hand on the Worker (LEAD_RESEND_API_KEY, LEAD_ALERT_TO, LEAD_FROM) survive a redeploy.
         'keep_bindings': ['secret_text'],
@@ -147,6 +151,8 @@ def upload_worker():
         open(mpath, 'w').write(json.dumps(meta))
         dpath = os.path.join(ROOT, 'server', 'daypass.js')
         lpath = os.path.join(ROOT, 'server', 'lead.js')
+        jpath = os.path.join(ROOT, 'server', 'join.js')
+        apath = os.path.join(ROOT, 'server', 'abc.js')
         spath, n = build_text_module(td)
         print(f'  bundling {n} pages and text files into the worker')
         api('PUT', f'{API}/workers/scripts/{SCRIPT}',
@@ -154,6 +160,8 @@ def upload_worker():
             '-F', f'worker.js=@{wpath};filename=worker.js;type=application/javascript+module',
             '-F', f'daypass.js=@{dpath};filename=daypass.js;type=application/javascript+module',
             '-F', f'lead.js=@{lpath};filename=lead.js;type=application/javascript+module',
+            '-F', f'join.js=@{jpath};filename=join.js;type=application/javascript+module',
+            '-F', f'abc.js=@{apath};filename=abc.js;type=application/javascript+module',
             '-F', f'site.js=@{spath};filename=site.js;type=application/javascript+module')
 
 

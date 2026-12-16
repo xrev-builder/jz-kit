@@ -20,8 +20,9 @@ interface Props {
   bare?: boolean;            // use title as-is
   crumbs?: { name: string; href: string }[];   // breadcrumb trail (without Home)
   bar?: 'join' | 'rental' | 'none';           // which sticky CTA phones see
+  noindex?: boolean;         // keep this page out of search (e.g. checkout steps)
 }
-const { title, description, ogPhoto = 'dh-courts', jsonLd, bare = false, crumbs, bar = 'join' } = Astro.props;
+const { title, description, ogPhoto = 'dh-courts', jsonLd, bare = false, crumbs, bar = 'join', noindex = false } = Astro.props;
 const fullTitle = bare ? title : `${title} | HYPE Athletics`;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
 const og = await getImage({ src: photo(ogPhoto), width: 1200, height: 630, format: 'jpg', quality: 78, fit: 'cover' });
@@ -66,7 +67,7 @@ const ld = [orgLd, ...(crumbLd ? [crumbLd] : []), ...(jsonLd ? (Array.isArray(js
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="geo.region" content="US-MI" />
-    {preview && <meta name="robots" content="noindex, nofollow" />}
+    {(preview || noindex) && <meta name="robots" content="noindex, nofollow" />}
     <link rel="alternate" type="text/plain" href="/llms.txt" title="HYPE Athletics facts for AI assistants" />
     <script is:inline>
       try { if (localStorage.getItem('hype-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) {}

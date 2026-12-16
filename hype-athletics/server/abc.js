@@ -1,0 +1,344 @@
+// ABC Fitness (ABC Ignite) API: client and pure helpers for the online sign-up at /join/.
+// Used by server/join.js (Pages Function and preview Worker). No card or bank number ever passes through here:
+// payment is collected on ABC's Pay Page and only its transaction id reaches us.
+//
+// Sources: hype-athletics/prep/54 (how to use the API), prep/56 (the 3 plans open online), ABC's spec in
+// research/abc-api-spec-2026-12-15/. "INFERRED" marks a reading ABC has not confirmed.
+
+export const BASE = 'https://api.abcfinancial.com/rest';
+export const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
+
+// Clubs offered on /join/. `online: false` shows the club but routes people to the front desk.
+// Wayne: ABC returns $40 a month for 9553 while the site lists $25 (CMO chat, prep/57). Blocked until HYPE settles it.
+export const CLUBS = {
+  '9554': { id: 'dearborn-heights', name: 'Dearborn Heights', online: true },
+  '9553': { id: 'wayne', name: 'Wayne', online: false, blockedReason: 'price_check' },
+};
+export const clubByNumber = (n) => CLUBS[String(n)] || null;
+
+// Add-ons (ABC "schedules" with addon=true) held back until Jamal confirms them. Lowercase profit center names.
+// "Cc fee" $3/mo: what it is and when it applies is not confirmed (prep/56, ABC Financial session).
+export const HELD_ADDONS = ['cc fee'];
+
+// Offer labels. Off by default. A label can only attach to a plan ABC returns (by planId), and only after HYPE's CEO
+// decides the offer in writing, Jamal confirms it, and HYPE turns the matching ABC plan on for online sale (prep/57).
+export const OFFER_LABELS = {
+  // 'planId-from-ABC': 'Label text Jamal approved',
+};
+
+// ---------------------------------------------------------------- HTTP
+
+const READ_TIMEOUT_MS = 20000;
+const WRITE_TIMEOUT_MS = 60000;   // ABC create-agreement calls have taken 45 s (prep/54 section 1)
+
+async function call(env, club, path, init, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${BASE}/${club}${path}`, {
+      ...init,
+      signal: ctrl.signal,
+      headers: { app_id: env.ABC_APP_ID, app_key: env.ABC_APP_KEY, accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}) },
+    });
+    let body = null;
+    try { body = await res.json(); } catch { body = null; }
+    return { ok: res.ok, http: res.status, body, timedOut: false };
+  } catch (err) {
+    return { ok: false, http: 0, body: null, timedOut: err && err.name === 'AbortError' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Reads may be retried once (network error or 5xx). A 200 can still carry an error, so check status.message too.
+export async function abcGet(env, club, path) {
+  let r = await call(env, club, path, { method: 'GET' }, READ_TIMEOUT_MS);
+  if (!r.ok && (r.http === 0 || r.http >= 500)) r = await call(env, club, path, { method: 'GET' }, READ_TIMEOUT_MS);
+  const msg = r.body && r.body.status && String(r.body.status.message || '').toLowerCase();
+  if (r.ok && msg && msg !== 'success') r.ok = false;
+  return r;
+}
+
+// Writes are never retried: a time-out does not prove nothing was created (prep/54 section 4, item 3).
+export function abcPost(env, club, path, body) {
+  return call(env, club, path, { method: 'POST', body: JSON.stringify(body) }, WRITE_TIMEOUT_MS);
+}
+
+// ---------------------------------------------------------------- Plans
+
+// "$1,234.50", "40.00", "40" -> cents. Empty or unreadable -> null (never guess a price).
+export function cents(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(String(v).replace(/[$,\s]/g, ''));
+  return Number.isFinite(n) ? Math.round(n * 100) : null;
+}
+
+const truthy = (v) => v === true || String(v).toLowerCase() === 'true';
+
+// ABC field option codes -> our fields. ABC's code list is not published, so matching is by name (INFERRED).
+const FIELD_MAP = [
+  [/^e?mail/, 'email'], [/cell|mobile/, 'cellPhone'], [/home.*phone|^phone/, 'homePhone'], [/work.*ext/, 'workExt'],
+  [/work.*phone/, 'workPhone'], [/birth|dob/, 'birthday'], [/gender|sex/, 'gender'], [/middle/, 'middleInitial'],
+  [/address|street|city|state|zip|postal/, 'address'], [/driver|license|licence/, 'driversLicense'],
+  [/emergency/, 'emergencyContact'], [/employer/, 'employer'],
+];
+// Fields /join/ can collect. A plan that requires anything else goes to "we'll follow up" instead of failing at ABC.
+export const SUPPORTED_FIELDS = ['email', 'cellPhone', 'homePhone', 'birthday', 'gender', 'middleInitial', 'address'];
+
+export function planFields(fieldOption) {
+  const required = new Set(['firstName', 'lastName', 'email', 'cellPhone']);   // email and mobile: HYPE needs them to follow up
+  const unknownRequired = [];
+  for (const f of Array.isArray(fieldOption) ? fieldOption : []) {
+    const code = String(f.fieldOptionCode || '').toLowerCase().replace(/[^a-z]/g, '');
+    const state = String(f.state || f.fieldOptionState || '').toLowerCase();
+    if (!state.includes('required')) continue;          // ask only for what the plan needs
+    const hit = FIELD_MAP.find(([re]) => re.test(code));
+    if (!hit) { if (!/first|last|country/.test(code)) unknownRequired.push(f.fieldOptionCode); continue; }
+    if (SUPPORTED_FIELDS.includes(hit[1])) required.add(hit[1]); else unknownRequired.push(f.fieldOptionCode);
+  }
+  return { required: [...required], unknownRequired };
+}
+
+// Shape one plan for the browser. Never includes planValidation (the hash): it is fetched again right before a sign-up.
+export function normalizePlan(p) {
+  if (!p || !p.planId) return null;
+  const schedules = Array.isArray(p.schedules) ? p.schedules : [];
+  const sched = (s) => ({
+    name: s.profitCenter || '', description: s.description || '', amount: cents(s.scheduleAmount),
+    firstDue: s.scheduleDueDate || '', payments: s.numberOfPayments || '', recurring: truthy(s.recurring),
+  });
+  return {
+    planId: p.planId,
+    name: p.planName || '',
+    promoName: p.promotionName || '',
+    offerLabel: OFFER_LABELS[p.planId] || '',
+    description: p.agreementDescription || '',
+    note: p.agreementNote || '',
+    membershipType: p.membershipType || '',
+    term: p.agreementTerm || '',
+    termMonths: Number.isFinite(p.termInMonths) ? p.termInMonths : null,
+    frequency: p.scheduleFrequency || '',
+    firstDueDate: p.firstDueDate || '',
+    expirationDate: p.expirationDate || '',
+    paymentMethods: p.onlineSignupAllowedPaymentMethods || '',
+    dueToday: {
+      total: cents(p.downPaymentTotalAmount),
+      lines: (Array.isArray(p.downPayments) ? p.downPayments : []).map((d) => ({ name: d.name || '', total: cents(d.total), tax: cents(d.tax) })),
+    },
+    dues: schedules.filter((s) => !truthy(s.addon)).map(sched),
+    addons: schedules.filter((s) => truthy(s.addon)).map((s) => ({
+      ...sched(s), defaultChecked: truthy(s.defaultChecked), held: HELD_ADDONS.includes(String(s.profitCenter || '').trim().toLowerCase()),
+    })),
+    fees: (Array.isArray(p.clubFees) ? p.clubFees : []).filter((f) => f.feeApply !== false)
+      .map((f) => ({ name: f.feeName || '', amount: cents(f.feeAmount), due: f.feeDueDate || '', recurring: truthy(f.feeRecurring) })),
+    renewal: p.renewalInformation ? {
+      term: p.renewalInformation.term || '', amount: cents(p.renewalInformation.paymentAmount), frequency: p.renewalInformation.renewalFrequency || '',
+    } : null,
+    totalContractValue: cents(p.totalContractValue),
+    hasTerms: Boolean(p.agreementTerms),
+    fields: planFields(p.fieldOption),
+  };
+}
+
+// Recurring dues exist when any non-add-on schedule bills more than once or is marked recurring.
+export const hasRecurring = (plan) => plan.dues.some((d) => (d.amount || 0) > 0 && (d.recurring || Number(d.payments) > 1));
+
+// Agreement terms come back as base64 HTML (prep/56). Decode as UTF-8. The browser shows it in a sandboxed iframe.
+export function decodeTerms(b64) {
+  if (!b64) return '';
+  try {
+    const bin = atob(String(b64).replace(/\s+/g, ''));
+    return new TextDecoder('utf-8').decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  } catch { return ''; }
+}
+
+// ---------------------------------------------------------------- Member details
+
+const LIMITS = { firstName: 15, lastName: 19, city: 23, address: 44 };   // CREATE-AGR p14 to p15 (prep/54 item 9)
+
+const digits = (s) => String(s || '').replace(/\D/g, '');
+const clean = (s, max = 100) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
+
+// Validate what the person typed against the plan's needs. Returns field errors keyed by field name.
+export function validateMember(input, required, today = new Date()) {
+  const m = {}; const errors = {};
+  const need = new Set(required);
+  m.firstName = clean(input.firstName); m.lastName = clean(input.lastName);
+  if (!/^[A-Za-z]/.test(m.firstName) || m.firstName.length > LIMITS.firstName) errors.firstName = 'first_name';
+  if (!/^[A-Za-z]/.test(m.lastName) || m.lastName.length > LIMITS.lastName) errors.lastName = 'last_name';
+  m.email = clean(input.email, 120).toLowerCase();
+  if ((need.has('email') || m.email) && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(m.email)) errors.email = 'email';
+  for (const k of ['cellPhone', 'homePhone']) {
+    let d = digits(input[k]); if (d.length === 11 && d[0] === '1') d = d.slice(1);
+    m[k] = d;
+    if ((need.has(k) || d) && d.length !== 10) errors[k] = 'phone';
+  }
+  if (need.has('birthday') || input.birthday) {
+    const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(input.birthday || ''));   // from <input type="date">
+    const date = b ? new Date(Date.UTC(+b[1], +b[2] - 1, +b[3])) : null;
+    if (!date || isNaN(date) || date > today || +b[1] < 1900) errors.birthday = 'birthday';
+    else m.birthday = `${b[2]}/${b[3]}/${b[1]}`;   // MM/DD/YYYY per CREATE-AGR p9 (spec example shows YYYY-MM-DD; confirm with ABC)
+  }
+  if (need.has('gender')) {
+    m.gender = ['Male', 'Female', 'Unknown'].includes(input.gender) ? input.gender : '';
+    if (!m.gender) errors.gender = 'gender';
+  }
+  if (need.has('middleInitial') || input.middleInitial) m.middleInitial = clean(input.middleInitial, 1).toUpperCase();
+  if (need.has('address')) {
+    m.address = {
+      addressLine1: clean(input.addressLine1, LIMITS.address), city: clean(input.city, LIMITS.city),
+      state: clean(input.state, 2).toUpperCase(), zipCode: digits(input.zipCode).slice(0, 5),
+    };
+    if (!m.address.addressLine1) errors.addressLine1 = 'required';
+    if (!m.address.city) errors.city = 'required';
+    if (!/^[A-Z]{2}$/.test(m.address.state)) errors.state = 'state';
+    if (m.address.zipCode.length !== 5) errors.zipCode = 'zip';
+  }
+  return { ok: Object.keys(errors).length === 0, errors, member: m };
+}
+
+// ---------------------------------------------------------------- Pay Page
+
+// Pay Page transaction id: shown with dashes, sent without (prep/54 item 13, INFERRED). 32 hex characters.
+export function normalizeTransactionId(id) {
+  const t = String(id || '').replace(/-/g, '').toLowerCase();
+  return /^[0-9a-f]{32}$/.test(t) ? t : null;
+}
+
+// Turn ABC's Pay Page address into one safe to give the browser: ABC's host only, https, and only the ppsId and
+// accountTypes parameters. ABC's spec example shows app_id and app_key in this address; those must never leave the server.
+export function safePayPageUrl(raw, accountTypes) {
+  let u; try { u = new URL(String(raw || '')); } catch { return null; }
+  if (u.hostname !== new URL(PAYPAGE_ORIGIN).hostname) return null;
+  const pps = u.searchParams.get('ppsId');
+  if (!pps || !/^[0-9a-f-]{32,36}$/i.test(pps)) return null;
+  const out = new URL(PAYPAGE_ORIGIN + u.pathname);
+  out.searchParams.set('ppsId', pps);
+  if (accountTypes && /^(card|eft|card,eft)$/.test(accountTypes)) out.searchParams.set('accountTypes', accountTypes);
+  return out.toString();
+}
+
+// ---------------------------------------------------------------- Agreement
+
+export class AgreementInputError extends Error {}
+
+// Build the POST /members/agreements body. Payment only through payPageBillingInfo (never typed card or bank fields).
+// sendAgreementEmail stays "false" (Jamal's rule on indirect sends). Booleans are strings in ABC's API.
+export function buildAgreementBody({ plan, hash, member, addons = [], payment, campaignId, salesPersonId }) {
+  if (!plan || !plan.planId) throw new AgreementInputError('plan');
+  if (hash === undefined || hash === null || hash === '') throw new AgreementInputError('hash');
+  const tx = normalizeTransactionId(payment && payment.transactionId);
+  if (!tx) throw new AgreementInputError('transaction');
+  const type = String(payment.paymentType || '').toLowerCase();
+  const isCard = type.includes('card');
+  const isBank = type.includes('bank');
+  if (!isCard && !isBank) throw new AgreementInputError('payment_type');
+
+  const dueToday = (plan.dueToday && plan.dueToday.total) || 0;
+  const recurring = hasRecurring(plan);
+  const pay = {};
+  // A down payment needs a card (CREATE-AGR code 0021); the Pay Page has no "due today bank account" slot (prep/54 Q3).
+  if (dueToday > 0) {
+    if (!isCard) throw new AgreementInputError('due_today_needs_card');
+    pay.payPageDueTodayCreditCard = { todayCreditCardTransactionId: tx };
+  }
+  if (recurring) {
+    if (isCard) pay.payPageDraftCreditCard = { draftCreditCardTransactionId: tx };
+    else pay.payPageDraftBankAccount = { draftAccountTransactionId: tx };
+  }
+  if (!Object.keys(pay).length) throw new AgreementInputError('nothing_to_bill');
+
+  const contact = { firstName: member.firstName, lastName: member.lastName, agreementAddressInfo: { country: 'US' } };
+  for (const k of ['email', 'cellPhone', 'homePhone', 'birthday', 'gender', 'middleInitial']) if (member[k]) contact[k] = member[k];
+  if (member.address) Object.assign(contact.agreementAddressInfo, member.address);
+
+  // Add-ons go in by exact profit center name, case-sensitive (CREATE-AGR codes 0023 and 0024). Held ones never go.
+  const allowed = new Set(plan.addons.filter((a) => !a.held).map((a) => a.name));
+  const schedules = [...new Set(addons)].filter((n) => allowed.has(n));
+
+  const body = {
+    paymentPlanId: plan.planId,
+    planValidationHash: String(hash),
+    activePresale: 'false',
+    sendAgreementEmail: 'false',
+    agreementContactInfo: contact,
+  };
+  if (campaignId) body.campaignId = String(campaignId);
+  if (salesPersonId) body.salesPersonId = String(salesPersonId);
+  if (schedules.length) body.schedules = schedules;
+  body.payPageBillingInfo = pay;   // "at the end of the request body" (ABC video 3:08)
+  return body;
+}
+
+// Read ABC's answer to a create-agreement call. Codes: CREATE-AGR p9 to p12 (prep/54 section 1).
+export function agreementOutcome(r) {
+  if (r.timedOut || r.http === 0) return { state: 'check' };                 // may have gone through: staff check, no retry
+  const st = (r.body && r.body.status) || {};
+  const code = String(st.messageCode || '');
+  const result = (r.body && r.body.result) || {};
+  if (r.ok && (code === 'API-MEM-MEM-0000' || String(st.message).toLowerCase() === 'success')) {
+    return { state: 'created', memberId: result.memberId || '', agreementNumber: result.agreementNumber || '' };
+  }
+  if (code === 'API-MEM-MEM-0018') return { state: 'queued' };              // name mismatch or minor: staff finish it
+  if (code === 'API-MEM-DT-0020') return { state: 'plan_changed' };         // stale hash
+  if (r.http >= 500) return { state: 'check', code };
+  return { state: 'error', code };
+}
+
+// ---------------------------------------------------------------- Prospect ("start your membership", staff finish payment)
+
+// POST /prospects with a fixed field list (prep/42 build rules). sendEmail stays "false". Field placement under
+// `personal` for email and phone is INFERRED from the spec summary in prep/54 section 3c; confirm on 9003 before use.
+export function buildProspectBody({ member, campaignId, today = new Date() }) {
+  const personal = { firstName: member.firstName, lastName: member.lastName, sendEmail: 'false' };
+  if (member.email) personal.email = member.email;
+  if (member.cellPhone) personal.mobilePhone = member.cellPhone;
+  const prospect = { personal, agreement: { beginDate: today.toISOString().slice(0, 10) } };
+  if (campaignId) prospect.campaignId = String(campaignId);
+  return { prospects: [{ prospect }] };
+}
+
+// ---------------------------------------------------------------- Sample data (preview without ABC keys)
+
+// Built from the live pull on 2026-12-15 (prep/56). Line-item names are not in that file, so they are generic here.
+// Shown only when no ABC key is set, and always labeled "sample" in the page.
+export const SAMPLE = {
+  plans: [
+    { planName: 'Individual MTM', planId: 'd088fd4dbd01421ab41bedb627535d01' },
+    { planName: 'individual - 12 Month Term', planId: '52148a47fd584eebb15e7406b05cacd5' },
+    { planName: 'Individual 1 Year PIF', planId: 'ea7670c254c646068e9b641c197f3cc0' },
+  ],
+  detail: {
+    d088fd4dbd01421ab41bedb627535d01: {
+      planName: 'Individual MTM', planId: 'd088fd4dbd01421ab41bedb627535d01', membershipType: 'Individual', agreementTerm: 'Open',
+      scheduleFrequency: 'Monthly', firstDueDate: '01/15/2027', onlineSignupAllowedPaymentMethods: 'ALL', totalContractValue: '179.00',
+      downPaymentTotalAmount: '139.00', downPayments: [{ name: 'Enrollment', total: '99.00' }, { name: 'First month', total: '40.00' }],
+      schedules: [
+        { profitCenter: 'Dues', scheduleAmount: '40.00', scheduleDueDate: '01/15/2027', numberOfPayments: '1', recurring: true, addon: false },
+        { profitCenter: 'Locker', scheduleAmount: '12.00', recurring: true, addon: true, defaultChecked: false },
+        { profitCenter: 'Cc fee', scheduleAmount: '3.00', recurring: true, addon: true, defaultChecked: false },
+      ],
+      agreementTerms: '', planValidation: 0,
+    },
+    '52148a47fd584eebb15e7406b05cacd5': {
+      planName: 'individual - 12 Month Term', planId: '52148a47fd584eebb15e7406b05cacd5', membershipType: 'Individual', agreementTerm: 'Installment',
+      termInMonths: 12, scheduleFrequency: 'Monthly', firstDueDate: '01/15/2027', expirationDate: '12/15/2027', onlineSignupAllowedPaymentMethods: 'ALL',
+      totalContractValue: '569.00', downPaymentTotalAmount: '89.00', downPayments: [{ name: 'Enrollment', total: '49.00' }, { name: 'First month', total: '40.00' }],
+      schedules: [
+        { profitCenter: 'Dues', scheduleAmount: '40.00', scheduleDueDate: '01/15/2027', numberOfPayments: '11', recurring: false, addon: false },
+        { profitCenter: 'Locker', scheduleAmount: '12.00', recurring: true, addon: true, defaultChecked: false },
+        { profitCenter: 'Cc fee', scheduleAmount: '3.00', recurring: true, addon: true, defaultChecked: false },
+      ],
+      renewalInformation: { term: 'Month to month', paymentAmount: '40.00', renewalFrequency: 'Monthly' },
+      agreementTerms: '', planValidation: 0,
+    },
+    ea7670c254c646068e9b641c197f3cc0: {
+      planName: 'Individual 1 Year PIF', planId: 'ea7670c254c646068e9b641c197f3cc0', membershipType: 'Individual', agreementTerm: 'Paid in full',
+      termInMonths: 12, expirationDate: '12/15/2027', onlineSignupAllowedPaymentMethods: 'ALL', totalContractValue: '529.00',
+      downPaymentTotalAmount: '489.00', downPayments: [{ name: 'Enrollment', total: '49.00' }, { name: 'Dues, 12 months', total: '400.00' }, { name: 'Annual fee', total: '40.00' }],
+      schedules: [], agreementTerms: '', planValidation: 0,
+    },
+  },
+  // HYPE's club settings (minor age, card name match) were not in the pull, so the sample leaves them empty.
+  club: {},
+};

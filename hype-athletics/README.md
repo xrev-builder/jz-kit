@@ -80,6 +80,18 @@ To send real codes, set these in Cloudflare (encrypted):
 The preview at hypeathletics.xrev.co runs in demo mode (`DAYPASS_DEMO=true`): codes are shown on screen
 instead of being sent, so the flow can be tried without SMS/email accounts. Never set it in production.
 
+## Online sign-up (`/join/`), built, not live
+
+Gym, then plan (from ABC's live plan data), then details, then a review with ABC's terms, then payment on ABC's Pay Page (iframe), then the result.
+Page: `src/pages/join.astro`. API: `server/join.js` (switches listed at the top), ABC helpers: `server/abc.js`,
+Pages Function: `functions/api/join/[action].js`. Tests (mocked, no ABC calls): `npm test`.
+
+- Live site: off (`joinOnlineEnabled = false` in `src/data/site.ts`; the page redirects to /membership/, never in the sitemap, always noindex).
+- Preview: on, with labeled sample plans until `ABC_APP_ID` and `ABC_APP_KEY` are set as Worker secrets.
+- Every write is off: `ABC_PAYPAGE_ENABLED`, `ABC_AGREEMENTS_ENABLED`, `ABC_PROSPECTS_ENABLED`. Each needs Jamal's go.
+- Wayne is blocked in `server/abc.js` (ABC price $40 vs site $25). The "Cc fee" add-on is held until Jamal confirms it.
+- No card or bank number ever touches this site; the agreement is never auto-retried; `sendAgreementEmail` is always "false".
+
 ## Search & AI answers (SEO/GEO)
 
 - Every page: unique title and description, canonical URL, Open Graph image, breadcrumbs

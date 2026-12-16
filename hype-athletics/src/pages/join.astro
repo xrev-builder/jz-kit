@@ -1,0 +1,541 @@
+---
+// Online sign-up: pick a gym, pick a plan from ABC's live data, enter details, review the order and ABC's terms,
+// then pay on ABC's Pay Page. API: server/join.js. Not live: see joinOnlineEnabled in src/data/site.ts.
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import { joinOnlineEnabled, locations } from '../data/site';
+const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
+if (!joinOnlineEnabled && !preview) return Astro.redirect('/membership/');
+const turnstileKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? '';
+const clubs = [
+  { number: '9554', id: 'dearborn-heights', name: locations['dearborn-heights'].name, phone: locations['dearborn-heights'].phone, phoneHref: locations['dearborn-heights'].phoneHref },
+  { number: '9553', id: 'wayne', name: locations.wayne.name, phone: locations.wayne.phone, phoneHref: locations.wayne.phoneHref },
+];
+---
+<Base title="Join Online" description="Become a HYPE Athletics member online: choose your gym and plan, review every price before you pay, and pay securely."
+  bar="none" noindex crumbs={[{ name: 'Membership', href: '/membership/' }, { name: 'Join online', href: '/join/' }]}>
+  <section class="join">
+    <div class="wrap join-wrap">
+      <header class="join-head">
+        <p class="eyebrow red">Join online</p>
+        <h1 class="display h2">Become a member</h1>
+        {preview && <p class="preview-note mono" role="note">Preview build. Nothing here charges a card or reaches ABC as a sale.</p>}
+        <ol class="progress mono" aria-label="Sign-up steps">
+          <li data-dot="club">Gym</li><li data-dot="plan">Plan</li><li data-dot="details">Details</li><li data-dot="review">Review</li><li data-dot="pay">Pay</li>
+        </ol>
+      </header>
+
+      <div id="join" data-preview={preview ? '1' : ''} data-turnstile={turnstileKey} data-clubs={JSON.stringify(clubs)}>
+        <p class="sr-only" aria-live="polite" data-live></p>
+
+        <!-- 1 · Gym -->
+        <section class="step" data-step="club" aria-labelledby="h-club">
+          <h2 id="h-club" class="display h3" tabindex="-1">Choose your gym</h2>
+          <div class="clubs">
+            {clubs.map((c) => (
+              <button type="button" class="club card" data-club={c.number} data-club-id={c.id}>
+                <Icon name="MapPin" size={20} />
+                <span class="h4">{c.name}</span>
+                <span class="muted">{locations[c.id as 'wayne' | 'dearborn-heights'].street}, {locations[c.id as 'wayne' | 'dearborn-heights'].city}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <!-- 2 · Plan -->
+        <section class="step" data-step="plan" aria-labelledby="h-plan" hidden>
+          <h2 id="h-plan" class="display h3" tabindex="-1">Choose your plan</h2>
+          <p class="muted" data-club-label></p>
+          <p class="sample-note mono" data-sample hidden>Sample prices from ABC, pulled Dec 15, 2026. The live page reads ABC at the moment you sign up.</p>
+          <div class="plans" data-plans aria-busy="true"><p class="muted">Loading plans…</p></div>
+          <button type="button" class="btn btn-ghost back" data-back="club"><Icon name="ArrowLeft" size={16} /> Change gym</button>
+        </section>
+
+        <!-- 3 · Details -->
+        <section class="step" data-step="details" aria-labelledby="h-details" hidden>
+          <h2 id="h-details" class="display h3" tabindex="-1">Your details</h2>
+          <p class="muted">Use your name exactly as it appears on the card or bank account you’ll pay with.</p>
+          <form class="form" data-details novalidate>
+            <div class="row2">
+              <div class="field"><label for="j-first">First name</label><input class="input" id="j-first" name="firstName" autocomplete="given-name" maxlength="15" required /></div>
+              <div class="field"><label for="j-last">Last name</label><input class="input" id="j-last" name="lastName" autocomplete="family-name" maxlength="19" required /></div>
+            </div>
+            <div class="row2">
+              <div class="field"><label for="j-email">Email</label><input class="input" id="j-email" name="email" type="email" autocomplete="email" required /></div>
+              <div class="field"><label for="j-cell">Mobile phone</label><input class="input" id="j-cell" name="cellPhone" type="tel" inputmode="tel" autocomplete="tel-national" required /></div>
+            </div>
+            <div class="field" data-f="homePhone" hidden><label for="j-home">Home phone</label><input class="input" id="j-home" name="homePhone" type="tel" inputmode="tel" autocomplete="tel" /></div>
+            <div class="row2">
+              <div class="field" data-f="birthday" hidden><label for="j-bday">Date of birth</label><input class="input" id="j-bday" name="birthday" type="date" autocomplete="bday" /></div>
+              <div class="field" data-f="gender" hidden><label for="j-gender">Gender</label>
+                <select class="select" id="j-gender" name="gender"><option value="">Choose</option><option>Female</option><option>Male</option><option value="Unknown">Prefer not to say</option></select></div>
+            </div>
+            <div class="field" data-f="middleInitial" hidden><label for="j-mi">Middle initial</label><input class="input mi" id="j-mi" name="middleInitial" maxlength="1" autocomplete="additional-name" /></div>
+            <fieldset class="addr" data-f="address" hidden>
+              <legend class="label">Home address</legend>
+              <div class="field"><label for="j-a1">Street address</label><input class="input" id="j-a1" name="addressLine1" maxlength="44" autocomplete="address-line1" /></div>
+              <div class="row3">
+                <div class="field"><label for="j-city">City</label><input class="input" id="j-city" name="city" maxlength="23" autocomplete="address-level2" /></div>
+                <div class="field"><label for="j-state">State</label><input class="input" id="j-state" name="state" maxlength="2" autocomplete="address-level1" value="MI" /></div>
+                <div class="field"><label for="j-zip">ZIP</label><input class="input" id="j-zip" name="zipCode" inputmode="numeric" maxlength="5" autocomplete="postal-code" /></div>
+              </div>
+            </fieldset>
+            <label class="check" data-age hidden><input type="checkbox" name="age" /> <span data-age-text></span></label>
+            <p class="err" data-err role="alert" hidden></p>
+            <div class="actions">
+              <button type="button" class="btn btn-ghost back" data-back="plan"><Icon name="ArrowLeft" size={16} /> Back</button>
+              <button class="btn btn-primary btn-lg" type="submit">Review my order</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- 4 · Review -->
+        <section class="step" data-step="review" aria-labelledby="h-review" hidden>
+          <h2 id="h-review" class="display h3" tabindex="-1">Review your order</h2>
+          <div class="summary card card-pad" data-summary></div>
+          <div class="terms">
+            <h3 class="h4">Membership agreement</h3>
+            <p class="muted">These are the terms from HYPE’s membership system, shown as they are.</p>
+            <iframe class="terms-frame" title="Membership agreement terms" sandbox="" referrerpolicy="no-referrer" data-terms hidden></iframe>
+            <p class="muted" data-terms-missing hidden>The agreement terms could not be loaded. Please call the front desk to join.</p>
+          </div>
+          <label class="check"><input type="checkbox" data-agree /> <span>I have read and agree to the membership agreement above.</span></label>
+          <p class="err" data-err role="alert" hidden></p>
+          <div class="actions">
+            <button type="button" class="btn btn-ghost back" data-back="details"><Icon name="ArrowLeft" size={16} /> Back</button>
+            <button type="button" class="btn btn-primary btn-lg" data-to-pay>Continue to payment</button>
+          </div>
+        </section>
+
+        <!-- 5 · Pay -->
+        <section class="step" data-step="pay" aria-labelledby="h-pay" hidden>
+          <h2 id="h-pay" class="display h3" tabindex="-1">Payment</h2>
+          <p class="muted" data-pay-total></p>
+          <p class="muted">Your card or bank details go straight to ABC Fitness, HYPE’s membership billing company. HYPE’s website never sees them.</p>
+          <div class="paybox" data-paybox>
+            <div class="pay-placeholder" data-pay-placeholder>
+              <Icon name="Lock" size={22} />
+              <p class="h4">Secure payment form</p>
+              <p class="muted">ABC Fitness’s payment form goes here.</p>
+              {preview && <p class="mono small">Placeholder until ABC turns on the Pay Page for HYPE and sends the page ID.</p>}
+            </div>
+          </div>
+          <div class="pay-alt" data-pay-alt hidden>
+            <p data-pay-alt-text></p>
+            <div class="actions">
+              <button type="button" class="btn btn-secondary" data-prospect hidden>Start my membership, finish payment at the front desk</button>
+              <a class="btn btn-secondary" data-call href="#">Call the front desk</a>
+            </div>
+          </div>
+          <div class="ts" data-ts></div>
+          <p class="err" data-err role="alert" hidden></p>
+          <div class="actions">
+            <button type="button" class="btn btn-ghost back" data-back="review"><Icon name="ArrowLeft" size={16} /> Back</button>
+          </div>
+        </section>
+
+        <!-- 6 · Result -->
+        <section class="step" data-step="done" aria-labelledby="h-done" hidden>
+          <div class="result card card-pad">
+            <span class="result-icon" data-result-icon><Icon name="CircleCheck" size={32} /></span>
+            <h2 id="h-done" class="display h3" tabindex="-1" data-result-title></h2>
+            <p class="lede" data-result-text></p>
+            <dl class="result-facts" data-result-facts></dl>
+            <div class="actions"><a class="btn btn-secondary" data-call href="#">Call the front desk</a><a class="btn btn-ghost" href="/">Back to home</a></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<script>
+  type Json = Record<string, any>;
+  const root = document.getElementById('join') as HTMLElement;
+  const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
+  const CLUBS: Json[] = JSON.parse(root.dataset.clubs || '[]');
+  const preview = root.dataset.preview === '1';
+  const $ = <T extends Element = HTMLElement>(sel: string, el: ParentNode = root) => el.querySelector(sel) as T;
+  const $$ = (sel: string, el: ParentNode = root) => Array.from(el.querySelectorAll<HTMLElement>(sel));
+  const track = (n: string, p: Json = {}) => (window as any).hypeTrack?.(n, { ...p, page: location.pathname });
+  const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+  const money = (c: number | null | undefined) => c == null ? '' : '$' + (c % 100 === 0 ? (c / 100).toLocaleString('en-US') : (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+
+  const st: Json = { club: null, data: null, plan: null, addons: new Set<string>(), member: null, payType: null, submitting: false, done: false };
+  const clubInfo = () => CLUBS.find((c) => c.number === st.club) || CLUBS[0];
+
+  // ------------------------------------------------------------ steps
+  const ORDER = ['club', 'plan', 'details', 'review', 'pay', 'done'];
+  function show(step: string) {
+    $$('[data-step]').forEach((s) => { s.hidden = s.dataset.step !== step; });
+    const i = ORDER.indexOf(step);
+    $$('[data-dot]').forEach((d) => {
+      const j = ORDER.indexOf(d.dataset.dot!);
+      d.classList.toggle('on', j === i); d.classList.toggle('past', j < i);
+      if (j === i) d.setAttribute('aria-current', 'step'); else d.removeAttribute('aria-current');
+    });
+    const h = $(`[data-step="${step}"] h2`);
+    h?.focus({ preventScroll: true });
+    root.closest('.join')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('[data-live]').textContent = h?.textContent || '';
+    if (step !== 'done') history.replaceState(null, '', `#${step}`);
+  }
+  function err(step: string, msg: string) {
+    const e = $(`[data-step="${step}"] [data-err]`);
+    e.textContent = msg; e.hidden = !msg;
+  }
+  $$('[data-back]').forEach((b) => b.addEventListener('click', () => show(b.dataset.back!)));
+  $$('[data-call]').forEach((a) => a.addEventListener('click', () => track('phone_click', { placement: 'join' })));
+  function setCall() {
+    const c = clubInfo();
+    $$('[data-call]').forEach((a) => { (a as HTMLAnchorElement).href = `tel:${c.phoneHref}`; a.textContent = `Call ${c.name}: ${c.phone}`; });
+  }
+
+  // ------------------------------------------------------------ 1 · gym
+  $$('[data-club]').forEach((b) => b.addEventListener('click', () => pickClub(b.dataset.club!)));
+  async function pickClub(n: string) {
+    st.club = n; st.plan = null; st.addons.clear(); setCall();
+    $('[data-club-label]').textContent = `HYPE ${clubInfo().name}`;
+    const box = $('[data-plans]');
+    box.setAttribute('aria-busy', 'true'); box.innerHTML = '<p class="muted">Loading plans…</p>';
+    show('plan');
+    let data: Json | null = null;
+    try { const r = await fetch(`/api/join/plans?club=${n}`); data = r.ok ? await r.json() : null; } catch { data = null; }
+    box.setAttribute('aria-busy', 'false');
+    if (!data) { box.innerHTML = fallback('We couldn’t load the plans right now.'); return; }
+    st.data = data;
+    $('[data-sample]').hidden = !data.sample;
+    if (data.blocked) {
+      box.innerHTML = fallback(`Online sign-up for ${esc(clubInfo().name)} is coming soon. Our front desk can sign you up today.`)
+        + (preview ? '<p class="mono small">Preview note: blocked until HYPE confirms the Wayne price (ABC returns $40 a month; the site lists $25).</p>' : '');
+      return;
+    }
+    if (!data.plans.length) { box.innerHTML = fallback('No plans are open for online sign-up right now.'); return; }
+    box.innerHTML = data.plans.map(planCard).join('');
+    $$('[data-plan]', box).forEach((b) => b.addEventListener('click', () => pickPlan(b.dataset.plan!)));
+  }
+  const fallback = (msg: string) => `<div class="card card-pad"><p>${msg}</p><p><a class="btn btn-secondary" href="tel:${esc(clubInfo().phoneHref)}">Call ${esc(clubInfo().name)}: ${esc(clubInfo().phone)}</a></p></div>`;
+
+  // ------------------------------------------------------------ 2 · plan
+  const recurring = (p: Json) => p.dues.some((d: Json) => (d.amount || 0) > 0 && (d.recurring || Number(d.payments) > 1));
+  function headline(p: Json) {
+    if (!recurring(p) && p.termMonths) return `Paid in full, ${p.termMonths} months`;
+    if (p.termMonths) return `${p.termMonths}-month membership`;
+    return 'Month to month';
+  }
+  function thenLine(p: Json) {
+    const d = p.dues.find((x: Json) => (x.amount || 0) > 0);
+    if (!d) return p.renewal ? '' : 'Nothing more to pay for the term';
+    const n = Number(d.payments);
+    const per = p.frequency && /month/i.test(p.frequency) ? 'a month' : (p.frequency ? `(${esc(p.frequency.toLowerCase())})` : '');
+    const count = n > 1 ? `${n} payments of ${money(d.amount)}` : `${money(d.amount)} ${per}`;
+    return `Then ${count}${d.firstDue ? `, starting ${esc(d.firstDue)}` : ''}`;
+  }
+  function planCard(p: Json) {
+    return `<article class="plan card">
+      ${p.offerLabel ? `<p class="offer mono">${esc(p.offerLabel)}</p>` : ''}
+      <h3 class="h4">${esc(headline(p))}</h3>
+      <p class="abc-name mono">${esc(p.name)}</p>
+      <p class="due"><span class="big">${money(p.dueToday.total)}</span> <span class="muted">due today</span></p>
+      <p class="muted">${thenLine(p)}</p>
+      ${p.renewal ? `<p class="muted small">After the term: ${esc(p.renewal.term || 'renews')} at ${money(p.renewal.amount)}${/month/i.test(p.renewal.frequency || '') ? ' a month' : ''}</p>` : ''}
+      ${p.description ? `<p class="small">${esc(p.description)}</p>` : ''}
+      <button type="button" class="btn btn-primary" data-plan="${esc(p.planId)}" aria-label="Choose ${esc(headline(p))}">Choose</button>
+    </article>`;
+  }
+  function pickPlan(id: string) {
+    st.plan = st.data.plans.find((p: Json) => p.planId === id);
+    if (!st.plan) return;
+    if (st.plan.fields.unknownRequired.length) {
+      $('[data-plans]').insertAdjacentHTML('afterbegin', fallback('This plan needs a few details our front desk will take with you.'));
+      return;
+    }
+    track('join_plan', { location: clubInfo().id });
+    const req = new Set(st.plan.fields.required);
+    $$('[data-f]').forEach((f) => {
+      const on = req.has(f.dataset.f!);
+      f.hidden = !on;
+      f.querySelectorAll('input, select').forEach((i) => ((i as HTMLInputElement).required = on && (i as HTMLInputElement).name !== 'middleInitial'));
+    });
+    const s = st.data.settings || {};
+    const age = $('[data-age]');
+    age.hidden = !s.minorAge;
+    if (s.minorAge) $('[data-age-text]').textContent = `I am ${s.minorAge} or older.`;
+    err('details', '');
+    show('details');
+  }
+
+  // ------------------------------------------------------------ 3 · details
+  const FIELD_MSG: Json = {
+    firstName: 'Enter your first name (up to 15 letters).', lastName: 'Enter your last name (up to 19 letters).',
+    email: 'Enter a valid email.', cellPhone: 'Enter a 10-digit mobile number.', homePhone: 'Enter a 10-digit phone number.',
+    birthday: 'Enter your date of birth.', gender: 'Choose an option.', addressLine1: 'Enter your street address.',
+    city: 'Enter your city.', state: 'Enter the 2-letter state.', zipCode: 'Enter a 5-digit ZIP.',
+  };
+  $('[data-details]').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.target as HTMLFormElement;
+    const fd = new FormData(f);
+    const m: Json = Object.fromEntries(fd.entries());
+    const errors: string[] = [];
+    f.querySelectorAll<HTMLInputElement>('input, select').forEach((i) => {
+      i.removeAttribute('aria-invalid');
+      if (i.closest('[hidden]') || i.type === 'checkbox') return;
+      const v = String(i.value || '').trim();
+      let bad = i.required && !v;
+      if (!bad && v && (i.name === 'cellPhone' || i.name === 'homePhone')) bad = v.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '').length !== 10;
+      if (!bad && v && i.name === 'email') bad = !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+      if (!bad && (i.name === 'firstName' || i.name === 'lastName')) bad = !/^[A-Za-z]/.test(v);
+      if (!bad && v && i.name === 'zipCode') bad = !/^\d{5}$/.test(v);
+      if (bad) { i.setAttribute('aria-invalid', 'true'); errors.push(FIELD_MSG[i.name] || 'Check this field.'); }
+    });
+    const s = st.data.settings || {};
+    if (s.minorAge && !(f.elements.namedItem('age') as HTMLInputElement).checked) {
+      errors.push(s.minorMessage || 'Members under this age need a parent or guardian to finish sign-up with them at the front desk.');
+    }
+    if (errors.length) { err('details', errors[0]); (f.querySelector('[aria-invalid="true"]') as HTMLElement)?.focus(); return; }
+    delete m.age;
+    st.member = m;
+    track('join_details', { location: clubInfo().id });
+    renderReview();
+    show('review');
+  });
+
+  // ------------------------------------------------------------ 4 · review
+  function renderReview() {
+    const p = st.plan;
+    const line = (a: string, b: string, cls = '') => `<div class="ln ${cls}"><dt>${a}</dt><dd>${b}</dd></div>`;
+    const addons = p.addons.map((a: Json) => `<label class="check addon${a.held ? ' held' : ''}">
+        <input type="checkbox" value="${esc(a.name)}" ${st.addons.has(a.name) ? 'checked' : ''} ${a.held ? 'disabled' : ''} data-addon />
+        <span>${esc(a.name)} <span class="muted">${money(a.amount)}${a.recurring ? ' a month' : ''}</span>
+        ${a.held && preview ? '<span class="tag mono">Needs Jamal</span>' : ''}</span></label>`).filter((_: string, i: number) => !p.addons[i].held || preview).join('');
+    const due = p.dueToday;
+    $('[data-summary]').innerHTML = `
+      <p class="eyebrow plain">HYPE ${esc(clubInfo().name)}</p>
+      <h3 class="h4">${esc(headline(p))} <span class="abc-name mono">${esc(p.name)}</span></h3>
+      <dl class="lines">
+        ${due.lines.map((l: Json) => line(esc(l.name), money(l.total))).join('')}
+        ${line('<strong>Due today</strong>', `<strong>${money(due.total)}</strong>`, 'total')}
+      </dl>
+      <dl class="lines">
+        ${p.dues.filter((d: Json) => (d.amount || 0) > 0).map((d: Json) => line(`${esc(d.description || d.name || 'Dues')}${Number(d.payments) > 1 ? ` × ${esc(d.payments)}` : ''}`, `${money(d.amount)}${d.firstDue ? ` <span class="muted">from ${esc(d.firstDue)}</span>` : ''}`)).join('')}
+        ${p.fees.map((f: Json) => line(esc(f.name), `${money(f.amount)}${f.due ? ` <span class="muted">${esc(f.due)}</span>` : ''}`)).join('')}
+        ${p.renewal ? line('After the term', `${esc(p.renewal.term || 'Renews')} at ${money(p.renewal.amount)}`) : ''}
+        ${p.term ? line('Agreement type', esc(p.term)) : ''}
+        ${p.expirationDate ? line('Term ends', esc(p.expirationDate)) : ''}
+        ${p.totalContractValue != null ? line('Total contract value', money(p.totalContractValue)) : ''}
+      </dl>
+      ${addons ? `<fieldset class="addons"><legend class="h4">Add-ons <span class="muted">(optional, billed with your dues)</span></legend>${addons}</fieldset>` : ''}
+      ${p.note ? `<p class="small muted">${esc(p.note)}</p>` : ''}
+      ${st.data.sample ? '<p class="sample-note mono">Sample prices pulled from ABC on Dec 15, 2026.</p>' : ''}`;
+    $$('[data-addon]').forEach((c) => c.addEventListener('change', () => {
+      const i = c as HTMLInputElement; if (i.checked) st.addons.add(i.value); else st.addons.delete(i.value);
+    }));
+    ($('[data-agree]') as HTMLInputElement).checked = false;
+    err('review', '');
+    loadTerms();
+    track('join_review', { location: clubInfo().id });
+  }
+  async function loadTerms() {
+    const fr = $('[data-terms]') as HTMLIFrameElement;
+    const miss = $('[data-terms-missing]');
+    fr.hidden = true; miss.hidden = true;
+    let html = '';
+    try { const r = await fetch(`/api/join/terms?club=${st.club}&plan=${st.plan.planId}`); if (r.ok) html = (await r.json()).html || ''; } catch {}
+    if (!html) {
+      miss.textContent = st.data.sample ? 'Sample mode: ABC’s agreement terms show here once the site reads ABC live.' : 'The agreement terms could not be loaded. Please call the front desk to join.';
+      miss.hidden = false; st.termsOk = !!st.data.sample; return;
+    }
+    // ABC's HTML in a sandboxed frame: no scripts, no forms, no access to this page.
+    fr.srcdoc = `<!doctype html><meta charset="utf-8"><base target="_blank"><style>body{font:15px/1.5 system-ui,sans-serif;margin:12px;color:#111;background:#fff}img{max-width:100%;height:auto}</style>${html}`;
+    fr.hidden = false; st.termsOk = true;
+  }
+  $('[data-to-pay]').addEventListener('click', () => {
+    if (!st.termsOk) { err('review', 'The agreement terms must load before you can continue. Please call the front desk to join.'); return; }
+    if (!($('[data-agree]') as HTMLInputElement).checked) { err('review', 'Please read and agree to the membership agreement.'); return; }
+    preparePay();
+  });
+
+  // ------------------------------------------------------------ 5 · pay
+  let tsToken = '';
+  function turnstile() {
+    const key = root.dataset.turnstile;
+    if (!key || (window as any).turnstile) return render();
+    const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.onload = render; document.head.appendChild(s);
+    function render() { const t = (window as any).turnstile; if (key && t && !$('[data-ts]').childElementCount) t.render($('[data-ts]'), { sitekey: key, callback: (v: string) => (tsToken = v) }); }
+  }
+  async function preparePay() {
+    show('pay'); err('pay', '');
+    $('[data-pay-total]').textContent = `Due today: ${money(st.plan.dueToday.total)}`;
+    turnstile();
+    const box = $('[data-paybox]');
+    box.querySelector('iframe')?.remove();
+    $('[data-pay-placeholder]').hidden = false;
+    let url = '';
+    try {
+      // Bank accounts can't pay an amount due today (ABC); offer card only then.
+      const accountTypes = (st.plan.dueToday.total || 0) > 0 ? 'card' : 'card,eft';
+      const r = await fetch('/api/join/paypage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, accountTypes }) });
+      if (r.ok) url = (await r.json()).url || '';
+    } catch {}
+    if (!url || !url.startsWith(PAYPAGE_ORIGIN + '/')) { payAlt(); return; }
+    const fr = document.createElement('iframe');
+    fr.src = url; fr.title = 'Secure payment by ABC Fitness'; fr.className = 'payframe'; fr.setAttribute('allow', 'payment');
+    $('[data-pay-placeholder]').hidden = true; box.appendChild(fr);
+    track('join_pay_ready', { location: clubInfo().id });
+  }
+  async function payAlt() {
+    $('[data-pay-alt]').hidden = false;
+    $('[data-pay-alt-text]').textContent = 'Online payment isn’t available yet. You can call the front desk to finish joining.';
+    const b = $('[data-prospect]'); b.hidden = true;
+    // Show "start my membership" only if the server has that step switched on.
+    try {
+      const r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, probe: true }) });
+      if (r.status !== 503) { b.hidden = false; $('[data-pay-alt-text]').textContent = 'Online payment isn’t available yet. Start your membership now and the front desk will finish payment with you.'; }
+    } catch {}
+  }
+  $('[data-prospect]').addEventListener('click', async () => {
+    if (st.submitting) return; st.submitting = true;
+    const b = $('[data-prospect]') as HTMLButtonElement; b.disabled = true;
+    let res: Json = { state: 'error' };
+    try {
+      const r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, member: st.member, turnstile: tsToken }) });
+      res = await r.json();
+    } catch {}
+    st.submitting = false; b.disabled = false;
+    result(res.state === 'prospect' ? 'prospect' : res.state === 'check' ? 'check' : 'error');
+  });
+
+  // ABC's Pay Page posts the transaction id back. Accept messages from ABC's exact origin only.
+  window.addEventListener('message', async (e) => {
+    if (e.origin !== PAYPAGE_ORIGIN || st.submitting || st.done) return;
+    let d: Json = e.data;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch { return; } }
+    if (!d || typeof d !== 'object') return;
+    if (!d.transactionId) { err('pay', d.errorMessage ? 'The payment form reported a problem. Please check your details and try again.' : 'Payment was not completed.'); return; }
+    await submitAgreement(String(d.transactionId), String(d.paymentType || ''));
+  });
+
+  async function submitAgreement(transactionId: string, paymentType: string) {
+    st.submitting = true;
+    err('pay', '');
+    $('[data-paybox]').classList.add('busy');
+    $('[data-live]').textContent = 'Creating your membership. This can take up to a minute. Please don’t close this page.';
+    $('[data-pay-total]').textContent = 'Creating your membership. This can take up to a minute. Please don’t close or refresh this page.';
+    track('join_submit', { location: clubInfo().id });
+    let res: Json = { state: 'check' };
+    try {
+      const r = await fetch('/api/join/agreement', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          club: st.club, planId: st.plan.planId, shownDueToday: st.plan.dueToday.total, addons: [...st.addons],
+          member: st.member, payment: { transactionId, paymentType }, turnstile: tsToken,
+        }),
+      });
+      res = await r.json().catch(() => ({ state: 'check' }));
+      if (res.error === 'plan_changed' && res.plan) {
+        st.submitting = false; $('[data-paybox]').classList.remove('busy');
+        st.plan = res.plan; renderReview(); show('review');
+        err('review', 'The price of this plan changed since you loaded it. Please review the new total. You have not been charged.');
+        return;
+      }
+      if (res.error === 'name_mismatch') {
+        st.submitting = false; $('[data-paybox]').classList.remove('busy');
+        err('pay', 'The name on the card or bank account doesn’t match the name you entered. Go back and use the same name, or use a card in your name. You have not been charged.');
+        return;
+      }
+      if (res.error && !res.state) res.state = 'error';
+    } catch { res = { state: 'check' }; }
+    $('[data-paybox]').classList.remove('busy');
+    result(res.state, res);
+  }
+
+  // ------------------------------------------------------------ 6 · result
+  function result(state: string, res: Json = {}) {
+    st.done = state === 'created' || state === 'queued' || state === 'prospect' || state === 'check';
+    st.submitting = false;
+    const c = clubInfo();
+    const T: Json = {
+      created: ['You’re a member', `Welcome to HYPE ${c.name}. Bring a photo ID on your first visit and the front desk will get you set up.`],
+      queued: ['We’ve got your sign-up', 'A staff member needs to finish one step, usually because the name on the payment doesn’t match or the member is under age. We’ll contact you. Please don’t sign up again.'],
+      check: ['We’re confirming your sign-up', 'This took longer than usual, so our staff will confirm it and contact you. Please don’t sign up again; you won’t be charged twice.'],
+      prospect: ['You’re on your way', `We saved your details. The HYPE ${c.name} front desk will contact you to finish payment.`],
+      error: ['We couldn’t finish online', 'Nothing was charged by this page. Please call the front desk and we’ll sign you up.'],
+    };
+    const [title, text] = T[state] || T.error;
+    $('[data-result-title]').textContent = title;
+    $('[data-result-text]').textContent = text;
+    $('[data-result-icon]').classList.toggle('warn', state !== 'created' && state !== 'prospect');
+    const facts: string[] = [];
+    if (res.agreementNumber) facts.push(`<div><dt>Agreement number</dt><dd class="mono">${esc(res.agreementNumber)}</dd></div>`);
+    if (st.plan) facts.push(`<div><dt>Plan</dt><dd>${esc(headline(st.plan))}</dd></div>`);
+    $('[data-result-facts]').innerHTML = facts.join('');
+    if (state === 'created') track('join_complete', { location: c.id });
+    show('done');
+  }
+
+  // Start: a gym link like /join/?club=dearborn-heights skips the first step.
+  setCall();
+  const qs = new URLSearchParams(location.search).get('club');
+  const pre = CLUBS.find((c) => c.id === qs || c.number === qs);
+  if (pre) pickClub(pre.number); else show('club');
+</script>
+
+<style>
+  .join { padding-block: 40px 96px; }
+  .join-wrap { max-width: 760px; }
+  .join-head { display: grid; gap: 12px; margin-bottom: 28px; }
+  .preview-note, .sample-note { font-size: var(--t-12); color: var(--fg-3); border-left: 3px solid var(--accent); padding: 6px 10px; background: var(--surface); }
+  .small { font-size: var(--t-13); }
+  .progress { display: flex; gap: 6px; list-style: none; padding: 0; margin: 4px 0 0; font-size: var(--t-12); flex-wrap: wrap; }
+  .progress li { padding: 4px 10px; border-radius: var(--r-full); border: 1px solid var(--line); color: var(--fg-3); }
+  .progress li.past { color: var(--fg-2); border-color: var(--line-strong); }
+  .progress li.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+  .step { display: grid; gap: 18px; }
+  .step h2:focus { outline: none; }
+  .clubs { display: grid; gap: 12px; }
+  @media (min-width: 640px) { .clubs { grid-template-columns: 1fr 1fr; } }
+  .club { display: grid; gap: 6px; justify-items: start; text-align: left; padding: 20px; min-height: 120px; cursor: pointer; color: var(--fg); font: inherit; transition: border-color var(--d-micro) var(--ease); }
+  .club:hover { border-color: var(--fg-3); }
+  .club:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .plans { display: grid; gap: 14px; }
+  .plan { display: grid; gap: 8px; padding: 20px; }
+  .plan .btn { justify-self: start; margin-top: 6px; }
+  .abc-name { font-size: var(--t-11); color: var(--fg-3); font-weight: 400; display: block; margin-top: 2px; }
+  .due { display: flex; align-items: baseline; gap: 8px; margin: 2px 0; }
+  .big { font-family: var(--font-display); font-size: var(--t-40); line-height: 1; }
+  .offer { font-size: var(--t-12); color: var(--accent-text); }
+  .back { justify-self: start; }
+  .form { display: grid; gap: 14px; }
+  .row2, .row3 { display: grid; gap: 14px; }
+  @media (min-width: 560px) { .row2 { grid-template-columns: 1fr 1fr; } .row3 { grid-template-columns: 2fr 1fr 1fr; } }
+  .mi { max-width: 80px; }
+  .addr { border: 0; padding: 0; margin: 0; display: grid; gap: 14px; }
+  .addr legend, .addons legend { margin-bottom: 8px; }
+  .label { font-size: var(--t-13); font-weight: 500; color: var(--fg-2); }
+  .check { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; padding-top: 10px; cursor: pointer; }
+  .check input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--accent); flex-shrink: 0; }
+  .addon.held { opacity: .6; cursor: not-allowed; }
+  .tag { font-size: var(--t-11); padding: 2px 6px; border: 1px solid var(--accent); color: var(--accent-text); border-radius: var(--r-6); margin-left: 6px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+  .err { color: var(--accent-text); font-weight: 500; }
+  [aria-invalid="true"] { border-color: var(--accent) !important; }
+  .summary { display: grid; gap: 16px; }
+  .lines { display: grid; gap: 0; margin: 0; }
+  .ln { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .ln dt { color: var(--fg-2); } .ln dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .ln.total { border-bottom: 0; font-size: var(--t-18); }
+  .addons { border: 0; padding: 0; margin: 0; }
+  .terms { display: grid; gap: 8px; }
+  .terms-frame { width: 100%; height: 420px; border: 1px solid var(--line); border-radius: var(--r-8); background: #fff; }
+  .paybox { min-height: 200px; display: grid; }
+  .paybox.busy { opacity: .5; pointer-events: none; }
+  .pay-placeholder { display: grid; gap: 6px; place-content: center; justify-items: center; text-align: center; padding: 32px 20px; border: 2px dashed var(--line-strong); border-radius: var(--r-12); color: var(--fg-2); }
+  .payframe { width: 100%; max-width: 420px; height: 760px; border: 0; justify-self: center; border-radius: var(--r-12); }
+  .pay-alt { display: grid; gap: 12px; }
+  .result { display: grid; gap: 14px; justify-items: start; }
+  .result-icon { color: var(--ok); } .result-icon.warn { color: var(--accent-text); }
+  .result-facts { display: grid; gap: 8px; margin: 0; }
+  .result-facts div { display: flex; gap: 12px; } .result-facts dt { color: var(--fg-3); } .result-facts dd { margin: 0; }
+  @media (prefers-reduced-motion: reduce) { .club { transition: none; } }
+</style>
