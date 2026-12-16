@@ -223,6 +223,12 @@ export function fbcFromClick(t = {}) {
   return `fb.1.${ms}.${id}`;
 }
 
+// The page address for Meta: scheme, host and path only, never a query string or fragment (General Counsel P3: they
+// can carry plan names, promo codes or emails). Anything unreadable becomes ''.
+export function bareUrl(u) {
+  try { const x = new URL(String(u || '')); return /^https?:$/.test(x.protocol) ? `${x.origin}${x.pathname}` : ''; } catch { return ''; }
+}
+
 // Returns what happened: sent, rejected, timeout, failed, or skipped:<why>. Never throws for a missing setup.
 // Only these go to Meta: the event (Purchase, time, opaque event_id, page URL), value and USD, and user_data
 // (hashed email and phone, fbc, fbp, IP, user agent). No names, no form fields, no "Other" text, no ABC ids.
@@ -234,14 +240,15 @@ export function fbcFromClick(t = {}) {
 // FUTURE GOOGLE UPLOAD (not built; CTO): take ONLY rows with ads_upload_ok = 1 AND created_at in the last 90 days.
 // A later opt-out (by email, phone or at the desk) sets ads_upload_ok = 0 with deploy/optout-by-email.sh (staff only).
 export const adsUploadOk = (tracking = {}, clean = {}) =>
-  (tracking.gpc || tracking.optOut || tracking.minor || clean.consent_ad_user_data === 'denied') ? 0 : 1;
+  (tracking.gpc || tracking.optOut || tracking.minor || tracking.insurance || clean.consent_ad_user_data === 'denied') ? 0 : 1;
 
 // META_CAPI_ENABLED is off by default and stays off until General Counsel answers (CTO, 2026-12-16).
-export async function sendMetaPurchase(env, { eventId, value, member, tracking = {}, gpc = false, optOut = false, minor = false, ip = '', userAgent = '', sourceUrl = '', claim = null, now = new Date() }) {
+export async function sendMetaPurchase(env, { eventId, value, member, tracking = {}, gpc = false, optOut = false, minor = false, insurance = false, ip = '', userAgent = '', sourceUrl = '', claim = null, now = new Date() }) {
   if (String(env.META_CAPI_ENABLED || '').toLowerCase() !== 'true') return 'skipped:disabled';
   if (!env.META_PIXEL_ID || !env.META_CAPI_TOKEN) return 'skipped:not_configured';
   if (!/^\d{5,20}$/.test(String(env.META_PIXEL_ID))) return 'skipped:bad_pixel_id';
   if (minor) return 'skipped:minor';
+  if (insurance) return 'skipped:insurance';
   if (gpc) return 'skipped:gpc';
   if (optOut) return 'skipped:optout';
   if (tracking.consent_ad_user_data === 'denied') return 'skipped:denied';
@@ -257,7 +264,7 @@ export async function sendMetaPurchase(env, { eventId, value, member, tracking =
   const body = {
     data: [{
       event_name: 'Purchase', event_time: Math.floor(now.getTime() / 1000), event_id: eventId,
-      action_source: 'website', event_source_url: sourceUrl, user_data: user,
+      action_source: 'website', event_source_url: bareUrl(sourceUrl), user_data: user,
       custom_data: { value: Math.round(Number(value || 0) * 100) / 100, currency: 'USD' },
     }],
     // The token goes in the POST body, not the URL, so it never shows in URL logs.

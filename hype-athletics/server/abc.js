@@ -591,6 +591,15 @@ export const ALLOWED_PLANS = {
   },
 };
 export const allowedEntry = (club, planId) => (ALLOWED_PLANS[club] || {})[planId] || null;
+
+// Insurance-paid memberships (Silver-type plans): never shared with Meta (skipped:insurance) and never uploaded to
+// Google (ads_upload_ok 0) (General Counsel P4, Meta 1(h)(iv)). None of the plans above is one today (2026-12-16).
+// A plan counts if its list entry says insurance: true, or its ABC name looks like an insurance program.
+const INSURANCE_NAME = /insurance|silver\s*(sneakers|&?\s*fit)|renew\s*active|tivity|optum|medicare|medicaid|prime\s*fitness|active\s*&?\s*fit/i;
+export const isInsurancePlan = (club, plan) => Boolean((allowedEntry(club, plan && plan.planId) || {}).insurance)
+  || INSURANCE_NAME.test(String((plan && plan.name) || ''));
+// NO GOOGLE AUDIENCE (General Counsel P4): no Google Ads audience or remarketing list is ever built on plan_tab
+// "senior" or on an insurance plan. The GA4 purchase event's plan fields are for reporting only.
 export const clubAllows = (club, p) => Boolean(p && allowedEntry(club, p.planId));
 
 export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027) {

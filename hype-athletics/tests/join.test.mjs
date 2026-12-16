@@ -6,10 +6,10 @@ import {
   cents, normalizePlan, planFields, validateMember, normalizeTransactionId, safePayPageUrl,
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
-  sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry,
+  sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
 } from '../server/abc.js';
 import { handleJoin, agreementBlockers } from '../server/join.js';
-import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult } from '../server/joinstore.js';
+import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 
 const MTM = normalizePlan(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01);
@@ -800,6 +800,32 @@ test('click ids are kept whole up to 500 characters, dropped above, never cut', 
   assert.equal(cleanTracking({ fbclid: 'IwAR2F4-dbP0l7Mn1Iaw_Q' }).fbclid, 'IwAR2F4-dbP0l7Mn1Iaw_Q');   // case kept
   assert.equal(cleanTracking({ wbraid: 'has space' }).wbraid, '');
   assert.equal(cleanTracking({ utm_source: 'x'.repeat(300) }).utm_source.length, 200);   // campaign tags still capped
+});
+
+test('pixel allowlist (General Counsel P1/P2): only listed pages; unlisted pages and programs get none', async () => {
+  const { pixelAllowedOn } = await import('../src/lib/pixel-pages.mjs');
+  for (const p of ['/', '/membership/', '/membership', '/faq/index.html', '/404.html', '/programs/tae-kwon-do-adults/', '/adult-leagues/']) assert.equal(pixelAllowedOn(p), true, p);
+  for (const p of ['/join/', '/programs/', '/programs/little-shooters-winter-2027/', '/programs/some-new-camp/', '/basketball/',
+    '/s-a-f-e/', '/insurance/', '/scholarship/', '/social-services/', '/incident-report/', '/personalized-meal-plans/',
+    '/events/', '/academic-assistance/', '/a-brand-new-page/', '/membership/extra/']) assert.equal(pixelAllowedOn(p), false, p);
+});
+
+test('Meta event_source_url is origin and path only, no query string or fragment (General Counsel P3)', async () => {
+  assert.equal(bareUrl('https://hypeathletics.org/join/?plan=Senior&promo=X&email=a@b.c#top'), 'https://hypeathletics.org/join/');
+  assert.equal(bareUrl('javascript:alert(1)'), '');
+  assert.equal(bareUrl(''), '');
+  mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
+  await sendMetaPurchase(META_ENV, { eventId: 'a'.repeat(20), value: 25, member: MEMBER, tracking: {}, sourceUrl: 'https://hype.test/join/?x=1#y' });
+  assert.equal(JSON.parse(calls[0].body).data[0].event_source_url, 'https://hype.test/join/');
+});
+
+test('insurance plans (General Counsel P4): skipped:insurance, ads_upload_ok 0; none on the list today', async () => {
+  assert.equal(await sendMetaPurchase(META_ENV, { eventId: 'a'.repeat(20), value: 25, member: MEMBER, tracking: {}, insurance: true }), 'skipped:insurance');
+  assert.equal(adsUploadOk({ insurance: true }, {}), 0);
+  assert.equal(isInsurancePlan('9554', { planId: 'x', name: 'SilverSneakers Monthly' }), true);
+  assert.equal(isInsurancePlan('9554', { planId: 'x', name: 'Renew Active by Optum' }), true);
+  assert.equal(isInsurancePlan('9554', { planId: MTM_ID, name: 'Individual MTM' }), false);
+  for (const [club, plans] of Object.entries(ALLOWED_PLANS)) for (const id of Object.keys(plans)) assert.equal(Boolean(plans[id].insurance), false, `${club} ${id}`);
 });
 
 test('ads_upload_ok: 1 only with no GPC, no opt-out, no denied consent and no minor', async () => {

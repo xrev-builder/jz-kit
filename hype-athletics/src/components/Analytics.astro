@@ -2,8 +2,11 @@
 // Tracking layer. Every vendor is optional and switched on by an environment variable at build time:
 //   PUBLIC_GA4_ID=G-XXXX   PUBLIC_META_PIXEL_ID=123   PUBLIC_CF_BEACON_TOKEN=abc
 // Events (see ANALYTICS.md) are pushed to window.dataLayer either way, so GTM can be added later.
+import { pixelAllowedOn } from '../lib/pixel-pages.mjs';
 const ga = import.meta.env.PUBLIC_GA4_ID ?? '';
-const pixel = import.meta.env.PUBLIC_META_PIXEL_ID ?? '';
+// Meta Pixel only on the pages General Counsel allowed (src/lib/pixel-pages.mjs). Decided at build time: a page off
+// the list gets an empty pixel id, so the pixel code never runs there.
+const pixel = pixelAllowedOn(Astro.url.pathname) ? (import.meta.env.PUBLIC_META_PIXEL_ID ?? '') : '';
 const cf = import.meta.env.PUBLIC_CF_BEACON_TOKEN ?? '';
 ---
 <script is:inline define:vars={{ ga, pixel, cf }}>

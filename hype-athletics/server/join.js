@@ -26,7 +26,7 @@
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
-  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
+  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
 } from './abc.js';
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend,readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
@@ -309,7 +309,8 @@ async function route(request, env, action, ctx) {
     const optOut = /(?:^|;\s*)hype_dns=1(?:;|$)/.test(request.headers.get('Cookie') || '');
     // Anyone on the agreement under 18 by date of birth (General Counsel): no ad sharing for this sale.
     const minor = [age, ...otherAges].some((a) => a !== null && a < 18);
-    const tracking = { source: body.source, page: body.page, gpc, optOut, minor };   // source/page cleaned in cleanTracking
+    const insurance = isInsurancePlan(club, plan);   // General Counsel P4: insurance-paid plans are never shared
+    const tracking = { source: body.source, page: body.page, gpc, optOut, minor, insurance };   // source/page cleaned in cleanTracking
     const draftTx = body.payment.draft ? normalizeTransactionId(body.payment.draft.transactionId) : '';
     const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, member: v.member, dueToday: plan.dueToday.total, source, tracking });
     if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
@@ -352,7 +353,7 @@ async function route(request, env, action, ctx) {
         let result = 'failed';
         try {
           result = await sendMetaPurchase(env, {
-            eventId, value: (plan.dueToday.total || 0) / 100, member: v.member, tracking: clean, gpc, optOut, minor,
+            eventId, value: (plan.dueToday.total || 0) / 100, member: v.member, tracking: clean, gpc, optOut, minor, insurance,
             ip: request.headers.get('CF-Connecting-IP') || '', userAgent: request.headers.get('User-Agent') || '',
             sourceUrl: `${new URL(request.url).origin}${clean.page_path || '/join/'}`,
             claim: () => claimMetaSend(env.JOIN_DB, tx),
