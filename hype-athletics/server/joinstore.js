@@ -135,15 +135,21 @@ export async function startAttempt(db, { tx, draftTx = '', club, planId, member,
 // The gym's plan list, shared by every Worker for 60 minutes (CTO), so plan browsing stays well under the ABC cap.
 // Hash-free: normalized plans carry no planValidation. A sale still re-reads its plan from ABC and compares.
 const PLAN_CACHE_MS = 60 * 60 * 1000;
+// TEMPORARY (CTO, 2026-12-16): the plan cache logs its D1 errors for a wrangler tail on the test site. These errors
+// are about the plan table only, never member data. Remove the two console.error lines once the cache is confirmed.
 export async function readPlanCache(db, club, now = new Date()) {
-  const row = await db.prepare('SELECT saved_at, data FROM join_plan_cache WHERE club = ?1').bind(club).first();
+  let row;
+  try { row = await db.prepare('SELECT saved_at, data FROM join_plan_cache WHERE club = ?1').bind(club).first(); }
+  catch (e) { console.error('plancache read error', club, String(e && e.message)); throw e; }
   if (!row || now.getTime() - Date.parse(row.saved_at) > PLAN_CACHE_MS) return null;
   try { return JSON.parse(row.data); } catch { return null; }
 }
 export async function writePlanCache(db, club, data, now = new Date()) {
   if (JSON.stringify(data).includes('planValidation')) return false;   // never store a hash
-  await db.prepare('INSERT INTO join_plan_cache (club, saved_at, data) VALUES (?1, ?2, ?3) ON CONFLICT(club) DO UPDATE SET saved_at = ?2, data = ?3')
-    .bind(club, now.toISOString(), JSON.stringify(data)).run();
+  try {
+    await db.prepare('INSERT INTO join_plan_cache (club, saved_at, data) VALUES (?1, ?2, ?3) ON CONFLICT(club) DO UPDATE SET saved_at = ?2, data = ?3')
+      .bind(club, now.toISOString(), JSON.stringify(data)).run();
+  } catch (e) { console.error('plancache write error', club, String(e && e.message)); throw e; }
   return true;
 }
 

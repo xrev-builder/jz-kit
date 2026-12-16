@@ -1,0 +1,13 @@
+# Weekly purge Worker for the LIVE sign-up database. See deploy/PURGE-WORKER.md. Not deployed yet.
+name = "hype-join-purge"
+main = "purge-worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = false            # no public URL: it only runs on its schedule
+
+[triggers]
+crons = ["0 9 * * 1"]          # Mondays 09:00 UTC
+
+[[d1_databases]]
+binding = "JOIN_DB"
+database_name = "LIVE_D1_NAME"             # fill in when the live database exists
+database_id = "LIVE_D1_ID"                 # fill in when the live database exists

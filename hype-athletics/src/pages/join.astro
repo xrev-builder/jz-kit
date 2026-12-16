@@ -839,10 +839,7 @@ const clubs = clubIds.map((id) => {
     $('[data-visit-where]').textContent = `HYPE ${c.name}, ${c.street}, ${c.city}`;
     $('[data-visit-hours]').textContent = (c.hours || []).map((h: Json) => `${h.days}: ${h.time}`).join(' · ');
     ($('[data-visit-map]') as HTMLAnchorElement).href = c.mapsUrl;
-    if (state === 'created') {
-      track('join_complete', { location: c.id, plan_id: st.plan?.planId, value: (st.plan?.dueToday.total || 0) / 100 });
-      saleEvent(res.report || {});
-    }
+    if (state === 'created') saleEvent(res.report || {});   // one success event per sale: purchase (CTO removed join_complete)
     show('done');
   }
 

@@ -622,6 +622,17 @@ test('contacts cleared after 1 year, source data kept; newer sign-ups untouched'
   assert.equal(db.attempts.get('5'.repeat(32)).email, 'new@example.com');   // under a year old
 });
 
+test('purge Worker: the weekly run clears year-old contacts', async () => {
+  const { default: purgeWorker } = await import('../deploy/purge-worker.js');
+  const db = new FakeD1();
+  await startAttempt(db, { tx: '8'.repeat(32), club: '9554', planId: 'p', member: { firstName: 'A', lastName: 'B', email: 'a@example.com', cellPhone: '3135550100' }, now: new Date('2024-01-01T00:00:00Z') });
+  db.attempts.get('8'.repeat(32)).state = 'created';
+  const waits = [];
+  await purgeWorker.scheduled({}, { JOIN_DB: db }, { waitUntil: (p) => waits.push(p) });
+  await Promise.all(waits);
+  assert.equal(db.attempts.get('8'.repeat(32)).email, '');
+});
+
 test('ads normalization and tracking clean-up', () => {
   assert.equal(adsEmail('  A.B@GoogleMail.com '), 'ab@googlemail.com');
   assert.equal(adsEmail('a.b@hype.org'), 'a.b@hype.org');
