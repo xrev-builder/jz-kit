@@ -3,6 +3,8 @@
 
 CREATE TABLE IF NOT EXISTS join_attempts (
   tx               TEXT PRIMARY KEY,   -- ABC Pay Page transaction id. PRIMARY KEY = the double-charge lock.
+  draft_tx         TEXT UNIQUE,        -- second Pay Page id when monthly dues go on a bank account (NULL otherwise)
+  note_state       TEXT,               -- the ABC source note: added, timeout or failed (empty when none was sent)
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL,
   club             TEXT NOT NULL,

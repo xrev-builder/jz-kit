@@ -66,8 +66,8 @@ export async function abcGet(env, club, path) {
 }
 
 // Writes are never retried: a time-out does not prove nothing was created (prep/54 section 4, item 3).
-export function abcPost(env, club, path, body) {
-  return call(env, club, path, { method: 'POST', body: JSON.stringify(body) }, WRITE_TIMEOUT_MS);
+export function abcPost(env, club, path, body, timeoutMs = WRITE_TIMEOUT_MS) {
+  return call(env, club, path, { method: 'POST', body: JSON.stringify(body) }, timeoutMs);
 }
 
 // ---------------------------------------------------------------- Plans

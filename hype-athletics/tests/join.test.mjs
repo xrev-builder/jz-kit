@@ -9,7 +9,7 @@ import {
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry,
 } from '../server/abc.js';
 import { handleJoin } from '../server/join.js';
-import { cleanTracking, adsEmail, adsPhone } from '../server/joinstore.js';
+import { cleanTracking, adsEmail, adsPhone, startAttempt } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 
 const MTM = normalizePlan(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01);
@@ -293,7 +293,7 @@ const LIVE = { JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key' };
 
 // A small stand-in for Cloudflare D1: handles exactly the statements server/joinstore.js runs.
 class FakeD1 {
-  constructor() { this.attempts = new Map(); this.counters = new Map(); }
+  constructor() { this.attempts = new Map(); this.counters = new Map(); this.log = []; }
   prepare(sql) {
     const db = this;
     return { bind: (...a) => ({
@@ -303,16 +303,25 @@ class FakeD1 {
           return [...db.attempts.values()].some((r) => r.email_hash === eh && r.club === club && r.plan_id === plan && r.created_at > since
             && ['pending', 'created', 'queued', 'check'].includes(r.state)) ? { 1: 1 } : null;
         }
-        if (/INSERT INTO join_counters/.test(sql)) { const n = (db.counters.get(a[0]) || 0) + 1; db.counters.set(a[0], n); return { n }; }
+        if (/INSERT INTO join_counters/.test(sql)) { db.log.push(`bump:${a[0]}`); const n = (db.counters.get(a[0]) || 0) + 1; db.counters.set(a[0], n); return { n }; }
         throw new Error('unexpected sql ' + sql);
       },
       async run() {
         if (/INSERT INTO join_attempts/.test(sql)) {
-          if (db.attempts.has(a[0])) throw new Error('D1_ERROR: UNIQUE constraint failed: join_attempts.tx');
-          const cols = /\(([^)]*)\)\s*VALUES/.exec(sql)[1].split(',').map((c) => c.trim());
-          db.attempts.set(a[0], Object.fromEntries(cols.map((c, i) => [c, a[i]])));
-          return {};
+          // INSERT ... SELECT ?1..?n WHERE NOT EXISTS (live sign-up for ?n+1 email hash, ?n+2 club, ?n+3 plan since ?n+4)
+          const cols = /INSERT INTO join_attempts \(([^)]*)\)/.exec(sql)[1].split(',').map((c) => c.trim());
+          const row = Object.fromEntries(cols.map((c, i) => [c, a[i]]));
+          const [eh, club, plan, since] = a.slice(cols.length);
+          if (db.attempts.has(row.tx)) throw new Error('D1_ERROR: UNIQUE constraint failed: join_attempts.tx');
+          if (row.draft_tx && [...db.attempts.values()].some((r) => r.draft_tx === row.draft_tx)) throw new Error('D1_ERROR: UNIQUE constraint failed: join_attempts.draft_tx');
+          const recent = [...db.attempts.values()].some((r) => r.email_hash === eh && r.club === club && r.plan_id === plan && r.created_at > since
+            && ['pending', 'created', 'queued', 'check'].includes(r.state));
+          if (recent) return { meta: { changes: 0 } };
+          db.log.push('insert');
+          db.attempts.set(row.tx, row);
+          return { meta: { changes: 1 } };
         }
+        if (/UPDATE join_attempts SET note_state/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.note_state = a[1]; return {}; }
         if (/UPDATE join_attempts/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.state = a[1]; return {}; }
         throw new Error('unexpected sql ' + sql);
       },
@@ -475,6 +484,33 @@ test('agreement: every source field saved, hashes for Data Manager, one source n
   assert.match(text, /Ad click id: gclid\./);
   assert.equal(text.includes('G-123'), false);   // click id by type only
   assert.equal(calls.filter((c) => c.url.includes('/notes')).length, 1);
+  // CTO: staff alert first, then the note; its result saved; no agreement number in the alert.
+  const alertAt = calls.findIndex((c) => c.url.includes('api.resend.com'));
+  assert.ok(alertAt >= 0 && alertAt < calls.indexOf(note));
+  assert.equal(calls[alertAt].body.includes('12345'), false);
+  assert.equal(row.note_state, 'added');
+});
+
+test('agreement: the ABC note runs in waitUntil when the platform gives one', async () => {
+  mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }]]);
+  const env = READY(); const waits = [];
+  const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement', { waitUntil: (p) => waits.push(p) });
+  assert.equal((await r.json()).state, 'created');
+  assert.equal(waits.length, 1);
+  await Promise.all(waits);
+  assert.equal(env.JOIN_DB.attempts.get(TX32).note_state, 'added');
+});
+
+test('agreement: the ABC budget is taken before the record and lock (CTO), not between lock and sale', async () => {
+  mockAbc(routes(OK));
+  const env = READY();
+  const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+  assert.equal((await r.json()).state, 'created');
+  const log = env.JOIN_DB.log;
+  const insertAt = log.indexOf('insert');
+  assert.ok(insertAt > 0);
+  assert.ok(log[insertAt - 1].startsWith('bump:abc:'));                       // budget right before the lock
+  assert.equal(log.slice(insertAt + 1).some((x) => x.startsWith('bump:abc:')), false);   // nothing between lock and POST
 });
 
 test('agreement: Senior plan refused under 59, before anything reaches ABC', async () => {
@@ -488,6 +524,17 @@ test('agreement: Senior plan refused under 59, before anything reaches ABC', asy
   assert.equal(d.error, 'plan_age');
   assert.equal(d.minAge, 59);
   assert.equal(abcPosts().length, 0);
+});
+
+test('lock: a bank-draft transaction id can never be used twice', async () => {
+  const db = new FakeD1();
+  const m = { firstName: 'A', lastName: 'B', email: 'a@example.com', cellPhone: '3135550100' };
+  const D = '9'.repeat(32);
+  assert.equal((await startAttempt(db, { tx: '1'.repeat(32), draftTx: D, club: '9554', planId: 'p1', member: m })).ok, true);
+  const again = await startAttempt(db, { tx: '2'.repeat(32), draftTx: D, club: '9554', planId: 'p2', member: { ...m, email: 'c@example.com' } });
+  assert.deepEqual(again, { ok: false, reason: 'duplicate_tx' });
+  assert.equal(db.attempts.get('1'.repeat(32)).draft_tx, D);
+  assert.equal((await startAttempt(db, { tx: '3'.repeat(32), club: '9554', planId: 'p3', member: m })).ok, true);   // no draft: NULL
 });
 
 test('ads normalization and tracking clean-up', () => {

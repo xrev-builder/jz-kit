@@ -25,7 +25,7 @@ const SECURITY = {
 };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     // Day pass: verified phone + email (server/daypass.js). On the preview, codes are shown on screen.
@@ -34,7 +34,7 @@ export default {
 
     // Online sign-up (server/join.js). Sample plans until ABC keys are set; every write switch is off.
     const jn = url.pathname.match(/^\/api\/join\/(plans|terms|paypage|agreement|prospect)\/?$/);
-    if (jn) return handleJoin(request, env, jn[1]);
+    if (jn) return handleJoin(request, env, jn[1], ctx);   // ctx.waitUntil: the ABC note runs after the reply
 
     // Lead forms (server/lead.js). On the preview every alert goes only to LEAD_ALERT_TO; with no key it answers 503.
     if (/^\/api\/lead\/?$/.test(url.pathname)) return handleLead(request, env);

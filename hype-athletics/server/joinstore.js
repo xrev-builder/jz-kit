@@ -44,6 +44,8 @@ export const clickIdType = (t) => ['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclk
 
 // Google's normalization before hashing (Data Manager API / Customer Match): email trimmed and lower-cased, and for
 // gmail.com and googlemail.com the dots before the @ removed; phone in E.164 (+1 and 10 digits here).
+// GOOGLE ONLY (CTO): these hashes must never be reused for Meta or anyone else. Meta's rules differ (I believe Meta
+// does not remove Gmail dots; unverified, check Meta's docs first); a Meta upload builds its own hash from the email.
 export function adsEmail(email) {
   const e = String(email || '').trim().toLowerCase();
   const at = e.lastIndexOf('@'); if (at < 1) return '';
@@ -77,17 +79,13 @@ export function udfValuesFor(t, heard) {
 // Start an attempt. Returns { ok: true } or { ok: false, reason: 'duplicate_tx' | 'recent_signup' }.
 // The INSERT on the transaction id (PRIMARY KEY) is the lock: a second request with the same id fails here and
 // never reaches ABC.
-export async function startAttempt(db, { tx, club, planId, member, dueToday, source = {}, tracking = {}, now = new Date() }) {
+export async function startAttempt(db, { tx, draftTx = '', club, planId, member, dueToday, source = {}, tracking = {}, now = new Date() }) {
   const eh = await emailKey(member.email);
   const since = new Date(now.getTime() - DAY_MS).toISOString();
-  const recent = await db.prepare(
-    `SELECT 1 FROM join_attempts WHERE email_hash = ?1 AND club = ?2 AND plan_id = ?3 AND created_at > ?4
-       AND state IN (${LIVE_STATES.map((s) => `'${s}'`).join(',')}) LIMIT 1`,
-  ).bind(eh, club, planId, since).first();
-  if (recent) return { ok: false, reason: 'recent_signup' };
   const t = cleanTracking(tracking.source, tracking.page);
   const row = {
-    tx, created_at: now.toISOString(), updated_at: now.toISOString(), club, plan_id: planId, email_hash: eh, state: 'pending',
+    tx, draft_tx: draftTx || null,   // NULL when there is no bank draft (UNIQUE allows many NULLs, never two equal ids)
+    created_at: now.toISOString(), updated_at: now.toISOString(), club, plan_id: planId, email_hash: eh, state: 'pending',
     first_name: member.firstName || '', last_name: member.lastName || '', email: member.email || '', phone: member.cellPhone || '',
     due_today: dueToday ?? null,
     channel: source.channel || '', source_label: source.label || '', campaign_id: source.campaignId || '',
@@ -97,14 +95,27 @@ export async function startAttempt(db, { tx, club, planId, member, dueToday, sou
   };
   if (!row.utm_campaign && source.utmCampaign) row.utm_campaign = source.utmCampaign;
   const cols = Object.keys(row);   // column names come from this code only, never from the browser
+  const n = cols.length;
+  // One statement (CTO): the 24-hour repeat check and the insert together, so two requests can't both pass the check.
+  // Inserts nothing (changes = 0) when a live sign-up for the same email, club and plan exists in the last 24 hours.
+  const sql = `INSERT INTO join_attempts (${cols.join(', ')})
+    SELECT ${cols.map((_, i) => `?${i + 1}`).join(', ')}
+    WHERE NOT EXISTS (SELECT 1 FROM join_attempts WHERE email_hash = ?${n + 1} AND club = ?${n + 2} AND plan_id = ?${n + 3}
+      AND created_at > ?${n + 4} AND state IN (${LIVE_STATES.map((s) => `'${s}'`).join(',')}))`;
+  let res;
   try {
-    await db.prepare(`INSERT INTO join_attempts (${cols.join(', ')}) VALUES (${cols.map((_, i) => `?${i + 1}`).join(', ')})`)
-      .bind(...cols.map((c) => row[c])).run();
+    res = await db.prepare(sql).bind(...cols.map((c) => row[c]), eh, club, planId, since).run();
   } catch (e) {
     if (/unique|constraint/i.test(String(e && e.message))) return { ok: false, reason: 'duplicate_tx' };
     throw e;
   }
+  if (!res || !res.meta || res.meta.changes !== 1) return { ok: false, reason: 'recent_signup' };
   return { ok: true };
+}
+
+// Result of the ABC source note (added, timeout, failed), saved after the reply.
+export async function saveNoteResult(db, tx, result, now = new Date()) {
+  await db.prepare('UPDATE join_attempts SET note_state = ?2, updated_at = ?3 WHERE tx = ?1').bind(tx, String(result), now.toISOString()).run();
 }
 
 export async function finishAttempt(db, tx, outcome, now = new Date()) {
@@ -126,7 +137,8 @@ export const visitorKey = async (request, action, now = new Date()) =>
 // Staff alert for every attempt that needs a person (check, queued) and every sale (created), so the day's sign-ups
 // can be matched against ABC. Fixed wording, no new copy. Goes only to JOIN_ALERT_TO, which needs Jamal's go
 // (who receives it). Sent through Resend, the same service the lead forms use.
-export async function alertStaff(env, { state, club, clubName, planName, member, agreementNumber, code, tx, sourceLabel, heard }) {
+// No ABC agreement number in the email (CTO): staff find the sign-up in ABC by name, email and the Pay Page reference.
+export async function alertStaff(env, { state, club, clubName, planName, member, code, tx, sourceLabel, heard }) {
   const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
   const key = env.LEAD_RESEND_API_KEY || env.RESEND_API_KEY;
   if (!to.length || !key) return false;
@@ -139,7 +151,7 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
     what, '',
     `Club: ${clubName} (${club})`, `Plan: ${planName}`,
     `Name: ${member.firstName} ${member.lastName}`, `Email: ${member.email || ''}`, `Mobile: ${member.cellPhone || ''}`,
-    agreementNumber ? `ABC agreement number: ${agreementNumber}` : '', code ? `ABC code: ${code}` : '',
+    code ? `ABC code: ${code}` : '',
     sourceLabel ? `Came from: ${sourceLabel}` : '',
     heard ? `Heard about us: ${heard}` : '',
     `Pay Page reference: ${String(tx).slice(-8)}`,

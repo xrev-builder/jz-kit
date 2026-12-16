@@ -29,7 +29,7 @@ import {
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
 } from './abc.js';
 import { sourceLabel } from './lead.js';
-import { startAttempt, finishAttempt, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
+import { startAttempt, finishAttempt, saveNoteResult, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -151,7 +151,10 @@ export function agreementBlockers(env) {
   return miss;
 }
 
-export async function handleJoin(request, env, action) {
+const NOTE_TIMEOUT_MS = 8000;   // the ABC note runs after the reply; the CTO's limit is 10 s
+
+// ctx: the Worker or Pages Function context, for waitUntil (work that finishes after the reply). Optional in tests.
+export async function handleJoin(request, env, action, ctx) {
   if (!on(env, 'JOIN_ENABLED')) return json(404, { error: 'not_found' });
   if (live(env) && !env.JOIN_DB) return json(503, { error: 'not_configured' });   // no cap, no limits: no ABC calls
   try {
@@ -272,28 +275,38 @@ async function route(request, env, action) {
       throw e;
     }
 
-    // Double-charge lock: one record per transaction id (UNIQUE), and one live sign-up per email, club and plan a day.
-    const tracking = { source: body.source, page: body.page };   // cleaned and allow-listed in cleanTracking
-    const lock = await startAttempt(env.JOIN_DB, { tx, club, planId, member: v.member, dueToday: plan.dueToday.total, source, tracking });
-    if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
-
+    // ABC budget first (CTO): if today's cap is reached, stop here, before any record or lock exists.
     // No separate token check: ABC retired GET paypage/transactiondetails ("no longer active", 2026-12-16).
     await abcBudget(env);
+
+    // Double-charge lock: one record per transaction id and per bank-draft transaction id (both UNIQUE), and one live
+    // sign-up per email, club and plan a day (checked inside the same INSERT).
+    const tracking = { source: body.source, page: body.page };   // cleaned and allow-listed in cleanTracking
+    const draftTx = body.payment.draft ? normalizeTransactionId(body.payment.draft.transactionId) : '';
+    const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, member: v.member, dueToday: plan.dueToday.total, source, tracking });
+    if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
+
     const outcome = agreementOutcome(await abcPost(env, club, '/members/agreements', agreement));
     try { await finishAttempt(env.JOIN_DB, tx, outcome); } catch { /* the alert below still goes out */ }
-    // Where they came from goes on the new member's ABC record as a note (POST /members/{memberId}/notes, body
-    // { note: { text } }): their answer, the website source, UTMs and the ad click id type. One try, never retried;
-    // a failure changes nothing for the member (all of it is on our record). Same switch as the agreement.
-    // ABC member UDFs answer 401 today (pending with ABC); once open, write udfValuesFor() here.
-    if (outcome.state === 'created' && /^[0-9a-f]{32}$/i.test(outcome.memberId || '')) {
-      const text = sourceNote(cleanTracking(body.source, body.page), { label: source.label, channel: source.channel, heard });
-      try { await abcBudget(env); await abcPost(env, club, `/members/${outcome.memberId}/notes`, { note: { text } }); } catch { /* kept on our record */ }
-    }
+    // Staff alert first (CTO), so a slow note can never delay it.
     if (['created', 'queued', 'check'].includes(outcome.state)) {
       await alertStaff(env, {
         state: outcome.state, club, clubName: CLUBS[club].name, planName: plan.name, member: v.member,
-        agreementNumber: outcome.agreementNumber, code: outcome.code, tx, sourceLabel: source.label, heard: heard ? heard.text : '',
+        code: outcome.code, tx, sourceLabel: source.label, heard: heard ? heard.text : '',
       });
+    }
+    // Where they came from goes on the new member's ABC record as a note (POST /members/{memberId}/notes, body
+    // { note: { text } }): their answer, the website source, UTMs and the ad click id type. One try, never retried,
+    // at most 8 seconds, after the answer has gone back to the member (waitUntil). Its result is saved on our record.
+    // ABC member UDFs answer 401 today (pending with ABC); once open, write udfValuesFor() here.
+    if (outcome.state === 'created' && /^[0-9a-f]{32}$/i.test(outcome.memberId || '')) {
+      const text = sourceNote(cleanTracking(body.source, body.page), { label: source.label, channel: source.channel, heard });
+      const note = (async () => {
+        let result = 'failed';
+        try { await abcBudget(env); const r = await abcPost(env, club, `/members/${outcome.memberId}/notes`, { note: { text } }, NOTE_TIMEOUT_MS); result = r && r.ok ? 'added' : r && r.timedOut ? 'timeout' : 'failed'; } catch { result = 'failed'; }
+        try { await saveNoteResult(env.JOIN_DB, tx, result); } catch { /* nothing else to do */ }
+      })();
+      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(note); else await note;
     }
     const status = outcome.state === 'created' ? 200 : outcome.state === 'error' ? 422 : 202;
     return json(status, { ...outcome, memberId: undefined });   // the member id stays with ABC and staff

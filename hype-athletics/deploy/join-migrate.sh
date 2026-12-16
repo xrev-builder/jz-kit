@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Bring an OLDER join_attempts table up to deploy/join-schema.sql. Safe to run any number of times: it reads the
+# table's columns first (PRAGMA table_info) and adds only the missing ones, one ALTER per command, so a column that
+# already exists can never stop it partway. A brand-new database needs only join-schema.sql, not this.
+#
+# Usage: deploy/join-migrate.sh <d1-database-name> [--remote|--local]
+set -euo pipefail
+DB="${1:?usage: join-migrate.sh <d1-database-name> [--remote|--local]}"
+WHERE="${2:---remote}"
+
+COLUMNS="channel source_label utm_campaign campaign_id heard heard_other utm_source utm_medium utm_term utm_content
+gclid gbraid wbraid fbclid msclkid ttclid referrer landing_page first_seen ga_client_id fbc fbp consent_ad_user_data
+consent_ad_personalization page_path email_sha256 phone_sha256 draft_tx note_state"
+
+have="$(npx wrangler d1 execute "$DB" "$WHERE" --json --command "PRAGMA table_info(join_attempts)")"
+for col in $COLUMNS; do
+  if printf '%s' "$have" | grep -q "\"name\": *\"$col\""; then
+    echo "have $col"
+  else
+    echo "adding $col"
+    npx wrangler d1 execute "$DB" "$WHERE" --command "ALTER TABLE join_attempts ADD COLUMN $col TEXT"
+  fi
+done
+# SQLite can't add a UNIQUE column with ALTER; a unique index gives draft_tx the same lock.
+npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE UNIQUE INDEX IF NOT EXISTS join_attempts_draft_tx ON join_attempts (draft_tx)"
+echo "done"
