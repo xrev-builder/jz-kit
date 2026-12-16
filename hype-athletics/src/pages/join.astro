@@ -250,9 +250,12 @@ const clubs = [
     }).join('');
     return `<div class="promo-banner"><p class="eyebrow red">${esc(fmtDay(promo.start))} to ${esc(fmtDay(promo.end))}</p>
       <h3 class="display h3">${esc(promo.title)}</h3></div>
-      ${preview ? '<p class="preview-note mono">Preview: offer cards stay “coming soon” until HYPE creates matching ABC plans and their amounts equal the flyer. Not on the flyer, so needs Jamal: commitment length, price afterward, first payment date, fees or tax, who Family covers, who qualifies, cancellation.</p>' : ''}
-      <div class="plans promo-plans">${cards}</div>`;
+      ${preview ? '<p class="preview-note mono">Preview: offer cards stay “coming soon” until HYPE creates matching ABC plans and their amounts equal the flyer. Not on the flyers, so needs Jamal: price after the 12 months, who Family covers, cancellation.</p>' : ''}
+      <div class="plans promo-plans">${cards}</div>
+      ${finePrint(promo.finePrint)}`;
   }
+  const finePrint = (lines: string[] = []) => lines.length
+    ? `<ul class="fine-print small muted">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : '';
   const fallback = (msg: string) => `<div class="card card-pad"><p>${msg}</p><p><a class="btn btn-secondary" href="tel:${esc(clubInfo().phoneHref)}">Call ${esc(clubInfo().name)}: ${esc(clubInfo().phone)}</a></p></div>`;
 
   // ------------------------------------------------------------ 2 · plan
@@ -412,6 +415,7 @@ const clubs = [
       </dl>
       ${addons ? `<fieldset class="addons"><legend class="h4">Add-ons <span class="muted">(optional, billed with your dues)</span></legend>${addons}</fieldset>` : ''}
       ${(st.secondaries || []).length ? `<dl class="lines">${line('Members', [st.member, ...st.secondaries].map((x: Json) => esc(`${x.firstName} ${x.lastName}`)).join('<br>'))}</dl>` : ''}
+      ${p.offerKey && st.data.promo ? `<p class="h4">${esc(st.data.promo.title)}</p>${finePrint(st.data.promo.finePrint)}` : ''}
       ${p.note ? `<p class="small muted">${esc(p.note)}</p>` : ''}
       ${st.data.sample ? '<p class="sample-note mono">Sample prices pulled from ABC on Dec 15, 2026.</p>' : ''}`;
     $$('[data-addon]').forEach((c) => c.addEventListener('change', () => {
@@ -647,6 +651,7 @@ const clubs = [
   @media (min-width: 720px) { .join-page .promo-plans { grid-template-columns: repeat(3, 1fr); } }
   .join-page .offer-card.soon { border-style: dashed; }
   .join-page .other-plans { margin: 8px 0 0; }
+  .join-page .fine-print { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
 
   /* Review */
   .join-page .summary { display: grid; gap: 18px; padding: 24px; }

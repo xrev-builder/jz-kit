@@ -173,17 +173,34 @@ export const NEW_YEAR_2027 = {
   start: '2027-01-01',   // first day, Detroit time
   end: '2027-01-10',     // last day, Detroit time
   clubs: ['9554', '9553'],
-  offers: [
-    { key: 'individual', name: 'Individual', down: 2700, monthly: 2700 },
-    { key: 'couple', name: 'Couple', down: 2700, monthly: 6000 },
-    { key: 'family', name: 'Family', down: 2700, monthly: 9900 },
+  // Prices differ by gym (two HYPE flyers, brand/flyers/hype-flyer-new-year-2027-*; prep/57 update 2026-12-16).
+  // Dearborn Heights: the "two locations" flyer. Wayne: the "Wayne only special" flyer, which wins for Wayne.
+  offers: {
+    '9554': [
+      { key: 'individual', name: 'Individual', down: 2700, monthly: 2700 },
+      { key: 'couple', name: 'Couple', down: 2700, monthly: 6000 },
+      { key: 'family', name: 'Family', down: 2700, monthly: 9900 },
+    ],
+    '9553': [
+      { key: 'individual', name: 'Individual', down: 2700, monthly: 1500 },
+      { key: 'couple', name: 'Couple', down: 2700, monthly: 3500 },
+      { key: 'family', name: 'Family', down: 2700, monthly: 6900 },
+    ],
+  },
+  // Fine print, word for word in meaning from both flyers. Shown on the offer cards and the review step.
+  finePrint: [
+    'Offer runs January 1 to 10, 2027.',
+    'New memberships only.',
+    'Can’t be combined with any other offer.',
+    'Requires a 12-month installment plan.',
+    'All memberships carry a $40 annual maintenance fee, due June 1.',
   ],
-  // ABC planId per offer, filled in when HYPE turns the matching plans on for online sale. Empty: every card says
-  // "coming soon". A planId only counts if ABC returns that plan and its amounts equal the flyer (see promoState).
+  termMonths: 12,   // "requires a 12-month installment plan": a plan ABC says is another length never matches
+  // ABC planId per club and offer, filled in when HYPE turns the matching plans on for online sale. Empty: every
+  // card says "coming soon". A planId only counts if ABC returns that plan and its amounts equal the flyer.
   planIds: {
-    // individual: '',
-    // couple: '',
-    // family: '',
+    '9554': { /* individual: '', couple: '', family: '' */ },
+    '9553': { /* individual: '', couple: '', family: '' */ },
   },
 };
 
@@ -201,14 +218,16 @@ const firstMonthly = (plan) => { const d = plan.dues.find((x) => (x.amount || 0)
 export function promoState(plans, club, today, promo = NEW_YEAR_2027) {
   const active = promo.enabled === true && promo.clubs.includes(String(club)) && today >= promo.start && today <= promo.end;
   if (!active) return { active: false };
+  const ids = (promo.planIds && promo.planIds[String(club)]) || {};
   return {
-    active: true, id: promo.id, title: promo.title, start: promo.start, end: promo.end,
-    offers: promo.offers.map((o) => {
-      const amountsMatch = (p) => p.dueToday.total === o.down && firstMonthly(p) === o.monthly;
+    active: true, id: promo.id, title: promo.title, start: promo.start, end: promo.end, finePrint: promo.finePrint || [],
+    offers: (promo.offers[String(club)] || []).map((o) => {
+      const amountsMatch = (p) => p.dueToday.total === o.down && firstMonthly(p) === o.monthly
+        && (!promo.termMonths || p.termMonths === null || p.termMonths === promo.termMonths);
       // 1) The planId set by hand. 2) Until then, a plan ABC returns whose name says New Year and this offer's kind
       // (HYPE is creating them as inactive; they go active Jan 1). Either way the amounts must equal the flyer.
       // Each offer is matched on its own, so one, two or three cards can switch over.
-      const id = promo.planIds[o.key];
+      const id = ids[o.key];
       let plan = id ? plans.find((p) => p.planId === id && amountsMatch(p)) : null;
       if (!plan && !id) {
         const hits = plans.filter((p) => NEW_YEAR_NAME.test(p.name) && OFFER_NAME[o.key].test(p.name) && amountsMatch(p));
@@ -415,7 +434,7 @@ export function planSummary(p) {
 
 // A New Year plan: named in NEW_YEAR_2027.planIds or named like one. Sold only inside the dates (sellable below).
 export function isPromoPlan(p, promo = NEW_YEAR_2027) {
-  return Object.values(promo.planIds).includes(p.planId) || NEW_YEAR_NAME.test(p.name || '');
+  return Object.values(promo.planIds).some((byOffer) => Object.values(byOffer).includes(p.planId)) || NEW_YEAR_NAME.test(p.name || '');
 }
 
 // The plan the person may buy right now: it must be in the club's current online list (from ABC), and a New Year

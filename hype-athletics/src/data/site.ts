@@ -26,6 +26,11 @@ export const hours = [
   { days: 'Saturday – Sunday', time: '8:00 AM – 8:00 PM' },
 ];
 
+export const wayneHours = [
+  { days: 'Monday – Friday', time: '6:00 AM – 10:00 PM' },
+  { days: 'Saturday – Sunday', time: '8:00 AM – 8:00 PM' },
+];
+
 export type LocationId = 'dearborn-heights' | 'wayne' | 'belle-isle';
 
 export const locations: Record<LocationId, {
@@ -66,9 +71,9 @@ export const locations: Record<LocationId, {
     city: 'Wayne', region: 'MI', zip: '48184',
     phone: '(734) 721-7400', phoneHref: '+17347217400',
     mapsUrl: 'https://www.google.com/maps/search/?api=1&query=4635+Howe+Rd+Wayne+MI+48184',
-    // Wayne hours are NOT published until HYPE confirms them (master question list A21).
-    // Sources conflict: a Wayne Instagram post says 6 AM to 11 PM on weekdays; Wayne's Google listing
-    // showed "Closes 10 PM" on Tue 2026-11-24. Add `hours: wayneHours` here once confirmed.
+    // Source: HYPE's printed "Wayne only special" flyer (brand/flyers/hype-flyer-new-year-2027-*, relayed by the
+    // Chief of Staff 2026-12-16). Matches Wayne's Google listing ("Closes 10 PM", 2026-11-24).
+    hours: wayneHours,
     summary: 'Courts, a full fitness floor, an indoor track, gymnastics, and an event hall for 50 to 400 guests.',
     highlights: [
       'Basketball and volleyball courts',

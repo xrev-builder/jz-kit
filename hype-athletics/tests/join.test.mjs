@@ -118,7 +118,7 @@ test('agreementOutcome maps ABC codes', () => {
 
 test('New Year plans are sellable only inside the dates and only when matched', () => {
   const ny = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'a'.repeat(32), planName: 'New Year Individual',
-    downPaymentTotalAmount: '27.00', schedules: [{ profitCenter: 'Dues', scheduleAmount: '27.00', recurring: true, addon: false }] });
+    downPaymentTotalAmount: '27.00', termInMonths: 12, schedules: [{ profitCenter: 'Dues', scheduleAmount: '27.00', recurring: true, addon: false }] });
   const plans = [MTM, ny];
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05', ON).planId, ny.planId);
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-11', ON), null);
@@ -157,9 +157,9 @@ test('New Year dates use Detroit time and include Jan 1 to Jan 10', () => {
 test('offer cards never fall back to a regular plan, and need exact flyer amounts', () => {
   const s = promoState([MTM, TERM12, PIF], '9554', '2027-01-05', ON);
   assert.deepEqual(s.offers.map((o) => o.planId), [null, null, null]);
-  const ny = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'f'.repeat(32), downPaymentTotalAmount: '27.00',
+  const ny = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'f'.repeat(32), downPaymentTotalAmount: '27.00', termInMonths: 12,
     schedules: [{ profitCenter: 'Dues', scheduleAmount: '27.00', recurring: true, addon: false }] });
-  const promo = { ...ON, planIds: { individual: ny.planId, couple: MTM.planId } };
+  const promo = { ...ON, planIds: { '9554': { individual: ny.planId, couple: MTM.planId }, '9553': {} } };
   const s2 = promoState([ny, MTM], '9554', '2027-01-05', promo);
   assert.equal(s2.offers[0].planId, ny.planId);      // amounts equal the flyer
   assert.equal(s2.offers[1].planId, null);           // mapped to the $40 plan: refused
@@ -167,12 +167,23 @@ test('offer cards never fall back to a regular plan, and need exact flyer amount
 
 test('offer cards switch over by name when ABC shows only some of the New Year plans', () => {
   const mk = (id, name, monthly) => normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: id.repeat(32), planName: name,
-    downPaymentTotalAmount: '27.00', additionalMembersAllowed: name.includes('Family') ? '4' : name.includes('Couple') ? '1' : '0',
+    downPaymentTotalAmount: '27.00', termInMonths: 12, additionalMembersAllowed: name.includes('Family') ? '4' : name.includes('Couple') ? '1' : '0',
     schedules: [{ profitCenter: 'Dues', scheduleAmount: monthly, recurring: true, addon: false }] });
   const couple = mk('c', 'New Year Couple 2027', '60.00');
   const wrongFamily = mk('e', 'New Year Family 2027', '109.00');   // amounts differ from the flyer
   const s = promoState([MTM, couple, wrongFamily], '9554', '2027-01-02', ON);
   assert.deepEqual(s.offers.map((o) => o.planId), [null, couple.planId, null]);
+  // Wayne has its own prices: the Dearborn Heights $60 Couple plan never matches Wayne's $35 card.
+  const w = promoState([couple], '9553', '2027-01-02', ON);
+  assert.deepEqual(w.offers.map((o) => o.monthly), [1500, 3500, 6900]);
+  assert.equal(w.offers[1].planId, null);
+  const wCouple = mk('d', 'New Year Couple Wayne', '35.00');
+  assert.equal(promoState([wCouple], '9553', '2027-01-02', ON).offers[1].planId, wCouple.planId);
+  // "Requires a 12-month installment plan": a month-to-month plan at the right price still doesn't match.
+  const mtmCouple = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'b'.repeat(32), planName: 'New Year Couple', downPaymentTotalAmount: '27.00', termInMonths: 1,
+    schedules: [{ profitCenter: 'Dues', scheduleAmount: '60.00', recurring: true, addon: false }] });
+  assert.equal(promoState([mtmCouple], '9554', '2027-01-02', ON).offers[1].planId, null);
+  assert.equal(s.finePrint.length, 5);
 });
 
 test('extra people go in secondaryMembers, never more than the plan allows', () => {

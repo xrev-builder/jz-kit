@@ -15,7 +15,7 @@ const l = locations[id];
     <ul class="small rows">
       <li><Icon name="MapPin" size={14} />{l.street}</li>
       <li class="mono"><Icon name="Phone" size={14} />{l.phone}</li>
-      {l.hours && <li class="mono"><Icon name="Clock" size={14} />Mon–Fri 6a–11p · Sat–Sun 8a–8p</li>}
+      {l.hours && <li class="mono"><Icon name="Clock" size={14} />{l.hours.map((h) => `${h.days.replace('Monday', 'Mon').replace('Friday', 'Fri').replace('Saturday', 'Sat').replace('Sunday', 'Sun').replace(/ – /g, '–')} ${h.time.replace(/:00 /g, '').replace(/AM/g, 'a').replace(/PM/g, 'p').replace(/ – /g, '–')}`).join(' · ')}</li>}
     </ul>
     <span class="link-arrow">Visit {l.name}<Icon name="ArrowRight" size={14} /></span>
   </div>
