@@ -10,8 +10,8 @@ import { locations } from '../data/site';
 const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
 if (!preview) return Astro.redirect('/join/');
 const clubs = [
-  { number: '9554', id: 'dearborn-heights', name: locations['dearborn-heights'].name, city: locations['dearborn-heights'].city },
-  { number: '9553', id: 'wayne', name: locations.wayne.name, city: locations.wayne.city },
+  { number: '9554', id: 'dearborn-heights', name: locations['dearborn-heights'].name, street: locations['dearborn-heights'].street },
+  { number: '9553', id: 'wayne', name: locations.wayne.name, street: locations.wayne.street },
 ];
 ---
 <Base title="Join HYPE (simpler flow mockup)" description="Mockup of a simpler online sign-up." bar="none" noindex>
@@ -34,7 +34,7 @@ const clubs = [
             <span class="seg-pill" aria-hidden="true"></span>
             {clubs.map((c, i) => (
               <button type="button" role="radio" aria-checked={i === 0 ? 'true' : 'false'} data-val={c.number}>
-                <b>{c.name}</b><span class="small">{c.city}</span>
+                <b>{c.name}</b><span class="street">{c.street}</span>
               </button>
             ))}
           </div>
@@ -153,16 +153,31 @@ const clubs = [
   });
 
   // One recommended plan (12 months), one clear price. The other ways to pay sit behind a small link.
-  function line(p: Json, big = false) {
-    const d = firstDues(p); const f = fee(p);
-    const price = d ? `<span class="price"><b>${money(d.amount)}</b><span>/mo</span></span>` : `<span class="price"><b>${money(p.dueToday.total)}</b><span> once</span></span>`;
-    const sub = d ? `${money(p.dueToday.total)} today` : (p.termMonths ? `Covers ${p.termMonths} months` : '');
-    return `${price}<span class="sub">${esc(sub)}${big && f ? ` · ${esc(f.name)} ${money(f.amount)}${f.due ? `, ${esc(f.due)}` : ''}` : ''}</span>`;
+  const months = (n: number) => `${n} ${n === 1 ? 'month' : 'months'}`;
+  // "Plus $40 yearly maintenance fee, due June 1" (from ABC's fee, shown with the flyer's name and date).
+  function feeLine(p: Json) {
+    const f = fee(p); if (!f) return '';
+    const what = /maintenance/i.test(f.name) ? 'yearly maintenance fee' : String(f.name).toLowerCase();
+    return `Plus ${money(f.amount)} ${what}${f.due ? `, ${String(f.due).replace(/^Due\b/, 'due')}` : ''}`;
+  }
+  // Big card: the monthly price, then due today, then the fee, each on its own line.
+  function bigPrice(p: Json) {
+    const d = firstDues(p); const fl = feeLine(p);
+    const top = d ? `<p class="price"><b>${money(d.amount)}</b><span>/mo</span></p><p class="due">${money(p.dueToday.total)} due today</p>`
+      : `<p class="price"><b>${money(p.dueToday.total)}</b><span> once</span></p>`;
+    return top + (fl ? `<p class="fee">${esc(fl)}</p>` : '');
+  }
+  // List row: label left, price right, due today (or what it covers) underneath.
+  function rowPrice(p: Json) {
+    const d = firstDues(p);
+    const right = d ? `${money(d.amount)}<span>/mo</span>` : `${money(p.dueToday.total)}<span> once</span>`;
+    const sub = d ? `${money(p.dueToday.total)} due today` : (p.termMonths ? `Covers ${months(p.termMonths)}` : '');
+    return `<span class="row-price">${right}</span><span class="row-sub">${esc(sub)}</span>`;
   }
   // What happens after, only from ABC's numbers (payments count and renewal). No promises ABC doesn't state.
   function afterLine(p: Json, key: string) {
     const d = firstDues(p); const n = d ? Number(d.payments) : 0;
-    if (key === 'pif') return p.termMonths ? `One payment covers ${p.termMonths} months.` : 'One payment.';
+    if (key === 'pif' || key === 'onemonth') return p.termMonths ? `One payment covers ${months(p.termMonths)}.` : 'One payment.';
     if (key === 'term' && n > 1) return `${n} more monthly payments${p.renewal && p.renewal.amount ? `, then ${money(p.renewal.amount)}/mo month to month` : ''}.`;
     if (key === 'mtm') return 'Billed month to month.';
     return '';
@@ -179,12 +194,12 @@ const clubs = [
     $('[data-offer]').innerHTML = `
       <div class="pick card" data-in>
         <p class="pick-name">${esc(PAY_WORD[payKey] || main.name)}</p>
-        ${line(main, true)}
-        <p class="small muted">${esc(afterLine(main, payKey))}</p>
+        ${bigPrice(main)}
+        <p class="after">${esc(afterLine(main, payKey))}</p>
       </div>
-      ${others.length ? `<button type="button" class="linkish small" data-more aria-expanded="${st.open}">Other ways to pay</button>
-        <div class="others" ${st.open ? '' : 'hidden'}>${others.map((k) => `<button type="button" class="other" data-pay="${k}"><span>${esc(PAY_WORD[k])}</span>${line(byPay[k])}</button>`).join('')}</div>` : ''}
-      ${vet ? `<p class="small vet">Veteran? <button type="button" class="linkish" data-vet>See the veteran plan${firstDues(vet) ? `, ${esc(money(firstDues(vet).amount))}/mo` : ''}</button></p>` : ''}`;
+      ${others.length ? `<p class="links"><button type="button" class="linkish" data-more aria-expanded="${st.open}">Other ways to pay</button></p>
+        <div class="others" ${st.open ? '' : 'hidden'}>${others.map((k) => `<button type="button" class="other" data-pay="${k}"><span class="row-label">${esc(PAY_WORD[k])}</span>${rowPrice(byPay[k])}</button>`).join('')}</div>` : ''}
+      ${vet ? `<p class="links vet">Veteran? <button type="button" class="linkish" data-vet>See the veteran plan${firstDues(vet) ? `, ${esc(money(firstDues(vet).amount))}/mo` : ''}</button></p>` : ''}`;
     st.chosen = main; btn.disabled = false;
     $('[data-more]')?.addEventListener('click', () => { st.open = !st.open; renderOffer(); });
     root.querySelectorAll<HTMLElement>('[data-pay]').forEach((b) => b.addEventListener('click', () => { st.pay = b.dataset.pay; renderOffer(); }));
@@ -212,10 +227,14 @@ const clubs = [
     setTimeout(() => {
       b.classList.remove('busy');
       const p = st.chosen; const club = JSON.parse(root.dataset.clubs || '[]').find((c: Json) => c.number === st.club);
-      $('[data-chosen]').innerHTML = `<p class="small muted">HYPE ${esc(club?.name)} · ${esc(WHO.find(([k]) => k === st.who)?.[1] || 'Veteran')}</p><p class="h4">${esc(PAY_WORD[payOf(p)])}</p>${line(p, true)}<button type="button" class="linkish small" data-change>Change</button>`;
+      $('[data-chosen]').innerHTML = `<p class="small muted">HYPE ${esc(club?.name)} · ${esc(WHO.find(([k]) => k === st.who)?.[1] || 'Veteran')}</p><p class="pick-name">${esc(PAY_WORD[payOf(p)])}</p>${bigPrice(p)}<p class="links"><button type="button" class="linkish" data-change>Change</button></p>`;
       $('[data-chosen] [data-change]')?.addEventListener('click', () => show(1));
       const extra = p.additionalMembers || 0;
-      $('[data-others]').innerHTML = extra > 0 && st.who !== 'me' ? `<h2 class="q">Who else is on the plan?</h2><p class="small muted">Name and date of birth for each person (up to ${extra}). One row each, added with "+ Add person".</p>` : '';
+      const two = st.who === 'couple' || st.who === 'senior2';
+      const othersHead = two ? 'Your partner' : st.who === 'plus1' ? 'Your +1' : 'Who else is on the plan?';
+      const othersText = two ? `Your partner's name and date of birth.` : st.who === 'plus1' ? `The other person's name and date of birth.`
+        : `Name and date of birth for each person, up to ${extra}. One row each, added with "+ Add person".`;
+      $('[data-others]').innerHTML = extra > 0 && st.who !== 'me' && st.who !== 'veteran' ? `<h2 class="q">${othersHead}</h2><p class="small muted">${esc(othersText)}</p>` : '';
       show(2);
     }, reduce ? 0 : 450);
   });
@@ -226,53 +245,79 @@ const clubs = [
   placePill(gymSeg); load();
 </script>
 
-<style>
+<!-- Global on purpose, every rule under .js-page: most of this page is built by script (innerHTML), and Astro's
+     scoped styles never reach markup without its data-astro-cid. Keyframe names carry a jsp- prefix. -->
+<style is:global>
   .js-page { padding-block: 32px 96px; }
-  .js-wrap { max-width: 560px; }
-  .mock-note { font-size: var(--t-12, 12px); padding: 8px 12px; border: 1px dashed var(--line-strong); border-radius: var(--r-8, 8px); color: var(--fg-2); margin-bottom: 20px; }
-  .js-head { margin-bottom: 24px; }
-  .js-steps { list-style: none; display: flex; gap: 16px; margin-top: 12px; font-size: var(--t-13, 13px); color: var(--fg-3); padding: 0; }
-  .js-steps li { position: relative; padding-top: 10px; flex: 1; border-top: 3px solid var(--line); }
-  .js-steps li.on { color: var(--fg); border-top-color: var(--accent, currentColor); }
-  .q { font-size: var(--t-18, 18px); margin: 28px 0 12px; }
-  .seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 14px; background: var(--surface-2); }
-  .seg button { position: relative; z-index: 1; display: grid; gap: 2px; padding: 12px; border: 0; background: none; color: var(--fg-2); text-align: center; cursor: pointer; border-radius: 10px; min-height: 56px; }
-  .seg button[aria-checked="true"] { color: var(--fg); }
-  .seg-pill { position: absolute; top: 4px; bottom: 4px; left: 4px; border-radius: 10px; background: var(--bg); box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); transition: transform 220ms cubic-bezier(.2,.8,.2,1), width 220ms cubic-bezier(.2,.8,.2,1); }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .chip { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-strong); background: none; color: var(--fg); cursor: pointer; font-size: var(--t-14, 14px); transition: background 150ms, border-color 150ms; }
-  .chip[aria-checked="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
-  .hint { min-height: 1.4em; margin-top: 8px; }
-  .offer { margin-top: 20px; }
-  .pick { position: relative; padding: 24px; border: 2px solid var(--fg); border-radius: 16px; animation: rise 220ms ease-out; }
-  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { .pick { animation: none; } .seg-pill { transition: none; } }
-  .tag { position: absolute; top: -11px; left: 20px; padding: 2px 10px; border-radius: 999px; background: var(--fg); color: var(--bg); font-size: 11px; }
-  .pick-name { font-weight: 600; margin-bottom: 6px; }
-  .price b { font-size: var(--t-40, 40px); line-height: 1; }
-  .price span { color: var(--fg-2); }
-  .sub { display: block; margin: 6px 0 8px; color: var(--fg-2); font-size: var(--t-14, 14px); }
-  .linkish { background: none; border: 0; padding: 0; margin-top: 14px; color: var(--fg-2); text-decoration: underline; cursor: pointer; font: inherit; }
-  .others { display: grid; gap: 8px; margin-top: 10px; }
-  .other { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 12px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: none; color: var(--fg); text-align: left; cursor: pointer; }
-  .other .price b { font-size: var(--t-18, 18px); }
-  .other .sub { grid-column: 1 / -1; margin: 0; }
-  .vet { margin-top: 12px; color: var(--fg-2); }
-  .vet .linkish { margin: 0; }
-  .skel { display: grid; gap: 10px; padding: 24px; border: 1px solid var(--line); border-radius: 16px; }
-  .skel span { height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--surface-2), var(--line), var(--surface-2)); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
-  .skel span:first-child { width: 40%; height: 32px; } .skel span:last-child { width: 60%; }
-  @keyframes shimmer { to { background-position: -200% 0; } }
-  @media (prefers-reduced-motion: reduce) { .skel span { animation: none; } }
-  .cta-row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 28px; }
-  .go.busy { pointer-events: none; opacity: .75; }
-  .go.busy::after { content: ''; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .grid2 { display: grid; gap: 12px; }
-  @media (min-width: 560px) { .grid2 { grid-template-columns: 1fr 1fr; } }
-  .grid2 label { display: grid; gap: 6px; font-size: var(--t-14, 14px); }
-  .more { margin-top: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
-  .more summary { cursor: pointer; }
-  .chosen { margin-bottom: 8px; }
-  .end { text-align: center; display: grid; gap: 12px; justify-items: center; }
+  .js-page .js-wrap { max-width: 560px; }
+  .js-page .mock-note { font-size: 12px; padding: 8px 12px; border: 1px dashed var(--line-strong); border-radius: 8px; color: var(--fg-2); margin-bottom: 20px; }
+  .js-page .js-head { margin-bottom: 24px; }
+  .js-page .js-steps { list-style: none; display: flex; gap: 16px; margin: 12px 0 0; font-size: 13px; color: var(--fg-3); padding: 0; }
+  .js-page .js-steps li { padding-top: 10px; flex: 1; border-top: 3px solid var(--line); }
+  .js-page .js-steps li.on { color: var(--fg); border-top-color: var(--accent, currentColor); }
+  .js-page .q { font-size: 18px; margin: 28px 0 12px; }
+
+  /* Gym switch */
+  .js-page .seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 14px; background: var(--surface-2); }
+  .js-page .seg button { position: relative; z-index: 1; display: grid; gap: 2px; padding: 12px; border: 0; background: none; color: var(--fg-2); text-align: center; cursor: pointer; border-radius: 10px; min-height: 60px; font: inherit; font-size: 16px; }
+  .js-page .seg button[aria-checked="true"] { color: var(--fg); }
+  .js-page .seg .street { font-size: 13px; color: var(--fg-3); }
+  .js-page .seg-pill { position: absolute; top: 4px; bottom: 4px; left: 4px; border-radius: 10px; background: var(--bg); box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); transition: transform 220ms cubic-bezier(.2,.8,.2,1), width 220ms cubic-bezier(.2,.8,.2,1); }
+
+  /* Who chips: real tap targets, chosen one filled */
+  .js-page .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .js-page .chip { min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); cursor: pointer; font: inherit; font-size: 16px; line-height: 1; transition: background 150ms, color 150ms, border-color 150ms; }
+  .js-page .chip[aria-checked="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .js-page .hint { min-height: 1.4em; margin: 10px 0 0; font-size: 14px; color: var(--fg-2); }
+
+  /* The one plan card */
+  .js-page .offer { margin-top: 20px; }
+  .js-page .pick { padding: 24px; border: 2px solid var(--fg); border-radius: 16px; background: var(--bg); animation: jsp-rise 220ms ease-out; }
+  .js-page .pick p, .js-page .chosen p { margin: 0; }
+  .js-page .pick-name { font-weight: 600; font-size: 16px; margin-bottom: 8px !important; }
+  .js-page .price { line-height: 1; }
+  .js-page .price b { font-size: 44px; font-weight: 700; letter-spacing: -0.02em; }
+  .js-page .price span { font-size: 18px; color: var(--fg-2); margin-left: 2px; }
+  .js-page .due { margin-top: 10px !important; font-size: 16px; }
+  .js-page .fee { margin-top: 4px !important; font-size: 14px; color: var(--fg-2); }
+  .js-page .after { margin-top: 12px !important; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; color: var(--fg-2); }
+
+  /* Plain text links */
+  .js-page .links { margin: 14px 0 0; font-size: 15px; color: var(--fg-2); }
+  .js-page .linkish { display: inline; background: none; border: 0; padding: 0; margin: 0; color: var(--fg); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: inherit; }
+
+  /* Other ways to pay: clean list rows with a hairline between */
+  .js-page .others { margin-top: 8px; border-top: 1px solid var(--line); }
+  .js-page .other { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 12px; width: 100%; padding: 14px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: var(--fg); text-align: left; cursor: pointer; font: inherit; font-size: 16px; }
+  .js-page .row-price { font-weight: 600; text-align: right; }
+  .js-page .row-price span { font-weight: 400; color: var(--fg-2); }
+  .js-page .row-sub { grid-column: 1 / -1; font-size: 14px; color: var(--fg-2); }
+
+  /* Loading placeholder */
+  .js-page .skel { display: grid; gap: 10px; padding: 24px; border: 1px solid var(--line); border-radius: 16px; }
+  .js-page .skel span { height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--surface-2), var(--line), var(--surface-2)); background-size: 200% 100%; animation: jsp-shimmer 1.2s linear infinite; }
+  .js-page .skel span:first-child { width: 40%; height: 36px; }
+  .js-page .skel span:last-child { width: 60%; }
+
+  .js-page .cta-row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 28px; }
+  .js-page .go.busy { pointer-events: none; opacity: .75; }
+  .js-page .go.busy::after { content: ''; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: jsp-spin .7s linear infinite; }
+
+  /* Step 2 */
+  .js-page .chosen { margin-bottom: 8px; }
+  .js-page .chosen .price b { font-size: 32px; }
+  .js-page .grid2 { display: grid; gap: 12px; }
+  .js-page .grid2 label { display: grid; gap: 6px; font-size: 14px; }
+  .js-page .more { margin-top: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .js-page .more summary { cursor: pointer; }
+  .js-page .end { text-align: center; display: grid; gap: 12px; justify-items: center; }
+  @media (min-width: 560px) { .js-page .grid2 { grid-template-columns: 1fr 1fr; } }
+
+  @keyframes jsp-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes jsp-shimmer { to { background-position: -200% 0; } }
+  @keyframes jsp-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .js-page .pick, .js-page .skel span { animation: none; }
+    .js-page .seg-pill { transition: none; }
+  }
 </style>
