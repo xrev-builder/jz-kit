@@ -441,11 +441,6 @@ const clubs = [
         err('review', 'The price of this plan changed since you loaded it. Please review the new total. You have not been charged.');
         return;
       }
-      if (res.error === 'name_mismatch') {
-        st.submitting = false; $('[data-paybox]').classList.remove('busy');
-        err('pay', 'The name on the card or bank account doesn’t match the name you entered. Go back and use the same name, or use a card in your name. You have not been charged.');
-        return;
-      }
       if (res.error === 'not_enabled') res.state = 'off';
       if (res.error && !res.state) res.state = 'error';
     } catch { res = { state: 'check' }; }

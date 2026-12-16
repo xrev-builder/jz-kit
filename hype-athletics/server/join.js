@@ -156,18 +156,8 @@ export async function handleJoin(request, env, action) {
     const v = validateMember(body.member || {}, plan.fields.required);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
 
-    // Check the Pay Page token with ABC first (GUIDE p9 item 4), including the card name match. This GET is still
-    // off for HYPE's key (401, 2026-12-16): then skip it and rely on the agreement result (a name mismatch comes
-    // back as queued, API-MEM-MEM-0018). A clear "bad token" answer (400/404) still stops the sign-up.
-    const t = await abcGet(env, club, `/members/paypage/transactiondetails/${tx}`);
-    if (!t.ok && (t.http === 400 || t.http === 404)) return json(400, { error: 'payment' });
-    const td = (t.ok && t.body && t.body.result) || {};
-    const holderFirst = String(td.firstName || td.accountHolderFirstName || '').trim().toLowerCase();
-    const holderLast = String(td.lastName || td.accountHolderLastName || '').trim().toLowerCase();
-    if (holderFirst && holderLast && (holderFirst !== v.member.firstName.toLowerCase() || holderLast !== v.member.lastName.toLowerCase())) {
-      return json(409, { error: 'name_mismatch' });
-    }
-
+    // No separate token check: ABC retired GET paypage/transactiondetails ("no longer active", 2026-12-16).
+    // The agreement POST result confirms the payment; a card name mismatch comes back queued (API-MEM-MEM-0018).
     let agreement;
     try {
       agreement = buildAgreementBody({

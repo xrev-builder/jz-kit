@@ -180,24 +180,23 @@ test('paypage: HYPE ppsId on ABC host, no ABC call, can be switched off', async 
   assert.equal(wayne.status, 400);
 });
 
-test('agreement: transactiondetails 401 is skipped, not fatal', async () => {
+test('agreement: no transactiondetails call; the POST result confirms the sign-up', async () => {
   const env = { ...LIVE, ABC_AGREEMENTS_ENABLED: 'true' };
   mockAbc([
     [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planValidation: 5 } }],
-    [/transactiondetails/, { status: 401, body: {} }],
     [/\/members\/agreements$/, { status: { message: 'success', messageCode: 'API-MEM-MEM-0000' }, result: { agreementNumber: '12345' } }],
   ]);
   const body = { club: '9554', planId: 'd088fd4dbd01421ab41bedb627535d01', shownDueToday: 13900, member: MEMBER, payment: { transactionId: TX, paymentType: 'Credit Card' } };
   const d = await (await handleJoin(req('/api/join/agreement', body), env, 'agreement')).json();
   assert.equal(d.state, 'created');
   assert.equal(d.agreementNumber, '12345');
+  assert.equal(calls.some((c) => c.url.includes('transactiondetails')), false);
 });
 
 test('agreement: fresh hash, one POST, never retried on time-out', async () => {
   const env = { ...LIVE, ABC_AGREEMENTS_ENABLED: 'true' };
   mockAbc([
     [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planValidation: -42 } }],
-    [/transactiondetails/, { status: { message: 'success' }, result: { firstName: 'Test', lastName: 'Person' } }],
     [/\/members\/agreements$/, () => { throw Object.assign(new Error('timeout'), { name: 'AbortError' }); }],
   ]);
   const body = { club: '9554', planId: 'd088fd4dbd01421ab41bedb627535d01', shownDueToday: 13900, member: MEMBER, payment: { transactionId: TX, paymentType: 'Credit Card' } };
@@ -210,16 +209,11 @@ test('agreement: fresh hash, one POST, never retried on time-out', async () => {
   assert.equal(sent.sendAgreementEmail, 'false');
 });
 
-test('agreement: refuses when the price changed or the card name differs, before any POST', async () => {
+test('agreement: refuses when the price changed, before any POST', async () => {
   const env = { ...LIVE, ABC_AGREEMENTS_ENABLED: 'true' };
-  mockAbc([
-    [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planValidation: 1 } }],
-    [/transactiondetails/, { status: { message: 'success' }, result: { firstName: 'Other', lastName: 'Name' } }],
-  ]);
+  mockAbc([[/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planValidation: 1 } }]]);
   const base = { club: '9554', planId: 'd088fd4dbd01421ab41bedb627535d01', member: MEMBER, payment: { transactionId: TX, paymentType: 'Credit Card' } };
   const changed = await handleJoin(req('/api/join/agreement', { ...base, shownDueToday: 9900 }), env, 'agreement');
   assert.equal((await changed.json()).error, 'plan_changed');
-  const mismatch = await handleJoin(req('/api/join/agreement', { ...base, shownDueToday: 13900 }), env, 'agreement');
-  assert.equal((await mismatch.json()).error, 'name_mismatch');
   assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
 });
