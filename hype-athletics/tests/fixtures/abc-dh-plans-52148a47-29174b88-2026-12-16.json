@@ -216,7 +216,6 @@
      "state": "hide"
     }
    ],
-   "planValidation": 1301796723,
    "onlinePlanDisplayLocation": "All",
    "corporatePlanOnly": "false",
    "additionalMembersAllowed": "0"
@@ -436,7 +435,6 @@
      "state": "hide"
     }
    ],
-   "planValidation": 1459976768,
    "corporatePlanOnly": "false",
    "additionalMembersAllowed": "1",
    "secondaryFieldOptions": {
