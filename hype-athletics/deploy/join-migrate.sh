@@ -10,7 +10,7 @@ WHERE="${2:---remote}"
 
 COLUMNS="channel source_label utm_campaign campaign_id heard heard_other utm_source utm_medium utm_term utm_content
 gclid gbraid wbraid fbclid msclkid ttclid referrer landing_page first_seen ga_client_id fbc fbp consent_ad_user_data
-consent_ad_personalization page_path email_sha256 phone_sha256 draft_tx note_state"
+consent_ad_personalization page_path email_sha256 phone_sha256 draft_tx note_state meta_state"
 
 have="$(npx wrangler d1 execute "$DB" "$WHERE" --json --command "PRAGMA table_info(join_attempts)")"
 for col in $COLUMNS; do

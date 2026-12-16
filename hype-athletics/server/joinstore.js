@@ -94,6 +94,22 @@ export async function purgeOldContacts(db, now = new Date()) {
          AND (first_name != '' OR last_name != '' OR email != '' OR phone != '' OR email_hash != ''
               OR IFNULL(email_sha256, '') != '' OR IFNULL(phone_sha256, '') != '')`,
   ).bind(cutoff, now.toISOString()).run();
+  await purgeOldCounters(db, now);
+}
+
+// Counter rows (CTO): ip: rows (per visitor, per hour) go after 2 days; abc: and plancache_ rows (per day) after 90.
+// The date is read from the end of the key: ip:<hash>:<action>:YYYY-MM-DDTHH, abc:YYYY-MM-DD, plancache_<what>:YYYY-MM-DD.
+// ISO dates compare correctly as text.
+const KEEP_IP_DAYS = 2;
+const KEEP_DAILY_DAYS = 90;
+export async function purgeOldCounters(db, now = new Date()) {
+  const ipCut = new Date(now.getTime() - KEEP_IP_DAYS * DAY_MS).toISOString().slice(0, 13);
+  const dayCut = new Date(now.getTime() - KEEP_DAILY_DAYS * DAY_MS).toISOString().slice(0, 10);
+  await db.prepare(
+    `DELETE FROM join_counters
+       WHERE (k LIKE 'ip:%' AND substr(k, -13) < ?1)
+          OR ((k LIKE 'abc:%' OR k LIKE 'plancache\\_%' ESCAPE '\\') AND substr(k, -10) < ?2)`,
+  ).bind(ipCut, dayCut).run();
 }
 
 export async function startAttempt(db, { tx, draftTx = '', club, planId, member, dueToday, source = {}, tracking = {}, now = new Date() }) {
@@ -135,21 +151,15 @@ export async function startAttempt(db, { tx, draftTx = '', club, planId, member,
 // The gym's plan list, shared by every Worker for 60 minutes (CTO), so plan browsing stays well under the ABC cap.
 // Hash-free: normalized plans carry no planValidation. A sale still re-reads its plan from ABC and compares.
 const PLAN_CACHE_MS = 60 * 60 * 1000;
-// TEMPORARY (CTO, 2026-12-16): the plan cache logs its D1 errors for a wrangler tail on the test site. These errors
-// are about the plan table only, never member data. Remove the two console.error lines once the cache is confirmed.
 export async function readPlanCache(db, club, now = new Date()) {
-  let row;
-  try { row = await db.prepare('SELECT saved_at, data FROM join_plan_cache WHERE club = ?1').bind(club).first(); }
-  catch (e) { console.error('plancache read error', club, String(e && e.message)); throw e; }
+  const row = await db.prepare('SELECT saved_at, data FROM join_plan_cache WHERE club = ?1').bind(club).first();
   if (!row || now.getTime() - Date.parse(row.saved_at) > PLAN_CACHE_MS) return null;
   try { return JSON.parse(row.data); } catch { return null; }
 }
 export async function writePlanCache(db, club, data, now = new Date()) {
   if (JSON.stringify(data).includes('planValidation')) return false;   // never store a hash
-  try {
-    await db.prepare('INSERT INTO join_plan_cache (club, saved_at, data) VALUES (?1, ?2, ?3) ON CONFLICT(club) DO UPDATE SET saved_at = ?2, data = ?3')
-      .bind(club, now.toISOString(), JSON.stringify(data)).run();
-  } catch (e) { console.error('plancache write error', club, String(e && e.message)); throw e; }
+  await db.prepare('INSERT INTO join_plan_cache (club, saved_at, data) VALUES (?1, ?2, ?3) ON CONFLICT(club) DO UPDATE SET saved_at = ?2, data = ?3')
+    .bind(club, now.toISOString(), JSON.stringify(data)).run();
   return true;
 }
 
@@ -160,6 +170,60 @@ export const opaqueSaleId = async (tx, salt = '') => (await sha256(`hype-join-ev
 // Result of the ABC source note (added, timeout, failed), saved after the reply.
 export async function saveNoteResult(db, tx, result, now = new Date()) {
   await db.prepare('UPDATE join_attempts SET note_state = ?2, updated_at = ?3 WHERE tx = ?1').bind(tx, String(result), now.toISOString()).run();
+}
+export async function saveMetaResult(db, tx, result, now = new Date()) {
+  await db.prepare('UPDATE join_attempts SET meta_state = ?2, updated_at = ?3 WHERE tx = ?1').bind(tx, String(result), now.toISOString()).run();
+}
+
+// ---------------------------------------------------------------- Meta Conversions API (server only)
+// Meta's own normalization (checked in Meta's "Customer information parameters" docs, 2026-12-16): email trimmed and
+// lower-cased, nothing else (Gmail dots KEPT, unlike Google); phone digits only, leading zeros removed, with the
+// country code (here: 10-digit US numbers get a leading 1), no "+". Both SHA-256. fbc, fbp, IP and user agent are
+// sent unhashed, as Meta requires. Separate from the Google hashes: never mix the two.
+export const META_API_VERSION = 'v27.0';   // latest per Meta's Graph API changelog, 2026-12-16
+const META_TIMEOUT_MS = 8000;
+export const metaEmail = (email) => String(email || '').trim().toLowerCase();
+export function metaPhone(phone) {
+  let d = String(phone || '').replace(/\D/g, '').replace(/^0+/, '');
+  if (d.length === 10) d = `1${d}`;
+  return /^1\d{10}$/.test(d) ? d : '';
+}
+
+// Returns what happened: sent, rejected, timeout, failed, or skipped:<why>. Never throws for a missing setup.
+// Only these go to Meta: the event (Purchase, time, opaque event_id, page URL), value and USD, and user_data
+// (hashed email and phone, fbc, fbp, IP, user agent). No names, no form fields, no "Other" text, no ABC ids.
+export async function sendMetaPurchase(env, { eventId, value, member, tracking = {}, ip = '', userAgent = '', sourceUrl = '', now = new Date() }) {
+  if (!env.META_PIXEL_ID || !env.META_CAPI_TOKEN) return 'skipped:not_configured';
+  if (!/^\d{5,20}$/.test(String(env.META_PIXEL_ID))) return 'skipped:bad_pixel_id';
+  if (tracking.consent_ad_user_data !== 'granted') return 'skipped:no_consent';
+  if (!/^[0-9a-f]{20}$/.test(String(eventId || ''))) return 'skipped:no_event_id';
+  const user = {};
+  const em = metaEmail(member && member.email); if (em) user.em = [await sha256(em)];
+  const ph = metaPhone(member && member.cellPhone); if (ph) user.ph = [await sha256(ph)];
+  if (tracking.fbc) user.fbc = tracking.fbc;
+  if (tracking.fbp) user.fbp = tracking.fbp;
+  if (ip) user.client_ip_address = ip;
+  if (userAgent) user.client_user_agent = String(userAgent).slice(0, 512);
+  const body = {
+    data: [{
+      event_name: 'Purchase', event_time: Math.floor(now.getTime() / 1000), event_id: eventId,
+      action_source: 'website', event_source_url: sourceUrl, user_data: user,
+      custom_data: { value: Math.round(Number(value || 0) * 100) / 100, currency: 'USD' },
+    }],
+    // The token goes in the POST body, not the URL, so it never shows in URL logs.
+    access_token: env.META_CAPI_TOKEN,
+  };
+  if (env.META_TEST_EVENT_CODE) body.test_event_code = String(env.META_TEST_EVENT_CODE);   // Events Manager test tab
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), META_TIMEOUT_MS);
+  try {
+    const r = await fetch(`https://graph.facebook.com/${META_API_VERSION}/${env.META_PIXEL_ID}/events`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal,
+    });
+    return r.ok ? 'sent' : `rejected:${r.status}`;
+  } catch (e) {
+    return e && e.name === 'AbortError' ? 'timeout' : 'failed';
+  } finally { clearTimeout(timer); }
 }
 
 export async function finishAttempt(db, tx, outcome, now = new Date()) {
@@ -175,8 +239,10 @@ export async function bump(db, key) {
   ).bind(key).first();
   return Number(row && row.n) || 0;
 }
-export const visitorKey = async (request, action, now = new Date()) =>
-  `ip:${(await sha256(request.headers.get('CF-Connecting-IP') || 'unknown')).slice(0, 24)}:${action}:${now.toISOString().slice(0, 13)}`;
+// The IP is hashed WITH the secret salt (CTO): an unsalted IPv4 hash can be reversed by trying every address.
+// The key ends in the UTC hour (YYYY-MM-DDTHH); the purge reads that to delete rows older than 2 days.
+export const visitorKey = async (request, action, now = new Date(), salt = '') =>
+  `ip:${(await sha256(`hype-join-ip:${salt}:${request.headers.get('CF-Connecting-IP') || 'unknown'}`)).slice(0, 24)}:${action}:${now.toISOString().slice(0, 13)}`;
 
 // Staff alert for every attempt that needs a person (check, queued) and every sale (created), so the day's sign-ups
 // can be matched against ABC. Fixed wording, no new copy. Goes only to JOIN_ALERT_TO, which needs Jamal's go

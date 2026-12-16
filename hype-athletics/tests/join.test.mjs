@@ -9,7 +9,7 @@ import {
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry,
 } from '../server/abc.js';
 import { handleJoin } from '../server/join.js';
-import { cleanTracking, adsEmail, adsPhone, startAttempt } from '../server/joinstore.js';
+import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 
 const MTM = normalizePlan(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01);
@@ -331,6 +331,14 @@ class FakeD1 {
           return {};
         }
         if (/INSERT INTO join_plan_cache/.test(sql)) { db.planCache.set(a[0], { saved_at: a[1], data: a[2] }); return {}; }
+        if (/DELETE FROM join_counters/.test(sql)) {
+          const [ipCut, dayCut] = a;
+          for (const k of [...db.counters.keys()]) {
+            if ((k.startsWith('ip:') && k.slice(-13) < ipCut) || ((k.startsWith('abc:') || k.startsWith('plancache_')) && k.slice(-10) < dayCut)) db.counters.delete(k);
+          }
+          return {};
+        }
+        if (/UPDATE join_attempts SET meta_state/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.meta_state = a[1]; return {}; }
         if (/UPDATE join_attempts SET note_state/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.note_state = a[1]; return {}; }
         if (/UPDATE join_attempts/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.state = a[1]; return {}; }
         throw new Error('unexpected sql ' + sql);
@@ -631,6 +639,78 @@ test('purge Worker: the weekly run clears year-old contacts', async () => {
   await purgeWorker.scheduled({}, { JOIN_DB: db }, { waitUntil: (p) => waits.push(p) });
   await Promise.all(waits);
   assert.equal(db.attempts.get('8'.repeat(32)).email, '');
+});
+
+test('counters: ip rows go after 2 days, daily rows after 90; others kept', async () => {
+  const db = new FakeD1();
+  for (const k of ['ip:aaa:plans:2026-12-13T10', 'ip:bbb:plans:2026-12-15T10', 'abc:2026-09-01', 'abc:2026-12-01',
+    'plancache_write:2026-09-01', 'plancache_err:write:x:2026-12-10', 'other:2020-01-01']) db.counters.set(k, 1);
+  await purgeOldCounters(db, new Date('2026-12-16T12:00:00Z'));
+  assert.deepEqual([...db.counters.keys()].sort(), ['abc:2026-12-01', 'ip:bbb:plans:2026-12-15T10', 'other:2020-01-01', 'plancache_err:write:x:2026-12-10']);
+});
+
+test('visitor key: the IP is hashed with the secret salt', async () => {
+  const r = new Request('https://hype.test/', { headers: { 'CF-Connecting-IP': '203.0.113.9' } });
+  const now = new Date('2026-12-16T12:00:00Z');
+  const a = await visitorKey(r, 'plans', now, 'salt-a'); const b = await visitorKey(r, 'plans', now, 'salt-b');
+  assert.notEqual(a, b);
+  assert.match(a, /^ip:[0-9a-f]{24}:plans:2026-12-16T12$/);
+});
+
+// ---------------------------------------------------------------- Meta Conversions API
+const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const META_ENV = { META_PIXEL_ID: '123456789012345', META_CAPI_TOKEN: 'tok' };
+const GRANTED = { consent_ad_user_data: 'granted', fbc: 'fb.1.1700000000000.AbC', fbp: 'fb.1.1700000000000.123456' };
+
+test('Meta: normalization matches Meta docs (examples from Meta), Gmail dots kept', async () => {
+  assert.equal(metaEmail(' John_Smith@gmail.com '), 'john_smith@gmail.com');
+  assert.equal(await sha(metaEmail('John_Smith@gmail.com')), '62a14e44f765419d10fea99367361a727c12365e2520f32218d505ed9aa0f62f');
+  assert.equal(metaPhone('(650)555-1212'), '16505551212');
+  assert.equal(await sha(metaPhone('(650)555-1212')), 'e323ec626319ca94ee8bff2e4c87cf613be6ea19919ed1364124e16807ab3176');
+  assert.equal(metaPhone('+1 313 555 0100'), '13135550100');
+  assert.equal(metaEmail('Te.St@Gmail.com'), 'te.st@gmail.com');   // Google's rule would drop the dot; Meta's doesn't
+});
+
+test('Meta: skipped without consent or without secrets; nothing is sent', async () => {
+  mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
+  const base = { eventId: 'a'.repeat(20), value: 25, member: MEMBER };
+  assert.equal(await sendMetaPurchase(META_ENV, { ...base, tracking: { ...GRANTED, consent_ad_user_data: 'denied' } }), 'skipped:no_consent');
+  assert.equal(await sendMetaPurchase(META_ENV, { ...base, tracking: { fbc: GRANTED.fbc } }), 'skipped:no_consent');
+  assert.equal(await sendMetaPurchase({}, { ...base, tracking: GRANTED }), 'skipped:not_configured');
+  assert.equal(calls.length, 0);
+});
+
+test('Meta: the sale sends one Purchase with the GA4 id, hashed contact only, and saves meta_state', async () => {
+  mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }],
+    [/graph\.facebook\.com/, { events_received: 1 }]]);
+  const env = { ...READY(), ...META_ENV, JOIN_EVENT_SALT: 'pepper' };
+  const sale = { ...SALE(), heard: { key: 'other', other: 'My cousin Sam' }, page: { ...GRANTED, page_path: '/join/' } };
+  const r = new Request('https://hype.test/api/join/agreement', { method: 'POST', headers: { 'content-type': 'application/json', 'CF-Connecting-IP': '203.0.113.9', 'User-Agent': 'TestAgent/1' }, body: JSON.stringify(sale) });
+  const d = await (await handleJoin(r, env, 'agreement')).json();
+  const metaCalls = calls.filter((c) => c.url.includes('graph.facebook.com'));
+  assert.equal(metaCalls.length, 1);
+  assert.match(metaCalls[0].url, /^https:\/\/graph\.facebook\.com\/v27\.0\/123456789012345\/events$/);   // token not in the URL
+  const sent = JSON.parse(metaCalls[0].body); const ev = sent.data[0];
+  assert.equal(ev.event_name, 'Purchase');
+  assert.equal(ev.event_id, d.report.eventId);                                // same id as the GA4 transaction_id
+  assert.equal(ev.custom_data.currency, 'USD');
+  assert.deepEqual(ev.user_data.em, [await sha(metaEmail(MEMBER.email))]);
+  assert.deepEqual(ev.user_data.ph, [await sha('13135550100')]);
+  assert.equal(ev.user_data.client_ip_address, '203.0.113.9');
+  assert.equal(ev.user_data.client_user_agent, 'TestAgent/1');
+  assert.equal(ev.user_data.fbc, GRANTED.fbc);
+  const outside = JSON.stringify({ ...ev, user_data: undefined });
+  for (const bad of [MEMBER.email, MEMBER.firstName, MEMBER.lastName, MEMBER.cellPhone, 'Sam', '12345', 'e'.repeat(32), TX32]) assert.equal(outside.includes(bad), false, bad);
+  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'sent');
+});
+
+test('Meta: no consent on the sale means no call, and meta_state says why', async () => {
+  mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }],
+    [/graph\.facebook\.com/, { events_received: 1 }]]);
+  const env = { ...READY(), ...META_ENV };
+  await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+  assert.equal(calls.filter((c) => c.url.includes('graph.facebook.com')).length, 0);
+  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:no_consent');
 });
 
 test('ads normalization and tracking clean-up', () => {

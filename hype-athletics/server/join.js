@@ -29,7 +29,7 @@ import {
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
 } from './abc.js';
 import { sourceLabel } from './lead.js';
-import { startAttempt, finishAttempt, saveNoteResult, readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
+import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -51,6 +51,8 @@ function clubFrom(v) {
 }
 
 // Today in Detroit. JOIN_TEST_DATE is honored only on the preview Worker (JOIN_PREVIEW), never on hypeathletics.org.
+// The date for the New Year offer gate ONLY (preview may set JOIN_TEST_DATE). Counters, the ABC daily cap and the
+// purge always use the real date (detroitDate() or new Date()).
 function todayFor(env) {
   if (on(env, 'JOIN_PREVIEW') && /^\d{4}-\d{2}-\d{2}$/.test(env.JOIN_TEST_DATE || '')) return env.JOIN_TEST_DATE;
   return detroitDate();
@@ -99,7 +101,7 @@ async function loadPlans(env, club) {
   // in front of it and answer first (copies even outlive a deploy), so D1 was never reached and stayed empty.
   // A database error just means reading ABC; the reason is counted (join_counters plancache_err:<reason>, no
   // personal data) so a silent failure shows up.
-  const note = (what) => bump(env.JOIN_DB, `plancache_${what}:${todayFor(env)}`).catch(() => 0);
+  const note = (what) => bump(env.JOIN_DB, `plancache_${what}:${detroitDate()}`).catch(() => 0);   // real date, never the test date
   try { const hit = await readPlanCache(env.JOIN_DB, club); if (hit) return hit; } catch (e) { await note(`err:read:${errReason(e)}`); }
   const fresh = await readPlansFromAbc();
   if (!fresh.error) {
@@ -176,7 +178,7 @@ export async function handleJoin(request, env, action, ctx) {
   if (live(env) && !env.JOIN_DB) return json(503, { error: 'not_configured' });   // no cap, no limits: no ABC calls
   try {
     if (env.JOIN_DB && VISITOR_LIMITS[action]) {
-      const n = await bump(env.JOIN_DB, await visitorKey(request, action));
+      const n = await bump(env.JOIN_DB, await visitorKey(request, action, new Date(), env.JOIN_EVENT_SALT || ''));
       if (n > VISITOR_LIMITS[action]) return json(429, { error: 'slow_down' });
     }
     return await route(request, env, action, ctx);
@@ -316,23 +318,43 @@ async function route(request, env, action, ctx) {
     // { note: { text } }): their answer, the website source, UTMs and the ad click id type. One try, never retried,
     // at most 8 seconds, after the answer has gone back to the member (waitUntil). Its result is saved on our record.
     // ABC member UDFs answer 401 today (pending with ABC); once open, write udfValuesFor() here.
+    // Work after the reply (waitUntil). Never throws after a charge (CTO): if waitUntil itself fails, it is awaited here.
+    const later = async (p) => {
+      let handed = false;
+      try { if (ctx && typeof ctx.waitUntil === 'function') { ctx.waitUntil(p); handed = true; } } catch { handed = false; }
+      if (!handed) await p;
+    };
+    // One opaque id per sale: the GA4 purchase transaction_id and the Meta event_id (so the two can be matched).
+    const eventId = outcome.state === 'created' ? await opaqueSaleId(tx, env.JOIN_EVENT_SALT || '') : '';
+    const clean = cleanTracking(body.source, body.page);
     if (outcome.state === 'created' && /^[0-9a-f]{32}$/i.test(outcome.memberId || '')) {
-      const text = sourceNote(cleanTracking(body.source, body.page), { label: source.label, channel: source.channel, heard });
-      const note = (async () => {
+      const text = sourceNote(clean, { label: source.label, channel: source.channel, heard });
+      await later((async () => {
         let result = 'failed';
         try { await abcBudget(env); const r = await abcPost(env, club, `/members/${outcome.memberId}/notes`, { note: { text } }, NOTE_TIMEOUT_MS); result = r && r.ok ? 'added' : r && r.timedOut ? 'timeout' : 'failed'; } catch { result = 'failed'; }
         try { await saveNoteResult(env.JOIN_DB, tx, result); } catch { /* nothing else to do */ }
-      })();
-      // Never throws after a charge (CTO): if waitUntil itself fails, the note is simply awaited here.
-      let handed = false;
-      try { if (ctx && typeof ctx.waitUntil === 'function') { ctx.waitUntil(note); handed = true; } } catch { handed = false; }
-      if (!handed) await note;
+      })());
+    }
+    // Meta Conversions API Purchase (Jamal, 2026-12-16: "Yes, full Meta setup"). Server only, one try, after the
+    // reply; only when the visitor granted ad consent and the Meta secrets are set. Result saved as meta_state.
+    if (outcome.state === 'created') {
+      await later((async () => {
+        let result = 'failed';
+        try {
+          result = await sendMetaPurchase(env, {
+            eventId, value: (plan.dueToday.total || 0) / 100, member: v.member, tracking: clean,
+            ip: request.headers.get('CF-Connecting-IP') || '', userAgent: request.headers.get('User-Agent') || '',
+            sourceUrl: `${new URL(request.url).origin}${clean.page_path || '/join/'}`,
+          });
+        } catch { result = 'failed'; }
+        try { await saveMetaResult(env.JOIN_DB, tx, result); } catch { /* nothing else to do */ }
+      })());
     }
     const status = outcome.state === 'created' ? 200 : outcome.state === 'error' ? 422 : 202;
     // For the page's one analytics sale event (CTO): an opaque id, and report names only. Never a name, email,
     // phone, the typed "Other" words, the ABC agreement number, member id or Pay Page id.
     const report = outcome.state === 'created'
-      ? { eventId: await opaqueSaleId(tx, env.JOIN_EVENT_SALT || ''), channel: source.channel || '', sourceLabel: source.label || '', heard: heard ? heard.label : '' }
+      ? { eventId, channel: source.channel || '', sourceLabel: source.label || '', heard: heard ? heard.label : '' }
       : undefined;
     return json(status, { ...outcome, memberId: undefined, report });   // the member id stays with ABC and staff
   }
