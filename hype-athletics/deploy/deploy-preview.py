@@ -140,6 +140,9 @@ def upload_worker():
             # (ABC_AGREEMENTS_ENABLED, ABC_PROSPECTS_ENABLED) stay unset until Jamal's go. ABC keys, if added,
             # go in as secrets by hand (ABC_APP_ID, ABC_APP_KEY); without them the page shows labeled sample plans.
             {'type': 'plain_text', 'name': 'JOIN_ENABLED', 'text': 'true'},
+            # Preview only: pretend it is Jan 3, 2027 so the New Year offer cards can be reviewed. Remove to see
+            # the real-date behavior. Never set on the live site.
+            {'type': 'plain_text', 'name': 'JOIN_TEST_DATE', 'text': '2027-01-03'},
         ],
         # Secrets set by hand on the Worker (LEAD_RESEND_API_KEY, LEAD_ALERT_TO, LEAD_FROM) survive a redeploy.
         'keep_bindings': ['secret_text'],

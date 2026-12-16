@@ -9,12 +9,13 @@
 //   ABC_AGREEMENTS_ENABLED  create real agreements (a real sale on a real card; needs Jamal's go)
 //   ABC_PROSPECTS_ENABLED   "start your membership" without paying online (needs Jamal's go)
 //   ABC_CAMPAIGN_ID         optional ABC campaign id for web sign-ups (lead source)
+//   JOIN_TEST_DATE          preview only: pretend today is this date (YYYY-MM-DD) to show the New Year offer
 //   TURNSTILE_SECRET        spam check on the two write steps, when set
 // Never logs or returns member details, transaction ids or ABC keys.
 
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
-  payPageUrl, buildAgreementBody, agreementOutcome, buildProspectBody, AgreementInputError, SUPPORTED_FIELDS,
+  payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody, AgreementInputError, SUPPORTED_FIELDS,
 } from './abc.js';
 
 const on = (env, k) => env[k] === 'true';
@@ -106,7 +107,10 @@ export async function handleJoin(request, env, action) {
     if (!info.online) return json(200, { club, clubName: info.name, blocked: info.blockedReason || 'closed', plans: [] });
     const data = await loadPlans(env, club);
     if (data.error) return json(502, { error: data.error });
-    return json(200, { club, clubName: info.name, ...data });
+    // New Year offer: dates checked here on the server, Detroit time. JOIN_TEST_DATE (YYYY-MM-DD) lets the preview
+    // show the offer early; never set it in production.
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(env.JOIN_TEST_DATE || '') ? env.JOIN_TEST_DATE : detroitDate();
+    return json(200, { club, clubName: info.name, ...data, promo: promoState(data.plans, club, today) });
   }
 
   // GET /api/join/terms?club=9554&plan=<planId>: the agreement terms exactly as ABC returns them.
@@ -155,13 +159,16 @@ export async function handleJoin(request, env, action) {
 
     const v = validateMember(body.member || {}, plan.fields.required);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
+    if (plan.secondaryFields.unknownRequired.length) return json(409, { error: 'needs_staff' });
+    const sec = validateSecondaries(body.secondaries, plan);
+    if (!sec.ok) return json(400, { error: 'member', fields: sec.errors });
 
     // No separate token check: ABC retired GET paypage/transactiondetails ("no longer active", 2026-12-16).
     // The agreement POST result confirms the payment; a card name mismatch comes back queued (API-MEM-MEM-0018).
     let agreement;
     try {
       agreement = buildAgreementBody({
-        plan, hash: raw.planValidation, member: v.member, addons: Array.isArray(body.addons) ? body.addons : [],
+        plan, hash: raw.planValidation, member: v.member, secondaries: sec.members, addons: Array.isArray(body.addons) ? body.addons : [],
         payment: { transactionId: tx, paymentType: body.payment.paymentType }, campaignId: env.ABC_CAMPAIGN_ID,
       });
     } catch (e) {

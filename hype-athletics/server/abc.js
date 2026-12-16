@@ -91,8 +91,9 @@ const FIELD_MAP = [
 // Fields /join/ can collect. A plan that requires anything else goes to "we'll follow up" instead of failing at ABC.
 export const SUPPORTED_FIELDS = ['email', 'cellPhone', 'homePhone', 'birthday', 'gender', 'middleInitial', 'address'];
 
-export function planFields(fieldOption) {
-  const required = new Set(['firstName', 'lastName', 'email', 'cellPhone']);   // email and mobile: HYPE needs them to follow up
+// `base`: what we always ask. Main member: email and mobile too, so HYPE can follow up. Extra people: names only.
+export function planFields(fieldOption, base = ['firstName', 'lastName', 'email', 'cellPhone']) {
+  const required = new Set(base);
   const unknownRequired = [];
   for (const f of Array.isArray(fieldOption) ? fieldOption : []) {
     const code = String(f.fieldOptionCode || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -143,6 +144,68 @@ export function normalizePlan(p) {
     totalContractValue: cents(p.totalContractValue),
     hasTerms: Boolean(p.agreementTerms),
     fields: planFields(p.fieldOption),
+    // Extra people on the agreement (couple, family). ABC gives "additionalMembersAllowed" as a string; a number is
+    // the most allowed. "true" with no number: up to MAX_ADDITIONAL (INFERRED; confirm with ABC per plan).
+    additionalMembers: additionalCount(p.additionalMembersAllowed),
+    secondaryFields: planFields(p.secondaryFieldOptions && p.secondaryFieldOptions.fieldOption, ['firstName', 'lastName']),
+  };
+}
+
+export const MAX_ADDITIONAL = 6;
+function additionalCount(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (/^\d+$/.test(s)) return Math.min(Number(s), MAX_ADDITIONAL);
+  return s === 'true' || s === 'yes' ? MAX_ADDITIONAL : 0;
+}
+
+// ---------------------------------------------------------------- New Year offer
+
+// Source: HYPE's printed flyer "New Year's Membership Special" (shared by Jamal via the Chief of Staff, 2026-12-16).
+// Jan 1 to Jan 10, 2027, both locations. Flyer says only the amounts below. Anything else (term, price afterward,
+// first payment date, fees or tax, who Family covers, who qualifies, cancellation) comes from the ABC plan itself
+// once HYPE creates it, and is listed as "needs Jamal" in prep/58 until then.
+export const NEW_YEAR_2027 = {
+  id: 'ny2027',
+  title: 'New Year’s Membership Special',
+  start: '2027-01-01',   // first day, Detroit time
+  end: '2027-01-10',     // last day, Detroit time
+  clubs: ['9554', '9553'],
+  offers: [
+    { key: 'individual', name: 'Individual', down: 2700, monthly: 2700 },
+    { key: 'couple', name: 'Couple', down: 2700, monthly: 6000 },
+    { key: 'family', name: 'Family', down: 2700, monthly: 9900 },
+  ],
+  // ABC planId per offer, filled in when HYPE turns the matching plans on for online sale. Empty: every card says
+  // "coming soon". A planId only counts if ABC returns that plan and its amounts equal the flyer (see promoState).
+  planIds: {
+    // individual: '',
+    // couple: '',
+    // family: '',
+  },
+};
+
+// Today's date in Detroit as YYYY-MM-DD.
+export function detroitDate(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Detroit', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+// First amount billed after today: the first non-add-on schedule above $0.
+const firstMonthly = (plan) => { const d = plan.dues.find((x) => (x.amount || 0) > 0); return d ? d.amount : null; };
+
+// Which offer cards to show, and which ABC plan each one sells. A card is available only when its planId is set,
+// ABC returned that plan for this club, and ABC's due-today and first recurring amounts equal the flyer exactly.
+// Never falls back to a regular plan.
+export function promoState(plans, club, today, promo = NEW_YEAR_2027) {
+  const active = promo.clubs.includes(String(club)) && today >= promo.start && today <= promo.end;
+  if (!active) return { active: false };
+  return {
+    active: true, id: promo.id, title: promo.title, start: promo.start, end: promo.end,
+    offers: promo.offers.map((o) => {
+      const id = promo.planIds[o.key];
+      const plan = id ? plans.find((p) => p.planId === id) : null;
+      const matches = Boolean(plan && plan.dueToday.total === o.down && firstMonthly(plan) === o.monthly);
+      return { key: o.key, name: o.name, down: o.down, monthly: o.monthly, planId: matches ? plan.planId : null };
+    }),
   };
 }
 
@@ -203,6 +266,31 @@ export function validateMember(input, required, today = new Date()) {
   return { ok: Object.keys(errors).length === 0, errors, member: m };
 }
 
+// Extra people (couple, family). Blank rows are dropped. At least one person is needed when the plan allows extras
+// and `min` says so; never more than the plan allows. Field names follow ABC's SecondaryMemberInfo (members.json).
+export function validateSecondaries(list, plan, min = 0) {
+  const max = plan.additionalMembers || 0;
+  const rows = (Array.isArray(list) ? list : []).filter((r) => r && (String(r.firstName || '').trim() || String(r.lastName || '').trim()));
+  if (rows.length > max) return { ok: false, errors: { secondary: 'too_many' }, members: [] };
+  if (rows.length < min) return { ok: false, errors: { secondary: 'too_few' }, members: [] };
+  const need = new Set(plan.secondaryFields ? plan.secondaryFields.required : ['firstName', 'lastName']);
+  const members = []; const errors = {};
+  rows.forEach((r, i) => {
+    // validateMember always checks names; email, phones and birthday only when required or given.
+    const v = validateMember(r, [...need]);
+    for (const [k, e] of Object.entries(v.errors)) errors[`secondary.${i}.${k}`] = e;
+    const m = v.member;
+    const out = { secondaryFirstName: m.firstName, secondaryLastName: m.lastName };
+    if (m.email) out.secondaryEmail = m.email;
+    if (m.cellPhone) out.secondaryMobilePhone = m.cellPhone;
+    if (m.homePhone) out.secondaryHomePhone = m.homePhone;
+    if (m.birthday) out.secondaryDateOfBirth = m.birthday;   // same format as the main member's birthday (confirm with ABC)
+    if (m.gender) out.secondaryGender = m.gender;
+    members.push(out);
+  });
+  return { ok: Object.keys(errors).length === 0, errors, members };
+}
+
 // ---------------------------------------------------------------- Pay Page
 
 // Pay Page transaction id: shown with dashes, sent without (prep/54 item 13, INFERRED). 32 hex characters.
@@ -230,7 +318,7 @@ export class AgreementInputError extends Error {}
 
 // Build the POST /members/agreements body. Payment only through payPageBillingInfo (never typed card or bank fields).
 // sendAgreementEmail stays "false" (Jamal's rule on indirect sends). Booleans are strings in ABC's API.
-export function buildAgreementBody({ plan, hash, member, addons = [], payment, campaignId, salesPersonId }) {
+export function buildAgreementBody({ plan, hash, member, secondaries = [], addons = [], payment, campaignId, salesPersonId }) {
   if (!plan || !plan.planId) throw new AgreementInputError('plan');
   if (hash === undefined || hash === null || hash === '') throw new AgreementInputError('hash');
   const tx = normalizeTransactionId(payment && payment.transactionId);
@@ -272,6 +360,10 @@ export function buildAgreementBody({ plan, hash, member, addons = [], payment, c
   if (campaignId) body.campaignId = String(campaignId);
   if (salesPersonId) body.salesPersonId = String(salesPersonId);
   if (schedules.length) body.schedules = schedules;
+  if (secondaries.length) {
+    if (secondaries.length > (plan.additionalMembers || 0)) throw new AgreementInputError('too_many_people');
+    body.secondaryMembers = { secondaryMemberInfo: secondaries };
+  }
   body.payPageBillingInfo = pay;   // "at the end of the request body" (ABC video 3:08)
   return body;
 }

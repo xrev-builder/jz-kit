@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   cents, normalizePlan, planFields, validateMember, normalizeTransactionId, safePayPageUrl,
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
+  promoState, detroitDate, NEW_YEAR_2027, validateSecondaries,
 } from '../server/abc.js';
 import { handleJoin } from '../server/join.js';
 
@@ -115,6 +116,41 @@ test('prospect body is a fixed field list with sendEmail false', () => {
   assert.deepEqual(p, { prospects: [{ prospect: { personal: { firstName: 'Test', lastName: 'Person', sendEmail: 'false', email: 't@example.com', mobilePhone: '3135550100' }, agreement: { beginDate: '2027-01-02' } } }] });
 });
 
+// ---------------------------------------------------------------- New Year offer and extra people
+
+test('New Year dates use Detroit time and include Jan 1 to Jan 10', () => {
+  assert.equal(detroitDate(new Date('2027-01-11T04:30:00Z')), '2027-01-10');   // 11:30 PM Jan 10 in Detroit
+  assert.equal(detroitDate(new Date('2027-01-11T05:30:00Z')), '2027-01-11');
+  assert.equal(promoState([], '9554', '2026-12-31').active, false);
+  assert.equal(promoState([], '9554', '2027-01-01').active, true);
+  assert.equal(promoState([], '9554', '2027-01-10').active, true);
+  assert.equal(promoState([], '9554', '2027-01-11').active, false);
+});
+
+test('offer cards never fall back to a regular plan, and need exact flyer amounts', () => {
+  const s = promoState([MTM, TERM12, PIF], '9554', '2027-01-05');
+  assert.deepEqual(s.offers.map((o) => o.planId), [null, null, null]);
+  const ny = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'f'.repeat(32), downPaymentTotalAmount: '27.00',
+    schedules: [{ profitCenter: 'Dues', scheduleAmount: '27.00', recurring: true, addon: false }] });
+  const promo = { ...NEW_YEAR_2027, planIds: { individual: ny.planId, couple: MTM.planId } };
+  const s2 = promoState([ny, MTM], '9554', '2027-01-05', promo);
+  assert.equal(s2.offers[0].planId, ny.planId);      // amounts equal the flyer
+  assert.equal(s2.offers[1].planId, null);           // mapped to the $40 plan: refused
+});
+
+test('extra people go in secondaryMembers, never more than the plan allows', () => {
+  const fam = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, additionalMembersAllowed: '2' });
+  assert.equal(fam.additionalMembers, 2);
+  const ok = validateSecondaries([{ firstName: 'Ann', lastName: 'Person' }, { firstName: '', lastName: '' }], fam);
+  assert.equal(ok.ok, true);
+  const b = buildAgreementBody({ plan: fam, hash: 1, member: MEMBER, secondaries: ok.members, payment: { transactionId: TX, paymentType: 'Credit Card' } });
+  assert.deepEqual(b.secondaryMembers, { secondaryMemberInfo: [{ secondaryFirstName: 'Ann', secondaryLastName: 'Person' }] });
+  assert.equal(Object.keys(b).at(-1), 'payPageBillingInfo');
+  const three = [1, 2, 3].map(() => ({ firstName: 'A', lastName: 'B' }));
+  assert.equal(validateSecondaries(three, fam).ok, false);
+  assert.equal(validateSecondaries([{ firstName: 'A', lastName: 'B' }], MTM).ok, false);   // individual plan: none allowed
+});
+
 // ---------------------------------------------------------------- handler, with fetch mocked
 
 let calls; let realFetch;
@@ -148,6 +184,9 @@ test('plans: sample data without keys, Wayne blocked, no hash in the answer', as
   assert.equal(JSON.stringify(d).includes('planValidation'), false);
   const w = await (await handleJoin(req('/api/join/plans?club=9553'), { JOIN_ENABLED: 'true' }, 'plans')).json();
   assert.equal(w.blocked, 'price_check');
+  const ny = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_TEST_DATE: '2027-01-03' }, 'plans')).json();
+  assert.equal(ny.promo.active, true);
+  assert.equal(ny.promo.offers.every((o) => o.planId === null), true);
 });
 
 test('plans: live mode sends keys only as headers to ABC', async () => {
