@@ -14,7 +14,8 @@ export const PIXEL_PAGES = new Set([
   '/personal-group-fitness/', '/policies-2/', '/rentals/', '/volunteer/', '/wayne/',
   '/pickleball/', '/adult-leagues/',
   '/programs/tae-kwon-do-adults/', '/programs/mens-winter-basketball-league/', '/programs/adult-coed-volleyball-league/',
-  '/programs/drop-in-pickleball/', '/programs/premier-spring-hs-boys-league-2027/',
+  '/programs/drop-in-pickleball/',
+  // Not /programs/premier-spring-hs-boys-league-2027/ (General Counsel, 2026-12-16): one age line, 18, everywhere.
 ]);
 
 // '/faq' and '/faq/index.html' both mean '/faq/'; '/404.html' means '/404/'.
