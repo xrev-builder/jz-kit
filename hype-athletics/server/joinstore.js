@@ -235,8 +235,15 @@ export function bareUrl(u) {
 }
 
 // Returns what happened: sent, rejected, timeout, failed, or skipped:<why>. Never throws for a missing setup.
-// Only these go to Meta: the event (Purchase, time, opaque event_id, page URL), value and USD, and user_data
-// (hashed email and phone, fbc, fbp, IP, user agent). No names, no form fields, no "Other" text, no ABC ids.
+// Only these go to Meta (General Counsel, prep/61 and prep/61d):
+// - the event: Purchase, time, the opaque event_id, and the page URL (scheme, host and path only)
+// - custom_data: value and currency (USD), nothing else
+// - user_data, SHA-256 hashed after Meta's normalization: email, mobile phone, first name, last name, city, state,
+//   ZIP (first 5 digits), country ("us") and the ABC member id (external_id). Hashed only here, when sent; no copy
+//   of name, city, state or ZIP is stored for ads.
+// - user_data, unhashed as Meta requires: fbc, fbp, IP address, user agent
+// Never sent: street address, date of birth, gender, the plan or its type, the form's typed text (the "How did you
+// hear" Other text included), the Pay Page id, the ABC agreement number, or the member id unhashed.
 // Consent, US opt-out (Jamal chose B, 2026-12-16; legal is double-checking before launch): sent UNLESS the visitor
 // said no (consent_ad_user_data 'denied', e.g. from a "Do not sell or share my info" choice) or the browser sends
 // Global Privacy Control. A blank or unknown answer counts as allowed.
