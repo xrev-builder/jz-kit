@@ -127,7 +127,8 @@ function mockAbc(routes) {
     const u = String(url); calls.push({ url: u, method: init.method || 'GET', body: init.body, headers: init.headers });
     for (const [re, reply] of routes) if (re.test(u)) {
       const r = typeof reply === 'function' ? reply(u, init) : reply;
-      return new Response(JSON.stringify(r.body ?? r), { status: r.status || 200 });
+      const http = typeof r.status === 'number' ? r.status : 200;   // ABC bodies also have a `status` object
+      return new Response(JSON.stringify(typeof r.status === 'number' ? r.body : r), { status: http });
     }
     return new Response('{}', { status: 404 });
   };
@@ -161,11 +162,35 @@ test('plans: live mode sends keys only as headers to ABC', async () => {
 
 test('write steps stay off without their switches, and never call ABC', async () => {
   mockAbc([]);
-  for (const a of ['paypage', 'agreement', 'prospect']) {
+  for (const a of ['agreement', 'prospect']) {
     const r = await handleJoin(req(`/api/join/${a}`, { club: '9554' }), LIVE, a);
     assert.equal(r.status, 503, a);
   }
   assert.equal(calls.length, 0);
+});
+
+test('paypage: HYPE ppsId on ABC host, no ABC call, can be switched off', async () => {
+  mockAbc([]);
+  const r = await handleJoin(req('/api/join/paypage', { club: '9554', accountTypes: 'card' }), { JOIN_ENABLED: 'true' }, 'paypage');
+  assert.equal((await r.json()).url, 'https://apipayservice.abcfinancial.net/ABC-API-CollectBillingPayPage.jsp?ppsId=62C24601C51F4F8AE0633EE114AC9C95&accountTypes=card');
+  assert.equal(calls.length, 0);
+  const off = await handleJoin(req('/api/join/paypage', { club: '9554' }), { JOIN_ENABLED: 'true', ABC_PAYPAGE_OFF: 'true' }, 'paypage');
+  assert.equal(off.status, 503);
+  const wayne = await handleJoin(req('/api/join/paypage', { club: '9553' }), { JOIN_ENABLED: 'true' }, 'paypage');
+  assert.equal(wayne.status, 400);
+});
+
+test('agreement: transactiondetails 401 is skipped, not fatal', async () => {
+  const env = { ...LIVE, ABC_AGREEMENTS_ENABLED: 'true' };
+  mockAbc([
+    [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planValidation: 5 } }],
+    [/transactiondetails/, { status: 401, body: {} }],
+    [/\/members\/agreements$/, { status: { message: 'success', messageCode: 'API-MEM-MEM-0000' }, result: { agreementNumber: '12345' } }],
+  ]);
+  const body = { club: '9554', planId: 'd088fd4dbd01421ab41bedb627535d01', shownDueToday: 13900, member: MEMBER, payment: { transactionId: TX, paymentType: 'Credit Card' } };
+  const d = await (await handleJoin(req('/api/join/agreement', body), env, 'agreement')).json();
+  assert.equal(d.state, 'created');
+  assert.equal(d.agreementNumber, '12345');
 });
 
 test('agreement: fresh hash, one POST, never retried on time-out', async () => {

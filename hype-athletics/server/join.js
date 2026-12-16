@@ -5,7 +5,7 @@
 //   JOIN_ENABLED            the API answers at all (preview: on; production: off until Jamal's go)
 //   ABC_APP_ID, ABC_APP_KEY ABC keys, encrypted secrets only. With no keys the API serves the labeled sample plans.
 //   ABC_MOCK                force the sample plans even when keys are set
-//   ABC_PAYPAGE_ENABLED     ask ABC for the Pay Page address (needs ABC to turn on the Pay Page GETs and give the ppsId)
+//   ABC_PPS_ID              HYPE's Pay Page id (default in server/abc.js); ABC_PAYPAGE_OFF="true" hides the Pay Page
 //   ABC_AGREEMENTS_ENABLED  create real agreements (a real sale on a real card; needs Jamal's go)
 //   ABC_PROSPECTS_ENABLED   "start your membership" without paying online (needs Jamal's go)
 //   ABC_CAMPAIGN_ID         optional ABC campaign id for web sign-ups (lead source)
@@ -14,7 +14,7 @@
 
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
-  safePayPageUrl, buildAgreementBody, agreementOutcome, buildProspectBody, AgreementInputError, SUPPORTED_FIELDS,
+  payPageUrl, buildAgreementBody, agreementOutcome, buildProspectBody, AgreementInputError, SUPPORTED_FIELDS,
 } from './abc.js';
 
 const on = (env, k) => env[k] === 'true';
@@ -128,11 +128,11 @@ export async function handleJoin(request, env, action) {
   const club = clubFrom(body.club);
   if (!club || !CLUBS[club].online) return json(400, { error: 'club' });
 
-  // POST /api/join/paypage: ABC's Pay Page address. Placeholder until ABC turns the Pay Page GETs on (prep/55).
+  // POST /api/join/paypage: ABC's Pay Page address, built from HYPE's ppsId (ABC sent it 2026-12-16; one for both
+  // clubs). Loading the page charges nothing. ABC_PAYPAGE_OFF="true" hides it again.
   if (action === 'paypage') {
-    if (!on(env, 'ABC_PAYPAGE_ENABLED') || !live(env)) return json(503, { error: 'paypage_not_ready' });
-    const r = await abcGet(env, club, '/members/paypage/paypagecreateagreement');
-    const u = r.ok && r.body && r.body.result ? safePayPageUrl(r.body.result.createAgreementPayPageUrl, body.accountTypes) : null;
+    if (on(env, 'ABC_PAYPAGE_OFF')) return json(503, { error: 'paypage_not_ready' });
+    const u = payPageUrl(env.ABC_PPS_ID, body.accountTypes);
     return u ? json(200, { url: u }) : json(502, { error: 'paypage_unavailable' });
   }
 
@@ -156,10 +156,12 @@ export async function handleJoin(request, env, action) {
     const v = validateMember(body.member || {}, plan.fields.required);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
 
-    // Check the Pay Page token with ABC first (GUIDE p9 item 4), including the card name match.
+    // Check the Pay Page token with ABC first (GUIDE p9 item 4), including the card name match. This GET is still
+    // off for HYPE's key (401, 2026-12-16): then skip it and rely on the agreement result (a name mismatch comes
+    // back as queued, API-MEM-MEM-0018). A clear "bad token" answer (400/404) still stops the sign-up.
     const t = await abcGet(env, club, `/members/paypage/transactiondetails/${tx}`);
-    if (!t.ok) return json(400, { error: 'payment' });
-    const td = (t.body && t.body.result) || {};
+    if (!t.ok && (t.http === 400 || t.http === 404)) return json(400, { error: 'payment' });
+    const td = (t.ok && t.body && t.body.result) || {};
     const holderFirst = String(td.firstName || td.accountHolderFirstName || '').trim().toLowerCase();
     const holderLast = String(td.lastName || td.accountHolderLastName || '').trim().toLowerCase();
     if (holderFirst && holderLast && (holderFirst !== v.member.firstName.toLowerCase() || holderLast !== v.member.lastName.toLowerCase())) {

@@ -88,7 +88,8 @@ Pages Function: `functions/api/join/[action].js`. Tests (mocked, no ABC calls): 
 
 - Live site: off (`joinOnlineEnabled = false` in `src/data/site.ts`; the page redirects to /membership/, never in the sitemap, always noindex).
 - Preview: on, with labeled sample plans until `ABC_APP_ID` and `ABC_APP_KEY` are set as Worker secrets.
-- Every write is off: `ABC_PAYPAGE_ENABLED`, `ABC_AGREEMENTS_ENABLED`, `ABC_PROSPECTS_ENABLED`. Each needs Jamal's go.
+- ABC's Pay Page loads in the payment step (HYPE's ppsId, one for both clubs). It only returns a transaction id; nothing is charged.
+- Every write is off: `ABC_AGREEMENTS_ENABLED` (the real sale) and `ABC_PROSPECTS_ENABLED`. Each needs Jamal's go.
 - Wayne is blocked in `server/abc.js` (ABC price $40 vs site $25). The "Cc fee" add-on is held until Jamal confirms it.
 - No card or bank number ever touches this site; the agreement is never auto-retried; `sendAgreementEmail` is always "false".
 

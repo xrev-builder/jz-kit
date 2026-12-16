@@ -136,8 +136,8 @@ def upload_worker():
             # Lead alerts on the preview: marked TEST, logo and links point at the preview address.
             {'type': 'plain_text', 'name': 'LEAD_TEST', 'text': 'true'},
             {'type': 'plain_text', 'name': 'SITE_URL', 'text': f'https://{HOSTNAME}'},
-            # Online sign-up API on the preview: plans and terms only. Write switches (ABC_PAYPAGE_ENABLED,
-            # ABC_AGREEMENTS_ENABLED, ABC_PROSPECTS_ENABLED) stay unset until Jamal's go. ABC keys, if added,
+            # Online sign-up API on the preview: plans, terms and ABC's Pay Page. Write switches
+            # (ABC_AGREEMENTS_ENABLED, ABC_PROSPECTS_ENABLED) stay unset until Jamal's go. ABC keys, if added,
             # go in as secrets by hand (ABC_APP_ID, ABC_APP_KEY); without them the page shows labeled sample plans.
             {'type': 'plain_text', 'name': 'JOIN_ENABLED', 'text': 'true'},
         ],

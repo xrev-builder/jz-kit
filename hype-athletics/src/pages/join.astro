@@ -117,7 +117,7 @@ const clubs = [
               <Icon name="Lock" size={22} />
               <p class="h4">Secure payment form</p>
               <p class="muted">ABC Fitness’s payment form goes here.</p>
-              {preview && <p class="mono small">Placeholder until ABC turns on the Pay Page for HYPE and sends the page ID.</p>}
+              <p class="mono small" data-pay-loading>Loading…</p>
             </div>
           </div>
           <div class="pay-alt" data-pay-alt hidden>
@@ -371,6 +371,8 @@ const clubs = [
     const box = $('[data-paybox]');
     box.querySelector('iframe')?.remove();
     $('[data-pay-placeholder]').hidden = false;
+    $('[data-pay-loading]').textContent = 'Loading…';
+    $('[data-pay-alt]').hidden = true;
     let url = '';
     try {
       // Bank accounts can't pay an amount due today (ABC); offer card only then.
@@ -378,7 +380,7 @@ const clubs = [
       const r = await fetch('/api/join/paypage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, accountTypes }) });
       if (r.ok) url = (await r.json()).url || '';
     } catch {}
-    if (!url || !url.startsWith(PAYPAGE_ORIGIN + '/')) { payAlt(); return; }
+    if (!url || !url.startsWith(PAYPAGE_ORIGIN + '/')) { $('[data-pay-loading]').textContent = 'Not available right now.'; payAlt(); return; }
     const fr = document.createElement('iframe');
     fr.src = url; fr.title = 'Secure payment by ABC Fitness'; fr.className = 'payframe'; fr.setAttribute('allow', 'payment');
     $('[data-pay-placeholder]').hidden = true; box.appendChild(fr);
@@ -444,6 +446,7 @@ const clubs = [
         err('pay', 'The name on the card or bank account doesn’t match the name you entered. Go back and use the same name, or use a card in your name. You have not been charged.');
         return;
       }
+      if (res.error === 'not_enabled') res.state = 'off';
       if (res.error && !res.state) res.state = 'error';
     } catch { res = { state: 'check' }; }
     $('[data-paybox]').classList.remove('busy');
@@ -461,6 +464,9 @@ const clubs = [
       check: ['We’re confirming your sign-up', 'This took longer than usual, so our staff will confirm it and contact you. Please don’t sign up again; you won’t be charged twice.'],
       prospect: ['You’re on your way', `We saved your details. The HYPE ${c.name} front desk will contact you to finish payment.`],
       error: ['We couldn’t finish online', 'Nothing was charged by this page. Please call the front desk and we’ll sign you up.'],
+      off: preview
+        ? ['Payment form worked', 'Preview: ABC’s payment form returned a transaction id. Creating the membership is switched off until Jamal’s go, so nothing was charged.']
+        : ['Online sign-up isn’t open yet', 'Nothing was charged. Please call the front desk and we’ll sign you up.'],
     };
     const [title, text] = T[state] || T.error;
     $('[data-result-title]').textContent = title;

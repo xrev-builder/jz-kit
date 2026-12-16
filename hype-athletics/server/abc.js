@@ -7,6 +7,12 @@
 
 export const BASE = 'https://api.abcfinancial.com/rest';
 export const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
+// HYPE's Pay Page settings id from ABC (2026-12-16, one for both clubs, prep/56). Not a secret: it sits in the
+// iframe address every visitor loads. The Pay Page only turns card or bank details into a transaction id; nothing
+// is charged until POST /members/agreements, which stays off without Jamal's go. Override with env ABC_PPS_ID.
+export const HYPE_PPS_ID = '62C24601C51F4F8AE0633EE114AC9C95';
+export const payPageUrl = (ppsId, accountTypes) =>
+  safePayPageUrl(`${PAYPAGE_ORIGIN}/ABC-API-CollectBillingPayPage.jsp?ppsId=${encodeURIComponent(ppsId || HYPE_PPS_ID)}`, accountTypes);
 
 // Clubs offered on /join/. `online: false` shows the club but routes people to the front desk.
 // Wayne: ABC returns $40 a month for 9553 while the site lists $25 (CMO chat, prep/57). Blocked until HYPE settles it.
