@@ -149,6 +149,8 @@ def upload_worker():
             # Preview only: Meta Events Manager "Test events" code. Fill in once Jamal has it; empty = normal events.
             # (Secrets set by hand, not here: JOIN_EVENT_SALT, META_PIXEL_ID, META_CAPI_TOKEN.)
             {'type': 'plain_text', 'name': 'META_TEST_EVENT_CODE', 'text': ''},
+            # Meta Conversions API switch: off until General Counsel answers (CTO, 2026-12-16). Off = skipped:disabled.
+            {'type': 'plain_text', 'name': 'META_CAPI_ENABLED', 'text': 'false'},
             # Preview only: show verification codes on screen until SMS/email providers are configured.
             {'type': 'plain_text', 'name': 'DAYPASS_DEMO', 'text': 'true'},
             # Lead alerts on the preview: marked TEST, logo and links point at the preview address.

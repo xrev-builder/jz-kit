@@ -743,7 +743,8 @@ const clubs = clubIds.map((id) => {
     const ck = (n: string) => { const m = document.cookie.match(new RegExp(`(?:^|; )${n}=([^;]*)`)); try { return m ? decodeURIComponent(m[1]) : ''; } catch { return ''; } };
     const ga = ck('_ga').split('.').slice(-2).join('.');   // _ga = GA1.1.<random>.<time>; the client id is the last two parts
     const c = (window as any).hypeConsent?.() || {};
-    return { ga_client_id: ga, fbc: ck('_fbc'), fbp: ck('_fbp'), consent_ad_user_data: c.ad_user_data || '', consent_ad_personalization: c.ad_personalization || '', page_path: location.pathname };
+    return { ga_client_id: ga, fbc: ck('_fbc'), fbp: ck('_fbp'), consent_ad_user_data: c.ad_user_data || '', consent_ad_personalization: c.ad_personalization || '', page_path: location.pathname,
+      gpc: (navigator as any).globalPrivacyControl === true };   // extra only: the server reads the Sec-GPC header itself
   }
 
   async function submitAgreement(transactionId: string, paymentType: string, draft?: Json) {

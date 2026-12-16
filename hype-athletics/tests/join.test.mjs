@@ -517,13 +517,13 @@ test('agreement: the ABC note runs in waitUntil when the platform gives one', as
   assert.equal(waits.length, 2);   // two separate background jobs: the ABC note and the Meta Purchase
   await Promise.all(waits);
   assert.equal(env.JOIN_DB.attempts.get(TX32).note_state, 'added');
-  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:not_configured');
+  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:disabled');   // META_CAPI_ENABLED is off by default
 });
 
 test('agreement: a Meta failure never touches the note or the reply', async () => {
   mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }],
     [/graph\.facebook\.com/, () => { throw new Error('network down'); }]]);
-  const env = { ...READY(), META_PIXEL_ID: '123456789012345', META_CAPI_TOKEN: 'tok' }; const waits = [];
+  const env = { ...READY(), META_CAPI_ENABLED: 'true', META_PIXEL_ID: '123456789012345', META_CAPI_TOKEN: 'tok' }; const waits = [];
   const sale = { ...SALE(), page: { consent_ad_user_data: 'granted', page_path: '/join/' } };
   const r = await handleJoin(req('/api/join/agreement', sale), env, 'agreement', { waitUntil: (p) => waits.push(p) });
   assert.equal((await r.json()).state, 'created');
@@ -672,7 +672,7 @@ test('visitor key: the IP is hashed with the secret salt', async () => {
 
 // ---------------------------------------------------------------- Meta Conversions API
 const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-const META_ENV = { META_PIXEL_ID: '123456789012345', META_CAPI_TOKEN: 'tok' };
+const META_ENV = { META_CAPI_ENABLED: 'true', META_PIXEL_ID: '123456789012345', META_CAPI_TOKEN: 'tok' };
 const GRANTED = { consent_ad_user_data: 'granted', fbc: 'fb.1.1700000000000.AbC', fbp: 'fb.1.1700000000000.123456' };
 
 test('Meta: normalization matches Meta docs (examples from Meta), Gmail dots kept', async () => {
@@ -684,13 +684,24 @@ test('Meta: normalization matches Meta docs (examples from Meta), Gmail dots kep
   assert.equal(metaEmail('Te.St@Gmail.com'), 'te.st@gmail.com');   // Google's rule would drop the dot; Meta's doesn't
 });
 
-test('Meta: skipped without consent or without secrets; nothing is sent', async () => {
+test('Meta opt-out (B): denied and GPC skip, switch off skips, no secrets skip; nothing is sent', async () => {
   mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
   const base = { eventId: 'a'.repeat(20), value: 25, member: MEMBER };
-  assert.equal(await sendMetaPurchase(META_ENV, { ...base, tracking: { ...GRANTED, consent_ad_user_data: 'denied' } }), 'skipped:no_consent');
-  assert.equal(await sendMetaPurchase(META_ENV, { ...base, tracking: { fbc: GRANTED.fbc } }), 'skipped:no_consent');
-  assert.equal(await sendMetaPurchase({}, { ...base, tracking: GRANTED }), 'skipped:not_configured');
+  assert.equal(await sendMetaPurchase(META_ENV, { ...base, tracking: { ...GRANTED, consent_ad_user_data: 'denied' } }), 'skipped:denied');
+  assert.equal(await sendMetaPurchase(META_ENV, { ...base, tracking: GRANTED, gpc: true }), 'skipped:gpc');
+  const { META_CAPI_ENABLED, ...off } = META_ENV;
+  assert.equal(await sendMetaPurchase(off, { ...base, tracking: GRANTED }), 'skipped:disabled');
+  assert.equal(await sendMetaPurchase({ ...off, META_CAPI_ENABLED: 'false' }, { ...base, tracking: GRANTED }), 'skipped:disabled');
+  assert.equal(await sendMetaPurchase({ META_CAPI_ENABLED: 'true' }, { ...base, tracking: GRANTED }), 'skipped:not_configured');
   assert.equal(calls.length, 0);
+});
+
+test('Meta opt-out (B): blank consent sends, granted sends', async () => {
+  mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
+  const base = { eventId: 'a'.repeat(20), value: 25, member: MEMBER };
+  assert.equal(await sendMetaPurchase(META_ENV, { ...base, tracking: {} }), 'sent');
+  assert.equal(await sendMetaPurchase(META_ENV, { ...base, tracking: { consent_ad_user_data: 'granted' } }), 'sent');
+  assert.equal(calls.length, 2);
 });
 
 test('Meta: the sale sends one Purchase with the GA4 id, hashed contact only, and saves meta_state', async () => {
@@ -717,13 +728,28 @@ test('Meta: the sale sends one Purchase with the GA4 id, hashed contact only, an
   assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'sent');
 });
 
-test('Meta: no consent on the sale means no call, and meta_state says why', async () => {
+test('Meta: the Sec-GPC header on the sale skips Meta, saves gpc = 1 and skipped:gpc', async () => {
   mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }],
     [/graph\.facebook\.com/, { events_received: 1 }]]);
   const env = { ...READY(), ...META_ENV };
-  await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+  const r = new Request('https://hype.test/api/join/agreement', { method: 'POST', headers: { 'content-type': 'application/json', 'Sec-GPC': '1' }, body: JSON.stringify(SALE()) });
+  assert.equal((await (await handleJoin(r, env, 'agreement')).json()).state, 'created');
   assert.equal(calls.filter((c) => c.url.includes('graph.facebook.com')).length, 0);
-  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:no_consent');
+  const row = env.JOIN_DB.attempts.get(TX32);
+  assert.equal(row.gpc, 1);
+  assert.equal(row.meta_state, 'skipped:gpc');
+});
+
+test('Meta: the page GPC flag also counts as an opt-out; blank consent without GPC sends', async () => {
+  mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }],
+    [/graph\.facebook\.com/, { events_received: 1 }]]);
+  const env = { ...READY(), ...META_ENV };
+  await handleJoin(req('/api/join/agreement', { ...SALE(), page: { gpc: true } }), env, 'agreement');
+  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:gpc');
+  const env2 = { ...READY(), ...META_ENV };
+  await handleJoin(req('/api/join/agreement', SALE()), env2, 'agreement');
+  assert.equal(env2.JOIN_DB.attempts.get(TX32).gpc, 0);
+  assert.equal(env2.JOIN_DB.attempts.get(TX32).meta_state, 'sent');
 });
 
 test('salt: live mode or a database without JOIN_EVENT_SALT is refused; it is a sale blocker', async () => {

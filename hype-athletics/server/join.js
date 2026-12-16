@@ -303,7 +303,9 @@ async function route(request, env, action, ctx) {
 
     // Double-charge lock: one record per transaction id and per bank-draft transaction id (both UNIQUE), and one live
     // sign-up per email, club and plan a day (checked inside the same INSERT).
-    const tracking = { source: body.source, page: body.page };   // cleaned and allow-listed in cleanTracking
+    // Global Privacy Control: the Sec-GPC: 1 header on this request, or the page's navigator.globalPrivacyControl.
+    const gpc = request.headers.get('Sec-GPC') === '1' || Boolean(body.page && (body.page.gpc === true || body.page.gpc === '1'));
+    const tracking = { source: body.source, page: body.page, gpc };   // source/page cleaned and allow-listed in cleanTracking
     const draftTx = body.payment.draft ? normalizeTransactionId(body.payment.draft.transactionId) : '';
     const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, member: v.member, dueToday: plan.dueToday.total, source, tracking });
     if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
@@ -345,7 +347,7 @@ async function route(request, env, action, ctx) {
         let result = 'failed';
         try {
           result = await sendMetaPurchase(env, {
-            eventId, value: (plan.dueToday.total || 0) / 100, member: v.member, tracking: clean,
+            eventId, value: (plan.dueToday.total || 0) / 100, member: v.member, tracking: clean, gpc,
             ip: request.headers.get('CF-Connecting-IP') || '', userAgent: request.headers.get('User-Agent') || '',
             sourceUrl: `${new URL(request.url).origin}${clean.page_path || '/join/'}`,
           });
