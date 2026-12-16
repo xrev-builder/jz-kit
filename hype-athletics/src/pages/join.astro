@@ -218,7 +218,7 @@ const clubs = clubIds.map((id) => {
 </Base>
 
 <script>
-  import { WHO, whoOf, payOf, whoChoices, groupKey, offerFor, joinable } from '../lib/join-flow.mjs';
+  import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -243,8 +243,9 @@ const clubs = clubIds.map((id) => {
   function show(step: string, opts: { focus?: boolean } = {}) {
     if (step !== st.step && ORDER.indexOf(step) < ORDER.indexOf(st.step)) track('join_back', { from_step: st.step });
     st.step = step;
-    root.dataset.now = step;   // step 1 is one column (no order summary beside it)
+    root.dataset.now = step;   // on phones, step 1 puts the summary below the plan (CSS)
     if (step === 'details') renderChosen();
+    foldSummary();   // declared further down; show() first runs at the end of the script
     if (step !== 'pay') $('[data-paybox]')?.querySelector('iframe')?.remove();   // a Pay Page only lives on the pay step
     $$('[data-step]', root).forEach((s) => { s.hidden = s.dataset.step !== step; });
     const i = ORDER.indexOf(step);
@@ -338,7 +339,7 @@ const clubs = clubIds.map((id) => {
   // Simpler flow (Jamal, 2026-12-16): who it is for (chips; Senior has a Just me / With partner switch), then ONE
   // card, the 12-month membership by default, with the other ways to pay folded behind a link. The card's plan is
   // the chosen plan. Grouping rules: src/lib/join-flow.mjs (tested). Me + 1 plans are never offered.
-  const PAY_WORD: Json = { term: '12-month membership', mtm: 'Month to month', pif: 'Pay the year up front', onemonth: 'One month' };
+  const PAY_WORD: Json = { term: '12-month membership', mtm: 'Month to month', pif: 'Pay in full', onemonth: 'One month' };
   const whoLabel = () => groupKey(st.who, st.partner) === 'senior2' ? 'Senior 59+, with partner'
     : st.who === 'veteran' ? 'Veteran' : (WHO.find(([k]) => k === st.who) || [null, 'Just me'])[1];
   const months = (n: number) => `${n} ${n === 1 ? 'month' : 'months'}`;
@@ -368,25 +369,52 @@ const clubs = clubIds.map((id) => {
       : `<p class="price"><b>${money(p.dueToday.total)}</b><span> once</span></p>`) + (fl ? `<p class="fee">${esc(fl)}</p>` : '');
   }
   const cardTitle = (p: Json) => p.offerName ? headline(p) : PAY_WORD[payOf(p)];
+  // Jamal, 2026-12-16: show the pay-in-full discount, and what month to month costs extra next to the 12-month
+  // membership. Every amount is ABC's (payCompare in src/lib/join-flow.mjs, tested); nothing is shown if it isn't real.
+  const cmpOf = (p: Json) => payCompare(st.groupPlans || [], whoOf(p));
+  function mtmExtra(c: Json) {
+    const parts = [c.mtmToday ? `${money(c.mtmToday)} more to start` : '', c.mtmMonthly ? `${money(c.mtmMonthly)} more a month` : ''].filter(Boolean);
+    return parts.join(' and ');
+  }
+  // One line on the card about this way to pay against the others.
+  function compareLine(p: Json) {
+    const c = cmpOf(p); const key = payOf(p);
+    if (key === 'pif' && c.pif) return { cls: 'save', text: `You save ${money(c.pif)} compared with the 12-month membership paid monthly.` };
+    if (key === 'mtm' && mtmExtra(c)) return { cls: 'warn', text: `Month to month costs ${mtmExtra(c)} than the 12-month membership.` };
+    if (key === 'term' && c.pif) return { cls: 'tip', text: `Pay in full and save ${money(c.pif)}.` };
+    return null;
+  }
+  // Pay in full shown as what it works out to a month: ABC's total contract value over the term (fees included).
+  const perMonthOfTotal = (p: Json) => (p.totalContractValue && p.termMonths ? Math.round(p.totalContractValue / Number(p.termMonths)) : null);
   function offerCard(p: Json) {
-    const after = afterLine(p);
+    const after = afterLine(p); const cmp = compareLine(p); const pm = !firstDues(p) && Number(p.termMonths) > 1 ? perMonthOfTotal(p) : null;
     return `<div class="pick${st.plan && st.plan.planId === p.planId ? ' on' : ''}" data-main="${esc(p.planId)}">
       ${p.offerLabel ? `<span class="offer-tag mono">${esc(p.offerLabel)}</span>` : ''}
       <p class="pick-name">${esc(cardTitle(p))}</p>
       ${bigPrice(p)}
+      ${pm ? `<p class="fee">Works out to ${money(pm)} a month over ${months(Number(p.termMonths))}, fees included.</p>` : ''}
+      ${cmp ? `<p class="cmp ${cmp.cls}">${esc(cmp.text)}</p>` : ''}
       ${after ? `<p class="after">${esc(after)}</p>` : ''}
     </div>`;   // No ABC agreementDescription here: ABC sends it base64-encoded, and it printed raw.
   }
-  function othersBlock(others: Json[]) {
-    if (!others.length) return '';
+  // Payment options, always in view: every way to pay for this choice, the chosen one marked, each with its price
+  // and, where real, the saving or the extra cost.
+  function optionsBlock(main: Json, others: Json[]) {
+    const all = [{ pay: payOf(main), plan: main }, ...others].sort((a, b) => PAY_ORDER.indexOf(a.pay) - PAY_ORDER.indexOf(b.pay));
+    if (all.length < 2) return '';
+    const c = cmpOf(main);
     const row = (o: Json) => {
-      const p = o.plan; const d = firstDues(p);
-      const sub = d ? `${money(p.dueToday.total)} due today` : (p.termMonths ? `Covers ${months(Number(p.termMonths))}` : '');
-      return `<button type="button" class="other" data-pay="${esc(o.pay)}"><span class="row-label">${esc(PAY_WORD[o.pay])}</span>
-        <span class="row-price">${d ? `${money(d.amount)}<span>/mo</span>` : `${money(p.dueToday.total)}<span> once</span>`}</span><span class="row-sub">${esc(sub)}</span></button>`;
+      const p = o.plan; const d = firstDues(p); const on = p.planId === main.planId;
+      const sub = d ? `${money(p.dueToday.total)} due today` : (p.termMonths ? `One payment, covers ${months(Number(p.termMonths))}` : 'One payment');
+      const tag = o.pay === 'pif' && c.pif ? `<span class="tag save">Save ${money(c.pif)}</span>`
+        : o.pay === 'mtm' && mtmExtra(c) ? `<span class="tag warn">${esc(mtmExtra(c).replace(/^./, (x) => x.toUpperCase()))}</span>`
+        : o.pay === 'term' ? '<span class="tag">12-month commitment</span>' : '';
+      return `<button type="button" class="other${on ? ' on' : ''}" role="radio" aria-checked="${on}" data-pay="${esc(o.pay)}">
+        <span class="row-label">${esc(PAY_WORD[o.pay])}</span>
+        <span class="row-price">${d ? `${money(d.amount)}<span>/mo</span>` : `${money(p.dueToday.total)}<span> once</span>`}</span>
+        <span class="row-sub">${esc(sub)}${tag ? ' ' : ''}${tag}</span></button>`;
     };
-    return `<p class="links"><button type="button" class="linkish" data-more aria-expanded="${st.open}">Other ways to pay</button></p>
-      <div class="others"${st.open ? '' : ' hidden'}>${others.map(row).join('')}</div>`;
+    return `<p class="h4 opt-title" id="q-pay">Payment options</p><div class="others" role="radiogroup" aria-labelledby="q-pay">${all.map(row).join('')}</div>`;
   }
   function renderWho(plans: Json[]) {
     const c = whoChoices(plans);
@@ -410,6 +438,7 @@ const clubs = clubIds.map((id) => {
     const key = groupKey(st.who, st.partner);
     const promo = st.who === 'me' ? st.promo : null;
     const { main, others } = offerFor(plans, key, st.pay);
+    st.groupPlans = plans;   // for the pay comparisons on the card, the options and the summary
     const vet = st.who === 'me' ? offerFor(plans, 'veteran').main : null;
     $('[data-who-hint]').textContent = whoHint(key, main);
     // Nothing to buy for this choice: the call button is the only action, so Continue goes away.
@@ -426,7 +455,7 @@ const clubs = clubIds.map((id) => {
     const vetLine = vet ? `<p class="links">Veteran? <button type="button" class="linkish" data-vet>See the veteran plan${firstDues(vet) ? `, ${esc(money(firstDues(vet).amount))}/mo` : ''}</button></p>`
       : st.who === 'veteran' ? '<p class="links"><button type="button" class="linkish" data-unvet>See the regular plan</button></p>' : '';
     box.innerHTML = (promo ? promoBlock(promo) + (main ? '<p class="h4 other-plans">Other plans</p>' : '') : '')
-      + (main ? offerCard(main) + othersBlock(others) : '') + vetLine;
+      + (main ? offerCard(main) + optionsBlock(main, others) : '') + vetLine;
     // The card is the choice. A New Year card picked by hand stays picked until another choice is made.
     if (main && !(st.plan && st.plan.offerKey) && (!st.plan || st.plan.planId !== main.planId)) { pickPlan(main.planId); $('.pick', box)?.classList.add('on'); }
   }
@@ -551,9 +580,9 @@ const clubs = clubIds.map((id) => {
   function renderSummary() {
     const box = $('[data-summary-box]'); const bar = $('[data-mbar]');
     const p = st.plan;
-    // Step 1 shows only the one plan card (simpler flow); the itemized summary starts on step 2.
-    box.hidden = !p || st.step === 'done' || st.step === 'plan';
-    bar.hidden = !p || st.step !== 'details';
+    // Jamal, 2026-12-16: the membership summary shows from step 1, as soon as a plan is on screen.
+    box.hidden = !p || st.step === 'done';
+    bar.hidden = !p || !['plan', 'details'].includes(st.step);
     $('[data-mbar-go]').textContent = st.step === 'details' ? 'Continue to payment' : 'Continue';
     if (!p) return;
     const line = (a: string, b: string, cls = '') => `<div class="ln ${cls}"><dt>${a}</dt><dd>${b}</dd></div>`;
@@ -562,8 +591,22 @@ const clubs = clubIds.map((id) => {
     const d = firstDues(p);
     $('[data-summary-due]').textContent = `${money(due.total)} due today`;
     $('[data-mbar-due]').textContent = money(due.total);
+    // Who it covers and the price per person (monthly dues split evenly; for Family, with the most people allowed).
+    const extra = p.additionalMembers || 0; const people = 1 + extra;
+    const family = whoOf(p) === 'family';
+    const covers = extra > 0 ? (family ? `You and up to ${extra} more (${people} people)` : `You and ${extra === 1 ? 'one more person' : `${extra} more people`}`) : 'You';
+    const perPerson = d && extra > 0 ? `${family ? 'As low as ' : ''}${money(Math.round(d.amount / people))}/mo per person${family ? ` with ${people} people` : ''}` : '';
+    const pm = !d && Number(p.termMonths) > 1 ? perMonthOfTotal(p) : null;
+    const cmp = compareLine(p);
     $('[data-summary]').innerHTML = `
       <p class="sum-plan"><b>${esc(headline(p))}</b><span class="muted small">HYPE ${esc(clubInfo().name)}</span></p>
+      <dl class="lines">
+        ${line('Covers', esc(covers))}
+        ${d ? line('Monthly', `${money(d.amount)}/mo`) : ''}
+        ${perPerson ? line('Per person', esc(perPerson).replace('/mo per person', '/mo')) : ''}
+        ${pm ? line('Works out to', `${money(pm)}/mo<span class="muted small">over ${months(Number(p.termMonths))}, fees included</span>`) : ''}
+      </dl>
+      ${cmp ? `<p class="cmp ${cmp.cls}">${esc(cmp.text)}</p>` : ''}
       <dl class="lines">
         ${due.lines.map((l: Json) => line(esc(l.name), money(l.total))).join('')}
         ${line('Due today', money(due.total), 'total')}
@@ -582,7 +625,8 @@ const clubs = clubIds.map((id) => {
   }
   // Phones: the summary starts folded to one line on the details and pay steps.
   const mq = window.matchMedia('(min-width: 960px)');
-  const foldSummary = () => { ($('[data-summary-details]') as HTMLDetailsElement).open = mq.matches; };
+  // Step 1 on phones: the summary sits below the plan, open, so the breakdown is in view as you scroll.
+  const foldSummary = () => { ($('[data-summary-details]') as HTMLDetailsElement).open = mq.matches || st.step === 'plan'; };
   mq.addEventListener('change', foldSummary); foldSummary();
   $('[data-mbar-go]').addEventListener('click', () => {
     if (st.step === 'plan') ($('[data-primary="plan"]') as HTMLButtonElement).click();
@@ -1175,7 +1219,17 @@ const clubs = clubIds.map((id) => {
   .join-page .join-main, .join-page .step, .join-page .group { grid-template-columns: minmax(0, 1fr); }
   .join-page .group > *, .join-page .offer > *, .join-page .step > * { min-width: 0; max-width: 100%; }
   .join-page .pick, .join-page .other, .join-page .chosen, .join-page .who-hint, .join-page .links { overflow-wrap: anywhere; }
-  @media (min-width: 960px) { .join-page .join-grid[data-now="plan"] { grid-template-columns: minmax(0, 600px); } }
+  @media (max-width: 959px) { .join-page .join-grid[data-now="plan"] .summary { order: 3; } }
+  .join-page .opt-title { margin: 20px 0 0; }
+  .join-page .other.on .row-label { font-weight: 600; }
+  .join-page .other.on { box-shadow: inset 3px 0 0 var(--fg); padding-left: 12px; }
+  .join-page .tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line-strong); color: var(--fg-2); white-space: nowrap; }
+  .join-page .tag.save { border-color: currentColor; color: var(--ok, #1a7f37); }
+  .join-page .tag.warn { border-color: currentColor; color: var(--warn, #9a6700); }
+  .join-page .cmp { margin-top: 10px !important; font-size: 14px; font-weight: 600; }
+  .join-page .cmp.save { color: var(--ok, #1a7f37); }
+  .join-page .cmp.warn { color: var(--warn, #9a6700); }
+  .join-page .cmp.tip { color: var(--fg); }
   .join-page .seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 14px; background: var(--surface-2); max-width: 600px; }
   .join-page .seg[hidden], .join-page .seg-pill[hidden] { display: none; }
   .join-page .seg button { position: relative; z-index: 1; display: grid; gap: 2px; padding: 12px; border: 0; background: none; color: var(--fg-2); text-align: center; cursor: pointer; border-radius: 10px; min-height: 60px; font: inherit; font-size: 16px; }

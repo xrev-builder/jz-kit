@@ -43,6 +43,29 @@ export const joinable = (p) => Boolean(p && p.fields && Array.isArray(p.fields.u
 // The plan group shown: Senior plus "With partner" means the Senior Couple plans.
 export const groupKey = (who, partner) => (who === 'senior' && partner ? 'senior2' : who);
 
+// The monthly dues amount (cents) of a plan, or null for a one-payment plan.
+export const monthlyOf = (p) => { const d = ((p && p.dues) || []).find((x) => (x.amount || 0) > 0); return d ? d.amount : null; };
+
+// How the ways to pay compare, in cents, only from ABC's numbers (Jamal, 2026-12-16: show the pay-in-full discount
+// and what month to month costs extra). pif: what paying in full saves against the 12-month membership, from ABC's
+// total contract values (both include the enrollment and maintenance fees); only when it really is cheaper.
+// mtmToday / mtmMonthly: how much more month to month costs to start, and per month, than the 12-month membership.
+export function payCompare(plans, key) {
+  const byPay = {};
+  for (const p of plans || []) if (whoOf(p) === key) { const k = payOf(p); if (!byPay[k]) byPay[k] = p; }
+  const t = byPay.term; const out = {};
+  if (!t) return out;
+  const tv = (p) => (Number.isFinite(p && p.totalContractValue) && p.totalContractValue > 0 ? p.totalContractValue : null);
+  if (byPay.pif && tv(t) != null && tv(byPay.pif) != null && tv(t) > tv(byPay.pif)) out.pif = tv(t) - tv(byPay.pif);
+  if (byPay.mtm) {
+    const today = (byPay.mtm.dueToday.total || 0) - (t.dueToday.total || 0);
+    const monthly = (monthlyOf(byPay.mtm) || 0) - (monthlyOf(t) || 0);
+    if (today > 0) out.mtmToday = today;
+    if (monthly > 0) out.mtmMonthly = monthly;
+  }
+  return out;
+}
+
 // The one card (the 12-month membership unless another way to pay was chosen) and the other ways to pay.
 export function offerFor(plans, key, pay = 'term') {
   const byPay = {};

@@ -1176,6 +1176,31 @@ test('join flow: the default card is a valid pick for DH Couple 12M and Wayne Fa
   assert.equal(planFields([{ fieldOptionCode: 'emergencyContactNumber', state: 'required' }]).required.includes('emergencyContact'), true);
 });
 
+test('join flow: pay-in-full saving and month-to-month extra come only from ABC numbers, and only when real', async () => {
+  const { payCompare, monthlyOf } = await import('../src/lib/join-flow.mjs');
+  const mk = (name, today, monthly, total) => ({ name, tab: 'couple', dueToday: { total: today }, dues: monthly ? [{ amount: monthly, payments: '11' }] : [], totalContractValue: total });
+  const plans = [mk('Couple - 12 Months Term', 11800, 6900, 91700), mk('Couple MTM', 16800, 6900, 20800), mk('Couple - Paid In Full', 73900, null, 77900)];
+  assert.deepEqual(payCompare(plans, 'couple'), { pif: 13800, mtmToday: 5000 });            // same monthly: no "more a month"
+  assert.equal(monthlyOf(plans[2]), null);
+  // Paid in full costing MORE (Wayne Individual in the 2026-12-16 pull): no saving is shown.
+  assert.equal(payCompare([mk('Couple - 12 Months Term', 7400, 2500, 38900), mk('Couple - Paid In Full', 38900, null, 42900)], 'couple').pif, undefined);
+  // A missing total: no saving claimed.
+  assert.equal(payCompare([mk('Couple - 12 Months Term', 1, 1, null), mk('Couple - Paid In Full', 1, null, 1)], 'couple').pif, undefined);
+  // Month to month dearer per month too.
+  assert.deepEqual(payCompare([mk('Couple - 12 Months Term', 100, 4000, 1), mk('Couple MTM', 150, 4500, 1)], 'couple'), { mtmToday: 50, mtmMonthly: 500 });
+  // No 12-month plan: nothing to compare against.
+  assert.deepEqual(payCompare([mk('Couple MTM', 1, 1, 1)], 'couple'), {});
+  // The saved ABC plans (DH Couple): the saving is exactly the difference of ABC's own totals.
+  const { readFileSync } = await import('node:fs');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  const dh = ['9554 Couple - 12 Months Term', '9554 Couple MTM', '9554 Couple - Paid In Full'].map((k) => ({ ...normalizePlan(saved[k]), tab: 'couple' }));
+  const c = payCompare(dh, 'couple');
+  const [t, m, f] = dh;
+  if (t.totalContractValue > f.totalContractValue) assert.equal(c.pif, t.totalContractValue - f.totalContractValue); else assert.equal(c.pif, undefined);
+  const extraToday = m.dueToday.total - t.dueToday.total;
+  assert.equal(c.mtmToday, extraToday > 0 ? extraToday : undefined);
+});
+
 test('join page: step 1 runs on join-flow.mjs; details form stays POST; /join/ stays off the pixel list', async () => {
   const { readFileSync, existsSync } = await import('node:fs');
   const { pixelAllowedOn } = await import('../src/lib/pixel-pages.mjs');
