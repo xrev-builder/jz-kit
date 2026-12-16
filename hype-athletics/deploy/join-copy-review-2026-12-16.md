@@ -20,7 +20,22 @@
   - each of ABC's totals adds up from its own lines: due today, plus every counted monthly payment, plus fees.
   - Example, DH Couple: $118 + 11 × $69 + $40 = $917, against $739 + $40 = $779. Both include the $49 enrollment fee and the $40 fee, so the saving is $138.
 
-## Round 3: pay in full (for General Counsel to check)
+## Round 4: counsel round 2 (R3 to R7), as built. Replaces Round 3 where they differ.
+- Due today, with amounts from ABC's own lines:
+  - "Due today: $118 ($49 enrollment fee, $69 first month)."
+  - Pay in full: "Due today: $489 ($49 enrollment fee, $400 for 12 months, $40 yearly fee)."
+- "Next payment: $69 on Jan 16, then every month." (replaces "First monthly payment on …")
+- Pay in full:
+  - "Includes your $40 yearly fee." with no next-fee date.
+  - ABC's separate yearly-fee entry is not shown, and there is no June 1 override.
+  - "Save $X" is not shown when a plan carries the yearly fee twice (in today's payment and as a club fee), because the comparison is then not like for like.
+- Checkbox:
+  - Pay in full: "I am 18 or older and agree to the key terms above and the membership agreement, including the payment of $[due today] today."
+  - Anything billed after today (including pay in full with a monthly add-on): "I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel."
+- The agreement panel text for one 12-month plan and one pay-in-full plan is in deploy/join-agreement-text-2026-12-16.md.
+- 12-month and month-to-month plans keep "June 1" on the test site by instruction. It must match ABC before going live.
+
+## Round 3: pay in full (superseded by Round 4)
 - Due today names ABC's lines in plain words: "Paid In Full Dues" becomes "12 months of dues", and "PIF Annual Fee" becomes "first yearly fee". Example: "Due today: $X (enrollment fee + 12 months of dues + first yearly fee)." The order summary uses the same names, capitalized.
 - When the first yearly fee is part of today's payment, the fee line reads: "$40 yearly fee, next due June 1, then each June 1 while you're a member." On the card it is labeled "Then". Every other plan keeps "$40 yearly fee each June 1 while you're a member."
 - The fee date is always the flyer's June 1 (Jamal: the flyer wins over ABC's date). A raw ABC date is never shown for the yearly fee.

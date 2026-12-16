@@ -65,7 +65,11 @@ export function payCompare(plans, key) {
   const tv = (p) => (Number.isFinite(p && p.totalContractValue) && p.totalContractValue > 0 ? p.totalContractValue : null);
   // Like for like (General Counsel, 2026-12-16): both totals must cover the same months and the same fees, and each
   // must add up from ABC's own lines (due today + every counted monthly payment + fees). Otherwise no saving is shown.
-  const fees = (p) => (p.fees || []).reduce((s, f) => s + (Number(f.amount) || 0), 0);
+  // Every yearly fee a plan carries: ABC's club fees plus a yearly-fee line inside today's payment (pay in full can
+  // have both; then its fees differ from the 12-month plan's and no saving is claimed until HYPE confirms them).
+  const clubFees = (p) => (p.fees || []).reduce((s, f) => s + (Number(f.amount) || 0), 0);
+  const fees = (p) => clubFees(p) + ((p.dueToday && p.dueToday.lines) || [])
+    .filter((l) => /annual fee|maintenance|enhancement/i.test(String(l.name || ''))).reduce((s, l) => s + (Number(l.total) || 0), 0);
   const built = (p) => {
     let s = (p.dueToday && p.dueToday.total) || 0;
     for (const d of p.dues || []) {
@@ -73,7 +77,7 @@ export function payCompare(plans, key) {
       const n = Number(d.payments); if (!Number.isInteger(n) || n < 1) return null;   // "Recurring": no fixed total
       s += d.amount * n;
     }
-    return s + fees(p);
+    return s + clubFees(p);   // today's total already holds any fee line in it
   };
   const same = (a, b) => Number(a.termMonths) > 0 && Number(a.termMonths) === Number(b.termMonths) && fees(a) === fees(b)
     && built(a) === tv(a) && built(b) === tv(b);

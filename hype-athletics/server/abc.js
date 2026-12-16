@@ -84,9 +84,10 @@ const truthy = (v) => v === true || String(v).toLowerCase() === 'true';
 // Where HYPE's flyer and ABC disagree on a term, the flyer wins (Jamal, 2026-12-16: "The flyer is more accurate as
 // far as I know. So just leave it whatever the flyer says."). ABC calls the yearly $40 fee "Enhancement fee" due
 // January 1; the flyer says annual maintenance fee, due June 1. Only the words shown change; the amount stays ABC's.
-// Jamal's rule: when HYPE's flyer and ABC disagree, the flyer wins. The pay-in-full plans' "PIF ANNUAL FEE" is the
-// same $40 yearly fee (ABC dates it the day after sign-up; the flyer says June 1), 2026-12-16.
-const FEE_FLYER = [[/enhancement|maintenance|annual fee/i, { name: 'Annual maintenance fee', due: 'Due June 1' }]];
+// Jamal's rule: when HYPE's flyer and ABC disagree, the flyer wins (12-month and month-to-month plans, test site only;
+// online sales wait until ABC and the page match). Pay in full is NOT overridden: its "PIF ANNUAL FEE" stays as ABC
+// sends it and the page says only "Includes your $40 yearly fee." until HYPE confirms what ABC charges (counsel, 2026-12-16).
+const FEE_FLYER = [[/enhancement|maintenance/i, { name: 'Annual maintenance fee', due: 'Due June 1' }]];
 function feeShown(f) {
   const hit = FEE_FLYER.find(([re]) => re.test(f.name));
   return hit ? { ...f, ...hit[1], abcName: f.name } : f;

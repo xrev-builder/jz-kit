@@ -1244,21 +1244,47 @@ test('online salesperson: unset hides the paid-in-full plans that need one; set 
   assert.equal(body.salesPersonId, GUID);
 });
 
-test('pay in full: the PIF annual fee is the flyer\'s yearly fee, due June 1 (flyer wins); no "pif" words on the page', async () => {
+test('pay in full (counsel round 2): no June 1 override, "Includes your $40 yearly fee." with no next date; plain line names with amounts; own consent label', async () => {
   const { readFileSync } = await import('node:fs');
   const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
-  const pif = normalizePlan(saved['9554 Couple - Paid In Full']);
-  const fee = pif.fees.find((f) => f.amount > 0);
-  assert.equal(fee.amount, 4000);
-  assert.equal(fee.due, 'Due June 1');
-  assert.equal(fee.name, 'Annual maintenance fee');
-  assert.equal(fee.abcName, 'PIF ANNUAL FEE');
-  // The 12-month plan's fee reads the same.
+  // ABC's PIF ANNUAL FEE is left as ABC sends it (no flyer override); the 12-month plan keeps June 1 (test site).
+  const pifFee = normalizePlan(saved['9554 Couple - Paid In Full']).fees.find((f) => f.amount > 0);
+  assert.equal(pifFee.name, 'PIF ANNUAL FEE');
+  assert.equal(pifFee.abcName, undefined);
   assert.equal(normalizePlan(saved['9554 Couple - 12 Months Term']).fees.find((f) => f.amount > 0).due, 'Due June 1');
   const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
-  assert.match(src, /return 'first yearly fee';/);
-  assert.match(src, /of dues`;/);
-  assert.match(src, /yearly fee, next due \$\{day\}, then each \$\{day\} while you’re a member/);
+  assert.match(src, /`Includes your \$\{money\(todayFeeLine\(p\)\.total\)\} yearly fee\.`/);
+  assert.ok(!/next due \$\{day\}/.test(src), 'no next-fee date for pay in full');
+  assert.match(src, /const shownFees = \(p: Json\) => \(feeInToday\(p\) \? \[\] : p\.fees\);/);
+  assert.match(src, /return `for \$\{months\(Number\(p\.termMonths\) \|\| 12\)\}`;/);
+  assert.match(src, /return 'first month';/);
+  assert.match(src, /return 'yearly fee';/);
+  assert.match(src, /`\$\{money\(l\.total\)\} \$\{plainLine\(l\.name, p\)\}`/);
+  assert.match(src, /parts\.join\(', '\)/);
+  assert.match(src, /`Next payment: \$\{money\(d\.amount\)\} on \$\{next\}, then every month\.`/);
+  assert.ok(!src.includes('First monthly payment on'));
+  // Consent labels, word for word (R5 pay in full, R6 ongoing).
+  assert.ok(src.includes('`I am 18 or older and agree to the key terms above and the membership agreement, including the payment of ${money(p.dueToday.total)} today.`'));
+  assert.ok(src.includes("'I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.'"));
+  assert.ok(src.includes('<span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span>'));
+  // A pay-in-full plan carrying a second yearly fee (in today's payment AND as a club fee): no saving claimed.
+  const { payCompare } = await import('../src/lib/join-flow.mjs');
+  const T = { name: 'Individual - 12 Months Term', tab: 'single', termMonths: 12, dueToday: { total: 8900, lines: [] }, dues: [{ amount: 4000, payments: '11' }], fees: [{ amount: 4000 }], totalContractValue: 56900 };
+  const P = { name: 'Individual PIF', tab: 'single', termMonths: 12, dueToday: { total: 48900, lines: [{ name: 'Enrollment Fee', total: 4900 }, { name: 'Paid In Full Dues', total: 40000 }, { name: 'PIF Annual Fee', total: 4000 }] }, dues: [], fees: [{ amount: 4000 }], totalContractValue: 52900 };
+  assert.equal(payCompare([T, P], 'me').pif, undefined);
+  assert.equal(payCompare([T, { ...P, fees: [] , totalContractValue: 48900 }], 'me').pif, 8000);   // one fee each: like for like
+});
+
+test('the checkbox gates payment: main button and sticky bar both go through the same submit check (R7)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  const handler = src.slice(src.indexOf("form.addEventListener('submit'"), src.indexOf('async function loadTerms'));
+  const agree = handler.indexOf("if (!($('[data-agree]') as HTMLInputElement).checked)");
+  assert.ok(agree > 0, 'the submit handler checks the box');
+  assert.ok(agree < handler.indexOf('preparePay()'), 'and refuses before the payment step is prepared');
+  assert.ok(/<button class="btn btn-primary btn-lg" type="submit" data-primary="details">/.test(src), 'the main button submits the form');
+  assert.match(src, /else if \(st\.step === 'details'\) \(\$\('\[data-details\]'\) as HTMLFormElement\)\.requestSubmit\(\);/, 'the sticky bar submits the same form');
+  assert.ok(!/data-agree[^>]*checked/.test(src), 'never pre-ticked');
 });
 
 test('a 12-month plan with no ABC renewal amount is not sold online (page and server)', async () => {
@@ -1301,13 +1327,13 @@ test('join page copy (prep/64): ID name line, trust line, key terms, steps named
   assert.ok(!/secure ABC/.test(src));
   // General Counsel, 2026-12-16: the consent label word for word, never pre-ticked; "until you cancel" on ongoing
   // charges; the yearly fee "while you're a member"; pay in full ends unless renewed; the cancel slot reads only HYPE's text.
-  assert.ok(src.includes('<input type="checkbox" data-agree /> <span>I am 18 or older and agree to the key terms above, including that HYPE will charge my payment method as shown until I cancel.</span>'));
+  assert.ok(src.includes('<input type="checkbox" data-agree /> <span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span>'));
   assert.match(src, /a month until you cancel\./);
   assert.match(src, /a month, until you cancel\./);
   assert.match(src, /while you’re a member/);
   assert.match(src, /Your membership ends after \$\{months\(mo\)\} unless you renew\./);
   assert.match(src, /Due today: \$\{money\(p\.dueToday\.total\)\}/);
-  assert.match(src, /First monthly payment on \$\{next\}\./);
+  assert.match(src, /Next payment: \$\{money\(d\.amount\)\} on \$\{next\}, then every month\./);
   assert.match(src, /data-cancel=\{joinCancelPolicy\}/);
   const site = readFileSync(new URL('../src/data/site.ts', import.meta.url), 'utf8');
   assert.match(site, /export const joinCancelPolicy = '';/, 'cancel wording stays empty until HYPE supplies it');

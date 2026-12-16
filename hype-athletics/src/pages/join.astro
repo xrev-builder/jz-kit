@@ -140,8 +140,9 @@ const clubs = clubIds.map((id) => {
                   <iframe class="terms-frame" title="Membership agreement terms" sandbox="" referrerpolicy="no-referrer" data-terms hidden></iframe>
                   <div class="small terms-facts" data-terms-missing hidden></div>
                 </details>
-                <!-- Word for word from General Counsel, 2026-12-16. Never pre-ticked. -->
-                <label class="check"><input type="checkbox" data-agree /> <span>I am 18 or older and agree to the key terms above, including that HYPE will charge my payment method as shown until I cancel.</span></label>
+                <!-- Word for word from General Counsel, 2026-12-16 (R6 here; the script swaps in R5 for pay in full,
+                     consentText). Never pre-ticked. -->
+                <label class="check"><input type="checkbox" data-agree /> <span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span></label>
               </div>
 
               <p class="err" data-err role="alert" hidden></p>
@@ -388,30 +389,43 @@ const clubs = clubIds.map((id) => {
   const perMonthOfTotal = (p: Json) => (p.totalContractValue && p.termMonths ? Math.round(p.totalContractValue / Number(p.termMonths)) : null);
   // ABC dates come as MM/DD/YYYY: "Jan 15".
   const fmtAbcDate = (s: string) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '')); return m ? new Date(+m[3], +m[1] - 1, +m[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
-  // ABC's yearly fee in plain words: "$40 yearly fee each June 1" (the date is ABC's, via HYPE's flyer name).
-  // The fee date is always the flyer's (June 1), never ABC's own date (Jamal: the flyer wins; server/abc.js FEE_FLYER).
-  // When the first yearly fee is part of today's payment (pay in full), the line says the NEXT one, so nobody
-  // thinks they are charged twice: "$40 yearly fee, next due June 1, then each June 1 while you're a member".
+  // The yearly fee in plain words. 12-month and month to month: "$40 yearly fee each June 1 while you're a member"
+  // (June 1 is the flyer's date via server/abc.js FEE_FLYER; test site only until ABC and the page match).
+  // Pay in full, where today's payment already has a yearly-fee line: only "Includes your $40 yearly fee." with no
+  // next-fee date, and ABC's separate PIF ANNUAL FEE entry (dated the next day) is not shown, until HYPE confirms what
+  // ABC really charges (General Counsel R1/R2, 2026-12-16).
   const YEARLY_FEE_LINE = /annual fee|maintenance|enhancement/i;
-  const feeInToday = (p: Json) => p.dueToday.lines.some((l: Json) => (l.total || 0) > 0 && YEARLY_FEE_LINE.test(l.name));
+  const todayFeeLine = (p: Json) => p.dueToday.lines.find((l: Json) => (l.total || 0) > 0 && YEARLY_FEE_LINE.test(l.name));
+  const feeInToday = (p: Json) => Boolean(todayFeeLine(p));
+  const shownFees = (p: Json) => (feeInToday(p) ? [] : p.fees);
+  const feeIncluded = (p: Json) => (feeInToday(p) ? `Includes your ${money(todayFeeLine(p).total)} yearly fee.` : '');
   function feeShort(p: Json) {
-    const f = p.fees.find((x: Json) => (x.amount || 0) > 0); if (!f) return '';
+    const f = shownFees(p).find((x: Json) => (x.amount || 0) > 0); if (!f) return '';
     const yearly = /maintenance|annual|yearly/i.test(f.name) || f.recurring;
     const day = f.due ? String(f.due).replace(/^Due\s+/i, '') : '';
-    if (yearly && day && !/^\d/.test(day)) {
-      return feeInToday(p) ? `${money(f.amount)} yearly fee, next due ${day}, then each ${day} while you’re a member`
-        : `${money(f.amount)} yearly fee each ${day} while you’re a member`;
-    }
+    if (yearly && day && !/^\d/.test(day)) return `${money(f.amount)} yearly fee each ${day} while you’re a member`;
     if (yearly) return `${money(f.amount)} yearly fee while you’re a member`;   // never a raw ABC date
     return `${money(f.amount)} ${String(f.name).toLowerCase()}${f.due ? ` ${String(f.due).replace(/^Due\b/, 'due')}` : ''}`;
   }
-  // ABC's down-payment line names in plain words (no "PIF").
+  // ABC's down-payment line names in plain words (no "PIF"): "enrollment fee", "first month", "for 12 months", "yearly fee".
   function plainLine(name: string, p: Json) {
     const n = String(name || '').trim();
-    if (/paid\s*in\s*full\s*dues|\bpif\b.*dues/i.test(n)) return `${months(Number(p.termMonths) || 12)} of dues`;
-    if (YEARLY_FEE_LINE.test(n)) return 'first yearly fee';
+    if (/paid\s*in\s*full\s*dues|\bpif\b.*dues/i.test(n)) return `for ${months(Number(p.termMonths) || 12)}`;
+    if (/first\s*month/i.test(n)) return 'first month';
+    if (YEARLY_FEE_LINE.test(n)) return 'yearly fee';
     return n.toLowerCase();
   }
+  // "Due today: $118 ($49 enrollment fee, $69 first month)": every amount from ABC's own lines (counsel R3).
+  function dueTodayText(p: Json) {
+    const parts = p.dueToday.lines.filter((l: Json) => (l.total || 0) > 0).map((l: Json) => `${money(l.total)} ${plainLine(l.name, p)}`);
+    return `Due today: ${money(p.dueToday.total)}${parts.length ? ` (${parts.join(', ')})` : ''}.`;
+  }
+  // Pay in full (one payment, nothing billed after): its own consent label (counsel R5); everything else R6.
+  // A monthly add-on (e.g. a locker) on a pay-in-full plan is an ongoing charge, so it takes the recurring label.
+  const oneTime = (p: Json) => !firstDues(p) && !p.addons.some((a: Json) => st.addons.has(a.name) && !a.held && addonWhen(a) === 'a month');
+  const consentText = (p: Json) => (oneTime(p)
+    ? `I am 18 or older and agree to the key terms above and the membership agreement, including the payment of ${money(p.dueToday.total)} today.`
+    : 'I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.');
   // End of term in plain words (General Counsel, 2026-12-16). 12-month plans are only offered with ABC's renewal amount
   // (termEndKnown in join-flow.mjs). Pay in full ends unless ABC gives a real renewal amount.
   function endOfTerm(p: Json) {
@@ -430,7 +444,8 @@ const clubs = clubIds.map((id) => {
     const rows: [string, string][] = [['Today', money(p.dueToday.total)]];
     if (d) rows.push(['Then', `${money(d.amount)} a month${from ? ` from ${from}` : ''}`]);
     else if (Number(p.termMonths) > 1) rows.push(['Covers', months(Number(p.termMonths))]);
-    const fee = feeShort(p); if (fee) rows.push([feeInToday(p) ? 'Then' : 'Plus', fee]);
+    const fee = feeShort(p); if (fee) rows.push(['Plus', fee]);
+    if (feeIncluded(p)) rows.push(['', feeIncluded(p)]);
     const after = endOfTerm(p);
     return `<dl class="sched">${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>${after ? `<p class="after">${esc(after)}</p>` : ''}`;
   }
@@ -539,13 +554,12 @@ const clubs = clubIds.map((id) => {
     const d = firstDues(p); const key = payOf(p);
     const fee = feeShort(p);
     const chosen = p.addons.filter((a: Json) => st.addons.has(a.name) && !a.held);
-    // "Due today: $118 (enrollment fee + first month dues)": the parts are ABC's own down-payment line names.
-    const parts = p.dueToday.lines.filter((l: Json) => (l.total || 0) > 0).map((l: Json) => plainLine(l.name, p)).filter(Boolean);
     const next = d ? fmtAbcDate(d.firstDue) : '';
     const r = p.renewal && Number(p.renewal.amount) > 0 ? p.renewal.amount : 0;
     const items = [
-      `Due today: ${money(p.dueToday.total)}${parts.length ? ` (${parts.join(' + ')})` : ''}.`,
-      d && next ? `First monthly payment on ${next}.` : '',
+      dueTodayText(p),   // counsel R3: every amount from ABC's lines
+      d && next ? `Next payment: ${money(d.amount)} on ${next}, then every month.` : '',   // counsel R4
+      feeIncluded(p),
       key === 'term' && d && p.termMonths ? `${months(Number(p.termMonths))} at ${money(d.amount)} a month.` : '',
       key === 'mtm' && d ? `Month to month at ${money(d.amount)} a month until you cancel.` : '',
       !d && Number(p.termMonths) > 1 ? `Covers ${months(Number(p.termMonths))}.` : '',
@@ -556,6 +570,7 @@ const clubs = clubIds.map((id) => {
       CANCEL_POLICY,   // HYPE's own words, only once supplied
     ].filter(Boolean);
     box.innerHTML = items.length ? `<p class="label">Key terms</p><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
+    $('[data-agree-text]').textContent = consentText(p);   // counsel R5 (pay in full) or R6 (ongoing charges)
   }
   // Step 2's top box: the chosen plan, with a Change link back to step 1.
   function renderChosen() {
@@ -694,7 +709,7 @@ const clubs = clubIds.map((id) => {
       <dl class="lines after">
         ${p.dues.filter((x: Json) => (x.amount || 0) > 0).map((x: Json) => line(`Then${Number(x.payments) > 1 ? ` ${esc(x.payments)} payments of` : ''}`, `${money(x.amount)}${Number(x.payments) > 1 ? '' : '/mo'}${x.firstDue ? `<span class="muted small">from ${esc(x.firstDue)}</span>` : ''}`)).join('')}
         ${chosen.map((a: Json) => line(esc(a.description || a.name), `${money(a.amount)} ${addonWhen(a)}`)).join('')}
-        ${p.fees.map((f: Json) => line(esc(f.name), `${money(f.amount)}${f.due ? `<span class="muted small">${esc(f.due)}</span>` : ''}`)).join('')}
+        ${shownFees(p).map((f: Json) => line(esc(f.name), `${money(f.amount)}${f.due ? `<span class="muted small">${esc(f.due)}</span>` : ''}`)).join('')}
         ${p.renewal ? line('After the term', `${money(p.renewal.amount)}${/month/i.test(p.renewal.frequency || '') ? '/mo' : ''}`) : ''}
       </dl>
       ${!d && p.termMonths ? `<p class="small muted">Covers ${esc(p.termMonths)} months.</p>` : ''}
@@ -877,8 +892,9 @@ const clubs = clubIds.map((id) => {
       const facts = [
         termLine(p),
         p.termMonths && recurring(p) && !/mtm|month\s*to\s*month/i.test(p.name || '') ? `Term: ${p.termMonths} months.` : '',
-        ...p.fees.map((f: Json) => `${f.name}: ${money(f.amount)}${f.due ? `, ${f.due.replace(/^Due /, 'due ')}` : ''}.`),
-        p.renewal ? `After the term: ${money(p.renewal.amount)}${/month/i.test(p.renewal.frequency || '') ? ' a month' : ''}.` : '',
+        ...shownFees(p).map((f: Json) => `${f.name}: ${money(f.amount)}${f.due ? `, ${f.due.replace(/^Due /, 'due ')}` : ''}.`),
+        feeIncluded(p),
+        p.renewal && Number(p.renewal.amount) > 0 ? `After the term: ${money(p.renewal.amount)}${/month/i.test(p.renewal.frequency || '') ? ' a month' : ''}.` : '',
         p.minAge ? `For members ${p.minAge} and over. Bring a photo ID to your first visit.` : '',
       ].filter(Boolean);
       miss.innerHTML = `<p><b>Your membership terms</b></p><ul>${facts.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
