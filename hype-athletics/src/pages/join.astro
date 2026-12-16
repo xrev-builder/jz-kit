@@ -26,8 +26,6 @@ const clubs = clubIds.map((id) => {
       <header class="join-head">
         <h1 class="display h2">Join HYPE</h1>
         <p class="sr-only" data-step-label>Step 1 of 3 · Membership</p>
-        <!-- The bar names the real steps (prep/64 item 1). -->
-        <ol class="progress" aria-hidden="true"><li data-dot="plan"><span>Membership</span></li><li data-dot="details"><span>Your info</span></li><li data-dot="pay"><span>Payment</span></li></ol>
         {preview && <p class="preview-note mono" role="note">Preview build. Nothing here charges a card or reaches ABC as a sale.</p>}
       </header>
 
@@ -35,6 +33,9 @@ const clubs = clubIds.map((id) => {
         <p class="sr-only" aria-live="polite" data-live></p>
 
         <div class="join-main">
+          <!-- The bar names the real steps (prep/64 item 1). Top of the form column, below the site header; each step
+               scrolls here, never under the fixed header (scroll-margin-top). -->
+          <ol class="progress" data-progress><li data-dot="plan"><span>Membership</span></li><li data-dot="details"><span>Your info</span></li><li data-dot="pay"><span>Payment</span></li></ol>
           <!-- 1 · Gym and plan -->
           <section class="step" data-step="plan" aria-labelledby="h-plan">
             <h2 id="h-plan" class="sr-only" tabindex="-1">Step 1 of 3: Choose your gym and plan</h2>
@@ -259,17 +260,23 @@ const clubs = clubIds.map((id) => {
     if (step !== 'pay') $('[data-paybox]')?.querySelector('iframe')?.remove();   // a Pay Page only lives on the pay step
     $$('[data-step]', root).forEach((s) => { s.hidden = s.dataset.step !== step; });
     const i = ORDER.indexOf(step);
-    $$('[data-dot]').forEach((d) => { const j = ORDER.indexOf(d.dataset.dot!); d.classList.toggle('on', j === i); d.classList.toggle('past', j < i); });
+    $$('[data-dot]').forEach((d) => {
+      const j = ORDER.indexOf(d.dataset.dot!); d.classList.toggle('on', j === i); d.classList.toggle('past', j < i);
+      if (j === i) d.setAttribute('aria-current', 'step'); else d.removeAttribute('aria-current');
+    });
     const label = STEPS[step] ? `Step ${STEPS[step][0]} of 3 · ${STEPS[step][1]}` : '';
     $('[data-step-label]').textContent = label;
     $('[data-step-label]').hidden = !label;
-    $('.join-head .progress').hidden = step === 'done';
+    $('[data-progress]').hidden = step === 'done';
     $('[data-help]').hidden = step === 'done';
     renderSummary();
     if (opts.focus !== false) {
       const h = $(`[data-step="${step}"] h2`);
       h?.focus({ preventScroll: true });
-      $('.join-page')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // Scroll to the progress bar (or the result), clear of the fixed site header.
+      const top = step === 'done' ? $('[data-step="done"]') : $('[data-progress]');
+      const y = top ? top.getBoundingClientRect().top : 0;
+      if (top && (y < 80 || y > innerHeight * 0.6)) top.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
       $('[data-live]').textContent = label || h?.textContent || '';
     }
     if (step !== 'done') history.replaceState(null, '', `${location.search}#${step}`);
@@ -1342,7 +1349,8 @@ const clubs = clubIds.map((id) => {
 
   /* prep/64: easy, positive checkout */
   /* 1. Progress bar names the real steps. */
-  .join-page .progress { max-width: 420px; margin-top: 8px; }
+  .join-page .progress { max-width: 420px; margin: 0; scroll-margin-top: calc(var(--header-h, 68px) + 16px); }
+  .join-page .join-main > .step, .join-page [data-step="done"] { scroll-margin-top: calc(var(--header-h, 68px) + 16px); }
   .join-page .progress li { height: auto; background: none; border-top: 4px solid var(--line); border-radius: 0; padding-top: 6px; font-size: 12px; color: var(--fg-2); }
   .join-page .progress li.past, .join-page .progress li.on { background: none; border-top-color: var(--accent); }
   .join-page .progress li.on { color: var(--fg); font-weight: 600; }
