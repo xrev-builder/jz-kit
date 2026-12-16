@@ -58,6 +58,15 @@ export function detroitMonth(now = new Date()) {
 }
 export const yearlyFeeDay = (now = new Date()) => { const m = detroitMonth(now); return m >= 5 && m <= 11 ? 'January 1' : 'June 1'; };
 
+// The fees the page shows. Pay in full with a yearly-fee line already in today's payment: none (the page says only
+// "Includes your $40 yearly fee." until HYPE confirms what ABC charges; counsel, 2026-12-16). Otherwise ABC's fees,
+// with the yearly fee (server/abc.js FEE_FLYER, marked by abcName) dated by join month.
+export const YEARLY_FEE_LINE = /annual fee|maintenance|enhancement/i;
+export const todayFeeLine = (p) => ((p && p.dueToday && p.dueToday.lines) || []).find((l) => (l.total || 0) > 0 && YEARLY_FEE_LINE.test(String(l.name || '')));
+export const feeInToday = (p) => Boolean(todayFeeLine(p));
+export const shownFees = (p, now = new Date()) => (feeInToday(p) ? []
+  : ((p && p.fees) || []).map((f) => (f.abcName ? { ...f, due: `Due ${yearlyFeeDay(now)}` } : f)));
+
 // The monthly dues amount (cents) of a plan, or null for a one-payment plan.
 export const monthlyOf = (p) => { const d = ((p && p.dues) || []).find((x) => (x.amount || 0) > 0); return d ? d.amount : null; };
 

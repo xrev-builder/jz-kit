@@ -232,7 +232,8 @@ const clubs = clubIds.map((id) => {
 </Base>
 
 <script>
-  import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare, yearlyFeeDay } from '../lib/join-flow.mjs';
+  import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
+    YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -394,12 +395,8 @@ const clubs = clubIds.map((id) => {
   // Pay in full, where today's payment already has a yearly-fee line: only "Includes your $40 yearly fee." with no
   // next-fee date, and ABC's separate PIF ANNUAL FEE entry (dated the next day) is not shown, until HYPE confirms what
   // ABC really charges (General Counsel R1/R2, 2026-12-16).
-  const YEARLY_FEE_LINE = /annual fee|maintenance|enhancement/i;
-  const todayFeeLine = (p: Json) => p.dueToday.lines.find((l: Json) => (l.total || 0) > 0 && YEARLY_FEE_LINE.test(l.name));
-  const feeInToday = (p: Json) => Boolean(todayFeeLine(p));
-  // The yearly fee (server/abc.js FEE_FLYER, marked by abcName) is dated by join month per HYPE's agreement:
-  // each June 1 for December to April joins, each January 1 for May to November joins (yearlyFeeDay, tested).
-  const shownFees = (p: Json) => (feeInToday(p) ? [] : p.fees.map((f: Json) => (f.abcName ? { ...f, due: `Due ${yearlyFeeDay()}` } : f)));
+  // YEARLY_FEE_LINE, todayFeeLine, feeInToday and shownFees come from server/join-flow.mjs (tested there): the yearly
+  // fee is dated by join month (yearlyFeeDay), and pay in full with the fee in today's payment shows no fee lines.
   const feeIncluded = (p: Json) => (feeInToday(p) ? `Includes your ${money(todayFeeLine(p).total)} yearly fee.` : '');
   function feeShort(p: Json) {
     const f = shownFees(p).find((x: Json) => (x.amount || 0) > 0); if (!f) return '';

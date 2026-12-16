@@ -1255,7 +1255,20 @@ test('pay in full (counsel round 2): no June 1 override, "Includes your $40 year
   const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.match(src, /`Includes your \$\{money\(todayFeeLine\(p\)\.total\)\} yearly fee\.`/);
   assert.ok(!/next due \$\{day\}/.test(src), 'no next-fee date for pay in full');
-  assert.match(src, /const shownFees = \(p: Json\) => \(feeInToday\(p\) \? \[\] : p\.fees\);/);
+  // Behavior, from the shared module the page imports: pay in full with the fee in today's payment shows no fee lines;
+  // other plans show ABC's fee, the yearly one dated by join month.
+  const { shownFees, feeInToday } = await import('../src/lib/join-flow.mjs');
+  const wayPif = normalizePlan(saved['9553 Wayne Only Individual - PIF']);
+  assert.equal(feeInToday(wayPif), true);
+  assert.deepEqual(shownFees(wayPif, new Date('2026-12-16T17:00:00Z')), []);
+  assert.deepEqual(shownFees(wayPif, new Date('2027-06-10T17:00:00Z')), []);
+  const term = normalizePlan(saved['9554 Couple - 12 Months Term']);
+  assert.equal(feeInToday(term), false);
+  const dec = shownFees(term, new Date('2026-12-16T17:00:00Z')).filter((f) => f.amount > 0);
+  assert.equal(dec.length, 1); assert.equal(dec[0].amount, 4000); assert.equal(dec[0].due, 'Due June 1');
+  assert.equal(shownFees(term, new Date('2027-06-10T17:00:00Z')).find((f) => f.amount > 0).due, 'Due January 1');
+  // A fee that isn't the yearly fee keeps ABC's own date.
+  assert.deepEqual(shownFees({ dueToday: { lines: [] }, fees: [{ name: 'Key card', amount: 500, due: '01/20/2027' }] }), [{ name: 'Key card', amount: 500, due: '01/20/2027' }]);
   assert.match(src, /return `for \$\{months\(Number\(p\.termMonths\) \|\| 12\)\}`;/);
   assert.match(src, /return 'first month';/);
   assert.match(src, /return 'yearly fee';/);
@@ -1285,10 +1298,11 @@ test('yearly fee date follows the join month (Detroit): Dec to Apr joins pay eac
   assert.equal(at('2027-05-01T03:30:00Z'), 'June 1');
   assert.equal(at('2027-12-01T05:30:00Z'), 'June 1');      // Dec 1, 12:30 am Detroit
   assert.equal(at('2027-12-01T04:30:00Z'), 'January 1');   // still Nov 30, 11:30 pm Detroit
-  // The page dates the flyer fee this way, everywhere it shows (card, key terms, summary, panel).
+  // The page takes its fee lines from this module's shownFees (card, key terms, summary and panel all use it).
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
-  assert.match(src, /f\.abcName \? \{ \.\.\.f, due: `Due \$\{yearlyFeeDay\(\)\}` \} : f/);
+  assert.match(src, /YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees \} from '\.\.\/lib\/join-flow\.mjs'/);
+  assert.ok(!/const shownFees\b/.test(src), 'no second copy on the page');
 });
 
 test('the checkbox gates payment: main button and sticky bar both go through the same submit check (R7)', async () => {
