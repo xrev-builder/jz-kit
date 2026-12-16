@@ -11,6 +11,7 @@
 set -euo pipefail
 DB="${1:?usage: optout-by-email.sh <d1-database-name> [--remote|--local]}"
 WHERE="${2:---remote}"
+case "$WHERE" in --remote|--local) ;; *) echo "Second argument must be --remote or --local, not: $WHERE"; exit 1 ;; esac
 
 read -r -s -p "Member email: " EMAIL; echo
 NORM="$(printf '%s' "$EMAIL" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
