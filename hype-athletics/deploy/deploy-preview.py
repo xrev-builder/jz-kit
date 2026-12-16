@@ -145,7 +145,7 @@ def upload_worker():
             # Sign-up records, locks and limits (server/joinstore.js): D1 hype-join-preview, made from deploy/join-schema.sql.
             {'type': 'd1', 'name': 'JOIN_DB', 'id': 'd50d4aba-b59f-4e1b-a1ff-517dd098d70d'},
             # Preview only: lower ABC call cap (the preview reads live ABC on a public URL). The live site keeps its own.
-            {'type': 'plain_text', 'name': 'ABC_DAILY_CAP', 'text': '200'},
+            {'type': 'plain_text', 'name': 'ABC_DAILY_CAP', 'text': '300'},
             # Preview only: show verification codes on screen until SMS/email providers are configured.
             {'type': 'plain_text', 'name': 'DAYPASS_DEMO', 'text': 'true'},
             # Lead alerts on the preview: marked TEST, logo and links point at the preview address.
@@ -196,6 +196,9 @@ def main():
     print(f'  {n} new files')
     print('Uploading worker…')
     upload_worker()
+    # Weekly purge of year-old contact details (deploy/worker.js scheduled): Mondays 09:00 UTC.
+    api('PUT', f'{API}/workers/scripts/{SCRIPT}/schedules', '-H', 'content-type: application/json',
+        '--data', json.dumps([{'cron': '0 9 * * 1'}]))
     api('POST', f'{API}/workers/scripts/{SCRIPT}/subdomain', '-H', 'content-type: application/json', '--data', '{"enabled": true}')
     sub = api('GET', f'{API}/workers/subdomain')['subdomain']
     print(f'Live at https://{SCRIPT}.{sub}.workers.dev/')

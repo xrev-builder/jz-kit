@@ -293,7 +293,7 @@ const LIVE = { JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key' };
 
 // A small stand-in for Cloudflare D1: handles exactly the statements server/joinstore.js runs.
 class FakeD1 {
-  constructor() { this.attempts = new Map(); this.counters = new Map(); this.log = []; }
+  constructor() { this.attempts = new Map(); this.counters = new Map(); this.planCache = new Map(); this.log = []; }
   prepare(sql) {
     const db = this;
     return { bind: (...a) => ({
@@ -304,6 +304,7 @@ class FakeD1 {
             && ['pending', 'created', 'queued', 'check'].includes(r.state)) ? { 1: 1 } : null;
         }
         if (/INSERT INTO join_counters/.test(sql)) { db.log.push(`bump:${a[0]}`); const n = (db.counters.get(a[0]) || 0) + 1; db.counters.set(a[0], n); return { n }; }
+        if (/FROM join_plan_cache/.test(sql)) return db.planCache.get(a[0]) || null;
         throw new Error('unexpected sql ' + sql);
       },
       async run() {
@@ -322,9 +323,14 @@ class FakeD1 {
           return { meta: { changes: 1 } };
         }
         if (/UPDATE join_attempts SET first_name = ''/.test(sql)) {
-          for (const r of db.attempts.values()) if (r.created_at < a[0]) Object.assign(r, { first_name: '', last_name: '', email: '', phone: '' });
+          for (const r of db.attempts.values()) {
+            if (r.created_at < a[0] && !['pending', 'check'].includes(r.state)) {
+              Object.assign(r, { first_name: '', last_name: '', email: '', phone: '', email_hash: '', email_sha256: '', phone_sha256: '' });
+            }
+          }
           return {};
         }
+        if (/INSERT INTO join_plan_cache/.test(sql)) { db.planCache.set(a[0], { saved_at: a[1], data: a[2] }); return {}; }
         if (/UPDATE join_attempts SET note_state/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.note_state = a[1]; return {}; }
         if (/UPDATE join_attempts/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.state = a[1]; return {}; }
         throw new Error('unexpected sql ' + sql);
@@ -505,6 +511,40 @@ test('agreement: the ABC note runs in waitUntil when the platform gives one', as
   assert.equal(env.JOIN_DB.attempts.get(TX32).note_state, 'added');
 });
 
+test('plans: the list is shared in D1 for 60 minutes, without hashes', async () => {
+  mockAbc(routes(OK));
+  const env = READY();
+  const a = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+  const gets = calls.length;
+  assert.ok(gets > 0 && a.plans.length > 0);
+  assert.equal(env.JOIN_DB.planCache.get('9554').data.includes('planValidation'), false);
+  const b = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+  assert.equal(calls.length, gets);                     // second load: no ABC calls
+  assert.deepEqual(b.plans.map((p) => p.planId), a.plans.map((p) => p.planId));
+  env.JOIN_DB.planCache.get('9554').saved_at = new Date(Date.now() - 61 * 60 * 1000).toISOString();
+  await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');
+  assert.ok(calls.length > gets);                       // older than 60 minutes: read ABC again
+});
+
+test('agreement: a waitUntil that throws never breaks the answer after a charge; the note still runs', async () => {
+  mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }]]);
+  const env = READY();
+  const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement', { waitUntil: () => { throw new Error('boom'); } });
+  assert.equal((await r.json()).state, 'created');
+  assert.equal(env.JOIN_DB.attempts.get(TX32).note_state, 'added');
+});
+
+test('agreement: the sale report has an opaque id and report names only (CTO GA4 rules)', async () => {
+  mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }]]);
+  const env = { ...READY(), JOIN_EVENT_SALT: 'pepper' };
+  const d = await (await handleJoin(req('/api/join/agreement', { ...SALE(), heard: { key: 'other', other: 'My cousin Sam' } }), env, 'agreement')).json();
+  assert.match(d.report.eventId, /^[0-9a-f]{20}$/);
+  assert.equal(d.report.heard, 'Other');
+  const raw = JSON.stringify(d.report);
+  for (const bad of ['12345', 'e'.repeat(32), TX32, TX32.slice(0, 20), 'Sam', MEMBER.email, MEMBER.firstName, MEMBER.cellPhone]) assert.equal(raw.includes(bad), false, bad);
+  assert.equal(d.memberId, undefined);
+});
+
 test('agreement: the ABC budget is taken before the record and lock (CTO), not between lock and sale', async () => {
   mockAbc(routes(OK));
   const env = READY();
@@ -546,11 +586,15 @@ test('contacts cleared after 1 year, source data kept; newer sign-ups untouched'
   const m = { firstName: 'Old', lastName: 'Member', email: 'old@example.com', cellPhone: '3135550100' };
   const then = new Date('2025-12-01T12:00:00Z');
   await startAttempt(db, { tx: '4'.repeat(32), club: '9554', planId: 'p', member: m, tracking: { source: { utm_source: 'flyer' } }, now: then });
+  db.attempts.get('4'.repeat(32)).state = 'created';
+  await startAttempt(db, { tx: '7'.repeat(32), club: '9554', planId: 'r', member: { ...m, email: 'stuck@example.com' }, now: then });   // left in check
+  db.attempts.get('7'.repeat(32)).state = 'check';
   await startAttempt(db, { tx: '5'.repeat(32), club: '9554', planId: 'p', member: { ...m, email: 'new@example.com' }, now: new Date('2026-11-30T12:00:00Z') });
   await startAttempt(db, { tx: '6'.repeat(32), club: '9554', planId: 'q', member: { ...m, email: 'x@example.com' }, now: new Date('2026-12-16T12:00:00Z') });
   const old = db.attempts.get('4'.repeat(32));
-  assert.deepEqual([old.first_name, old.last_name, old.email, old.phone], ['', '', '', '']);
+  assert.deepEqual([old.first_name, old.last_name, old.email, old.phone, old.email_hash, old.email_sha256, old.phone_sha256], ['', '', '', '', '', '', '']);
   assert.equal(old.utm_source, 'flyer');
+  assert.equal(db.attempts.get('7'.repeat(32)).email, 'stuck@example.com');   // waiting on a staff check: kept
   assert.equal(db.attempts.get('5'.repeat(32)).email, 'new@example.com');   // under a year old
 });
 

@@ -21,6 +21,7 @@ for col in $COLUMNS; do
     npx wrangler d1 execute "$DB" "$WHERE" --command "ALTER TABLE join_attempts ADD COLUMN $col TEXT"
   fi
 done
+npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE TABLE IF NOT EXISTS join_plan_cache (club TEXT PRIMARY KEY, saved_at TEXT NOT NULL, data TEXT NOT NULL)"
 # SQLite can't add a UNIQUE column with ALTER; a unique index gives draft_tx the same lock.
 npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE UNIQUE INDEX IF NOT EXISTS join_attempts_draft_tx ON join_attempts (draft_tx)"
 echo "done"

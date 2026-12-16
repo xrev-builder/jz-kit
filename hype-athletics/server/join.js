@@ -29,7 +29,7 @@ import {
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
 } from './abc.js';
 import { sourceLabel } from './lead.js';
-import { startAttempt, finishAttempt, saveNoteResult, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
+import { startAttempt, finishAttempt, saveNoteResult, readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -91,6 +91,13 @@ async function loadPlans(env, club) {
     return { sample: true, settings: clubSettings(SAMPLE.club), plans: withSummary(SAMPLE.plans.map((p) => normalizePlan(SAMPLE.detail[p.planId])).filter(Boolean)) };
   }
   return cached(`plans-${club}`, async () => {
+    // Shared list in D1 first (60 minutes, every Worker). A database error just means reading ABC.
+    try { const hit = await readPlanCache(env.JOIN_DB, club); if (hit) return hit; } catch { /* read ABC below */ }
+    const fresh = await readPlansFromAbc();
+    if (!fresh.error) { try { await writePlanCache(env.JOIN_DB, club, fresh); } catch { /* next load tries again */ } }
+    return fresh;
+  });
+  async function readPlansFromAbc() {
     // Each listed plan read by id (GET /clubs/plans/{planId}); in-club plans are not in ABC's default online list.
     // Plus any New Year plan ids set for this gym (empty today); those sell only through the offer's own gate.
     const promoIds = Object.values(NEW_YEAR_2027.planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id)));
@@ -102,7 +109,7 @@ async function loadPlans(env, club) {
       settings: clubSettings(c.ok && c.body ? c.body.club : {}),
       plans: withSummary(details.filter((d) => d && d.active !== false).map(normalizePlan).filter((p) => p && p.planId)),
     };
-  });
+  }
 }
 
 function clubSettings(c) {
@@ -306,10 +313,18 @@ async function route(request, env, action, ctx) {
         try { await abcBudget(env); const r = await abcPost(env, club, `/members/${outcome.memberId}/notes`, { note: { text } }, NOTE_TIMEOUT_MS); result = r && r.ok ? 'added' : r && r.timedOut ? 'timeout' : 'failed'; } catch { result = 'failed'; }
         try { await saveNoteResult(env.JOIN_DB, tx, result); } catch { /* nothing else to do */ }
       })();
-      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(note); else await note;
+      // Never throws after a charge (CTO): if waitUntil itself fails, the note is simply awaited here.
+      let handed = false;
+      try { if (ctx && typeof ctx.waitUntil === 'function') { ctx.waitUntil(note); handed = true; } } catch { handed = false; }
+      if (!handed) await note;
     }
     const status = outcome.state === 'created' ? 200 : outcome.state === 'error' ? 422 : 202;
-    return json(status, { ...outcome, memberId: undefined });   // the member id stays with ABC and staff
+    // For the page's one analytics sale event (CTO): an opaque id, and report names only. Never a name, email,
+    // phone, the typed "Other" words, the ABC agreement number, member id or Pay Page id.
+    const report = outcome.state === 'created'
+      ? { eventId: await opaqueSaleId(tx, env.JOIN_EVENT_SALT || ''), channel: source.channel || '', sourceLabel: source.label || '', heard: heard ? heard.label : '' }
+      : undefined;
+    return json(status, { ...outcome, memberId: undefined, report });   // the member id stays with ABC and staff
   }
 
   // POST /api/join/prospect: "start your membership"; staff finish payment. Off until Jamal's go.

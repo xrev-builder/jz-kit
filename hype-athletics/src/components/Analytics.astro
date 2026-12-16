@@ -11,10 +11,12 @@ const cf = import.meta.env.PUBLIC_CF_BEACON_TOKEN ?? '';
   window.gtag = function () { window.dataLayer.push(arguments); };
   var META = { join_start: 'InitiateCheckout', lead_submit: 'Lead', tour_submit: 'Schedule', phone_click: 'Contact', email_click: 'Contact', donate_click: 'Donate', program_register_click: 'AddToCart' };
 
-  window.hypeTrack = function (name, params) {
+  // opts.meta === false: the event never goes to Meta (used for the join sale event, CTO 2026-12-16).
+  window.hypeTrack = function (name, params, opts) {
     params = params || {};
     window.dataLayer.push(Object.assign({ event: name }, params));
     if (ga) window.gtag('event', name, params);
+    if (opts && opts.meta === false) return;
     if (pixel && window.fbq) { META[name] ? window.fbq('track', META[name], params) : window.fbq('trackCustom', name, params); }
   };
 

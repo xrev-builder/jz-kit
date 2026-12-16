@@ -79,15 +79,20 @@ export function udfValuesFor(t, heard) {
 // Start an attempt. Returns { ok: true } or { ok: false, reason: 'duplicate_tx' | 'recent_signup' }.
 // The INSERT on the transaction id (PRIMARY KEY) is the lock: a second request with the same id fails here and
 // never reaches ABC.
-// Name, email and phone are kept for 1 year, then cleared; the source and ad data stay (Jamal, 2026-12-16).
+// Name, email, phone and their hashes are kept for 1 year, then cleared; the source and ad data stay (Jamal,
+// 2026-12-16). Rows still pending or waiting on a staff check are skipped until they are settled (CTO).
+// Runs with each new sign-up and weekly from the Worker's Cron Trigger (deploy/worker.js scheduled).
 // Ad ids and hashes are saved for every sign-up whatever the consent state ("Save for everyone"); the consent columns
 // stay so a later upload can filter on them.
 const KEEP_CONTACT_DAYS = 365;
 export async function purgeOldContacts(db, now = new Date()) {
   const cutoff = new Date(now.getTime() - KEEP_CONTACT_DAYS * DAY_MS).toISOString();
   await db.prepare(
-    `UPDATE join_attempts SET first_name = '', last_name = '', email = '', phone = '', updated_at = ?2
-       WHERE created_at < ?1 AND (first_name != '' OR last_name != '' OR email != '' OR phone != '')`,
+    `UPDATE join_attempts SET first_name = '', last_name = '', email = '', phone = '',
+         email_hash = '', email_sha256 = '', phone_sha256 = '', updated_at = ?2
+       WHERE created_at < ?1 AND state NOT IN ('pending', 'check')
+         AND (first_name != '' OR last_name != '' OR email != '' OR phone != '' OR email_hash != ''
+              OR IFNULL(email_sha256, '') != '' OR IFNULL(phone_sha256, '') != '')`,
   ).bind(cutoff, now.toISOString()).run();
 }
 
@@ -126,6 +131,24 @@ export async function startAttempt(db, { tx, draftTx = '', club, planId, member,
   if (!res || !res.meta || res.meta.changes !== 1) return { ok: false, reason: 'recent_signup' };
   return { ok: true };
 }
+
+// The gym's plan list, shared by every Worker for 60 minutes (CTO), so plan browsing stays well under the ABC cap.
+// Hash-free: normalized plans carry no planValidation. A sale still re-reads its plan from ABC and compares.
+const PLAN_CACHE_MS = 60 * 60 * 1000;
+export async function readPlanCache(db, club, now = new Date()) {
+  const row = await db.prepare('SELECT saved_at, data FROM join_plan_cache WHERE club = ?1').bind(club).first();
+  if (!row || now.getTime() - Date.parse(row.saved_at) > PLAN_CACHE_MS) return null;
+  try { return JSON.parse(row.data); } catch { return null; }
+}
+export async function writePlanCache(db, club, data, now = new Date()) {
+  if (JSON.stringify(data).includes('planValidation')) return;   // never store a hash
+  await db.prepare('INSERT INTO join_plan_cache (club, saved_at, data) VALUES (?1, ?2, ?3) ON CONFLICT(club) DO UPDATE SET saved_at = ?2, data = ?3')
+    .bind(club, now.toISOString(), JSON.stringify(data)).run();
+}
+
+// Opaque id for the analytics sale event (CTO): a salted hash of the Pay Page id, cut to 20 characters. It can't be
+// turned back into the Pay Page id, the ABC agreement number or the member id.
+export const opaqueSaleId = async (tx, salt = '') => (await sha256(`hype-join-event:${salt}:${tx}`)).slice(0, 20);
 
 // Result of the ABC source note (added, timeout, failed), saved after the reply.
 export async function saveNoteResult(db, tx, result, now = new Date()) {

@@ -232,7 +232,8 @@ const clubs = clubIds.map((id) => {
   const $ = <T extends Element = HTMLElement>(sel: string, el: ParentNode = document) => el.querySelector(sel) as T;
   const $$ = (sel: string, el: ParentNode = document) => Array.from(el.querySelectorAll<HTMLElement>(sel));
   // Events carry ids and amounts only, never a name, email or phone.
-  const track = (n: string, p: Json = {}) => (window as any).hypeTrack?.(n, { ...p, page: location.pathname });
+  // Join events go to GA4 and the dataLayer only, never to Meta (CTO: no Meta event on /join/ reads form fields).
+  const track = (n: string, p: Json = {}) => (window as any).hypeTrack?.(n, { ...p, page: location.pathname }, { meta: false });
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
   const money = (c: number | null | undefined) => c == null ? '' : '$' + (c % 100 === 0 ? (c / 100).toLocaleString('en-US') : (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
@@ -790,6 +791,24 @@ const clubs = clubIds.map((id) => {
     result(res.state, res);
   }
 
+  // GA4 sale event (CTO rules): only on "created", once per sale (sessionStorage keyed on the server's opaque id, so a
+  // refresh or Back never sends it again), GA4/dataLayer only. No name, email, phone, typed "Other" words, ABC
+  // agreement number, member id or Pay Page id: just gym, plan type and term, amounts and report names.
+  function saleEvent(report: Json) {
+    const id = String(report.eventId || '');
+    if (!/^[0-9a-f]{20}$/.test(id) || !st.plan) return;
+    const key = `hype_join_sale_${id}`;
+    try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* storage blocked: send once anyway */ }
+    const p = st.plan; const value = (p.dueToday.total || 0) / 100;
+    const term = headline(p).split(' · ')[1] || '';
+    track('purchase', {
+      transaction_id: id, value, currency: 'USD',
+      gym: clubInfo().id, plan_tab: p.tab || kindOf(p), plan_type: typeOf(p), plan_term: term,
+      source_channel: report.channel || '', source_label: report.sourceLabel || '', heard_about: report.heard || '',
+      items: [{ item_id: p.tab || kindOf(p), item_name: `${typeOf(p)} · ${term}`, item_category: clubInfo().id, price: value, quantity: 1 }],
+    });
+  }
+
   // ------------------------------------------------------------ result
   function result(state: string, res: Json = {}) {
     st.done = state === 'created' || state === 'queued' || state === 'prospect' || state === 'check';
@@ -820,7 +839,10 @@ const clubs = clubIds.map((id) => {
     $('[data-visit-where]').textContent = `HYPE ${c.name}, ${c.street}, ${c.city}`;
     $('[data-visit-hours]').textContent = (c.hours || []).map((h: Json) => `${h.days}: ${h.time}`).join(' · ');
     ($('[data-visit-map]') as HTMLAnchorElement).href = c.mapsUrl;
-    if (state === 'created') track('join_complete', { location: c.id, plan_id: st.plan?.planId, value: (st.plan?.dueToday.total || 0) / 100 });
+    if (state === 'created') {
+      track('join_complete', { location: c.id, plan_id: st.plan?.planId, value: (st.plan?.dueToday.total || 0) / 100 });
+      saleEvent(res.report || {});
+    }
     show('done');
   }
 

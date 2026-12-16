@@ -39,6 +39,13 @@ CREATE TABLE IF NOT EXISTS join_attempts (
 );
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);
 
+-- The gym's plan list for 60 minutes (no hashes), so browsing doesn't spend the ABC call cap.
+CREATE TABLE IF NOT EXISTS join_plan_cache (
+  club     TEXT PRIMARY KEY,
+  saved_at TEXT NOT NULL,
+  data     TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS join_counters (
   k TEXT PRIMARY KEY,                  -- ip:<hash>:<action>:<hour> or abc:<YYYY-MM-DD>
   n INTEGER NOT NULL

@@ -4,6 +4,7 @@
 import { handleDayPass } from './daypass.js';
 import { handleLead } from './lead.js';
 import { handleJoin } from './join.js';
+import { purgeOldContacts } from './joinstore.js';
 import SITE_TEXT from './site.js';   // pages, CSS, JS (bundled at deploy time)
 
 const REDIRECTS = __REDIRECTS__;
@@ -100,5 +101,11 @@ export default {
     }
 
     return new Response(request.method === 'HEAD' ? null : body, { status, headers });
+  },
+
+  // Weekly Cron Trigger (set by deploy/deploy-preview.py): clear names, emails, phones and their hashes on sign-up
+  // records older than 1 year (server/joinstore.js purgeOldContacts). Also runs with each new sign-up.
+  async scheduled(event, env, ctx) {
+    if (env.JOIN_DB) ctx.waitUntil(purgeOldContacts(env.JOIN_DB));
   },
 };
