@@ -9,7 +9,7 @@ import {
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry,
 } from '../server/abc.js';
 import { handleJoin, agreementBlockers } from '../server/join.js';
-import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk } from '../server/joinstore.js';
+import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 
 const MTM = normalizePlan(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01);
@@ -338,7 +338,16 @@ class FakeD1 {
           }
           return {};
         }
-        if (/UPDATE join_attempts SET meta_state/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.meta_state = a[1]; return {}; }
+        if (/SET meta_state = 'sending'.*meta_state IS NULL/s.test(sql)) {   // claimMetaSend
+          const r = db.attempts.get(a[0]);
+          if (!r || (r.meta_state !== undefined && r.meta_state !== null)) return { meta: { changes: 0 } };
+          r.meta_state = 'sending'; return { meta: { changes: 1 } };
+        }
+        if (/UPDATE join_attempts SET meta_state/.test(sql)) {   // saveMetaResult: only over empty or 'sending'
+          const r = db.attempts.get(a[0]);
+          if (r && (r.meta_state === undefined || r.meta_state === null || r.meta_state === 'sending')) { r.meta_state = a[1]; return { meta: { changes: 1 } }; }
+          return { meta: { changes: 0 } };
+        }
         if (/UPDATE join_attempts SET note_state/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.note_state = a[1]; return {}; }
         if (/UPDATE join_attempts/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.state = a[1]; return {}; }
         throw new Error('unexpected sql ' + sql);
@@ -749,6 +758,48 @@ test('minors: anyone on the agreement under 18 skips Meta (skipped:minor), has_m
   const row = env.JOIN_DB.attempts.get(TX32);
   assert.deepEqual([row.has_minor, row.ads_upload_ok, row.meta_state], [1, 0, 'skipped:minor']);
   assert.equal(calls.filter((c) => c.url.includes('graph.facebook.com')).length, 0);
+});
+
+test('minors: a parent buying for a child sends nothing to Meta, not even the parent\'s details', async () => {
+  const fam = { ...SAMPLE.detail[MTM_ID], additionalMembersAllowed: '1' };
+  mockAbc([[/\/clubs\/plans\/d088/, { paymentPlan: { ...fam, planValidation: 5 } }], ...META_ROUTES()]);
+  const env = { ...READY(), ...META_ENV };
+  const kid = { firstName: 'Kid', lastName: 'Person', birthday: `${new Date().getFullYear() - 10}-01-01` };
+  const sale = { ...SALE(), shownSummary: planSummary(normalizePlan(fam)), secondaries: [kid], page: { consent_ad_user_data: 'granted' } };
+  const d = await (await SALE_WITH(env, {}, sale)).json();
+  assert.equal(d.state, 'created');
+  assert.equal(calls.filter((c) => c.url.includes('graph.facebook.com')).length, 0);
+  const row = env.JOIN_DB.attempts.get(TX32);
+  assert.deepEqual([row.has_minor, row.ads_upload_ok, row.meta_state], [1, 0, 'skipped:minor']);
+});
+
+test('Meta: a row with any saved state can never be sent again (no retry, replay or later job)', async () => {
+  mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
+  const db = new FakeD1();
+  await startAttempt(db, { tx: '9'.repeat(32), club: '9554', planId: 'p', member: MEMBER });
+  const base = { eventId: 'a'.repeat(20), value: 25, member: MEMBER, tracking: {}, claim: () => claimMetaSend(db, '9'.repeat(32)) };
+  // A skip decided at purchase time is final.
+  await saveMetaResult(db, '9'.repeat(32), 'skipped:optout');
+  assert.equal(await sendMetaPurchase(META_ENV, base), 'skipped:already_handled');
+  assert.equal(calls.length, 0);
+  await saveMetaResult(db, '9'.repeat(32), 'sent');                 // a later write can't overwrite the skip
+  assert.equal(db.attempts.get('9'.repeat(32)).meta_state, 'skipped:optout');
+  // A sent row is never sent twice.
+  await startAttempt(db, { tx: '8'.repeat(32), club: '9554', planId: 'q', member: { ...MEMBER, email: 'b@example.com' } });
+  const b2 = { ...base, claim: () => claimMetaSend(db, '8'.repeat(32)) };
+  assert.equal(await sendMetaPurchase(META_ENV, b2), 'sent');
+  await saveMetaResult(db, '8'.repeat(32), 'sent');
+  assert.equal(await sendMetaPurchase(META_ENV, b2), 'skipped:already_handled');
+  assert.equal(calls.length, 1);
+});
+
+test('click ids are kept whole up to 500 characters, dropped above, never cut', () => {
+  const long = 'A'.repeat(500); const tooLong = 'A'.repeat(501);
+  assert.equal(cleanTracking({ fbclid: long }).fbclid, long);
+  assert.equal(cleanTracking({ gclid: tooLong }).gclid, '');
+  assert.equal(cleanTracking({ fbclid: 'IwAR2F4-dbP0l7Mn1Iaw_Q' }).fbclid, 'IwAR2F4-dbP0l7Mn1Iaw_Q');   // case kept
+  assert.equal(cleanTracking({ wbraid: 'has space' }).wbraid, '');
+  assert.equal(cleanTracking({ utm_source: 'x'.repeat(300) }).utm_source.length, 200);   // campaign tags still capped
 });
 
 test('ads_upload_ok: 1 only with no GPC, no opt-out, no denied consent and no minor', async () => {

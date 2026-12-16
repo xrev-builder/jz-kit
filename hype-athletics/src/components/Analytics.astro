@@ -26,7 +26,13 @@ const cf = import.meta.env.PUBLIC_CF_BEACON_TOKEN ?? '';
     var KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid'];
     var store = { get: function () { try { return JSON.parse(localStorage.getItem('hype_src') || 'null'); } catch (e) { return null; } }, set: function (v) { try { localStorage.setItem('hype_src', JSON.stringify(v)); } catch (e) {} } };
     var q = new URLSearchParams(location.search), now = {}, tagged = false;
-    KEYS.forEach(function (k) { var v = q.get(k); if (v) { now[k] = v.slice(0, 200); tagged = true; } });
+    // Click ids are kept whole (up to 500 characters) or dropped, never shortened; campaign tags are capped at 200.
+    var CLICK = ['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid'];
+    KEYS.forEach(function (k) {
+      var v = q.get(k); if (!v) return;
+      if (CLICK.indexOf(k) > -1) { if (v.length > 500) return; now[k] = v; } else { now[k] = v.slice(0, 200); }
+      tagged = true;
+    });
     var ref = document.referrer || '';
     var external = ref && ref.indexOf(location.origin) !== 0;
     var saved = store.get();
@@ -47,7 +53,19 @@ const cf = import.meta.env.PUBLIC_CF_BEACON_TOKEN ?? '';
   // sign-up sends to the server (Meta then skips: skipped:denied). No answer means allowed.
   // Saved two ways (General Counsel): a first-party cookie hype_dns=1 for 2 years, which the SERVER reads on every
   // sign-up (skipped:optout), and the localStorage flag. Clearing removes both.
+  // Google too (CTO): while a no stands, Google consent mode gets ad_user_data and ad_personalization 'denied'.
+  var googleDenied = function () { window.gtag('consent', 'update', { ad_user_data: 'denied', ad_personalization: 'denied' }); };
   window.hypeDoNotSell = function (on) {
+    if (on) googleDenied();
+    // Meta pixel already loaded on this page: pause it. Meta, "Cookie Consent"
+    // (developers.facebook.com/docs/meta-pixel/implementation/gdpr, read 2026-12-16): fbq('consent','revoke') pauses
+    // "sending Pixel fires to Facebook" and fbq('consent','grant') resumes; "You need to call revoke on every page".
+    // From the next page on, the pixel isn't loaded at all while the no stands (adOptOut below), which is stronger.
+    // Grant only undoes a revoke made on this same page, and never while GPC is on.
+    if (window.fbq) {
+      if (on) window.fbq('consent', 'revoke');
+      else if (navigator.globalPrivacyControl !== true) window.fbq('consent', 'grant');
+    }
     var secure = location.protocol === 'https:' ? '; Secure' : '';
     document.cookie = on ? 'hype_dns=1; Max-Age=63072000; Path=/; SameSite=Lax' + secure : 'hype_dns=; Max-Age=0; Path=/; SameSite=Lax' + secure;
     try { on ? localStorage.setItem('hype_dns', '1') : localStorage.removeItem('hype_dns'); } catch (e) {}
@@ -59,6 +77,8 @@ const cf = import.meta.env.PUBLIC_CF_BEACON_TOKEN ?? '';
   };
   // A no saved only in localStorage (older hook) also gets the cookie, so the server sees it.
   try { if (localStorage.getItem('hype_dns') === '1' && !/(?:^|;\s*)hype_dns=1(?:;|$)/.test(document.cookie)) window.hypeDoNotSell(true); } catch (e) {}
+  // Every page while the no stands (or GPC is on): tell Google before any tag loads.
+  if (window.hypeConsent().ad_user_data === 'denied' || navigator.globalPrivacyControl === true) googleDenied();
   // One rule everywhere (CTO): Global Privacy Control on, or the visitor said no, means no Meta pixel on any page.
   var adOptOut = function () { return navigator.globalPrivacyControl === true || window.hypeConsent().ad_user_data === 'denied'; };
 

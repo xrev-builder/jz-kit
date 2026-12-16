@@ -29,7 +29,7 @@ import {
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
 } from './abc.js';
 import { sourceLabel } from './lead.js';
-import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
+import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend,readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -345,7 +345,8 @@ async function route(request, env, action, ctx) {
       })());
     }
     // Meta Conversions API Purchase (Jamal, 2026-12-16: "Yes, full Meta setup"). Server only, one try, after the
-    // reply; only when the visitor granted ad consent and the Meta secrets are set. Result saved as meta_state.
+    // reply. The opt-outs (GPC, privacy-choices cookie, denied, a minor) are decided here, at purchase time, and the
+    // outcome is saved on this order as meta_state. The row is claimed before the call, so it is sent once at most.
     if (outcome.state === 'created') {
       await later((async () => {
         let result = 'failed';
@@ -354,8 +355,10 @@ async function route(request, env, action, ctx) {
             eventId, value: (plan.dueToday.total || 0) / 100, member: v.member, tracking: clean, gpc, optOut, minor,
             ip: request.headers.get('CF-Connecting-IP') || '', userAgent: request.headers.get('User-Agent') || '',
             sourceUrl: `${new URL(request.url).origin}${clean.page_path || '/join/'}`,
+            claim: () => claimMetaSend(env.JOIN_DB, tx),
           });
         } catch { result = 'failed'; }
+        if (result === 'skipped:already_handled') return;   // someone else's state stands; never overwrite it
         try { await saveMetaResult(env.JOIN_DB, tx, result); } catch { /* nothing else to do */ }
       })());
     }

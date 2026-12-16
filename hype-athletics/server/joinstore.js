@@ -26,12 +26,16 @@ export const SOURCE_FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_t
 export const PAGE_FIELDS = ['ga_client_id', 'fbc', 'fbp', 'consent_ad_user_data', 'consent_ad_personalization', 'page_path'];
 
 const printable = (v, max) => String(v ?? '').replace(/[^\x20-\x7E]/g, '').trim().slice(0, max);
+// Ad click ids are kept EXACTLY or dropped, never cut or cleaned (CTO; Meta: "do not apply any modifications"):
+// up to 500 visible characters with no spaces, otherwise empty.
+const CLICK_IDS = ['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid'];
+const clickId = (v) => { const s = String(v ?? ''); return /^[\x21-\x7E]{1,500}$/.test(s) ? s : ''; };
 // Allow-listed keys only, printable text only, length-capped. Anything else the browser sends is dropped.
 export function cleanTracking(source, page) {
   const s = source && typeof source === 'object' ? source : {};
   const p = page && typeof page === 'object' ? page : {};
   const out = {};
-  for (const k of SOURCE_FIELDS) out[k] = printable(s[k], k === 'referrer' ? 300 : 200);
+  for (const k of SOURCE_FIELDS) out[k] = CLICK_IDS.includes(k) ? clickId(s[k]) : printable(s[k], k === 'referrer' ? 300 : 200);
   out.ga_client_id = /^\d{1,12}\.\d{1,12}$/.test(String(p.ga_client_id || '')) ? String(p.ga_client_id) : '';
   out.fbc = /^fb\.\d\.\d{10,16}\.[A-Za-z0-9_-]{1,255}$/.test(String(p.fbc || '')) ? String(p.fbc) : '';
   out.fbp = /^fb\.\d\.\d{10,16}\.\d{1,25}$/.test(String(p.fbp || '')) ? String(p.fbp) : '';
@@ -176,8 +180,19 @@ export const opaqueSaleId = async (tx, salt = '') => (await sha256(`hype-join-ev
 export async function saveNoteResult(db, tx, result, now = new Date()) {
   await db.prepare('UPDATE join_attempts SET note_state = ?2, updated_at = ?3 WHERE tx = ?1').bind(tx, String(result), now.toISOString()).run();
 }
+// One send per sale, ever (General Counsel): before calling Meta, claim the row by moving meta_state from empty to
+// 'sending' in one statement. A row that already has any meta_state (a skip like skipped:optout, a result, or a send in
+// progress) can never be claimed, so no retry, replay or later job can send it.
+export async function claimMetaSend(db, tx, now = new Date()) {
+  const r = await db.prepare("UPDATE join_attempts SET meta_state = 'sending', updated_at = ?2 WHERE tx = ?1 AND meta_state IS NULL")
+    .bind(tx, now.toISOString()).run();
+  return Boolean(r && r.meta && r.meta.changes === 1);
+}
+// Writes only an empty state (a skip decided now) or 'sending' (the result of our own send). A saved skip or result
+// is final and is never overwritten.
 export async function saveMetaResult(db, tx, result, now = new Date()) {
-  await db.prepare('UPDATE join_attempts SET meta_state = ?2, updated_at = ?3 WHERE tx = ?1').bind(tx, String(result), now.toISOString()).run();
+  await db.prepare("UPDATE join_attempts SET meta_state = ?2, updated_at = ?3 WHERE tx = ?1 AND (meta_state IS NULL OR meta_state = 'sending')")
+    .bind(tx, String(result), now.toISOString()).run();
 }
 
 // ---------------------------------------------------------------- Meta Conversions API (server only)
@@ -216,11 +231,13 @@ export function fbcFromClick(t = {}) {
 // Global Privacy Control. A blank or unknown answer counts as allowed.
 // One rule for every ad platform (General Counsel): no sharing for a sale with GPC, the privacy-choices opt-out,
 // consent denied, or anyone under 18. Meta checks it before each call; Google's upload filters on ads_upload_ok.
+// FUTURE GOOGLE UPLOAD (not built; CTO): take ONLY rows with ads_upload_ok = 1 AND created_at in the last 90 days.
+// A later opt-out (by email, phone or at the desk) sets ads_upload_ok = 0 with deploy/optout-by-email.sh (staff only).
 export const adsUploadOk = (tracking = {}, clean = {}) =>
   (tracking.gpc || tracking.optOut || tracking.minor || clean.consent_ad_user_data === 'denied') ? 0 : 1;
 
 // META_CAPI_ENABLED is off by default and stays off until General Counsel answers (CTO, 2026-12-16).
-export async function sendMetaPurchase(env, { eventId, value, member, tracking = {}, gpc = false, optOut = false, minor = false, ip = '', userAgent = '', sourceUrl = '', now = new Date() }) {
+export async function sendMetaPurchase(env, { eventId, value, member, tracking = {}, gpc = false, optOut = false, minor = false, ip = '', userAgent = '', sourceUrl = '', claim = null, now = new Date() }) {
   if (String(env.META_CAPI_ENABLED || '').toLowerCase() !== 'true') return 'skipped:disabled';
   if (!env.META_PIXEL_ID || !env.META_CAPI_TOKEN) return 'skipped:not_configured';
   if (!/^\d{5,20}$/.test(String(env.META_PIXEL_ID))) return 'skipped:bad_pixel_id';
@@ -247,6 +264,12 @@ export async function sendMetaPurchase(env, { eventId, value, member, tracking =
     access_token: env.META_CAPI_TOKEN,
   };
   if (env.META_TEST_EVENT_CODE) body.test_event_code = String(env.META_TEST_EVENT_CODE);   // Events Manager test tab
+  // The row must be claimed (claimMetaSend) right before the call; no claim, no send.
+  if (claim) {
+    let ok = false;
+    try { ok = await claim(); } catch { ok = false; }
+    if (!ok) return 'skipped:already_handled';
+  }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), META_TIMEOUT_MS);
   try {
