@@ -1070,6 +1070,32 @@ test('join flow: the 12-month membership is the default card; other ways to pay 
   assert.equal(offerFor([], 'couple').main, null);
 });
 
+// Saved ABC plan details (GET /clubs/plans/{planId}, 2026-12-16; plan setup only, no member data).
+test('join flow: the default card is a valid pick for DH Couple 12M and Wayne Family 12M (saved ABC plans)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { offerFor, joinable, whoOf } = await import('../src/lib/join-flow.mjs');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  const asServed = (club) => Object.entries(saved).filter(([k]) => k.startsWith(club + ' ')).map(([, raw]) => normalizePlan(raw))
+    .filter((p) => allowedEntry(club, p.planId)).map((p) => ({ ...p, tab: allowedEntry(club, p.planId).tab }));
+  for (const [club, who, name] of [['9554', 'couple', 'Couple - 12 Months Term'], ['9553', 'family', 'Wayne Only Family - 12 Months Term'],
+    ['9553', 'me', 'Wayne Only Individual - 12 Month Term'], ['9553', 'couple', 'Wayne Only Couple - 12 Months Term'], ['9554', 'family', 'Family - 12 Months Term']]) {
+    const plans = asServed(club).filter(joinable);
+    const { main } = offerFor(plans, who);
+    assert.equal(main && main.name, name, `${club} ${who}`);
+    assert.deepEqual(main.fields.unknownRequired, [], `${club} ${name}`);
+    assert.ok(main.fields.required.includes('homePhone'), 'ABC requires homeNumber: asked as the second phone');
+    assert.equal(whoOf(main), who);
+  }
+  // ABC's "homeNumber" (required on every saved plan) is the second phone. The only field still out of reach is
+  // salesPersonId, which ABC requires on some paid-in-full plans; those are left out of the flow.
+  for (const raw of Object.values(saved)) {
+    const f = normalizePlan(raw).fields;
+    assert.ok(f.unknownRequired.every((c) => c === 'salesPersonId'), `${raw.planName}: ${f.unknownRequired}`);
+  }
+  assert.equal(planFields([{ fieldOptionCode: 'homeNumber', state: 'required' }]).unknownRequired.length, 0);
+  assert.equal(planFields([{ fieldOptionCode: 'emergencyContactNumber', state: 'required' }]).required.includes('emergencyContact'), true);
+});
+
 test('join page: step 1 runs on join-flow.mjs; details form stays POST; /join/ stays off the pixel list', async () => {
   const { readFileSync, existsSync } = await import('node:fs');
   const { pixelAllowedOn } = await import('../src/lib/pixel-pages.mjs');

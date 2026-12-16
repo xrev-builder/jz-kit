@@ -218,7 +218,7 @@ const clubs = clubIds.map((id) => {
 </Base>
 
 <script>
-  import { WHO, whoOf, payOf, whoChoices, groupKey, offerFor } from '../lib/join-flow.mjs';
+  import { WHO, whoOf, payOf, whoChoices, groupKey, offerFor, joinable } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -375,8 +375,7 @@ const clubs = clubIds.map((id) => {
       <p class="pick-name">${esc(cardTitle(p))}</p>
       ${bigPrice(p)}
       ${after ? `<p class="after">${esc(after)}</p>` : ''}
-      ${p.description ? `<p class="fee">${esc(p.description)}</p>` : ''}
-    </div>`;
+    </div>`;   // No ABC agreementDescription here: ABC sends it base64-encoded, and it printed raw.
   }
   function othersBlock(others: Json[]) {
     if (!others.length) return '';
@@ -404,7 +403,9 @@ const clubs = clubIds.map((id) => {
     const box = $('[data-plans]'); const data = st.data; if (!data || data.blocked) return;
     // New Year offer cards (server-switched, OFF now) show above the card for "Just me"; their plans aren't in the groups.
     const offerIds = new Set((st.promo ? st.promo.offers : []).map((o: Json) => o.planId).filter(Boolean));
-    const plans = data.plans.filter((p: Json) => !offerIds.has(p.planId));
+    // Only plans /join/ can complete: one that needs a field the form can't collect (e.g. ABC's salesPersonId on
+    // some paid-in-full plans) is not offered, so the card shown is always a valid pick and Continue always works.
+    const plans = data.plans.filter((p: Json) => !offerIds.has(p.planId) && joinable(p));
     renderWho(plans);
     const key = groupKey(st.who, st.partner);
     const promo = st.who === 'me' ? st.promo : null;
@@ -539,6 +540,9 @@ const clubs = clubIds.map((id) => {
   }
   $('[data-primary="plan"]').addEventListener('click', () => {
     if (!st.club) { err('plan', 'Choose your gym first.'); return; }
+    // The card on screen is the choice: pick it if nothing is picked yet.
+    const shown = $('[data-main]', $('[data-plans]'));
+    if (!st.plan && shown) pickPlan(shown.dataset.main!);
     if (!st.plan) { err('plan', 'Choose a plan to continue.'); return; }
     show('details');
   });
@@ -1166,6 +1170,11 @@ const clubs = clubIds.map((id) => {
   @media (prefers-reduced-motion: reduce) { .join-page .club-body, .join-page .plan { transition: none; } .join-page .plan.skeleton { animation: none; } }
 
   /* ---- Simpler step 1 (Jamal, 2026-12-16): one column, gym switch, who chips, one plan card ---- */
+  /* Nothing may widen the page past the screen: grid tracks may shrink, and long words wrap. */
+  @media (max-width: 959px) { .join-page .join-grid { grid-template-columns: minmax(0, 1fr); } }
+  .join-page .join-main, .join-page .step, .join-page .group { grid-template-columns: minmax(0, 1fr); }
+  .join-page .group > *, .join-page .offer > *, .join-page .step > * { min-width: 0; max-width: 100%; }
+  .join-page .pick, .join-page .other, .join-page .chosen, .join-page .who-hint, .join-page .links { overflow-wrap: anywhere; }
   @media (min-width: 960px) { .join-page .join-grid[data-now="plan"] { grid-template-columns: minmax(0, 600px); } }
   .join-page .seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 14px; background: var(--surface-2); max-width: 600px; }
   .join-page .seg[hidden], .join-page .seg-pill[hidden] { display: none; }

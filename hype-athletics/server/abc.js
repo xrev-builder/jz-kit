@@ -93,8 +93,10 @@ function feeShown(f) {
 // ABC field option codes -> our fields. ABC's code list is not published, so matching is by name (INFERRED).
 const FIELD_MAP = [
   // ABC's own sign-up page for 9554 requires a "Secondary phone" (Chief of Staff, 2026-12-16): that is homePhone.
-  [/^e?mail/, 'email'], [/cell|mobile/, 'cellPhone'], [/home.*phone|^phone|secondary.*phone|other.*phone|alt.*phone/, 'homePhone'], [/work.*ext/, 'workExt'],
-  [/work.*phone/, 'workPhone'], [/birth|dob/, 'birthday'], [/gender|sex/, 'gender'], [/middle/, 'middleInitial'],
+  // ABC's codes say "Number", not "phone" (homeNumber, cellNumber, workNumber: tests/fixtures/abc-inclub-plans-2026-12-16.json).
+  // homeNumber is required on every saved HYPE plan; unmatched, it marked every plan "call the front desk".
+  [/^e?mail/, 'email'], [/cell|mobile/, 'cellPhone'], [/home.*(phone|num)|^phone|secondary.*(phone|num)|other.*phone|alt.*phone/, 'homePhone'], [/work.*ext/, 'workExt'],
+  [/work.*(phone|num)/, 'workPhone'], [/birth|dob/, 'birthday'], [/gender|sex/, 'gender'], [/middle/, 'middleInitial'],
   [/address|street|city|state|zip|postal/, 'address'], [/driver|license|licence/, 'driversLicense'],
   [/emergency/, 'emergencyContact'], [/employer/, 'employer'],
 ];

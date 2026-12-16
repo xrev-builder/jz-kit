@@ -37,6 +37,9 @@ export function whoChoices(plans) {
   return { chips, partnerSwitch: have.has('senior') && have.has('senior2'), seniorCoupleOnly: !have.has('senior') && have.has('senior2') };
 }
 
+// A plan the online form can complete (no required ABC field it can't collect). Others are not offered.
+export const joinable = (p) => Boolean(p && p.fields && Array.isArray(p.fields.unknownRequired) && p.fields.unknownRequired.length === 0);
+
 // The plan group shown: Senior plus "With partner" means the Senior Couple plans.
 export const groupKey = (who, partner) => (who === 'senior' && partner ? 'senior2' : who);
 
