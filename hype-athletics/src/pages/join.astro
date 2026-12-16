@@ -6,7 +6,6 @@
 // Prices, fees and terms come only from ABC (server/join.js). Not live: see joinOnlineEnabled in src/data/site.ts.
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
-import Photo from '../components/Photo.astro';
 import { joinOnlineEnabled, locations } from '../data/site';
 import { HEARD_OPTIONS } from '../../server/abc.js';
 const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
@@ -14,7 +13,6 @@ if (!joinOnlineEnabled && !preview) return Astro.redirect('/membership/');
 const turnstileKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? '';
 const clubIds = ['dearborn-heights', 'wayne'] as const;
 const clubNumbers: Record<string, string> = { 'dearborn-heights': '9554', wayne: '9553' };
-const photoFor: Record<string, string> = { 'dearborn-heights': 'dh-exterior', wayne: 'wayne-exterior' };
 const clubs = clubIds.map((id) => {
   const l = locations[id];
   return { number: clubNumbers[id], id, name: l.name, street: l.street, city: l.city, phone: l.phone, phoneHref: l.phoneHref, mapsUrl: l.mapsUrl, hours: l.hours ?? [] };
@@ -38,37 +36,28 @@ const clubs = clubIds.map((id) => {
           <!-- 1 · Gym and plan -->
           <section class="step" data-step="plan" aria-labelledby="h-plan">
             <h2 id="h-plan" class="sr-only" tabindex="-1">Step 1 of 3: Choose your gym and plan</h2>
-            <fieldset class="group">
-              <legend class="h4">Choose your gym</legend>
-              <div class="gyms">
-                {clubs.map((c, i) => (
-                  <label class="gym">
-                    <input type="radio" name="club" value={c.number} data-club />
-                    <span class="gym-card">
-                      <span class="gym-photo"><Photo src={photoFor[c.id]} alt={`HYPE ${c.name} building`} sizes="(min-width: 640px) 340px, 100vw" widths={[480, 720, 960]} eager={i === 0} aspect="16/9" /></span>
-                      <span class="gym-body">
-                        <span class="gym-name">HYPE {c.name}</span>
-                        <span class="small muted">{c.street}, {c.city}</span>
-                        <span class="gym-hours small">{c.hours.map((h) => <span>{h.days}: {h.time}</span>)}</span>
-                      </span>
-                      <span class="plan-check" aria-hidden="true"></span>
-                    </span>
-                  </label>
+            <div class="group">
+              <p class="h4" id="q-gym">Which gym?</p>
+              <div class="seg" role="radiogroup" aria-labelledby="q-gym" data-seg="gym">
+                <span class="seg-pill" aria-hidden="true" hidden></span>
+                {clubs.map((c) => (
+                  <button type="button" role="radio" aria-checked="false" data-club={c.number}><b>{c.name}</b><span class="street">{c.street}</span></button>
                 ))}
               </div>
-            </fieldset>
+            </div>
 
-            <fieldset class="group" data-plan-group hidden>
-              <legend class="h4">Choose your plan</legend>
-              <div class="kinds" role="radiogroup" aria-label="Who the membership is for">
-                <label class="kind"><input type="radio" name="kind" value="single" data-kind checked /><span>Single</span></label>
-                <label class="kind"><input type="radio" name="kind" value="couple" data-kind /><span>Couple</span></label>
-                <label class="kind"><input type="radio" name="kind" value="family" data-kind /><span>Family</span></label>
-                <label class="kind"><input type="radio" name="kind" value="senior" data-kind /><span>Senior</span></label>
+            <div class="group" data-plan-group hidden>
+              <p class="h4" id="q-who">Who is it for?</p>
+              <div class="chips" role="radiogroup" aria-labelledby="q-who" data-who></div>
+              <div class="seg seg-sm" role="radiogroup" aria-label="Senior plan for" data-seg="partner" hidden>
+                <span class="seg-pill" aria-hidden="true"></span>
+                <button type="button" role="radio" aria-checked="true" data-partner="">Just me</button>
+                <button type="button" role="radio" aria-checked="false" data-partner="1">With partner</button>
               </div>
+              <p class="who-hint" data-who-hint></p>
               <p class="sample-note mono" data-sample hidden>Sample prices from ABC, pulled Dec 15, 2026. The live page reads ABC the moment you join.</p>
-              <div class="plans" data-plans aria-busy="false"></div>
-            </fieldset>
+              <div class="offer" data-plans aria-busy="false" aria-live="polite"></div>
+            </div>
 
             <fieldset class="group" data-addons-group hidden>
               <legend class="h4">Add-ons <span class="muted small">(optional)</span></legend>
@@ -84,6 +73,7 @@ const clubs = clubIds.map((id) => {
 
           <!-- 2 · Details and agreement -->
           <section class="step" data-step="details" aria-labelledby="h-details" hidden>
+            <div class="chosen" data-chosen></div>
             <h2 id="h-details" class="display h3" tabindex="-1">Your details</h2>
             <p class="muted small">Use your name exactly as it appears on the card you’ll pay with.</p>
             <form class="form" data-details method="post" novalidate>
@@ -116,20 +106,24 @@ const clubs = clubIds.map((id) => {
                 <div class="field"><label for="j-ecp">Phone</label><input class="input" id="j-ecp" name="ecPhone" type="tel" inputmode="tel" autocomplete="off" /><p class="ferr" hidden></p></div>
               </fieldset>
               <fieldset class="people" data-people hidden>
-                <legend class="h4">Other people on this membership</legend>
+                <legend class="h4" data-people-title>Other people on this membership</legend>
                 <p class="muted small" data-people-note></p>
                 <div class="people-list" data-people-list></div>
                 <button type="button" class="btn btn-secondary btn-sm" data-add-person>Add another person</button>
               </fieldset>
 
-              <div class="field">
-                <label for="j-heard">How did you hear about us? <span class="muted small">(optional)</span></label>
-                <select class="select" id="j-heard" name="heard" data-heard>
-                  <option value="">Choose one</option>
-                  {HEARD_OPTIONS.map(([k, answer]) => <option value={k}>{answer}</option>)}
-                </select>
-              </div>
-              <div class="field" data-heard-other hidden><label for="j-heard-other">Tell us where</label><input class="input" id="j-heard-other" name="heardOther" maxlength="60" autocomplete="off" /></div>
+              <!-- Optional, so it folds away (simpler flow). Required fields are never folded. -->
+              <details class="more">
+                <summary>How did you hear about us? <span class="muted small">(optional)</span></summary>
+                <div class="field">
+                  <label for="j-heard" class="sr-only">How did you hear about us?</label>
+                  <select class="select" id="j-heard" name="heard" data-heard>
+                    <option value="">Choose one</option>
+                    {HEARD_OPTIONS.map(([k, answer]) => <option value={k}>{answer}</option>)}
+                  </select>
+                </div>
+                <div class="field" data-heard-other hidden><label for="j-heard-other">Tell us where</label><input class="input" id="j-heard-other" name="heardOther" maxlength="60" autocomplete="off" /></div>
+              </details>
 
               <div class="agreement">
                 <details class="terms-panel" data-terms-panel>
@@ -224,6 +218,7 @@ const clubs = clubIds.map((id) => {
 </Base>
 
 <script>
+  import { WHO, whoOf, payOf, whoChoices, groupKey, offerFor } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -237,7 +232,8 @@ const clubs = clubIds.map((id) => {
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
   const money = (c: number | null | undefined) => c == null ? '' : '$' + (c % 100 === 0 ? (c / 100).toLocaleString('en-US') : (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
-  const st: Json = { club: null, data: null, plan: null, addons: new Set<string>(), member: null, submitting: false, done: false, termsOk: false, step: 'plan', detailsStarted: false, draftChoice: 'card', firstPay: null };
+  const st: Json = { club: null, data: null, plan: null, addons: new Set<string>(), member: null, submitting: false, done: false, termsOk: false, step: 'plan', detailsStarted: false, draftChoice: 'card', firstPay: null,
+    who: 'me', partner: false, pay: 'term', open: false };
   let tsToken = '';
   const clubInfo = () => CLUBS.find((c) => c.number === st.club) || CLUBS[0];
 
@@ -247,6 +243,8 @@ const clubs = clubIds.map((id) => {
   function show(step: string, opts: { focus?: boolean } = {}) {
     if (step !== st.step && ORDER.indexOf(step) < ORDER.indexOf(st.step)) track('join_back', { from_step: st.step });
     st.step = step;
+    root.dataset.now = step;   // step 1 is one column (no order summary beside it)
+    if (step === 'details') renderChosen();
     if (step !== 'pay') $('[data-paybox]')?.querySelector('iframe')?.remove();   // a Pay Page only lives on the pay step
     $$('[data-step]', root).forEach((s) => { s.hidden = s.dataset.step !== step; });
     const i = ORDER.indexOf(step);
@@ -280,16 +278,30 @@ const clubs = clubIds.map((id) => {
   $$('[data-call]').forEach((a) => a.addEventListener('click', () => track('phone_click', { placement: 'join', step: st.step })));
 
   // ------------------------------------------------------------ 1 · gym and plan
-  $$('[data-club]').forEach((r) => r.addEventListener('change', () => pickClub((r as HTMLInputElement).value)));
+  // Two-option switches (gym; Senior just me / with partner): a pill glides to the chosen one (transform only).
+  const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function placePill(seg: HTMLElement) {
+    const pill = $('.seg-pill', seg); const on = $('[aria-checked="true"]', seg);
+    pill.hidden = !on; if (!on) return;
+    pill.style.transition = reduceMotion() ? 'none' : '';
+    pill.style.width = `${on.offsetWidth}px`; pill.style.transform = `translateX(${on.offsetLeft - 4}px)`;
+  }
+  const gymSeg = $('[data-seg="gym"]'); const partnerSeg = $('[data-seg="partner"]');
+  addEventListener('resize', () => { placePill(gymSeg); if (!partnerSeg.hidden) placePill(partnerSeg); });
+  gymSeg.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-club]');
+    if (b && b.dataset.club !== st.club) pickClub(b.dataset.club!);
+  });
   async function pickClub(n: string) {
-    st.club = n; st.plan = null; st.addons.clear(); setCall(); err('plan', '');
-    ($(`[data-club][value="${n}"]`) as HTMLInputElement).checked = true;
+    st.club = n; st.plan = null; st.addons.clear(); st.pay = 'term'; st.open = false; setCall(); err('plan', '');
+    $$('[data-club]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.club === n)));
+    placePill(gymSeg);
     track('club_select', { location: clubInfo().id });
     const group = $('[data-plan-group]'); const firstTime = group.hidden;
     group.hidden = false;
-    if (firstTime) group.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    if (firstTime) group.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'nearest' });
     const box = $('[data-plans]');
-    box.setAttribute('aria-busy', 'true'); box.innerHTML = '<div class="plan skeleton"></div><div class="plan skeleton"></div><div class="plan skeleton"></div>';
+    box.setAttribute('aria-busy', 'true'); box.innerHTML = '<div class="skel" aria-hidden="true"><span></span><span></span><span></span></div>';
     $('[data-addons-group]').hidden = true;
     renderSummary();
     const t0 = performance.now();
@@ -318,40 +330,136 @@ const clubs = clubIds.map((id) => {
   // are ever shown or sold; a kind with none shows "coming soon online" and the gym's phone, never a price.
   // The tab comes from the server's plan list (ALLOWED_PLANS); the name match is only a fallback.
   const kindOf = (p: Json) => p.tab || (/senior/i.test(p.name) ? 'senior' : /family/i.test(`${p.membershipType} ${p.name}`) ? 'family' : /couple|\+ ?1/i.test(`${p.membershipType} ${p.name}`) ? 'couple' : 'single');
-  const KIND_WORD: Json = { single: 'Single', couple: 'Couple', family: 'Family', senior: 'Senior' };
   // Plain type name from ABC's plan name, in a fixed order on each tab.
   const TYPES: [RegExp, string][] = [[/senior\s*couple/i, 'Senior Couple'], [/senior/i, 'Senior'], [/\+\s*1/, 'Single +1'], [/veteran/i, 'Veteran'], [/couple/i, 'Couple'], [/family/i, 'Family']];
   const typeOf = (p: Json) => (TYPES.find(([re]) => re.test(p.name || '')) || [null, 'Single'])[1];
-  const typeRank = (p: Json) => ['Single', 'Veteran', 'Couple', 'Single +1', 'Family', 'Senior', 'Senior Couple'].indexOf(typeOf(p));
-  const currentKind = () => (($('[data-kind]:checked') as HTMLInputElement | null)?.value) || 'single';
-  $$('[data-kind]').forEach((r) => r.addEventListener('change', () => {
-    st.plan = null; st.addons.clear(); err('plan', ''); $('[data-addons-group]').hidden = true;
-    track('kind_select', { kind: currentKind() });
-    renderPlans(); renderSummary();
-  }));
+  const recurring = (p: Json) => p.dues.some((d: Json) => (d.amount || 0) > 0 && (d.recurring || Number(d.payments) > 1));
+
+  // Simpler flow (Jamal, 2026-12-16): who it is for (chips; Senior has a Just me / With partner switch), then ONE
+  // card, the 12-month membership by default, with the other ways to pay folded behind a link. The card's plan is
+  // the chosen plan. Grouping rules: src/lib/join-flow.mjs (tested). Me + 1 plans are never offered.
+  const PAY_WORD: Json = { term: '12-month membership', mtm: 'Month to month', pif: 'Pay the year up front', onemonth: 'One month' };
+  const whoLabel = () => groupKey(st.who, st.partner) === 'senior2' ? 'Senior 59+, with partner'
+    : st.who === 'veteran' ? 'Veteran' : (WHO.find(([k]) => k === st.who) || [null, 'Just me'])[1];
+  const months = (n: number) => `${n} ${n === 1 ? 'month' : 'months'}`;
+  function whoHint(key: string, p: Json | null) {
+    const age = p && p.minAge ? `Ages ${p.minAge} and over. Bring a photo ID to your first visit.` : '';
+    if (key === 'senior') return age;
+    if (key === 'senior2') return p && p.minAge ? `Both of you ages ${p.minAge} and over. Bring a photo ID to your first visit.` : '';
+    return ({ couple: 'You and your partner.', family: 'Covers your household.' } as Json)[key] || '';
+  }
+  // "Plus $40 yearly maintenance fee, due June 1": ABC's fee, with the name and date HYPE's flyer uses.
+  function feeLine(p: Json) {
+    const f = p.fees.find((x: Json) => (x.amount || 0) > 0); if (!f) return '';
+    const what = /maintenance/i.test(f.name) ? 'yearly maintenance fee' : String(f.name).toLowerCase();
+    return `Plus ${money(f.amount)} ${what}${f.due ? `, ${String(f.due).replace(/^Due\b/, 'due')}` : ''}`;
+  }
+  // What happens after, only from ABC's numbers (payments and renewal). No promise ABC doesn't state.
+  function afterLine(p: Json) {
+    const key = payOf(p); const d = firstDues(p); const n = d ? Number(d.payments) : 0;
+    if (!d) return p.termMonths ? `One payment covers ${months(Number(p.termMonths))}.` : 'One payment.';
+    if (key === 'term' && n > 1) return `${n} more monthly payments${p.renewal && p.renewal.amount ? `, then ${money(p.renewal.amount)}/mo month to month` : ''}.`;
+    if (key === 'mtm') return 'Billed month to month.';
+    return '';
+  }
+  function bigPrice(p: Json) {
+    const d = firstDues(p); const fl = feeLine(p);
+    return (d ? `<p class="price"><b>${money(d.amount)}</b><span>/mo</span></p><p class="due">${money(p.dueToday.total)} due today</p>`
+      : `<p class="price"><b>${money(p.dueToday.total)}</b><span> once</span></p>`) + (fl ? `<p class="fee">${esc(fl)}</p>` : '');
+  }
+  const cardTitle = (p: Json) => p.offerName ? headline(p) : PAY_WORD[payOf(p)];
+  function offerCard(p: Json) {
+    const after = afterLine(p);
+    return `<div class="pick${st.plan && st.plan.planId === p.planId ? ' on' : ''}" data-main="${esc(p.planId)}">
+      ${p.offerLabel ? `<span class="offer-tag mono">${esc(p.offerLabel)}</span>` : ''}
+      <p class="pick-name">${esc(cardTitle(p))}</p>
+      ${bigPrice(p)}
+      ${after ? `<p class="after">${esc(after)}</p>` : ''}
+      ${p.description ? `<p class="fee">${esc(p.description)}</p>` : ''}
+    </div>`;
+  }
+  function othersBlock(others: Json[]) {
+    if (!others.length) return '';
+    const row = (o: Json) => {
+      const p = o.plan; const d = firstDues(p);
+      const sub = d ? `${money(p.dueToday.total)} due today` : (p.termMonths ? `Covers ${months(Number(p.termMonths))}` : '');
+      return `<button type="button" class="other" data-pay="${esc(o.pay)}"><span class="row-label">${esc(PAY_WORD[o.pay])}</span>
+        <span class="row-price">${d ? `${money(d.amount)}<span>/mo</span>` : `${money(p.dueToday.total)}<span> once</span>`}</span><span class="row-sub">${esc(sub)}</span></button>`;
+    };
+    return `<p class="links"><button type="button" class="linkish" data-more aria-expanded="${st.open}">Other ways to pay</button></p>
+      <div class="others"${st.open ? '' : ' hidden'}>${others.map(row).join('')}</div>`;
+  }
+  function renderWho(plans: Json[]) {
+    const c = whoChoices(plans);
+    if (st.who !== 'veteran' && !c.chips.includes(st.who)) st.who = c.chips[0] || 'me';
+    if (!c.partnerSwitch) st.partner = c.seniorCoupleOnly;
+    partnerSeg.hidden = !(st.who === 'senior' && c.partnerSwitch);
+    $$('[data-partner]').forEach((b) => b.setAttribute('aria-checked', String(Boolean(b.dataset.partner) === st.partner)));
+    if (!partnerSeg.hidden) placePill(partnerSeg);
+    const on = st.who === 'veteran' ? 'me' : st.who;
+    $('[data-who]').innerHTML = WHO.filter(([k]) => c.chips.includes(k))
+      .map(([k, label]) => `<button type="button" role="radio" class="chip" aria-checked="${k === on}" data-k="${k}">${esc(label)}</button>`).join('');
+  }
   function renderPlans() {
     const box = $('[data-plans]'); const data = st.data; if (!data || data.blocked) return;
-    const kind = currentKind(); const promo = kind === 'single' ? st.promo : null;
-    const offerIds = new Set((promo ? promo.offers : []).map((o: Json) => o.planId).filter(Boolean));
-    const list = data.plans.filter((p: Json) => !offerIds.has(p.planId) && kindOf(p) === kind).sort(planOrder);
-    // Nothing to buy on this tab: the call button is the only action, so Continue goes away.
-    ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = !list.length && !promo;
-    if (!list.length && !promo) {
+    // New Year offer cards (server-switched, OFF now) show above the card for "Just me"; their plans aren't in the groups.
+    const offerIds = new Set((st.promo ? st.promo.offers : []).map((o: Json) => o.planId).filter(Boolean));
+    const plans = data.plans.filter((p: Json) => !offerIds.has(p.planId));
+    renderWho(plans);
+    const key = groupKey(st.who, st.partner);
+    const promo = st.who === 'me' ? st.promo : null;
+    const { main, others } = offerFor(plans, key, st.pay);
+    const vet = st.who === 'me' ? offerFor(plans, 'veteran').main : null;
+    $('[data-who-hint]').textContent = whoHint(key, main);
+    // Nothing to buy for this choice: the call button is the only action, so Continue goes away.
+    ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = !main && !promo;
+    if (!main && !promo) {
       const c = clubInfo();
-      // Also Wayne today: it sells only its own plans, and none is on ABC's online list yet.
-      box.innerHTML = `<div class="card card-pad notice"><p class="h4">${KIND_WORD[kind]} memberships at HYPE ${esc(c.name)} are coming soon online</p>
+      st.plan = null; $('[data-addons-group]').hidden = true; renderSummary();
+      box.innerHTML = `<div class="card card-pad notice"><p class="h4">${esc(whoLabel())} memberships at HYPE ${esc(c.name)} are coming soon online</p>
            <p>Our front desk can sign you up today.</p>
            <p><a class="btn btn-primary" href="tel:${esc(c.phoneHref)}" data-kind-call>Call ${esc(c.phone)} to join</a></p></div>`;
-      $('[data-kind-call]')?.addEventListener('click', () => track('phone_click', { placement: 'join_kind', kind }));
+      $('[data-kind-call]')?.addEventListener('click', () => track('phone_click', { placement: 'join_kind', kind: key }));
       return;
     }
-    box.innerHTML = (promo ? promoBlock(promo) : '') + (promo && list.length ? '<p class="h4 other-plans">Other plans</p>' : '') + list.map(planCard).join('');
+    const vetLine = vet ? `<p class="links">Veteran? <button type="button" class="linkish" data-vet>See the veteran plan${firstDues(vet) ? `, ${esc(money(firstDues(vet).amount))}/mo` : ''}</button></p>`
+      : st.who === 'veteran' ? '<p class="links"><button type="button" class="linkish" data-unvet>See the regular plan</button></p>' : '';
+    box.innerHTML = (promo ? promoBlock(promo) + (main ? '<p class="h4 other-plans">Other plans</p>' : '') : '')
+      + (main ? offerCard(main) + othersBlock(others) : '') + vetLine;
+    // The card is the choice. A New Year card picked by hand stays picked until another choice is made.
+    if (main && !(st.plan && st.plan.offerKey) && (!st.plan || st.plan.planId !== main.planId)) { pickPlan(main.planId); $('.pick', box)?.classList.add('on'); }
   }
-  // One listener for every plan card, including cards re-drawn later.
-  $('[data-plans]').addEventListener('change', (e) => { const t = e.target as HTMLInputElement; if (t.matches('[data-plan]')) pickPlan(t.value); });
-  // Monthly plans first, lowest due today first; paid in full last.
-  const recurring = (p: Json) => p.dues.some((d: Json) => (d.amount || 0) > 0 && (d.recurring || Number(d.payments) > 1));
-  const planOrder = (a: Json, b: Json) => (typeRank(a) - typeRank(b)) || (Number(!recurring(a)) - Number(!recurring(b))) || ((a.dueToday.total || 0) - (b.dueToday.total || 0));
+  // New Year offer cards are radio cards (planCard).
+  $('[data-plans]').addEventListener('change', (e) => { const t = e.target as HTMLInputElement; if (t.matches('[data-plan]')) { pickPlan(t.value); $('.pick', $('[data-plans]'))?.classList.remove('on'); } });
+  $('[data-plans]').addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    const re = () => { st.plan = st.plan && st.plan.offerKey ? null : st.plan; renderPlans(); };
+    if (t.closest('[data-more]')) { st.open = !st.open; track('pay_options_toggle', { open: st.open }); renderPlans(); return; }
+    const pay = t.closest<HTMLElement>('[data-pay]');
+    if (pay) { st.pay = pay.dataset.pay; st.open = false; track('pay_option_select', { pay: st.pay }); re(); return; }
+    if (t.closest('[data-vet]')) { st.who = 'veteran'; st.pay = 'term'; st.open = false; track('kind_select', { kind: 'veteran' }); re(); return; }
+    if (t.closest('[data-unvet]')) { st.who = 'me'; st.pay = 'term'; st.open = false; re(); return; }
+    if (t.closest('[data-main]') && st.plan && st.plan.offerKey) { st.plan = null; renderPlans(); }
+  });
+  $('[data-who]').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-k]'); if (!b) return;
+    st.who = b.dataset.k; st.partner = false; st.pay = 'term'; st.open = false; err('plan', '');
+    track('kind_select', { kind: st.who });
+    st.plan = null; renderPlans();
+  });
+  partnerSeg.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-partner]'); if (!b) return;
+    st.partner = Boolean(b.dataset.partner); st.pay = 'term'; st.open = false; err('plan', '');
+    track('kind_select', { kind: st.partner ? 'senior_partner' : 'senior' });
+    st.plan = null; renderPlans();
+  });
+  // Step 2's top box: the chosen plan, with a Change link back to step 1.
+  function renderChosen() {
+    const p = st.plan; const box = $('[data-chosen]'); if (!p) { box.innerHTML = ''; return; }
+    box.innerHTML = `<p class="small muted">HYPE ${esc(clubInfo().name)} · ${esc(whoLabel())}</p><p class="pick-name">${esc(cardTitle(p))}</p>${bigPrice(p)}
+      <p class="links"><button type="button" class="linkish" data-change>Change</button></p>`;
+    $('[data-change]', box).addEventListener('click', () => show('plan'));
+  }
   const fallback = (msg: string) => `<div class="card card-pad notice"><p>${msg}</p><p><a class="btn btn-secondary" href="tel:${esc(clubInfo().phoneHref)}">Call ${esc(clubInfo().name)}: ${esc(clubInfo().phone)}</a></p></div>`;
 
   const fmtDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -439,8 +547,9 @@ const clubs = clubIds.map((id) => {
   function renderSummary() {
     const box = $('[data-summary-box]'); const bar = $('[data-mbar]');
     const p = st.plan;
-    box.hidden = !p || st.step === 'done';
-    bar.hidden = !p || !['plan', 'details'].includes(st.step);
+    // Step 1 shows only the one plan card (simpler flow); the itemized summary starts on step 2.
+    box.hidden = !p || st.step === 'done' || st.step === 'plan';
+    bar.hidden = !p || st.step !== 'details';
     $('[data-mbar-go]').textContent = st.step === 'details' ? 'Continue to payment' : 'Continue';
     if (!p) return;
     const line = (a: string, b: string, cls = '') => `<div class="ln ${cls}"><dt>${a}</dt><dd>${b}</dd></div>`;
@@ -495,7 +604,7 @@ const clubs = clubIds.map((id) => {
     const req = new Set(st.plan.secondaryFields.required);
     const f = (name: string, label: string, attrs = '') => `<div class="field"><label for="p${i}-${name}">${label}</label><input class="input" id="p${i}-${name}" name="${name}" ${attrs} /><p class="ferr" hidden></p></div>`;
     return `<div class="person" data-person="${i}">
-      <p class="label">Person ${i + 2}</p>
+      ${(st.plan.additionalMembers || 0) > 1 ? `<p class="label">Person ${i + 2}</p>` : ''}
       <div class="row2">${f('firstName', 'First name', `maxlength="15" ${i === 0 && needsPeople(st.plan) ? 'required' : ''}`)}${f('lastName', 'Last name', `maxlength="19" ${i === 0 && needsPeople(st.plan) ? 'required' : ''}`)}</div>
       ${f('birthday', 'Date of birth', `type="date" ${i === 0 && needsPeople(st.plan) ? 'required' : ''}`)}
       ${req.has('email') ? f('email', 'Email', 'type="email" required') : ''}
@@ -508,7 +617,11 @@ const clubs = clubIds.map((id) => {
     const max = st.plan.additionalMembers || 0;
     box.hidden = max === 0 || st.plan.secondaryFields.unknownRequired.length > 0; list.innerHTML = '';
     if (box.hidden) return;
-    $('[data-people-note]').textContent = `Up to ${max} more ${max === 1 ? 'person' : 'people'} on this plan. Names must match their photo ID.`;
+    // Couple and Senior with partner: one partner row. Family: up to N rows.
+    const partner = ['couple', 'senior2'].includes(whoOf(st.plan)) && max === 1;
+    $('[data-people-title]').textContent = partner ? 'Your partner' : 'Other people on this membership';
+    $('[data-people-note]').textContent = partner ? 'Your partner’s name and date of birth, as on their photo ID.'
+      : `Up to ${max} more ${max === 1 ? 'person' : 'people'} on this plan. Names must match their photo ID.`;
     list.insertAdjacentHTML('beforeend', personBlock(0));
     ($('[data-add-person]') as HTMLButtonElement).hidden = max < 2;
   }
@@ -597,7 +710,7 @@ const clubs = clubIds.map((id) => {
     if (st.plan.minAge) {
       const ageOf = (d: string) => { const b = d.split('-').map(Number); const t = new Date(); let a = t.getFullYear() - b[0]; if (t.getMonth() + 1 < b[1] || (t.getMonth() + 1 === b[1] && t.getDate() < b[2])) a -= 1; return a; };
       if ([m.birthday, ...people.map((p: Json) => p.birthday)].some((d) => !d || ageOf(d) < st.plan.minAge)) {
-        err('details', `This plan is for members ${st.plan.minAge} and over. Please choose a plan on another tab, or call the front desk.`); return;
+        err('details', `This plan is for members ${st.plan.minAge} and over. Please go back and choose another plan, or call the front desk.`); return;
       }
     }
     if (!st.termsOk) { err('details', 'The membership agreement must load before you can continue. Please call the front desk to join.'); return; }
@@ -1051,4 +1164,55 @@ const clubs = clubIds.map((id) => {
   .join-page .visit[hidden] { display: none; }
   .join-page .visit > * { margin: 0; }
   @media (prefers-reduced-motion: reduce) { .join-page .club-body, .join-page .plan { transition: none; } .join-page .plan.skeleton { animation: none; } }
+
+  /* ---- Simpler step 1 (Jamal, 2026-12-16): one column, gym switch, who chips, one plan card ---- */
+  @media (min-width: 960px) { .join-page .join-grid[data-now="plan"] { grid-template-columns: minmax(0, 600px); } }
+  .join-page .seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 14px; background: var(--surface-2); max-width: 600px; }
+  .join-page .seg[hidden], .join-page .seg-pill[hidden] { display: none; }
+  .join-page .seg button { position: relative; z-index: 1; display: grid; gap: 2px; padding: 12px; border: 0; background: none; color: var(--fg-2); text-align: center; cursor: pointer; border-radius: 10px; min-height: 60px; font: inherit; font-size: 16px; }
+  .join-page .seg button[aria-checked="true"] { color: var(--fg); }
+  .join-page .seg button:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 2px; }
+  .join-page .seg .street { font-size: 13px; color: var(--fg-3); }
+  .join-page .seg-pill { position: absolute; top: 4px; bottom: 4px; left: 4px; border-radius: 10px; background: var(--bg); box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); transition: transform 220ms cubic-bezier(.2,.8,.2,1), width 220ms cubic-bezier(.2,.8,.2,1); }
+  .join-page .seg-sm { max-width: 320px; }
+  .join-page .seg-sm button { min-height: 44px; padding: 8px 12px; font-size: 15px; }
+  .join-page .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .join-page .chip { min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); cursor: pointer; font: inherit; font-size: 16px; line-height: 1; transition: background 150ms, color 150ms, border-color 150ms; }
+  .join-page .chip[aria-checked="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .join-page .chip:focus-visible, .join-page .linkish:focus-visible, .join-page .other:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 2px; }
+  .join-page .who-hint { min-height: 1.4em; margin: 0; font-size: 14px; color: var(--fg-2); }
+  .join-page .offer { display: grid; }
+  .join-page .pick { padding: 24px; border: 2px solid var(--line-strong); border-radius: 16px; background: var(--bg); animation: jsp-rise 220ms ease-out; }
+  .join-page .pick.on { border-color: var(--fg); }
+  .join-page .pick p, .join-page .chosen p { margin: 0; }
+  .join-page .offer-tag { display: inline-block; margin-bottom: 8px; font-size: 12px; color: var(--fg-2); }
+  .join-page .pick-name { font-weight: 600; font-size: 16px; margin-bottom: 8px !important; }
+  .join-page .price { line-height: 1; }
+  .join-page .price b { font-size: 44px; font-weight: 700; letter-spacing: -0.02em; }
+  .join-page .price span { font-size: 18px; color: var(--fg-2); margin-left: 2px; }
+  .join-page .due { margin-top: 10px !important; font-size: 16px; }
+  .join-page .fee { margin-top: 4px !important; font-size: 14px; color: var(--fg-2); }
+  .join-page .after { margin-top: 12px !important; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; color: var(--fg-2); }
+  .join-page .links { margin: 14px 0 0; font-size: 15px; color: var(--fg-2); }
+  .join-page .linkish { display: inline; background: none; border: 0; padding: 0; margin: 0; color: var(--fg); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: inherit; }
+  .join-page .others { margin-top: 8px; border-top: 1px solid var(--line); }
+  .join-page .others[hidden] { display: none; }
+  .join-page .other { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 12px; width: 100%; padding: 14px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: var(--fg); text-align: left; cursor: pointer; font: inherit; font-size: 16px; }
+  .join-page .row-price { font-weight: 600; text-align: right; }
+  .join-page .row-price span { font-weight: 400; color: var(--fg-2); }
+  .join-page .row-sub { grid-column: 1 / -1; font-size: 14px; color: var(--fg-2); }
+  .join-page .skel { display: grid; gap: 10px; padding: 24px; border: 1px solid var(--line); border-radius: 16px; }
+  .join-page .skel span { height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--surface-2), var(--line), var(--surface-2)); background-size: 200% 100%; animation: jsp-shimmer 1.2s linear infinite; }
+  .join-page .skel span:first-child { width: 40%; height: 36px; }
+  .join-page .skel span:last-child { width: 60%; }
+  /* Step 2: chosen plan on top, optional question folded */
+  .join-page .chosen { padding: 16px 20px; border: 1px solid var(--line); border-radius: 14px; }
+  .join-page .chosen:empty { display: none; }
+  .join-page .chosen .price b { font-size: 32px; }
+  .join-page .more { padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .join-page .more summary { cursor: pointer; }
+  .join-page .more[open] summary { margin-bottom: 12px; }
+  @keyframes jsp-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes jsp-shimmer { to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .join-page .pick, .join-page .skel span { animation: none; } .join-page .seg-pill { transition: none; } }
 </style>

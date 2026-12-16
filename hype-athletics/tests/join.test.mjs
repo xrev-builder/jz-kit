@@ -989,3 +989,94 @@ test('agreement: a plan outside the club online list is refused, before any POST
   assert.equal((await r.json()).error, 'plan_unavailable');
   assert.equal(abcPosts().length, 0);
 });
+
+// ---- Simpler /join/ step 1 (Jamal, 2026-12-16): src/lib/join-flow.mjs, the same code the page runs.
+// Plan names as in ABC (the comments beside ALLOWED_PLANS in server/abc.js); tabs from ALLOWED_PLANS itself.
+const FLOW_NAMES = {
+  '9554': {
+    d088fd4dbd01421ab41bedb627535d01: 'Individual MTM', '52148a47fd584eebb15e7406b05cacd5': 'individual - 12 Month Term',
+    ea7670c254c646068e9b641c197f3cc0: 'Individual 1 Year PIF', '47ef7942120d4c12812bfcfdcb4afb63': 'Veteran Individual - 12 Months Term',
+    '70175f9996d440ef96e903305cc96e16': 'Individual - One Month', acaeec54d3f5499e94a9fcc34f45cbc6: 'Individual +1 - 12 Month Term',
+    a72f7d392e0a43fd804ad7dd49b76b53: 'Individual +1 MTM', '3eda6abe0f4c4b20b252079abf52cada': 'Individual +1 - Paid In Full',
+    '4b6afc41172043bba62f3908097a35ca': 'Senior - 12 Months Term', '29181d62d3da4e20bd8c3ca1b9f12dc6': 'Senior MTM',
+    '510e63b5c47d4d31b992ed3bb484a437': 'Senior - Paid In Full', f3cbe1005c3c405eb6b2f0794b501e29: 'Senior Couple - 12 Months Term',
+    '67b9788f0dc844bc92d2ec3aba3feea4': 'Senior Couple MTM', '7fefbf1a84f64bcabb6454b939f865d5': 'Senior Couple - Paid In Full',
+    '29174b883efe4ceb8a7e1c5a10f37c18': 'Couple - 12 Months Term', d8351cb661544f1d828c695b55cc5ab9: 'Couple MTM',
+    '0c15892cb5754468abb81c794eef58d4': 'Couple - Paid In Full', '5be264942bb1471c8dbb35f548b82790': 'Family - 12 Months Term',
+    '92aa717568f0424cb62070335daf0a14': 'Family MTM', '83d30f303d4e48979f7416035c95b87a': 'Family - Paid In Full',
+  },
+  '9553': {
+    '93e8f8d6052c42bc9c45f8cd637407df': 'Wayne Only Individual - 12 Month Term', dbfe1592a94946ac9d1409cc9528ee27: 'Wayne Only Individual - MTM',
+    d678bbe4525c438d84f1841fd2b48f1c: 'Wayne Only Individual - PIF', af7ef0b9a58e4b748e3ca99a5c948207: 'Wayne Only Couple - 12 Months Term',
+    '94dc5725d95247d091682782050089f1': 'Wayne Only Family - 12 Months Term', c39dee8a27a3438abee810b7b06bf67a: 'Wayne Only Senior - 12 Months Term',
+  },
+};
+const flowPlans = (club) => Object.entries(ALLOWED_PLANS[club]).map(([planId, e]) => ({ planId, tab: e.tab, minAge: e.minAge, name: FLOW_NAMES[club][planId] }));
+
+test('join flow: every allowed plan has a name in the test list', () => {
+  for (const club of ['9554', '9553']) for (const p of flowPlans(club)) assert.ok(p.name, `${club} ${p.planId}`);
+});
+
+test('join flow: Me + 1 is never offered (no chip, never a card or another way to pay)', async () => {
+  const { whoChoices, offerFor, WHO, whoOf } = await import('../src/lib/join-flow.mjs');
+  assert.ok(!WHO.some(([k, label]) => k === 'plus1' || /\+\s*1/.test(label)));
+  for (const club of ['9554', '9553']) {
+    const plans = flowPlans(club);
+    const { chips } = whoChoices(plans);
+    assert.ok(!chips.includes('plus1'));
+    for (const who of [...chips, 'veteran', 'senior2']) for (const pay of ['term', 'mtm', 'pif', 'onemonth']) {
+      const { main, others } = offerFor(plans, who, pay);
+      for (const p of [main, ...others.map((o) => o.plan)].filter(Boolean)) assert.ok(!/\+\s*1/.test(p.name), `${club} ${who} ${pay}: ${p.name}`);
+    }
+  }
+  assert.equal(flowPlans('9554').filter((p) => whoOf(p) === 'plus1').length, 3);   // the 3 ids stay in ALLOWED_PLANS
+});
+
+test('join flow: chips per gym; the Senior partner switch shows only where both senior groups are sold', async () => {
+  const { whoChoices } = await import('../src/lib/join-flow.mjs');
+  assert.deepEqual(whoChoices(flowPlans('9554')), { chips: ['me', 'couple', 'family', 'senior'], partnerSwitch: true, seniorCoupleOnly: false });
+  assert.deepEqual(whoChoices(flowPlans('9553')), { chips: ['me', 'couple', 'family', 'senior'], partnerSwitch: false, seniorCoupleOnly: false });
+});
+
+test('join flow: Senior with partner maps to the Senior Couple plans; Just me to the Senior plans', async () => {
+  const { offerFor, groupKey } = await import('../src/lib/join-flow.mjs');
+  const plans = flowPlans('9554');
+  assert.equal(groupKey('senior', true), 'senior2');
+  assert.equal(groupKey('senior', false), 'senior');
+  assert.equal(groupKey('couple', true), 'couple');   // the switch only means something under Senior
+  const withPartner = offerFor(plans, groupKey('senior', true));
+  assert.equal(withPartner.main.name, 'Senior Couple - 12 Months Term');
+  assert.deepEqual(withPartner.others.map((o) => o.plan.name), ['Senior Couple MTM', 'Senior Couple - Paid In Full']);
+  const justMe = offerFor(plans, groupKey('senior', false));
+  assert.equal(justMe.main.name, 'Senior - 12 Months Term');
+  assert.ok([justMe.main, ...justMe.others.map((o) => o.plan)].every((p) => !/couple/i.test(p.name) && p.minAge === 59));
+});
+
+test('join flow: the 12-month membership is the default card; other ways to pay are the rest, in order', async () => {
+  const { offerFor, payOf } = await import('../src/lib/join-flow.mjs');
+  const dh = flowPlans('9554');
+  for (const [who, name] of [['me', 'individual - 12 Month Term'], ['couple', 'Couple - 12 Months Term'], ['family', 'Family - 12 Months Term'], ['veteran', 'Veteran Individual - 12 Months Term']]) {
+    const { main } = offerFor(dh, who);
+    assert.equal(main.name, name); assert.equal(payOf(main), 'term');
+  }
+  assert.deepEqual(offerFor(dh, 'me').others.map((o) => o.pay), ['mtm', 'pif', 'onemonth']);
+  assert.equal(offerFor(dh, 'me', 'mtm').main.name, 'Individual MTM');
+  assert.equal(offerFor(dh, 'me', 'onemonth').main.name, 'Individual - One Month');
+  assert.equal(offerFor(dh, 'me', 'pif').main.name, 'Individual 1 Year PIF');
+  assert.equal(offerFor(flowPlans('9553'), 'me').main.name, 'Wayne Only Individual - 12 Month Term');
+  assert.equal(offerFor(flowPlans('9553'), 'senior').others.length, 0);
+  // A group without a 12-month plan still shows one card (the next way to pay); no plans means no card.
+  assert.equal(offerFor([{ name: 'Couple MTM', tab: 'couple' }], 'couple').main.name, 'Couple MTM');
+  assert.equal(offerFor([], 'couple').main, null);
+});
+
+test('join page: step 1 runs on join-flow.mjs; details form stays POST; /join/ stays off the pixel list', async () => {
+  const { readFileSync, existsSync } = await import('node:fs');
+  const { pixelAllowedOn } = await import('../src/lib/pixel-pages.mjs');
+  const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.match(src, /from '\.\.\/lib\/join-flow\.mjs'/);
+  assert.match(src, /<form class="form" data-details method="post"/);
+  assert.ok(!/data-kind(?![-\w])/.test(src),'old Single/Couple/Family/Senior tabs are gone');
+  assert.equal(pixelAllowedOn('/join/'), false);
+  assert.equal(existsSync(new URL('../src/pages/join-simple-preview.astro', import.meta.url)), false);
+});
