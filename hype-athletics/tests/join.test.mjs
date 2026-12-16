@@ -321,6 +321,10 @@ class FakeD1 {
           db.attempts.set(row.tx, row);
           return { meta: { changes: 1 } };
         }
+        if (/UPDATE join_attempts SET first_name = ''/.test(sql)) {
+          for (const r of db.attempts.values()) if (r.created_at < a[0]) Object.assign(r, { first_name: '', last_name: '', email: '', phone: '' });
+          return {};
+        }
         if (/UPDATE join_attempts SET note_state/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.note_state = a[1]; return {}; }
         if (/UPDATE join_attempts/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.state = a[1]; return {}; }
         throw new Error('unexpected sql ' + sql);
@@ -535,6 +539,19 @@ test('lock: a bank-draft transaction id can never be used twice', async () => {
   assert.deepEqual(again, { ok: false, reason: 'duplicate_tx' });
   assert.equal(db.attempts.get('1'.repeat(32)).draft_tx, D);
   assert.equal((await startAttempt(db, { tx: '3'.repeat(32), club: '9554', planId: 'p3', member: m })).ok, true);   // no draft: NULL
+});
+
+test('contacts cleared after 1 year, source data kept; newer sign-ups untouched', async () => {
+  const db = new FakeD1();
+  const m = { firstName: 'Old', lastName: 'Member', email: 'old@example.com', cellPhone: '3135550100' };
+  const then = new Date('2025-12-01T12:00:00Z');
+  await startAttempt(db, { tx: '4'.repeat(32), club: '9554', planId: 'p', member: m, tracking: { source: { utm_source: 'flyer' } }, now: then });
+  await startAttempt(db, { tx: '5'.repeat(32), club: '9554', planId: 'p', member: { ...m, email: 'new@example.com' }, now: new Date('2026-11-30T12:00:00Z') });
+  await startAttempt(db, { tx: '6'.repeat(32), club: '9554', planId: 'q', member: { ...m, email: 'x@example.com' }, now: new Date('2026-12-16T12:00:00Z') });
+  const old = db.attempts.get('4'.repeat(32));
+  assert.deepEqual([old.first_name, old.last_name, old.email, old.phone], ['', '', '', '']);
+  assert.equal(old.utm_source, 'flyer');
+  assert.equal(db.attempts.get('5'.repeat(32)).email, 'new@example.com');   // under a year old
 });
 
 test('ads normalization and tracking clean-up', () => {

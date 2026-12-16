@@ -162,14 +162,14 @@ export async function handleJoin(request, env, action, ctx) {
       const n = await bump(env.JOIN_DB, await visitorKey(request, action));
       if (n > VISITOR_LIMITS[action]) return json(429, { error: 'slow_down' });
     }
-    return await route(request, env, action);
+    return await route(request, env, action, ctx);
   } catch (e) {
     if (e instanceof CapReached) return json(503, { error: 'busy' });
     throw e;
   }
 }
 
-async function route(request, env, action) {
+async function route(request, env, action, ctx) {
   const url = new URL(request.url);
 
   // GET /api/join/plans?club=9554

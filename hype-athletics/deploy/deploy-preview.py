@@ -142,6 +142,10 @@ def upload_worker():
         'bindings': [
             {'type': 'kv_namespace', 'name': 'SITE', 'namespace_id': NAMESPACE},
             {'type': 'kv_namespace', 'name': 'DAYPASS', 'namespace_id': DAYPASS_NS},
+            # Sign-up records, locks and limits (server/joinstore.js): D1 hype-join-preview, made from deploy/join-schema.sql.
+            {'type': 'd1', 'name': 'JOIN_DB', 'id': 'd50d4aba-b59f-4e1b-a1ff-517dd098d70d'},
+            # Preview only: lower ABC call cap (the preview reads live ABC on a public URL). The live site keeps its own.
+            {'type': 'plain_text', 'name': 'ABC_DAILY_CAP', 'text': '200'},
             # Preview only: show verification codes on screen until SMS/email providers are configured.
             {'type': 'plain_text', 'name': 'DAYPASS_DEMO', 'text': 'true'},
             # Lead alerts on the preview: marked TEST, logo and links point at the preview address.

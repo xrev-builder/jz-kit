@@ -79,7 +79,21 @@ export function udfValuesFor(t, heard) {
 // Start an attempt. Returns { ok: true } or { ok: false, reason: 'duplicate_tx' | 'recent_signup' }.
 // The INSERT on the transaction id (PRIMARY KEY) is the lock: a second request with the same id fails here and
 // never reaches ABC.
+// Name, email and phone are kept for 1 year, then cleared; the source and ad data stay (Jamal, 2026-12-16).
+// Ad ids and hashes are saved for every sign-up whatever the consent state ("Save for everyone"); the consent columns
+// stay so a later upload can filter on them.
+const KEEP_CONTACT_DAYS = 365;
+export async function purgeOldContacts(db, now = new Date()) {
+  const cutoff = new Date(now.getTime() - KEEP_CONTACT_DAYS * DAY_MS).toISOString();
+  await db.prepare(
+    `UPDATE join_attempts SET first_name = '', last_name = '', email = '', phone = '', updated_at = ?2
+       WHERE created_at < ?1 AND (first_name != '' OR last_name != '' OR email != '' OR phone != '')`,
+  ).bind(cutoff, now.toISOString()).run();
+}
+
 export async function startAttempt(db, { tx, draftTx = '', club, planId, member, dueToday, source = {}, tracking = {}, now = new Date() }) {
+  // The purge runs with every new sign-up (simple, no scheduler). It never blocks a sign-up.
+  try { await purgeOldContacts(db, now); } catch { /* tried again with the next sign-up */ }
   const eh = await emailKey(member.email);
   const since = new Date(now.getTime() - DAY_MS).toISOString();
   const t = cleanTracking(tracking.source, tracking.page);
