@@ -10,7 +10,9 @@
 //   ABC_AGREEMENTS_ENABLED  create real agreements (a real sale on a real card; needs Jamal's go). Refused unless
 //                           JOIN_DB, TURNSTILE_SECRET, JOIN_ALERT_TO and the Resend key are all set.
 //   ABC_PROSPECTS_ENABLED   "start your membership" without paying online (needs Jamal's go)
-//   ABC_CAMPAIGN_ID         optional ABC campaign id for web sign-ups (lead source)
+//   ABC_CAMPAIGN_ID         ABC campaign id for web sign-ups with no better match (lead source)
+//   JOIN_CAMPAIGN_MAP       JSON: visitor channel -> ABC campaign id, e.g. {"google_ads":"...","meta_ads":"..."}
+//                           (channels in server/abc.js CHANNELS; ids from GET /clubs/campaigns)
 //   ABC_DAILY_CAP           most ABC requests per Detroit day (default 1500)
 //   JOIN_DB                 D1 binding: double-charge lock, attempt records, counters (deploy/join-schema.sql)
 //   JOIN_ALERT_TO           staff who get the sign-up alerts (comma list; who it is needs Jamal's go)
@@ -24,8 +26,9 @@
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
-  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, minAgeOf, ageOn,
+  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, minAgeOf, ageOn, campaignFor,
 } from './abc.js';
+import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, bump, visitorKey, alertStaff } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
@@ -239,11 +242,14 @@ async function route(request, env, action) {
     const sec = validateSecondaries(body.secondaries, plan);
     if (!sec.ok) return json(400, { error: 'member', fields: sec.errors });
 
+    // Where they came from (saved by the site on their first page): one channel, and the ABC campaign it maps to.
+    const source = { ...campaignFor(body.source, env), label: sourceLabel(body.source && typeof body.source === 'object' ? body.source : {}), utmCampaign: String((body.source && body.source.utm_campaign) || '').slice(0, 100) };
     let agreement;
     try {
       agreement = buildAgreementBody({
         plan, hash: raw.planValidation, member: v.member, secondaries: sec.members, addons: Array.isArray(body.addons) ? body.addons : [],
-        payment: { transactionId: tx, paymentType: body.payment.paymentType }, campaignId: env.ABC_CAMPAIGN_ID,
+        payment: { transactionId: tx, paymentType: body.payment.paymentType, draft: body.payment.draft || undefined },
+        campaignId: source.campaignId,
       });
     } catch (e) {
       if (e instanceof AgreementInputError) return json(400, { error: e.message });
@@ -251,7 +257,7 @@ async function route(request, env, action) {
     }
 
     // Double-charge lock: one record per transaction id (UNIQUE), and one live sign-up per email, club and plan a day.
-    const lock = await startAttempt(env.JOIN_DB, { tx, club, planId, member: v.member, dueToday: plan.dueToday.total });
+    const lock = await startAttempt(env.JOIN_DB, { tx, club, planId, member: v.member, dueToday: plan.dueToday.total, source });
     if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
 
     // No separate token check: ABC retired GET paypage/transactiondetails ("no longer active", 2026-12-16).
@@ -261,7 +267,7 @@ async function route(request, env, action) {
     if (['created', 'queued', 'check'].includes(outcome.state)) {
       await alertStaff(env, {
         state: outcome.state, club, clubName: CLUBS[club].name, planName: plan.name, member: v.member,
-        agreementNumber: outcome.agreementNumber, code: outcome.code, tx,
+        agreementNumber: outcome.agreementNumber, code: outcome.code, tx, sourceLabel: source.label,
       });
     }
     const status = outcome.state === 'created' ? 200 : outcome.state === 'error' ? 422 : 202;
@@ -275,7 +281,7 @@ async function route(request, env, action) {
     const v = validateMember(body.member || {}, ['firstName', 'lastName', 'email', 'cellPhone']);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
     await abcBudget(env);
-    const r = await abcPost(env, club, '/prospects', buildProspectBody({ member: v.member, campaignId: env.ABC_CAMPAIGN_ID }));
+    const r = await abcPost(env, club, '/prospects', buildProspectBody({ member: v.member, campaignId: campaignFor(body.source, env).campaignId }));
     return r.ok ? json(200, { state: 'prospect' }) : json(r.timedOut ? 202 : 502, { state: r.timedOut ? 'check' : 'error' });
   }
 

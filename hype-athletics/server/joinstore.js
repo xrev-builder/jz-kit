@@ -17,7 +17,7 @@ export const emailKey = (email) => sha256(String(email || '').trim().toLowerCase
 // Start an attempt. Returns { ok: true } or { ok: false, reason: 'duplicate_tx' | 'recent_signup' }.
 // The INSERT on the transaction id (PRIMARY KEY) is the lock: a second request with the same id fails here and
 // never reaches ABC.
-export async function startAttempt(db, { tx, club, planId, member, dueToday, now = new Date() }) {
+export async function startAttempt(db, { tx, club, planId, member, dueToday, source = {}, now = new Date() }) {
   const eh = await emailKey(member.email);
   const since = new Date(now.getTime() - DAY_MS).toISOString();
   const recent = await db.prepare(
@@ -27,9 +27,10 @@ export async function startAttempt(db, { tx, club, planId, member, dueToday, now
   if (recent) return { ok: false, reason: 'recent_signup' };
   try {
     await db.prepare(
-      `INSERT INTO join_attempts (tx, created_at, updated_at, club, plan_id, email_hash, state, first_name, last_name, email, phone, due_today)
-       VALUES (?1, ?2, ?2, ?3, ?4, ?5, 'pending', ?6, ?7, ?8, ?9, ?10)`,
-    ).bind(tx, now.toISOString(), club, planId, eh, member.firstName || '', member.lastName || '', member.email || '', member.cellPhone || '', dueToday ?? null).run();
+      `INSERT INTO join_attempts (tx, created_at, updated_at, club, plan_id, email_hash, state, first_name, last_name, email, phone, due_today, channel, source_label, utm_campaign, campaign_id)
+       VALUES (?1, ?2, ?2, ?3, ?4, ?5, 'pending', ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
+    ).bind(tx, now.toISOString(), club, planId, eh, member.firstName || '', member.lastName || '', member.email || '', member.cellPhone || '', dueToday ?? null,
+      source.channel || '', source.label || '', source.utmCampaign || '', source.campaignId || '').run();
   } catch (e) {
     if (/unique|constraint/i.test(String(e && e.message))) return { ok: false, reason: 'duplicate_tx' };
     throw e;
@@ -56,7 +57,7 @@ export const visitorKey = async (request, action, now = new Date()) =>
 // Staff alert for every attempt that needs a person (check, queued) and every sale (created), so the day's sign-ups
 // can be matched against ABC. Fixed wording, no new copy. Goes only to JOIN_ALERT_TO, which needs Jamal's go
 // (who receives it). Sent through Resend, the same service the lead forms use.
-export async function alertStaff(env, { state, club, clubName, planName, member, agreementNumber, code, tx }) {
+export async function alertStaff(env, { state, club, clubName, planName, member, agreementNumber, code, tx, sourceLabel }) {
   const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
   const key = env.LEAD_RESEND_API_KEY || env.RESEND_API_KEY;
   if (!to.length || !key) return false;
@@ -70,6 +71,7 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
     `Club: ${clubName} (${club})`, `Plan: ${planName}`,
     `Name: ${member.firstName} ${member.lastName}`, `Email: ${member.email || ''}`, `Mobile: ${member.cellPhone || ''}`,
     agreementNumber ? `ABC agreement number: ${agreementNumber}` : '', code ? `ABC code: ${code}` : '',
+    sourceLabel ? `Came from: ${sourceLabel}` : '',
     `Pay Page reference: ${String(tx).slice(-8)}`,
   ].filter((l) => l !== '');
   const test = env.JOIN_PREVIEW === 'true' ? '[TEST] ' : '';

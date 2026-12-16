@@ -6,6 +6,7 @@ import {
   cents, normalizePlan, planFields, validateMember, normalizeTransactionId, safePayPageUrl,
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
+  sourceChannel, campaignFor,
 } from '../server/abc.js';
 import { handleJoin } from '../server/join.js';
 
@@ -57,6 +58,40 @@ test('validateMember enforces ABC limits and formats the birthday', () => {
   assert.deepEqual(Object.keys(bad.errors).sort(), ['cellPhone', 'email', 'firstName', 'lastName']);
   const future = validateMember({ ...MEMBER, birthday: '2999-01-01' }, ['birthday']);
   assert.equal(future.errors.birthday, 'birthday');
+});
+
+test('card for today, bank account for monthly dues: two Pay Page transactions', () => {
+  const TX2 = '11111111-2222-3333-4444-555555555555';
+  const pay = (draft) => ({ transactionId: TX, paymentType: 'Credit Card', draft });
+  const b = buildAgreementBody({ plan: MTM, hash: 1, member: MEMBER, payment: pay({ transactionId: TX2, paymentType: 'Bank Account' }) });
+  assert.equal(b.payPageBillingInfo.payPageDueTodayCreditCard.todayCreditCardTransactionId, TX);
+  assert.equal(b.payPageBillingInfo.payPageDraftBankAccount.draftAccountTransactionId, TX2);
+  assert.equal(b.payPageBillingInfo.payPageDraftCreditCard, undefined);
+  assert.throws(() => buildAgreementBody({ plan: MTM, hash: 1, member: MEMBER, payment: pay({ transactionId: TX, paymentType: 'Bank Account' }) }), /draft_transaction/);
+  assert.throws(() => buildAgreementBody({ plan: MTM, hash: 1, member: MEMBER, payment: pay({ transactionId: TX2, paymentType: 'Credit Card' }) }), /draft_payment_type/);
+});
+
+test('emergency contact goes to ABC when given, and is checked', () => {
+  const v = validateMember({ ...MEMBER, ecFirstName: 'Sam', ecLastName: 'Lee', ecPhone: '(313) 555-0100' }, ['email', 'cellPhone']);
+  assert.equal(v.ok, true);
+  assert.deepEqual(v.member.emergencyContact, { ecFirstName: 'Sam', ecLastName: 'Lee', ecPhone: '3135550100' });
+  const b = buildAgreementBody({ plan: MTM, hash: 1, member: v.member, payment: { transactionId: TX, paymentType: 'Credit Card' } });
+  assert.equal(b.agreementContactInfo.emergencyContact.ecPhone, '3135550100');
+  const bad = validateMember({ ...MEMBER, ecFirstName: 'Sam', ecPhone: '123' }, ['email', 'cellPhone']);
+  assert.ok(bad.errors.ecLastName && bad.errors.ecPhone);
+});
+
+test('where they came from: channel and ABC campaign id, no question asked', () => {
+  assert.equal(sourceChannel({ gclid: 'x' }), 'google_ads');
+  assert.equal(sourceChannel({ fbclid: 'x', utm_medium: 'paid' }), 'meta_ads');
+  assert.equal(sourceChannel({ fbclid: 'x' }), 'social');
+  assert.equal(sourceChannel({ referrer: 'https://www.google.com/' }), 'google_search');
+  assert.equal(sourceChannel({ utm_medium: 'email', utm_source: 'mailchimp' }), 'email');
+  assert.equal(sourceChannel({}), 'direct');
+  const env = { JOIN_CAMPAIGN_MAP: '{"google_ads":"G1"}', ABC_CAMPAIGN_ID: 'WEB' };
+  assert.deepEqual(campaignFor({ gclid: 'x' }, env), { channel: 'google_ads', campaignId: 'G1' });
+  assert.deepEqual(campaignFor({}, env), { channel: 'direct', campaignId: 'WEB' });
+  assert.equal(campaignFor({ gclid: 'x' }, { JOIN_CAMPAIGN_MAP: 'not json' }).campaignId, '');
 });
 
 test('transaction ids lose their dashes and must be 32 hex characters', () => {

@@ -89,7 +89,38 @@ const FIELD_MAP = [
   [/emergency/, 'emergencyContact'], [/employer/, 'employer'],
 ];
 // Fields /join/ can collect. A plan that requires anything else goes to "we'll follow up" instead of failing at ABC.
-export const SUPPORTED_FIELDS = ['email', 'cellPhone', 'homePhone', 'birthday', 'gender', 'middleInitial', 'address'];
+export const SUPPORTED_FIELDS = ['email', 'cellPhone', 'homePhone', 'birthday', 'gender', 'middleInitial', 'address', 'emergencyContact'];
+
+// ---------------------------------------------------------------- Where the member came from (no question asked)
+
+// The site saves each visitor's source on their first page (src/components/Analytics.astro, window.hypeSource):
+// campaign tags, ad click ids, referring site. Here it becomes one plain channel, and the channel picks the ABC
+// campaign id (Cloudflare variable JOIN_CAMPAIGN_MAP, JSON {"google_ads": "<ABC campaign id>", ...}; HYPE's ABC
+// campaign ids come from GET /clubs/campaigns). No match: ABC_CAMPAIGN_ID. ABC's own page asks "how did you hear
+// about us" instead; this records it without the question.
+export const CHANNELS = ['google_ads', 'meta_ads', 'other_ads', 'email', 'google_search', 'other_search', 'social', 'other_site', 'direct'];
+export function sourceChannel(src = {}) {
+  const s = src && typeof src === 'object' ? src : {};
+  const medium = String(s.utm_medium || '').toLowerCase(); const source = String(s.utm_source || '').toLowerCase();
+  let host = ''; try { host = new URL(String(s.referrer || '')).hostname.replace(/^www\./, ''); } catch { host = ''; }
+  if (s.gclid || s.gbraid || s.wbraid || (/google/.test(source) && /cpc|paid|ads?/.test(medium))) return 'google_ads';
+  if ((s.fbclid && /paid|cpc|ads?/.test(medium)) || (/facebook|instagram|meta|fb|ig/.test(source) && /cpc|paid|ads?/.test(medium))) return 'meta_ads';
+  if (s.msclkid || s.ttclid || /cpc|paid|display/.test(medium)) return 'other_ads';
+  if (/e-?mail|newsletter/.test(medium) || /e-?mail|newsletter|mailchimp/.test(source)) return 'email';
+  if (/social/.test(medium) || /facebook|instagram|tiktok|youtube|twitter|x\.com|linkedin/.test(source) || s.fbclid) return 'social';
+  if (/google\./.test(host)) return 'google_search';
+  if (/bing\.|duckduckgo\.|yahoo\./.test(host)) return 'other_search';
+  if (/instagram\.|facebook\.|fb\.|t\.co$|tiktok\.|youtube\.|linkedin\./.test(host)) return 'social';
+  if (source || host) return 'other_site';
+  return 'direct';
+}
+export function campaignFor(src, env = {}) {
+  let map = {};
+  try { map = JSON.parse(env.JOIN_CAMPAIGN_MAP || '{}') || {}; } catch { map = {}; }
+  const ch = sourceChannel(src);
+  const id = map[ch] || env.ABC_CAMPAIGN_ID || '';
+  return { channel: ch, campaignId: /^[A-Za-z0-9-]{1,64}$/.test(String(id)) ? String(id) : '' };
+}
 
 // Youngest age that may sign up online without a parent or guardian: ONE setting, the Cloudflare variable
 // JOIN_MIN_AGE (whole number). Unset = not decided: Jamal sets it before launch (parked). ABC does not stop minors:
@@ -301,6 +332,15 @@ export function validateMember(input, required, today = new Date()) {
     if (!m.gender) errors.gender = 'gender';
   }
   if (need.has('middleInitial') || input.middleInitial) m.middleInitial = clean(input.middleInitial, 1).toUpperCase();
+  // Emergency contact (ABC EmergencyContactRestBody: ecFirstName, ecLastName, ecPhone). Asked when the plan requires it.
+  if (need.has('emergencyContact') || input.ecFirstName || input.ecLastName || input.ecPhone) {
+    let p = digits(input.ecPhone); if (p.length === 11 && p[0] === '1') p = p.slice(1);
+    const ec = { ecFirstName: clean(input.ecFirstName, LIMITS.firstName), ecLastName: clean(input.ecLastName, LIMITS.lastName), ecPhone: p };
+    if (!/^[A-Za-z]/.test(ec.ecFirstName)) errors.ecFirstName = 'first_name';
+    if (!/^[A-Za-z]/.test(ec.ecLastName)) errors.ecLastName = 'last_name';
+    if (p.length !== 10) errors.ecPhone = 'phone';
+    m.emergencyContact = ec;
+  }
   if (need.has('address')) {
     m.address = {
       addressLine1: clean(input.addressLine1, LIMITS.address), city: clean(input.city, LIMITS.city),
@@ -373,7 +413,7 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
   if (!tx) throw new AgreementInputError('transaction');
   const type = String(payment.paymentType || '').toLowerCase();
   const isCard = type.includes('card');
-  const isBank = type.includes('bank');
+  const isBank = /bank|eft|ach|checking|savings/.test(type);
   if (!isCard && !isBank) throw new AgreementInputError('payment_type');
 
   const dueToday = (plan.dueToday && plan.dueToday.total) || 0;
@@ -385,7 +425,16 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
     pay.payPageDueTodayCreditCard = { todayCreditCardTransactionId: tx };
   }
   if (recurring) {
-    if (isCard) pay.payPageDraftCreditCard = { draftCreditCardTransactionId: tx };
+    // Monthly dues on a bank account while today's amount goes on the card, as ABC's own sign-up page allows:
+    // a second Pay Page transaction (payment.draft). INFERRED from the spec (both slots exist in payPageBillingInfo);
+    // confirm on 9003 before real use.
+    const draftTx = payment.draft ? normalizeTransactionId(payment.draft.transactionId) : '';
+    if (payment.draft) {
+      const dType = String(payment.draft.paymentType || '').toLowerCase();
+      if (!draftTx || draftTx === tx) throw new AgreementInputError('draft_transaction');
+      if (!/bank|eft|ach|checking|savings/.test(dType)) throw new AgreementInputError('draft_payment_type');
+      pay.payPageDraftBankAccount = { draftAccountTransactionId: draftTx };
+    } else if (isCard) pay.payPageDraftCreditCard = { draftCreditCardTransactionId: tx };
     else pay.payPageDraftBankAccount = { draftAccountTransactionId: tx };
   }
   if (!Object.keys(pay).length) throw new AgreementInputError('nothing_to_bill');
@@ -393,6 +442,7 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
   const contact = { firstName: member.firstName, lastName: member.lastName, agreementAddressInfo: { country: 'US' } };
   for (const k of ['email', 'cellPhone', 'homePhone', 'birthday', 'gender', 'middleInitial']) if (member[k]) contact[k] = member[k];
   if (member.address) Object.assign(contact.agreementAddressInfo, member.address);
+  if (member.emergencyContact) contact.emergencyContact = member.emergencyContact;
 
   // Add-ons go in by exact profit center name, case-sensitive (CREATE-AGR codes 0023 and 0024). Held ones never go.
   const allowed = new Set(plan.addons.filter((a) => !a.held).map((a) => a.name));

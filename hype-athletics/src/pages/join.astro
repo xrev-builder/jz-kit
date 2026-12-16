@@ -90,6 +90,14 @@ const clubs = clubIds.map((id) => {
                   <div class="field"><label for="j-zip">ZIP</label><input class="input" id="j-zip" name="zipCode" inputmode="numeric" maxlength="5" autocomplete="postal-code" /><p class="ferr" hidden></p></div>
                 </div>
               </fieldset>
+              <fieldset class="addr" data-f="emergencyContact" hidden>
+                <legend class="label">Emergency contact</legend>
+                <div class="row2">
+                  <div class="field"><label for="j-ecf">First name</label><input class="input" id="j-ecf" name="ecFirstName" maxlength="15" autocomplete="off" /><p class="ferr" hidden></p></div>
+                  <div class="field"><label for="j-ecl">Last name</label><input class="input" id="j-ecl" name="ecLastName" maxlength="19" autocomplete="off" /><p class="ferr" hidden></p></div>
+                </div>
+                <div class="field"><label for="j-ecp">Phone</label><input class="input" id="j-ecp" name="ecPhone" type="tel" inputmode="tel" autocomplete="off" /><p class="ferr" hidden></p></div>
+              </fieldset>
               <fieldset class="people" data-people hidden>
                 <legend class="h4">Other people on this membership</legend>
                 <p class="muted small" data-people-note></p>
@@ -118,6 +126,14 @@ const clubs = clubIds.map((id) => {
           <section class="step" data-step="pay" aria-labelledby="h-pay" hidden>
             <h2 id="h-pay" class="display h3" tabindex="-1">Secure payment</h2>
             <p class="muted small pay-note"><Icon name="Lock" size={14} />Your card goes straight to ABC Fitness, HYPE’s membership billing company. HYPE’s website never sees your card number.</p>
+            <fieldset class="group paychoice" data-paychoice hidden>
+              <legend class="h4">How do you want to pay your monthly dues?</legend>
+              <div class="clubs">
+                <label class="club"><input type="radio" name="draft" value="card" checked /><span class="club-body"><b>Same card</b><span class="muted small">One card for today and every month</span></span></label>
+                <label class="club"><input type="radio" name="draft" value="bank" /><span class="club-body"><b>Bank account</b><span class="muted small">Card for today, checking or savings each month</span></span></label>
+              </div>
+            </fieldset>
+            <p class="h4 pay-phase" data-pay-phase hidden></p>
             <p class="busy-note" data-busy-note hidden>Creating your membership. This can take up to a minute. Please don’t close or refresh this page.</p>
             <div class="paybox" data-paybox>
               <div class="pay-placeholder" data-pay-placeholder>
@@ -194,7 +210,7 @@ const clubs = clubIds.map((id) => {
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
   const money = (c: number | null | undefined) => c == null ? '' : '$' + (c % 100 === 0 ? (c / 100).toLocaleString('en-US') : (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
-  const st: Json = { club: null, data: null, plan: null, addons: new Set<string>(), member: null, submitting: false, done: false, termsOk: false, step: 'plan', detailsStarted: false };
+  const st: Json = { club: null, data: null, plan: null, addons: new Set<string>(), member: null, submitting: false, done: false, termsOk: false, step: 'plan', detailsStarted: false, draftChoice: 'card', firstPay: null };
   let tsToken = '';
   const clubInfo = () => CLUBS.find((c) => c.number === st.club) || CLUBS[0];
 
@@ -451,14 +467,15 @@ const clubs = clubIds.map((id) => {
     email: 'Enter an email like name@example.com.', cellPhone: 'Enter a 10-digit mobile number.', homePhone: 'Enter a 10-digit phone number.',
     birthday: 'Enter your date of birth.', gender: 'Choose an option.', addressLine1: 'Enter your street address.',
     city: 'Enter your city.', state: 'Enter the 2-letter state, like MI.', zipCode: 'Enter a 5-digit ZIP.',
+    ecFirstName: 'Enter their first name.', ecLastName: 'Enter their last name.', ecPhone: 'Enter a 10-digit phone number.',
   };
   function fieldProblem(i: HTMLInputElement) {
     if (i.closest('[hidden]') || i.type === 'checkbox') return '';
     const v = String(i.value || '').trim();
     let bad = i.required && !v;
-    if (!bad && v && (i.name === 'cellPhone' || i.name === 'homePhone')) bad = v.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '').length !== 10;
+    if (!bad && v && (i.name === 'cellPhone' || i.name === 'homePhone' || i.name === 'ecPhone')) bad = v.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '').length !== 10;
     if (!bad && v && i.name === 'email') bad = !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
-    if (!bad && v && (i.name === 'firstName' || i.name === 'lastName')) bad = !/^[A-Za-z]/.test(v);
+    if (!bad && v && /^(firstName|lastName|ecFirstName|ecLastName)$/.test(i.name)) bad = !/^[A-Za-z]/.test(v);
     if (!bad && v && i.name === 'zipCode') bad = !/^\d{5}$/.test(v);
     if (!bad && v && i.name === 'state') bad = !/^[A-Za-z]{2}$/.test(v);
     if (!bad && v && i.name === 'birthday') { const d = new Date(v + 'T12:00:00'); bad = isNaN(+d) || d > new Date() || d.getFullYear() < 1900; }
@@ -543,9 +560,24 @@ const clubs = clubIds.map((id) => {
     if (t && $('[data-ts]').childElementCount) { try { t.reset($('[data-ts]')); } catch {} }
   }
   let payTimer = 0;
-  async function preparePay() {
-    show('pay'); err('pay', ''); resetTurnstile();
+  // Monthly dues by bank account while today's amount goes on a card (ABC's own page offers this): two Pay Page
+  // passes, card first, then the bank account. Only when there is both an amount due today and monthly dues.
+  const canSplit = () => (st.plan.dueToday.total || 0) > 0 && recurring(st.plan);
+  $$('input[name="draft"]').forEach((r) => r.addEventListener('change', () => {
+    st.draftChoice = (r as HTMLInputElement).value; st.firstPay = null;
+    track('draft_choice', { method: st.draftChoice });
+    preparePay('today', true);
+  }));
+  async function preparePay(phase: 'today' | 'draft' = 'today', keepToken = false) {
+    if (phase === 'today') { st.firstPay = null; if (!canSplit()) st.draftChoice = 'card'; }
+    show('pay'); err('pay', ''); if (!keepToken && phase === 'today') resetTurnstile();
     $('[data-busy-note]').hidden = true;
+    $('[data-paychoice]').hidden = !canSplit() || phase === 'draft';
+    const split = canSplit() && st.draftChoice === 'bank';
+    $('[data-pay-phase]').hidden = !split;
+    $('[data-pay-phase]').textContent = phase === 'draft'
+      ? `Part 2 of 2: bank account for your monthly dues. Your card was not charged yet.`
+      : `Part 1 of 2: card for today’s ${money(st.plan.dueToday.total)}`;
     turnstile();
     const box = $('[data-paybox]');
     box.querySelector('iframe')?.remove();
@@ -556,7 +588,7 @@ const clubs = clubIds.map((id) => {
     const t0 = performance.now();
     try {
       // A bank account can't pay an amount due today (ABC), so card only then.
-      const accountTypes = (st.plan.dueToday.total || 0) > 0 ? 'card' : 'card,eft';
+      const accountTypes = phase === 'draft' ? 'eft' : (st.plan.dueToday.total || 0) > 0 ? 'card' : 'card,eft';
       const r = await fetch('/api/join/paypage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, accountTypes }) });
       if (r.ok) url = (await r.json()).url || '';
     } catch {}
@@ -571,7 +603,7 @@ const clubs = clubIds.map((id) => {
       if (fr.classList.contains('ready') || st.step !== 'pay') return;
       track('payment_iframe_timeout');
       $('[data-pay-loading]').innerHTML = 'The payment form is taking a while. <button type="button" class="linklike" data-pay-retry>Try again</button>';
-      $('[data-pay-retry]')?.addEventListener('click', () => preparePay());
+      $('[data-pay-retry]')?.addEventListener('click', () => preparePay(phase, true));
     }, 15000);
   }
   async function payAlt() {
@@ -589,7 +621,7 @@ const clubs = clubIds.map((id) => {
     const b = $('[data-prospect]') as HTMLButtonElement; b.disabled = true;
     let res: Json = { state: 'error' };
     try {
-      const r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, member: st.member, turnstile: tsToken }) });
+      const r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, member: st.member, turnstile: tsToken, source: (window as any).hypeSource?.() || {} }) });
       res = await r.json();
     } catch {}
     st.submitting = false; b.disabled = false;
@@ -606,10 +638,16 @@ const clubs = clubIds.map((id) => {
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch { return; } }
     if (!d || typeof d !== 'object') return;
     if (!d.transactionId) { track('payment_error'); err('pay', d.errorMessage ? 'The payment form reported a problem. Please check your card details and try again.' : 'Payment was not completed.'); return; }
-    await submitAgreement(String(d.transactionId), String(d.paymentType || ''));
+    const got = { transactionId: String(d.transactionId), paymentType: String(d.paymentType || '') };
+    if (canSplit() && st.draftChoice === 'bank') {
+      if (!st.firstPay) { st.firstPay = got; track('payment_part1'); preparePay('draft', true); return; }
+      await submitAgreement(st.firstPay.transactionId, st.firstPay.paymentType, got);
+      return;
+    }
+    await submitAgreement(got.transactionId, got.paymentType);
   });
 
-  async function submitAgreement(transactionId: string, paymentType: string) {
+  async function submitAgreement(transactionId: string, paymentType: string, draft?: Json) {
     st.submitting = true;
     err('pay', '');
     $('[data-paybox]').classList.add('busy');
@@ -622,7 +660,8 @@ const clubs = clubIds.map((id) => {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           club: st.club, planId: st.plan.planId, shownSummary: st.plan.summary, addons: [...st.addons],
-          member: st.member, secondaries: st.secondaries || [], payment: { transactionId, paymentType }, turnstile: tsToken,
+          member: st.member, secondaries: st.secondaries || [], payment: { transactionId, paymentType, ...(draft ? { draft } : {}) }, turnstile: tsToken,
+          source: (window as any).hypeSource?.() || {},
         }),
       });
       res = await r.json().catch(() => ({ state: 'check' }));
