@@ -86,7 +86,6 @@ const clubs = [
               <div class="people-list" data-people-list></div>
               <button type="button" class="btn btn-secondary btn-sm" data-add-person>Add another person</button>
             </fieldset>
-            <label class="check" data-age hidden><input type="checkbox" name="age" /> <span data-age-text></span></label>
             <p class="err" data-err role="alert" hidden></p>
             <div class="actions">
               <button type="button" class="btn btn-ghost back" data-back="plan"><Icon name="ArrowLeft" size={16} /> Back</button>
@@ -302,9 +301,6 @@ const clubs = [
     });
     setupPeople();
     const s = st.data.settings || {};
-    const age = $('[data-age]');
-    age.hidden = !s.minorAge;
-    if (s.minorAge) $('[data-age-text]').textContent = `I am ${s.minorAge} or older.`;
     err('details', '');
     show('details');
   }
@@ -373,8 +369,11 @@ const clubs = [
       if (bad) { i.setAttribute('aria-invalid', 'true'); errors.push(FIELD_MSG[i.name] || 'Check this field.'); }
     });
     const s = st.data.settings || {};
-    if (s.minorAge && !(f.elements.namedItem('age') as HTMLInputElement).checked) {
-      errors.push(s.minorMessage || 'Members under this age need a parent or guardian to finish sign-up with them at the front desk.');
+    // Site age rule (one server setting; empty until Jamal sets it). Checked from the birthday, never a checkbox.
+    if (!errors.length && Number.isInteger(s.minAge) && m.birthday) {
+      const b = m.birthday.split('-').map(Number); const t = new Date();
+      let age = t.getFullYear() - b[0]; if (t.getMonth() + 1 < b[1] || (t.getMonth() + 1 === b[1] && t.getDate() < b[2])) age -= 1;
+      if (age < s.minAge) errors.push(`Members under ${s.minAge} need a parent or guardian to sign up with them at the front desk. Please call or stop by.`);
     }
     if (errors.length) { err('details', errors[0]); (f.querySelector('[aria-invalid="true"]') as HTMLElement)?.focus(); return; }
     const people = readPeople();

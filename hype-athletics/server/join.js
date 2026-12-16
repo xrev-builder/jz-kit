@@ -17,12 +17,14 @@
 //   JOIN_PREVIEW            "true" only on the preview Worker. Marks alerts [TEST] and allows JOIN_TEST_DATE.
 //   JOIN_TEST_DATE          preview only: pretend today is this date (YYYY-MM-DD) to show the New Year offer
 //   TURNSTILE_SECRET        spam check on the two write steps
+//   JOIN_MIN_AGE            youngest age that may join online without a parent or guardian (Jamal sets it; real
+//                           sales stay off while it is unset)
 // Never logs or returns member details, transaction ids or ABC keys.
 
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
-  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan,
+  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, minAgeOf, ageOn,
 } from './abc.js';
 import { startAttempt, finishAttempt, bump, visitorKey, alertStaff } from './joinstore.js';
 
@@ -99,9 +101,6 @@ async function loadPlans(env, club) {
 function clubSettings(c) {
   const o = (c && c.online) || {};
   return {
-    minorAge: o.minors && o.minors.minorAge ? Number(o.minors.minorAge) || null : null,
-    allowMinors: o.minors ? String(o.minors.allowMinors) === 'true' : null,
-    minorMessage: (o.minors && o.minors.minorDisclaimer) || '',
     requireNameMatch: o.ccNames ? String(o.ccNames.requireCCNameMatch) === 'true' : null,
   };
 }
@@ -137,6 +136,7 @@ async function readBody(request) {
 // What is missing before real agreements may run. Empty: ready.
 export function agreementBlockers(env) {
   const miss = [];
+  if (minAgeOf(env) === null) miss.push('min_age');   // Jamal sets the age rule before launch
   if (!live(env)) miss.push('abc_keys');
   if (!env.JOIN_DB) miss.push('join_db');
   if (!env.TURNSTILE_SECRET) miss.push('turnstile');
@@ -176,7 +176,8 @@ async function route(request, env, action) {
     const promo = promoState(data.plans, club, todayFor(env));
     const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
     const plans = data.plans.filter((p) => !isPromoPlan(p) || offered.has(p.planId));
-    return json(200, { club, clubName: info.name, ...data, plans, promo });
+    // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
+    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env) }, plans, promo });
   }
 
   // GET /api/join/terms?club=9554&plan=<planId>: the agreement terms exactly as ABC returns them.
@@ -231,6 +232,10 @@ async function route(request, env, action) {
 
     const v = validateMember(body.member || {}, plan.fields.required);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
+    // Under the site's minimum age: a parent or guardian signs up with them at the front desk.
+    const age = ageOn(body.member && body.member.birthday, detroitDate());
+    const minAge = minAgeOf(env);
+    if (minAge !== null && (age === null || age < minAge)) return json(400, { error: 'too_young', minAge });
     const sec = validateSecondaries(body.secondaries, plan);
     if (!sec.ok) return json(400, { error: 'member', fields: sec.errors });
 

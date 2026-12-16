@@ -91,8 +91,25 @@ const FIELD_MAP = [
 // Fields /join/ can collect. A plan that requires anything else goes to "we'll follow up" instead of failing at ABC.
 export const SUPPORTED_FIELDS = ['email', 'cellPhone', 'homePhone', 'birthday', 'gender', 'middleInitial', 'address'];
 
-// `base`: what we always ask. Main member: email and mobile too, so HYPE can follow up. Extra people: names only.
-export function planFields(fieldOption, base = ['firstName', 'lastName', 'email', 'cellPhone']) {
+// Youngest age that may sign up online without a parent or guardian: ONE setting, the Cloudflare variable
+// JOIN_MIN_AGE (whole number). Unset = not decided: Jamal sets it before launch (parked). ABC does not stop minors:
+// both gyms' DataTrak online settings send minors to an approval queue with the minor age "1 and under"
+// (Chief of Staff, 2026-12-16). While unset: birthday is still required, nobody is turned away for age, and real
+// sales stay off (agreementBlockers in server/join.js).
+export const minAgeOf = (env) => (/^\d{1,2}$/.test(String((env && env.JOIN_MIN_AGE) || '')) ? Number(env.JOIN_MIN_AGE) : null);
+
+// Whole years between a YYYY-MM-DD birthday and a YYYY-MM-DD day. null if unreadable.
+export function ageOn(birthday, day) {
+  const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(birthday || '')); const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ''));
+  if (!b || !d) return null;
+  let age = +d[1] - +b[1];
+  if (+d[2] < +b[2] || (+d[2] === +b[2] && +d[3] < +b[3])) age -= 1;
+  return age;
+}
+
+// `base`: what we always ask. Main member: email and mobile so HYPE can follow up, and birthday for the age rule.
+// Extra people: names only (plus what the plan requires).
+export function planFields(fieldOption, base = ['firstName', 'lastName', 'email', 'cellPhone', 'birthday']) {
   const required = new Set(base);
   const unknownRequired = [];
   for (const f of Array.isArray(fieldOption) ? fieldOption : []) {

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   cents, normalizePlan, planFields, validateMember, normalizeTransactionId, safePayPageUrl,
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
-  promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary,
+  promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
 } from '../server/abc.js';
 import { handleJoin } from '../server/join.js';
 
@@ -235,7 +235,8 @@ class FakeD1 {
   }
 }
 // Everything real agreements need, with the switch on.
-const READY = () => ({ ...LIVE, ABC_AGREEMENTS_ENABLED: 'true', JOIN_DB: new FakeD1(), TURNSTILE_SECRET: 's', JOIN_ALERT_TO: 'staff@example.com', RESEND_API_KEY: 'r' });
+// JOIN_MIN_AGE '16' here is only a test value; the real number is Jamal's to set.
+const READY = () => ({ ...LIVE, ABC_AGREEMENTS_ENABLED: 'true', JOIN_DB: new FakeD1(), TURNSTILE_SECRET: 's', JOIN_ALERT_TO: 'staff@example.com', RESEND_API_KEY: 'r', JOIN_MIN_AGE: '16' });
 const MTM_ID = 'd088fd4dbd01421ab41bedb627535d01';
 // ABC plan list + detail, Turnstile and Resend. `agreement` is the reply to POST /members/agreements.
 const routes = (agreement, hash = 5) => [
@@ -247,7 +248,7 @@ const routes = (agreement, hash = 5) => [
   [/\/members\/agreements$/, agreement],
 ];
 const abcPosts = () => calls.filter((c) => c.method === 'POST' && c.url.includes('/members/agreements'));
-const SALE = () => ({ club: '9554', planId: MTM_ID, shownSummary: planSummary(MTM), member: MEMBER, payment: { transactionId: TX, paymentType: 'Credit Card' }, turnstile: 't' });
+const SALE = () => ({ club: '9554', planId: MTM_ID, shownSummary: planSummary(MTM), member: { ...MEMBER, birthday: '1990-04-02' }, payment: { transactionId: TX, paymentType: 'Credit Card' }, turnstile: 't' });
 const OK = { status: { message: 'success', messageCode: 'API-MEM-MEM-0000' }, result: { agreementNumber: '12345' } };
 
 function mockAbc(routes) {
@@ -343,7 +344,7 @@ test('paypage: HYPE ppsId on ABC host, no ABC call, can be switched off', async 
 
 test('agreement: refused unless the database, Turnstile and staff alerts are all set', async () => {
   mockAbc(routes(OK));
-  for (const drop of ['JOIN_DB', 'TURNSTILE_SECRET', 'JOIN_ALERT_TO', 'RESEND_API_KEY']) {
+  for (const drop of ['JOIN_DB', 'TURNSTILE_SECRET', 'JOIN_ALERT_TO', 'RESEND_API_KEY', 'JOIN_MIN_AGE']) {
     const env = READY(); delete env[drop];
     const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
     assert.equal(r.status, 503, drop);
@@ -397,6 +398,27 @@ test('agreement: refuses when anything shown changed, before any POST', async ()
   const changed = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: planSummary({ ...MTM, firstDueDate: 'other' }) }), READY(), 'agreement');
   assert.equal((await changed.json()).error, 'plan_changed');
   assert.equal(abcPosts().length, 0);
+});
+
+test('agreement: under the site minimum age (or no birthday) is refused, before any POST', async () => {
+  mockAbc(routes(OK));
+  const thisYear = Number(detroitDate().slice(0, 4));
+  const teen = { ...SALE(), member: { ...MEMBER, birthday: `${thisYear - 10}-01-01` } };
+  const r = await (await handleJoin(req('/api/join/agreement', teen), READY(), 'agreement')).json();
+  assert.equal(r.error, 'too_young');
+  const none = { ...SALE(), member: MEMBER };
+  assert.equal((await handleJoin(req('/api/join/agreement', none), READY(), 'agreement')).status, 400);
+  assert.equal(abcPosts().length, 0);
+});
+
+test('ageOn counts whole years and the plans answer carries the site age rule', async () => {
+  assert.equal(ageOn('2010-06-15', '2026-06-14'), 15);
+  assert.equal(ageOn('2010-06-15', '2026-06-15'), 16);
+  assert.equal(ageOn('bad', '2026-06-15'), null);
+  const d = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true' }, 'plans')).json();
+  assert.equal(d.settings.minAge, null);   // unset until Jamal decides
+  const d2 = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_MIN_AGE: '18' }, 'plans')).json();
+  assert.equal(d2.settings.minAge, 18);
 });
 
 test('agreement: a plan outside the club online list is refused, before any POST', async () => {
