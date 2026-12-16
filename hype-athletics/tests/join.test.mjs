@@ -514,9 +514,22 @@ test('agreement: the ABC note runs in waitUntil when the platform gives one', as
   const env = READY(); const waits = [];
   const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement', { waitUntil: (p) => waits.push(p) });
   assert.equal((await r.json()).state, 'created');
-  assert.equal(waits.length, 1);
+  assert.equal(waits.length, 2);   // two separate background jobs: the ABC note and the Meta Purchase
   await Promise.all(waits);
   assert.equal(env.JOIN_DB.attempts.get(TX32).note_state, 'added');
+  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:not_configured');
+});
+
+test('agreement: a Meta failure never touches the note or the reply', async () => {
+  mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }],
+    [/graph\.facebook\.com/, () => { throw new Error('network down'); }]]);
+  const env = { ...READY(), META_PIXEL_ID: '123456789012345', META_CAPI_TOKEN: 'tok' }; const waits = [];
+  const sale = { ...SALE(), page: { consent_ad_user_data: 'granted', page_path: '/join/' } };
+  const r = await handleJoin(req('/api/join/agreement', sale), env, 'agreement', { waitUntil: (p) => waits.push(p) });
+  assert.equal((await r.json()).state, 'created');
+  await Promise.all(waits);
+  assert.equal(env.JOIN_DB.attempts.get(TX32).note_state, 'added');
+  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'failed');
 });
 
 test('plans: the list is shared in D1 for 60 minutes, without hashes', async () => {
