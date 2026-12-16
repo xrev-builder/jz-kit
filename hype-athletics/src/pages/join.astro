@@ -79,7 +79,7 @@ const clubs = clubIds.map((id) => {
               <div class="field" data-f="birthday" hidden><label for="j-bday">Date of birth</label><input class="input" id="j-bday" name="birthday" type="date" autocomplete="bday" /><p class="ferr" hidden></p></div>
               <div class="field" data-f="gender" hidden><label for="j-gender">Gender</label>
                 <select class="select" id="j-gender" name="gender"><option value="">Choose</option><option>Female</option><option>Male</option><option value="Unknown">Prefer not to say</option></select><p class="ferr" hidden></p></div>
-              <div class="field" data-f="homePhone" hidden><label for="j-home">Home phone</label><input class="input" id="j-home" name="homePhone" type="tel" inputmode="tel" autocomplete="tel" /><p class="ferr" hidden></p></div>
+              <div class="field" data-f="homePhone" hidden><label for="j-home">Second phone</label><input class="input" id="j-home" name="homePhone" type="tel" inputmode="tel" autocomplete="tel" /><p class="ferr" hidden></p></div>
               <div class="field" data-f="middleInitial" hidden><label for="j-mi">Middle initial</label><input class="input mi" id="j-mi" name="middleInitial" maxlength="1" autocomplete="additional-name" /></div>
               <fieldset class="addr" data-f="address" hidden>
                 <legend class="label">Home address</legend>
@@ -335,7 +335,6 @@ const clubs = clubIds.map((id) => {
         ${d ? `<span class="plan-due">Due today <b>${money(p.dueToday.total)}</b></span>` : ''}
         <span class="plan-terms">${esc(termLine(p))}</span>
         ${p.description ? `<span class="plan-desc small">${esc(p.description)}</span>` : ''}
-        <span class="abc-name mono">${esc(p.name)}</span>
       </span>
       <span class="plan-check" aria-hidden="true"></span>
     </label>`;

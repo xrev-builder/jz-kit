@@ -64,8 +64,9 @@ test('card for today, bank account for monthly dues: two Pay Page transactions',
   const TX2 = '11111111-2222-3333-4444-555555555555';
   const pay = (draft) => ({ transactionId: TX, paymentType: 'Credit Card', draft });
   const b = buildAgreementBody({ plan: MTM, hash: 1, member: MEMBER, payment: pay({ transactionId: TX2, paymentType: 'Bank Account' }) });
-  assert.equal(b.payPageBillingInfo.payPageDueTodayCreditCard.todayCreditCardTransactionId, TX);
-  assert.equal(b.payPageBillingInfo.payPageDraftBankAccount.draftAccountTransactionId, TX2);
+  // Ids go to ABC without dashes (prep/54 item 13).
+  assert.equal(b.payPageBillingInfo.payPageDueTodayCreditCard.todayCreditCardTransactionId, TX32);
+  assert.equal(b.payPageBillingInfo.payPageDraftBankAccount.draftAccountTransactionId, normalizeTransactionId(TX2));
   assert.equal(b.payPageBillingInfo.payPageDraftCreditCard, undefined);
   assert.throws(() => buildAgreementBody({ plan: MTM, hash: 1, member: MEMBER, payment: pay({ transactionId: TX, paymentType: 'Bank Account' }) }), /draft_transaction/);
   assert.throws(() => buildAgreementBody({ plan: MTM, hash: 1, member: MEMBER, payment: pay({ transactionId: TX2, paymentType: 'Credit Card' }) }), /draft_payment_type/);
