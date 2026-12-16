@@ -165,6 +165,9 @@ function additionalCount(v) {
 // first payment date, fees or tax, who Family covers, who qualifies, cancellation) comes from the ABC plan itself
 // once HYPE creates it, and is listed as "needs Jamal" in prep/58 until then.
 export const NEW_YEAR_2027 = {
+  // OFF: Jamal, 2026-12-16: "do not show the new years special on there until i tell you to." While off, no banner,
+  // no cards, and New Year plans are neither listed nor sold, whatever the date. Turn on only on his word.
+  enabled: false,
   id: 'ny2027',
   title: 'New Year’s Membership Special',
   start: '2027-01-01',   // first day, Detroit time
@@ -196,7 +199,7 @@ const firstMonthly = (plan) => { const d = plan.dues.find((x) => (x.amount || 0)
 // ABC returned that plan for this club, and ABC's due-today and first recurring amounts equal the flyer exactly.
 // Never falls back to a regular plan.
 export function promoState(plans, club, today, promo = NEW_YEAR_2027) {
-  const active = promo.clubs.includes(String(club)) && today >= promo.start && today <= promo.end;
+  const active = promo.enabled === true && promo.clubs.includes(String(club)) && today >= promo.start && today <= promo.end;
   if (!active) return { active: false };
   return {
     active: true, id: promo.id, title: promo.title, start: promo.start, end: promo.end,

@@ -14,6 +14,7 @@ const TERM12 = normalizePlan(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']);
 const PIF = normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0);
 const TX = '3ea2dc8e-9537-4c1b-a1b2-0123456789ab';
 const TX32 = '3ea2dc8e95374c1ba1b20123456789ab';
+const ON = { ...NEW_YEAR_2027, enabled: true };   // the New Year offer as it would run once Jamal switches it on
 const MEMBER = { firstName: 'Test', lastName: 'Person', email: 't@example.com', cellPhone: '3135550100' };
 
 // ---------------------------------------------------------------- pure helpers
@@ -119,11 +120,14 @@ test('New Year plans are sellable only inside the dates and only when matched', 
   const ny = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'a'.repeat(32), planName: 'New Year Individual',
     downPaymentTotalAmount: '27.00', schedules: [{ profitCenter: 'Dues', scheduleAmount: '27.00', recurring: true, addon: false }] });
   const plans = [MTM, ny];
-  assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05').planId, ny.planId);
-  assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-11'), null);
-  assert.equal(sellablePlan(plans, ny.planId, '9554', '2026-12-31'), null);
-  assert.equal(sellablePlan(plans, MTM.planId, '9554', '2026-12-31').planId, MTM.planId);
-  assert.equal(sellablePlan(plans, 'b'.repeat(32), '9554', '2027-01-05'), null);   // not in the online list
+  assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05', ON).planId, ny.planId);
+  assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-11', ON), null);
+  assert.equal(sellablePlan(plans, ny.planId, '9554', '2026-12-31', ON), null);
+  assert.equal(sellablePlan(plans, MTM.planId, '9554', '2026-12-31', ON).planId, MTM.planId);
+  assert.equal(sellablePlan(plans, 'b'.repeat(32), '9554', '2027-01-05', ON), null);   // not in the online list
+  // Switched off (Jamal, 2026-12-16): never sold, even inside the dates.
+  assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05'), null);
+  assert.equal(promoState(plans, '9554', '2027-01-05').active, false);
 });
 
 test('planSummary changes when anything on the review screen changes', () => {
@@ -144,18 +148,18 @@ test('prospect body is a fixed field list with sendEmail false', () => {
 test('New Year dates use Detroit time and include Jan 1 to Jan 10', () => {
   assert.equal(detroitDate(new Date('2027-01-11T04:30:00Z')), '2027-01-10');   // 11:30 PM Jan 10 in Detroit
   assert.equal(detroitDate(new Date('2027-01-11T05:30:00Z')), '2027-01-11');
-  assert.equal(promoState([], '9554', '2026-12-31').active, false);
-  assert.equal(promoState([], '9554', '2027-01-01').active, true);
-  assert.equal(promoState([], '9554', '2027-01-10').active, true);
-  assert.equal(promoState([], '9554', '2027-01-11').active, false);
+  assert.equal(promoState([], '9554', '2026-12-31', ON).active, false);
+  assert.equal(promoState([], '9554', '2027-01-01', ON).active, true);
+  assert.equal(promoState([], '9554', '2027-01-10', ON).active, true);
+  assert.equal(promoState([], '9554', '2027-01-11', ON).active, false);
 });
 
 test('offer cards never fall back to a regular plan, and need exact flyer amounts', () => {
-  const s = promoState([MTM, TERM12, PIF], '9554', '2027-01-05');
+  const s = promoState([MTM, TERM12, PIF], '9554', '2027-01-05', ON);
   assert.deepEqual(s.offers.map((o) => o.planId), [null, null, null]);
   const ny = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'f'.repeat(32), downPaymentTotalAmount: '27.00',
     schedules: [{ profitCenter: 'Dues', scheduleAmount: '27.00', recurring: true, addon: false }] });
-  const promo = { ...NEW_YEAR_2027, planIds: { individual: ny.planId, couple: MTM.planId } };
+  const promo = { ...ON, planIds: { individual: ny.planId, couple: MTM.planId } };
   const s2 = promoState([ny, MTM], '9554', '2027-01-05', promo);
   assert.equal(s2.offers[0].planId, ny.planId);      // amounts equal the flyer
   assert.equal(s2.offers[1].planId, null);           // mapped to the $40 plan: refused
@@ -167,7 +171,7 @@ test('offer cards switch over by name when ABC shows only some of the New Year p
     schedules: [{ profitCenter: 'Dues', scheduleAmount: monthly, recurring: true, addon: false }] });
   const couple = mk('c', 'New Year Couple 2027', '60.00');
   const wrongFamily = mk('e', 'New Year Family 2027', '109.00');   // amounts differ from the flyer
-  const s = promoState([MTM, couple, wrongFamily], '9554', '2027-01-02');
+  const s = promoState([MTM, couple, wrongFamily], '9554', '2027-01-02', ON);
   assert.deepEqual(s.offers.map((o) => o.planId), [null, couple.planId, null]);
 });
 
@@ -262,8 +266,7 @@ test('plans: sample data without keys, Wayne blocked, no hash in the answer', as
   const w = await (await handleJoin(req('/api/join/plans?club=9553'), { JOIN_ENABLED: 'true' }, 'plans')).json();
   assert.equal(w.blocked, 'price_check');
   const ny = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_PREVIEW: 'true', JOIN_TEST_DATE: '2027-01-03' }, 'plans')).json();
-  assert.equal(ny.promo.active, true);
-  assert.equal(ny.promo.offers.every((o) => o.planId === null), true);
+  assert.equal(ny.promo.active, false);   // switched off until Jamal says, even on the preview test date
   // Outside the preview the test date is ignored (today, 2026, is outside Jan 1 to 10, 2027).
   const prod = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_TEST_DATE: '2027-01-03' }, 'plans')).json();
   if (detroitDate() < '2027-01-01') assert.equal(prod.promo.active, false);
