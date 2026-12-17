@@ -92,7 +92,7 @@ test('emergency contact goes to ABC when given, and is checked', () => {
 test('each gym sells only the plan ids on its own list', () => {
   const shared = { planId: '52148a47fd584eebb15e7406b05cacd5', name: 'individual - 12 Month Term', term: 'Installment' };   // DH online single
   // dues: Wayne's typed Couple price ($45), which the price guard requires (CTO, 2026-12-17).
-  const wOnly = { planId: 'af7ef0b9a58e4b748e3ca99a5c948207', name: 'Wayne Only Couple - 12 Months Term', term: 'Installment', dues: [{ amount: 4500 }] };
+  const wOnly = { planId: 'af7ef0b9a58e4b748e3ca99a5c948207', name: 'Wayne Only Couple - 12 Months Term', term: 'Installment', frequency: 'Monthly', dues: [{ amount: 4500 }] };
   const wFamMtm = { planId: '20fbbad02ae748d7ad732e73c8f9e058', name: 'Family MTM' };   // $1,090 setup error
   const promo = { planId: '051ac7060ba9489b86813d991822f8b6', name: 'New Years Couple 20.26' };
   const dhSenior = { planId: '4b6afc41172043bba62f3908097a35ca', name: 'Senior - 12 Months Term' };
@@ -763,8 +763,13 @@ test('agreement: the ABC budget is taken before the record and lock (CTO), not b
 
 test('agreement: Senior plan refused under 59, before anything reaches ABC', async () => {
   const SENIOR = '4b6afc41172043bba62f3908097a35ca';
-  const detail = { ...SAMPLE.detail[MTM_ID], planId: SENIOR, planName: 'Senior - 12 Months Term', agreementTerm: 'Installment', planValidation: 5,
-    renewalInformation: { term: 'Auto Renew to Open', paymentAmount: '40.00', renewalFrequency: 'Monthly' } };
+  // Senior's typed $29 on every dues schedule and the first-month line, so the price guard passes and the age rule decides.
+  const base = SAMPLE.detail[MTM_ID];
+  const detail = { ...base, planId: SENIOR, planName: 'Senior - 12 Months Term', agreementTerm: 'Installment', planValidation: 5,
+    downPayments: base.downPayments.map((d) => (/^first month/i.test(d.name) ? { ...d, total: '29.00' } : d)),
+    schedules: base.schedules.map((s) => (s.profitCenter === 'Dues' ? { ...s, scheduleAmount: '29.00' } : s)),
+    renewalInformation: { term: 'Auto Renew to Open', paymentAmount: '29.00', renewalFrequency: 'Monthly' } };
+  assert.deepEqual(priceOff(normalizePlan(detail), '9554'), []);
   mockAbc([[/challenges\.cloudflare\.com/, { success: true }], [/api\.resend\.com/, { id: 'email' }],
     [/\/clubs\/plans\/4b6afc/, { paymentPlan: detail }], [/\/clubs$/, { status: { message: 'success' }, club: {} }], [/\/members\/agreements$/, OK]]);
   const sale = { ...SALE(), planId: SENIOR, shownSummary: planSummary(normalizePlan(detail)) };   // SALE's member was born 1990
@@ -1557,10 +1562,21 @@ test('one month: the switch lifts only its own lock; the price guard (fail close
     assert.deepEqual([r.status, (await r.json()).error], [409, 'plan_unavailable']);
     assert.equal(abcPosts().length, 0);
   }
-  // ABC requiring a salesperson the site can't fill: its own 409 needs_staff, switch or not.
-  const sp = { ...ONE, fieldOption: [{ fieldOptionCode: 'firstName', state: 'required' }, { fieldOptionCode: 'salesPersonId', state: 'required' }] };
+  // One Month requiring a salesperson: the price guard refuses it first (CTO, 2026-12-17, fail closed).
+  const reqSp = [{ fieldOptionCode: 'firstName', state: 'required' }, { fieldOptionCode: 'salesPersonId', state: 'required' }];
+  const sp = { ...ONE, fieldOption: reqSp };
   mockAbc(ONE_ROUTES(sp));
   const r = await handleJoin(req('/api/join/agreement', { ...ONE_SALE(), shownSummary: planSummary(normalizePlan(sp)) }), { ...env, JOIN_DB: new FakeD1() }, 'agreement');
+  assert.deepEqual([r.status, (await r.json()).error], [409, 'plan_unavailable']);
+  assert.equal(abcPosts().length, 0);
+});
+
+test('agreement: ABC requiring a salesperson the site can\'t fill gives its own 409 needs_staff on a plan that passes the price guard, before any POST', async () => {
+  // Individual MTM at the typed $40, so only the salesperson rule can refuse it.
+  const sp = { ...SAMPLE.detail[MTM_ID], fieldOption: [{ fieldOptionCode: 'firstName', state: 'required' }, { fieldOptionCode: 'salesPersonId', state: 'required' }], planValidation: 5 };
+  assert.deepEqual(priceOff(normalizePlan(sp), '9554'), []);
+  mockAbc([[/\/clubs\/plans\/d088/, { paymentPlan: sp }], ...routes(OK)]);
+  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: planSummary(normalizePlan(sp)) }), READY(), 'agreement');
   assert.deepEqual([r.status, (await r.json()).error], [409, 'needs_staff']);
   assert.equal(abcPosts().length, 0);
 });
