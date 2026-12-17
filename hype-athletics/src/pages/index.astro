@@ -214,6 +214,9 @@ const ld = {
   .hero-h .ln { display: block; white-space: nowrap; }
   .hero-h { font-size: clamp(4.5rem, 17vw, 10.5rem); line-height: .86; letter-spacing: -0.02em; animation: rise 700ms var(--ease-out) both 80ms; }
   .hero-h .accent { color: #ff2847; }
+  /* 320 px phones (found 2026-12-17, document 324 wide): the lines never wrap and the clamp's 4.5rem floor made
+     "Bring the" wider than the content box. Below 360 px only, the size follows the screen; 360 px and up unchanged. */
+  @media (max-width: 359px) { .hero-h { font-size: clamp(3.5rem, 20vw, 4.5rem); } }
   @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
   .hero .lede { color: rgb(255 255 255 / .86); max-width: 34ch; }
   .hero .lede b { color: #fff; font-weight: 500; }
