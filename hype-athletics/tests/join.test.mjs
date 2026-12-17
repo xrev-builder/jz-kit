@@ -2332,6 +2332,116 @@ test('join page: step 1 runs on join-flow.mjs; details form stays POST; /join/ s
   assert.equal(existsSync(new URL('../src/pages/join-simple-preview.astro', import.meta.url)), false);
 });
 
+// ---------------------------------------------------------------- /api/join/prices (in-page join tools, CTO 2026-12-17)
+
+// The checkout's plan card, worked out exactly as src/pages/join.astro renderPlans/offerCard do.
+async function checkoutCards(plansReply) {
+  const { offerable, offerFor, cardPrice, groupKey } = await import('../src/lib/join-flow.mjs');
+  const offerIds = new Set((plansReply.promo ? plansReply.promo.offers : []).map((o) => o.planId).filter(Boolean));
+  const plans = offerable(plansReply.plans.filter((p) => !offerIds.has(p.planId)), { pif: Boolean(plansReply.settings && plansReply.settings.pifEnabled === true) });
+  const out = {};
+  for (const [who, partner, key] of [['me', false, 'me'], ['couple', false, 'couple'], ['family', false, 'family'], ['senior', false, 'senior'], ['senior', true, 'senior2']]) {
+    const main = offerFor(plans, groupKey(who, partner), 'term').main;
+    if (main) { const c = cardPrice(main); out[key] = { price: c.text, per: c.per }; }
+  }
+  return out;
+}
+const countingDb = (db) => { let n = 0; const prepare = db.prepare.bind(db); db.prepare = (sql) => { n++; return prepare(sql); }; return { db, reads: () => n }; };
+
+test('prices: the picker quotes the same text the checkout card shows, for every kind (sample plans)', async () => {
+  const { checkPrices } = await import('../src/lib/join-flow.mjs');
+  for (const club of ['9554', '9553']) {
+    const env = { JOIN_ENABLED: 'true' };
+    const plans = await (await handleJoin(req(`/api/join/plans?club=${club}`), env, 'plans')).json();
+    const r = await handleJoin(req(`/api/join/prices?club=${club}`), env, 'prices');
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('cache-control'), /max-age=300/);
+    const shown = checkPrices(await r.json());
+    assert.ok(shown, club);
+    const card = await checkoutCards(plans);
+    assert.deepEqual(Object.keys(shown).sort(), Object.keys(card).sort(), club);
+    for (const k of Object.keys(card)) assert.deepEqual({ price: shown[k].price, per: shown[k].per }, card[k], `${club} ${k}`);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('prices: live reads only the plan list the checkout saved in D1, never ABC; none saved or older than 2 days: no prices', async () => {
+  mockAbc(routes(OK));
+  const env = READY();
+  // Nothing saved yet: no prices, and no ABC call.
+  const cold = await (await handleJoin(req('/api/join/prices?club=9554'), env, 'prices')).json();
+  assert.deepEqual(cold, { club: '9554', prices: [] });
+  assert.equal(calls.length, 0);
+  // /join/ loads the plans (that is the ABC read), then the price feed quotes them with no further call.
+  const plans = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+  const gets = calls.length;
+  const warm = await (await handleJoin(req('/api/join/prices?club=9554'), env, 'prices')).json();
+  assert.equal(calls.length, gets);
+  assert.ok(warm.prices.length > 0);
+  const card = await checkoutCards(plans);
+  for (const row of warm.prices) assert.equal(row.price, card[row.key].price, row.key);
+  // 47 hours old: still quoted. Past 2 days: nothing (never ABC, never a typed-in number).
+  const row = env.JOIN_DB.planCache.get(planCacheKey('9554'));
+  row.saved_at = new Date(Date.now() - 47 * 60 * 60 * 1000).toISOString();
+  assert.ok((await (await handleJoin(req('/api/join/prices?club=9554'), env, 'prices')).json()).prices.length > 0);
+  row.saved_at = new Date(Date.now() - 49 * 60 * 60 * 1000).toISOString();
+  assert.deepEqual((await (await handleJoin(req('/api/join/prices?club=9554'), env, 'prices')).json()).prices, []);
+  assert.equal(calls.length, gets);
+  // A page view writes nothing: no counter bumped, no plan cache written.
+  const before = JSON.stringify([...env.JOIN_DB.counters]); const saved = row.saved_at;
+  await handleJoin(req('/api/join/prices?club=9554'), env, 'prices');
+  assert.equal(JSON.stringify([...env.JOIN_DB.counters]), before);
+  assert.equal(env.JOIN_DB.planCache.get(planCacheKey('9554')).saved_at, saved);
+});
+
+test('prices: exactly club 9554 or 9553, GET only; the sandbox, names and anything else get 400 with no D1 read', async () => {
+  mockAbc(routes(OK));
+  const env = READY(); const c = countingDb(env.JOIN_DB);
+  for (const q of ['club=9003', 'club=sandbox', 'club=dearborn-heights', 'club=wayne', 'club=95540', 'club=%209554', '', 'club=9554&club=9553', 'club=']) {
+    const r = await handleJoin(req(`/api/join/prices?${q}`), env, 'prices');
+    assert.equal(r.status, 400, q);
+  }
+  assert.equal(c.reads(), 0);
+  assert.equal(calls.length, 0);
+  const post = await handleJoin(new Request('https://hype.test/api/join/prices?club=9554', { method: 'POST', body: '{}' }), env, 'prices');
+  assert.equal(post.status, 405);
+  // Junk in the address still answers for the one gym (one edge-cache entry per gym).
+  const puts = [];
+  globalThis.caches = { default: { match: async () => undefined, put: async (k) => { puts.push(k.url); } } };
+  try {
+    await handleJoin(req('/api/join/prices?club=9554&x=1'), env, 'prices');
+    await handleJoin(req('/api/join/prices?club=9554&y=2'), env, 'prices');
+  } finally { delete globalThis.caches; }
+  assert.deepEqual([...new Set(puts)], ['https://join-cache.internal/prices-9554']);
+});
+
+test('prices: a reply of the wrong shape shows no price at all (checkPrices)', async () => {
+  const { checkPrices, money } = await import('../src/lib/join-flow.mjs');
+  const ok = { key: 'me', cents: 2500, price: '$25', per: '/month', term: '12 months' };
+  assert.deepEqual(checkPrices({ club: '9553', prices: [ok] }), { me: { price: '$25', per: '/month', term: '12 months' } });
+  assert.deepEqual(checkPrices({ club: '9553', prices: [] }), {});
+  const bad = [
+    null, 'x', [], { prices: 'x' }, { club: '9553', prices: [ok], extra: 1 },
+    { prices: [{ ...ok, key: 'senior3' }] }, { prices: [{ ...ok, key: '__proto__' }] }, { prices: [ok, ok] },
+    { prices: [{ ...ok, cents: 25.5 }] }, { prices: [{ ...ok, cents: 0 }] }, { prices: [{ ...ok, cents: -2500 }] }, { prices: [{ ...ok, cents: 10000000 }] },
+    { prices: [{ ...ok, price: '$26' }] }, { prices: [{ ...ok, price: '<b>$25</b>' }] }, { prices: [{ ...ok, cents: '2500' }] },
+    { prices: [{ ...ok, per: '/week' }] }, { prices: [{ ...ok, term: '<script>' }] }, { prices: [{ ...ok, html: '<img>' }] },
+    { prices: Array.from({ length: 6 }, () => ok) },
+  ];
+  for (const b of bad) assert.equal(checkPrices(b), null, JSON.stringify(b));
+  assert.equal(money(2500), '$25');
+});
+
+test('prices: firstDues is the recurring monthly schedule, not the down payment, and the card and picker share it', async () => {
+  const { firstDues, cardPrice, termText } = await import('../src/lib/join-flow.mjs');
+  const p = { name: 'Wayne Only Individual - 12 Month Term', termMonths: 12, dueToday: { total: 7400 }, dues: [{ amount: 0 }, { amount: 2500, recurring: true }] };
+  assert.equal(firstDues(p).amount, 2500);
+  assert.deepEqual(cardPrice(p), { cents: 2500, text: '$25', per: '/month' });
+  assert.equal(termText(p), '12 months');
+  assert.equal(termText({ ...p, name: 'Individual - MTM' }), '');
+  assert.deepEqual(cardPrice({ name: 'X - Paid In Full', dueToday: { total: 30000 }, dues: [] }), { cents: 30000, text: '$300', per: 'once' });
+});
+
 test('?who preselection (CTO): only WHO keys are taken, unknown values ignored, partner only with senior and only "1"', async () => {
   const { whoFromQuery } = await import('../src/lib/join-flow.mjs');
   const q = (s) => whoFromQuery(new URLSearchParams(s));

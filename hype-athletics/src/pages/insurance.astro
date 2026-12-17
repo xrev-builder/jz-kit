@@ -3,6 +3,8 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import BrandLogo from '../components/BrandLogo.astro';
 import { membership, locations, dayPassEnabled, joinHref } from '../data/site';
+import { joinCheckoutShown } from '../data/site';
+import AbcPriceFill from '../components/AbcPriceFill.astro';
 import { insurancePrograms, picks, pickGroups } from '../data/insurance';
 
 const centers = (['dearborn-heights', 'wayne'] as const).map((id) => locations[id]);
@@ -110,7 +112,15 @@ const ld = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: f
       <div class="nocover">
         <p class="eyebrow">Not covered?</p>
         <h2 class="display h3">Senior plans, 59+</h2>
+        {joinCheckoutShown ? (
+          // Checkout shown: ABC's Senior 59+ price per gym, filled in the browser (AbcPriceFill); none typed in (counsel).
+          <div data-abc-prices>
+            <ul class="prices">{membership.locations.map((m) => <li data-abc-row={`${m.id}:senior`} hidden><span>{locations[m.id].name}</span><b class="mono" data-abc-price={`${m.id}:senior`}></b></li>)}</ul>
+            <AbcPriceFill />
+          </div>
+        ) : (
         <ul class="prices">{seniors.map((s) => <li><span>{s.name}</span>{s.price == null ? <b class="mono">Call</b> : <b class="mono">${s.price}<small>/mo</small></b>}</li>)}</ul>
+        )}
         <div class="links"><a href={joinHref()} class="link-arrow">All plans<Icon name="ArrowRight" size={14} /></a>{dayPassEnabled && <a href="/day-pass/" class="link-arrow" data-track="daypass_click" data-placement="insurance">Free day pass<Icon name="ArrowRight" size={14} /></a>}</div>
       </div>
       <div>

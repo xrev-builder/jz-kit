@@ -235,7 +235,8 @@ const clubs = clubIds.map((id) => {
 <script>
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
-    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery } from '../lib/join-flow.mjs';
+    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
+    firstDues, cardPrice } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -464,7 +465,7 @@ const clubs = clubIds.map((id) => {
   const payShort = (o: Json) => (o.pay === 'term' ? months(Number(o.plan.termMonths) || 12) : PAY_WORD[o.pay]);
   function offerCard(main: Json, others: Json[]) {
     const all = [{ pay: payOf(main), plan: main }, ...others].sort((a, b) => PAY_ORDER.indexOf(a.pay) - PAY_ORDER.indexOf(b.pay));
-    const c = cmpOf(main); const d = firstDues(main);
+    const c = cmpOf(main);
     const sub = (o: Json) => (o.pay === 'pif' && c.pif ? `<small class="save">Save ${money(c.pif)}</small>`
       : o.pay === 'mtm' && (c.mtmToday || c.mtmMonthly) ? `<small class="warn">${[c.mtmToday ? `+${money(c.mtmToday)} to start` : '', c.mtmMonthly ? `+${money(c.mtmMonthly)} a month` : ''].filter(Boolean).join(', ')}</small>`
       : o.pay === 'term' ? '<small>commitment</small>' : '');
@@ -474,7 +475,7 @@ const clubs = clubIds.map((id) => {
       ${main.offerLabel ? `<span class="offer-tag mono">${esc(main.offerLabel)}</span>` : ''}
       <div class="pick-top">
         <p class="pick-name" id="q-pay">${esc(whoLabel())}</p>
-        <p class="price">${d ? `<b>${money(d.amount)}</b><span>/month</span>` : oneMonthTerms(main) ? `<b>${money(main.dueToday.total)}</b><span>for one month</span>` : `<b>${money(main.dueToday.total)}</b><span>once</span>`}</p>
+        <p class="price"><b>${esc(cardPrice(main).text)}</b><span>${esc(cardPrice(main).per)}</span></p>
         ${oneMonthTerms(main) && oneMonthTerms(main)!.feeLine ? `<p class="small">${esc(oneMonthTerms(main)!.feeLine)}</p>` : ''}
       </div>
       ${all.length > 1 ? `<div class="seg pay-seg" role="radiogroup" aria-label="How long">${'<span class="seg-pill" aria-hidden="true"></span>'}${all.map(opt).join('')}</div>`
@@ -639,7 +640,6 @@ const clubs = clubIds.map((id) => {
       : p.termMonths ? `${p.termMonths}-month membership` : 'Month to month';
     return `${typeOf(p)} · ${term}`;
   }
-  const firstDues = (p: Json) => p.dues.find((x: Json) => (x.amount || 0) > 0);
   // One plain sentence: what you pay today and after. Built only from ABC's numbers.
   function termLine(p: Json) {
     const d = firstDues(p); const today = money(p.dueToday.total);

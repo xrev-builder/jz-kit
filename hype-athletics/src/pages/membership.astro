@@ -6,6 +6,7 @@ import PlanPicker from '../components/PlanPicker.astro';
 import DayPass from '../components/DayPass.astro';
 import FacilityTour from '../components/FacilityTour.astro';
 import { membership, locations, hours, dayPassEnabled } from '../data/site';
+import { joinCheckoutShown } from '../data/site';
 
 const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')?.eft ?? Infinity));
 const perks = [
@@ -19,14 +20,19 @@ const perks = [
 const faq = [
   ...(dayPassEnabled ? [['Can I try it before I join?', 'Yes. Claim a free day pass online: verify your phone and email, pick a day, and show the pass at the front desk. One per person.']] : [['Can I see it before I join?', 'Yes. Book a tour and we’ll show you around, or stop by the front desk at either center.']]),
   ['What’s the difference between the two centers?', 'A Dearborn Heights membership includes both HYPE facilities. A Wayne membership covers the Wayne center at a lower price.'],
-  ['Why is bank draft cheaper?', 'Paying by monthly bank draft (EFT) costs less than credit card autopay on most plans. Pick a plan above to see both prices.'],
-  ['Is there a fee to join?', 'Yes. An enrollment fee applies when you join. The amount depends on your plan. Call or stop by the front desk and we’ll tell you before you sign up.'],
+  // Checkout shown: the picker quotes only ABC's prices (no card column), so the bank-draft answer is left out and the
+  // fee answer points to the checkout's own fee lines. General Counsel: the second fee answer is new copy.
+  ...(joinCheckoutShown ? [] : [['Why is bank draft cheaper?', 'Paying by monthly bank draft (EFT) costs less than credit card autopay on most plans. Pick a plan above to see both prices.']]),
+  joinCheckoutShown
+    ? ['Is there a fee to join?', 'Yes. An enrollment fee applies when you join. The amount depends on your plan, and it is shown with the plan before you pay.']
+    : ['Is there a fee to join?', 'Yes. An enrollment fee applies when you join. The amount depends on your plan. Call or stop by the front desk and we’ll tell you before you sign up.'],
   ['Does insurance cover my membership?', `HYPE accepts ${membership.insurance.slice(0, 4).join(', ')} and more. Bring your member ID to the front desk to activate.`],
   ['Can I bring a guest?', membership.guestPass],
   ['What are your hours?', 'Dearborn Heights: ' + hours.map((h) => `${h.days}: ${h.time}`).join('. ') + '. For Wayne hours, call (734) 721-7400.'],
 ];
+// The Product offers are typed-in prices, so they are left out while the checkout is shown (counsel's launch condition).
 const ld = [
-  {
+  ...(joinCheckoutShown ? [] : [{
     '@context': 'https://schema.org', '@type': 'Product', name: 'HYPE Athletics membership',
     description: 'Gym membership at HYPE Athletics, a nonprofit recreation center in Dearborn Heights and Wayne, MI. Monthly price shown; an enrollment fee applies.',
     brand: { '@id': 'https://hypeathletics.org/#org' },
@@ -35,7 +41,7 @@ const ld = [
       priceSpecification: { '@type': 'UnitPriceSpecification', price: t.eft, priceCurrency: 'USD', unitCode: 'MON' },
       url: 'https://hypeathletics.org/membership/', availability: 'https://schema.org/InStock',
     }))),
-  },
+  }]),
   { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faq.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
 ];
 ---

@@ -44,7 +44,7 @@ test('preview build: every join button opens /join/ in the same tab; nothing poi
       if (!isJoinClick(tag)) continue;
       if (href === '#plans') { assert.match(tag, /data-placement="hero"/); continue; }   // home "See plans" (day pass on) scrolls to its own picker
       joins++;
-      assert.match(href, /^\/join\/(\?club=(dearborn-heights|wayne))?$/, `${f}: ${tag}`);
+      assert.match(unesc(href), /^\/join\/(\?club=(dearborn-heights|wayne)(&who=(me|couple|family|senior(&partner=1)?))?)?$/, `${f}: ${tag}`);
       assert.equal(attr(tag, 'target'), undefined, `${f}: join opens in the same tab`);
     }
     for (const d of pickerData(html)) {
@@ -59,11 +59,37 @@ test('preview build: every join button opens /join/ in the same tab; nothing poi
   // The picker quotes no typed-in price while the checkout (ABC's prices) is one click away.
   for (const page of ['index.html', 'membership/index.html']) {
     const html = all.find((p) => p.f === join(DIST, page)).html;
-    assert.equal(pickerData(html).length, 0, `${page}: price picker shown`);
-    assert.ok(anchors(html).some((t) => isJoinClick(t) && attr(t, 'href') === '/join/?club=wayne'), `${page}: Wayne chooser`);
+    assert.equal(pickerData(html).length, 0, `${page}: typed-price picker shown`);
+    assert.ok(html.includes('data-abc-picker'), `${page}: the ABC price picker`);
+    assert.ok(html.includes('value="wayne"'), `${page}: Wayne choice in the picker`);
   }
   // The member login is not a join link and stays where it was.
   assert.ok(all.some(({ html }) => html.includes('https://www.myiclubonline.com/iclub/members')));
+});
+
+test('preview build: no typed-in membership price anywhere while the checkout is shown (General Counsel launch condition)', { skip: skip || (MODE !== 'preview' && 'preview only') }, () => {
+  const all = pages();
+  for (const { f, html } of all) {
+    // Membership prices were written "$25/mo" and "$29<small>/mo</small>"; program fees ("$80/month") are not plans.
+    assert.ok(!/\$\d+(\.\d{2})?(<small>)?\/mo(?!nth)/.test(html), `${f}: a "/mo" price is typed into the page`);
+    assert.ok(!/a month by bank draft/.test(html), `${f}: typed price sentence`);
+    assert.ok(!html.includes('UnitPriceSpecification'), `${f}: JSON-LD price offers`);
+    assert.ok(!html.includes('data-plans='), `${f}: typed-price picker data`);
+  }
+  for (const page of ['dearborn-heights/index.html', 'wayne/index.html', 'insurance/index.html']) {
+    const html = all.find((p) => p.f === join(DIST, page)).html;
+    assert.ok(html.includes('data-abc-prices'), `${page}: prices come from ABC`);
+  }
+  const llms = readFileSync(join(DIST, 'llms.txt'), 'utf8');
+  const memb = llms.split('## Membership')[1].split('\n## ')[0];
+  assert.ok(!/\$\d/.test(memb), 'llms.txt membership section has a typed price');
+});
+
+test('live build: the typed price tables are unchanged (checkout off)', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
+  const all = pages();
+  const wayne = all.find((p) => p.f === join(DIST, 'wayne/index.html')).html;
+  assert.ok(wayne.includes('$25/mo') && wayne.includes('Bank draft (EFT)'));
+  assert.ok(!all.some(({ html }) => html.includes('data-abc-p')), 'no ABC price tools on the live build');
 });
 
 test('live build with the checkout off: join buttons keep their old targets (live site unchanged)', { skip: skip || (MODE !== 'live' && 'live only') }, () => {

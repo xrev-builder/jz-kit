@@ -5,6 +5,10 @@ import Photo from './Photo.astro';
 import Icon from './Icon.astro';
 import CtaBand from './CtaBand.astro';
 import { locations, currentPrograms, sports, rentals, membership, type LocationId } from '../data/site';
+import { joinCheckoutShown, joinHref } from '../data/site';
+import AbcPriceFill from './AbcPriceFill.astro';
+// Plan rows the checkout can quote (server/join-flow.mjs PRICE_KEYS), named as the checkout names them.
+const ABC_ROWS: [string, string][] = [['me', 'Just me'], ['couple', 'Couple'], ['family', 'Family'], ['senior', 'Senior 59+'], ['senior2', 'Senior couple']];
 
 interface Props { id: LocationId; hero: string; heroAlt: string; gallery: { src: string; alt: string }[] }
 const { id, hero, heroAlt, gallery } = Astro.props;
@@ -79,12 +83,24 @@ const jsonLd = {
           <div><p class="eyebrow">Membership</p><h2 class="display h2">Join {l.name}</h2><p class="lede">{plans.access}.{id === 'dearborn-heights' && ' Includes group fitness classes and child care for young children while you work out.'}</p></div>
           <a href="/membership/" class="btn btn-primary">Compare plans</a>
         </div>
+        {joinCheckoutShown ? (
+          // Checkout shown: ABC's prices only, filled in the browser (AbcPriceFill); no typed-in numbers (counsel).
+          <div class="table-wrap" data-abc-prices>
+            <table>
+              <thead><tr><th>Plan</th><th class="num">Per month</th><th class="num"><span class="sr-only">Join</span></th></tr></thead>
+              <tbody>{ABC_ROWS.map(([k, name]) => <tr data-abc-row={`${id}:${k}`} hidden><td>{name}</td><td class="num" data-abc-price={`${id}:${k}`}></td><td class="num"><a href={`/join/?club=${id}&who=${k === 'senior2' ? 'senior&partner=1' : k}`} class="link-arrow" data-track="join_click" data-placement="location_table" data-location={id}>Join<Icon name="ArrowRight" size={14} /></a></td></tr>)}</tbody>
+            </table>
+            <p class="small muted" data-abc-none><a href={joinHref(id as 'dearborn-heights' | 'wayne')} class="link-arrow" data-track="join_click" data-placement="location_table" data-location={id}>See plans and prices<Icon name="ArrowRight" size={14} /></a></p>
+            <AbcPriceFill />
+          </div>
+        ) : (
         <div class="table-wrap">
           <table>
             <thead><tr><th>Plan</th><th class="num">Bank draft (EFT)</th><th class="num">Credit card</th></tr></thead>
             <tbody>{plans.tiers.map((t) => <tr><td>{t.name}</td><td class="num">{t.eft == null ? 'Call' : `$${t.eft}/mo`}</td><td class="num">{t.card == null ? 'Call' : `$${t.card}/mo`}</td></tr>)}</tbody>
           </table>
         </div>
+        )}
       </div>
     </section>
   )}

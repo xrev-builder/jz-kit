@@ -1,0 +1,154 @@
+---
+// The plan picker while the online checkout is shown (PlanPicker.astro renders it then). It mirrors the checkout's
+// first step (gym, then who it is for) and quotes only ABC's prices, read in the browser from /api/join/prices
+// (src/lib/join-prices.ts, every reply checked). No price from ABC: no price shown, never one typed into
+// src/data/site.ts (General Counsel's launch condition). Join opens /join/ with the gym and who already chosen.
+// General Counsel: the row notes, the term line ("12 months", as the checkout card says it) and the fee line are new copy.
+import Icon from './Icon.astro';
+import { membership, locations, joinHref, dayPassEnabled } from '../data/site';
+const locs = membership.locations.map((m) => ({ id: m.id as 'dearborn-heights' | 'wayne', name: locations[m.id].name, access: m.access }));
+const WHO_ROWS: [string, string, string][] = [
+  ['me', 'Just me', 'One adult'],
+  ['couple', 'Couple', 'Two adults'],
+  ['family', 'Family', 'Your whole household'],
+  ['senior', 'Senior 59+', 'One adult, 59+'],
+  ['senior2', 'Senior couple', 'Two adults, 59+'],
+];
+const FEE_LINE = 'Fees and the full terms are shown on the next screen, before you pay.';
+const d0 = locs[0];
+---
+<div class="picker" data-abc-picker>
+  <form class="steps" onsubmit="return false">
+    <fieldset>
+      <legend><span class="n mono">01</span>Choose your home center</legend>
+      <div class="seg">
+        {locs.map((l, i) => (
+          <label>
+            <input type="radio" name="loc" value={l.id} checked={i === 0} data-access={l.access} data-name={l.name} />
+            <span><b>{l.name}</b><small>{l.access.replace('Access to ', '')}</small></span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend><span class="n mono">02</span>Who it’s for</legend>
+      <div class="plans">
+        {WHO_ROWS.map(([k, label, note], i) => (
+          <label data-who-row={k} hidden={k === 'senior2'}>
+            <input type="radio" name="who" value={k} checked={i === 0} data-label={label} />
+            <span><b>{label}</b><small>{note}</small><em class="mono" data-price-for={k}></em></span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  </form>
+
+  <aside class="summary" aria-live="polite">
+    <p class="eyebrow plain" data-sum-label>{d0.name} · {WHO_ROWS[0][1]}</p>
+    <p class="price" data-sum-price hidden><span class="amt" data-sum-amt></span><span class="per" data-sum-per></span></p>
+    <p class="term small muted" data-sum-term hidden></p>
+    <ul class="checks small">
+      <li><Icon name="Check" size={14} /><span data-sum-access>{d0.access}</span></li>
+      {locs.flatMap((l) => (membership.includedBy[l.id] ?? []).map((i) => <li data-perk-loc={l.id} hidden={l.id !== d0.id}><Icon name="Check" size={14} />{i}</li>))}
+    </ul>
+    <a href={joinHref(d0.id)} class="btn btn-primary btn-lg cta" data-join data-track="join_click" data-placement="plan_picker" data-location={d0.id} data-who="me">
+      Join online<Icon name="ArrowRight" size={18} />
+    </a>
+    {dayPassEnabled
+      ? <a href="/day-pass/" class="btn btn-secondary btn-lg cta2" data-track="daypass_click" data-placement="plan_picker">Try it first: free day pass</a>
+      : <a href="/facilities/" class="btn btn-secondary btn-lg cta2" data-track="tour_click" data-placement="plan_picker">See it first: book a tour</a>}
+    <p class="fine small muted">{FEE_LINE}</p>
+  </aside>
+</div>
+
+<script>
+  import { pricesFor, joinLink, type GymId } from '../lib/join-prices';
+  // Text goes in with textContent only. Until ABC's answer is in, or if it fails any check, no price shows.
+  document.querySelectorAll<HTMLElement>('[data-abc-picker]').forEach((root) => {
+    const val = (n: string) => root.querySelector<HTMLInputElement>(`input[name="${n}"]:checked`)!;
+    const join = root.querySelector<HTMLAnchorElement>('[data-join]')!;
+    const sumPrice = root.querySelector<HTMLElement>('[data-sum-price]')!;
+    const sumTerm = root.querySelector<HTMLElement>('[data-sum-term]')!;
+    let seq = 0;
+    const update = async () => {
+      const locIn = val('loc'); const gym = locIn.value as GymId; const mine = ++seq;
+      const prices = await pricesFor(gym);
+      if (mine !== seq) return;
+      root.querySelectorAll<HTMLElement>('[data-who-row]').forEach((row) => {
+        const k = row.dataset.whoRow!;
+        // Known prices: exactly the kinds this gym sells online. Unknown: the four main kinds, no Senior couple row.
+        row.hidden = prices ? !prices[k] : k === 'senior2';
+        row.querySelector<HTMLElement>('[data-price-for]')!.textContent = prices && prices[k] ? prices[k].price : '';
+      });
+      let whoIn = val('who');
+      if (whoIn.closest<HTMLElement>('[data-who-row]')!.hidden) {
+        const first = root.querySelector<HTMLInputElement>('[data-who-row]:not([hidden]) input');
+        if (first) { first.checked = true; whoIn = first; }
+      }
+      const k = whoIn.value; const row = prices ? prices[k] : null;
+      sumPrice.hidden = !row;
+      root.querySelector('[data-sum-amt]')!.textContent = row ? row.price : '';
+      root.querySelector('[data-sum-per]')!.textContent = row ? row.per : '';
+      sumTerm.hidden = !(row && row.term);
+      sumTerm.textContent = row && row.term ? row.term : '';
+      root.querySelector('[data-sum-label]')!.textContent = `${locIn.dataset.name} · ${whoIn.dataset.label}`;
+      root.querySelector('[data-sum-access]')!.textContent = locIn.dataset.access || '';
+      root.querySelectorAll<HTMLElement>('[data-perk-loc]').forEach((el) => { el.hidden = el.dataset.perkLoc !== gym; });
+      join.href = joinLink(gym, k);
+      Object.assign(join.dataset, { location: gym, who: k });
+    };
+    root.addEventListener('change', (e) => {
+      update();
+      const t = e.target as HTMLInputElement;
+      (window as any).hypeTrack?.('plan_select', { [t.name]: t.value, page: location.pathname });
+    });
+    update();
+  });
+</script>
+
+<style>
+  [hidden] { display: none !important; }
+  .picker { display: grid; gap: 24px; }
+  @media (min-width: 1000px) { .picker { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 40px; align-items: start; } }
+  .steps { display: grid; gap: 32px; }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  legend { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: var(--t-18); margin-bottom: 14px; }
+  .n { font-size: var(--t-12); color: var(--accent-text); letter-spacing: .08em; }
+  label { position: relative; cursor: pointer; display: block; }
+  input[type='radio'] { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  label > span {
+    display: grid; gap: 2px; height: 100%; padding: 16px 18px; border-radius: var(--r-10);
+    border: 1px solid var(--line-strong); background: var(--surface);
+    transition: border-color var(--d-micro) var(--ease), background-color var(--d-micro) var(--ease), box-shadow var(--d-micro) var(--ease);
+  }
+  label:hover > span { border-color: var(--fg-3); }
+  input:checked + span { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+  input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+  label b { font-size: var(--t-16); font-weight: 600; }
+  label small { font-size: var(--t-13); color: var(--fg-3); }
+  .seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .plans { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (min-width: 640px) { .plans { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .plans em { font-style: normal; font-size: var(--t-18); font-weight: 500; margin-top: 8px; color: var(--fg); min-height: 1.2em; }
+  @media (max-width: 639px) {
+    .plans { grid-template-columns: 1fr; gap: 8px; }
+    .plans label > span { grid-template-columns: 1fr auto; grid-template-areas: 'name price' 'note price'; align-items: center; padding: 14px 16px; }
+    .plans b { grid-area: name; }
+    .plans small { grid-area: note; }
+    .plans em { grid-area: price; margin: 0; font-size: var(--t-21); }
+    .steps { gap: 28px; }
+    .summary { padding: 24px 20px; position: static; }
+  }
+  .summary {
+    position: sticky; top: calc(var(--header-h) + 24px);
+    padding: 32px; border-radius: var(--r-18); background: var(--surface); border: 1px solid var(--line);
+    background-image: radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%);
+  }
+  .price { display: flex; align-items: flex-start; margin: 12px 0 8px; font-family: var(--font-display); font-style: italic; font-weight: 600; line-height: .85; }
+  .amt { font-size: clamp(var(--t-64, 4rem), 10vw, 7rem); font-variant-numeric: tabular-nums; }
+  .per { font-family: var(--font-body); font-style: normal; font-weight: 500; font-size: var(--t-16); color: var(--fg-3); align-self: flex-end; margin: 0 0 10px 8px; }
+  .term { margin: 0 0 16px; }
+  .cta { width: 100%; margin-top: 28px; }
+  .cta2 { width: 100%; margin-top: 12px; }
+  .fine { margin-top: 14px; }
+</style>

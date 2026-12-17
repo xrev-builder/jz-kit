@@ -5,10 +5,10 @@ import { membership, locations, joinHref, joinCheckoutShown, dayPassEnabled } fr
 // new tab as before (joinHref in src/data/site.ts decides).
 const locs = membership.locations.map((m) => ({ id: m.id as 'dearborn-heights' | 'wayne', name: locations[m.id].name, access: m.access, tiers: m.tiers, join: joinHref(m.id as 'dearborn-heights' | 'wayne') }));
 const away = joinCheckoutShown ? {} : { rel: 'noopener', target: '_blank' };
-// While the online checkout is shown, prices come only from ABC, on /join/. The prices typed into src/data/site.ts
-// disagree with ABC (Wayne: $40 here, $25 in the checkout), so the picker then quotes none: it picks the center and
-// opens the checkout with that center chosen. Checkout off (live today): the price picker below, unchanged.
-// TODO(General Counsel): the chooser's fine print is new copy.
+// While the online checkout is shown: AbcPlanPicker, which quotes only ABC's prices and mirrors the checkout's first
+// step (its own component, so its script and styles ship only on that build). Checkout off (live today): the price
+// picker below, unchanged.
+import AbcPlanPicker from './AbcPlanPicker.astro';
 const planNames = locs[0].tiers.map((t) => t.name);
 const blurbs: Record<string, string> = {
   'Individual': 'One adult',
@@ -21,19 +21,7 @@ const data = JSON.stringify(Object.fromEntries(locs.map((l) => [l.id, { access: 
 const d0 = locs[0];
 ---
 {joinCheckoutShown ? (
-  <div class="gyms">
-    <p class="gyms-legend"><span class="n mono">01</span>Choose your home center</p>
-    <div class="gym-cards">
-      {locs.map((l) => (
-        <a href={l.join} class="gym-card" data-track="join_click" data-placement="plan_picker" data-location={l.id}>
-          <b>{l.name}</b>
-          <small>{l.access}</small>
-          <span class="btn btn-primary btn-sm">See plans and prices<Icon name="ArrowRight" size={16} /></span>
-        </a>
-      ))}
-    </div>
-    <p class="fine small muted">Every plan’s price, fees and terms are shown on the next screen, before you pay.</p>
-  </div>
+  <AbcPlanPicker />
 ) : (
 <div class="picker" data-picker data-plans={data}>
   <form class="steps" onsubmit="return false">

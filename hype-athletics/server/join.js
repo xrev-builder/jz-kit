@@ -33,9 +33,9 @@ import {
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
 } from './abc.js';
-import { termEndKnown, payOf, pifRenewalMonthly } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
+import { termEndKnown, payOf, pifRenewalMonthly, priceRows } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
-import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, writePlanCache,
+import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
@@ -285,8 +285,58 @@ export async function handleJoin(request, env, action, ctx) {
   }
 }
 
+// The plans the checkout lists: none whose fee, billing frequency or kind is off, none switched off, and New Year
+// plans only while their offer runs. One copy, used by /plans and /prices, so a page can't quote a plan /join/ hides.
+function listedPlans(env, plans, { off, offFreq, offKind, offered }) {
+  const offIds = new Set([...off, ...offFreq, ...offKind].map((x) => x.planId));
+  return plans.filter((p) => !offIds.has(p.planId) && !kindSwitchedOff(p, kindSwitches(env)) && (!isPromoPlan(p) || offered.has(p.planId)));
+}
+
+// How old a saved plan list may be and still give prices on the in-page join tools (2 days). Older: no price.
+const PRICE_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
+const PRICE_CACHE_SECONDS = 300;
+const PRICE_CLUBS = ['9554', '9553'];   // HYPE's two gyms, exactly; the sandbox and anything else get 400
+
+// GET /api/join/prices?club=9554 (CTO, 2026-12-17): what the in-page join tools quote. It reads only the plan list
+// the checkout already saved in D1 and NEVER calls ABC; no saved list (or one older than 2 days) means no prices,
+// and the page shows none. Not counted per visitor: a page view writes nothing.
+async function pricesFor(env, club, now = new Date()) {
+  const info = CLUBS[club];
+  if (!info || !info.online) return { club, prices: [] };
+  let data = null;
+  if (!live(env)) data = await loadPlansCached(env, club);   // sample plans, no ABC call
+  else {
+    try { data = await readPlanCacheMaxAge(env.JOIN_DB, club, PRICE_MAX_AGE_MS, now); } catch { data = null; }
+  }
+  if (!data || data.error || !Array.isArray(data.plans)) return { club, prices: [] };
+  // The fields the server adds on every read (as loadPlans does for /plans), so "can /join/ sell it" is decided the same.
+  data = { ...data, plans: data.plans.map((p) => withServerFields(p, env, club)) };
+  const offOf = (fn, k) => data.plans.map((p) => ({ planId: p.planId, [k]: fn(p) })).filter((x) => x[k].length);
+  const promo = promoState(data.plans, club, todayFor(env));
+  const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
+  const plans = listedPlans(env, data.plans, { off: offOf(feeOff, 'fees'), offFreq: offOf(freqOff, 'freq'), offKind: offOf(kindOff, 'kind'), offered })
+    .filter((p) => !offered.has(p.planId));   // the regular card, as /join/ shows it under any offer card
+  return { club, prices: priceRows(plans, { pif: pifEnabled(env) }) };
+}
+
 async function route(request, env, action, ctx) {
   const url = new URL(request.url);
+
+  if (action === 'prices') {
+    if (request.method !== 'GET') return json(405, { error: 'method' });
+    const raw = url.searchParams.getAll('club');
+    if (raw.length !== 1 || !PRICE_CLUBS.includes(raw[0])) return json(400, { error: 'club' });
+    const club = raw[0];
+    // One edge-cache entry per gym, whatever else is in the address, so query junk can't fill the cache.
+    const cache = typeof caches !== 'undefined' ? caches.default : null;
+    const key = new Request(`https://join-cache.internal/prices-${club}`);
+    if (cache) { const hit = await cache.match(key); if (hit) return hit; }
+    const res = new Response(JSON.stringify(await pricesFor(env, club)), {
+      status: 200, headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${PRICE_CACHE_SECONDS}` },
+    });
+    if (cache) await cache.put(key, res.clone());
+    return res;
+  }
 
   // GET /api/join/plans?club=9554
   if (action === 'plans') {
@@ -311,9 +361,8 @@ async function route(request, env, action, ctx) {
     // Plan kind from the name must agree with ABC's open-or-fixed term (counsel, 2026-12-16 23:17): named in kindOff, logged.
     const offKind = data.plans.map((p) => ({ planId: p.planId, name: p.name, kind: kindOff(p) })).filter((x) => x.kind.length);
     if (offKind.length) { try { console.log('join-kind-off', JSON.stringify({ club, off: offKind })); } catch { /* logging only */ } }
-    const offIds = new Set([...off, ...offFreq, ...offKind].map((x) => x.planId));
     // noCard: a sandbox plan that bills nothing goes from details straight to the sale, with no card step.
-    const plans = data.plans.filter((p) => !offIds.has(p.planId) && !kindSwitchedOff(p, kindSwitches(env)) && (!isPromoPlan(p) || offered.has(p.planId))).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
+    const plans = listedPlans(env, data.plans, { off, offFreq, offKind, offered }).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
     return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), agreementUrl: agreementUrl(env), pifEnabled: pifEnabled(env) }, plans, promo, feeOff: off, freqOff: offFreq, kindOff: offKind });
   }

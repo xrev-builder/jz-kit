@@ -273,3 +273,51 @@ export function offerFor(plans, key, pay = 'term') {
   const main = byPay[pay] || byPay.term || byPay.mtm || byPay.pif || byPay.onemonth || null;
   return { main, others: PAY_ORDER.filter((k) => byPay[k] && byPay[k] !== main).map((k) => ({ pay: k, plan: byPay[k] })) };
 }
+
+// ---------------------------------------------------------------- the price, as the checkout card shows it
+// The monthly dues: ABC's first recurring schedule with an amount (scheduleAmount, the regular monthly payment; not
+// a prorated or first-month figure, which ABC puts in the down payment, dueToday).
+export const firstDues = (p) => (p && Array.isArray(p.dues) ? p.dues.find((x) => (x.amount || 0) > 0) : undefined) || null;
+// The big price on the checkout's plan card, and on every in-page join tool (one function, so they can't disagree).
+export function cardPrice(p) {
+  const d = firstDues(p);
+  if (d) return { cents: d.amount, text: money(d.amount), per: '/month' };
+  const total = p && p.dueToday ? p.dueToday.total : null;
+  return { cents: total, text: money(total), per: oneMonthTerms(p) ? 'for one month' : 'once' };
+}
+// The term, only when the plan has one ("12 months"); month to month and the rest say nothing here.
+export const termText = (p) => (payOf(p) === 'term' ? monthsText(Number(p.termMonths) || 12) : '');
+
+// What the in-page join tools quote (GET /api/join/prices): for each "who" group, the card the checkout would open
+// with (offerFor, 12 months first) among the plans it can sell (offerable). Nothing else: the checkout shows the rest.
+export const PRICE_KEYS = ['me', 'couple', 'family', 'senior', 'senior2'];
+export function priceRows(plans, opts = {}) {
+  const ok = offerable(plans, opts);
+  const rows = [];
+  for (const key of PRICE_KEYS) {
+    const main = offerFor(ok, key, 'term').main;
+    if (!main) continue;
+    const cp = cardPrice(main);
+    if (!Number.isInteger(cp.cents) || cp.cents <= 0) continue;   // no usable price: the row is left out
+    rows.push({ key, cents: cp.cents, price: cp.text, per: cp.per, term: termText(main) });
+  }
+  return rows;
+}
+
+// Checks a /api/join/prices reply before a page shows any of it (CTO): known keys only, whole cents in a sane range,
+// text that is exactly what money() writes. Anything off means no price at all for that gym (null).
+export function checkPrices(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d) || !Array.isArray(d.prices) || d.prices.length > PRICE_KEYS.length) return null;
+  if (Object.keys(d).some((k) => !['club', 'prices'].includes(k))) return null;
+  const cents = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
+  const out = {};
+  for (const r of d.prices) {
+    if (!r || typeof r !== 'object' || !PRICE_KEYS.includes(r.key) || out[r.key]) return null;
+    if (Object.keys(r).some((k) => !['key', 'cents', 'price', 'per', 'term'].includes(k))) return null;
+    if (!cents(r.cents, 100, 100000) || r.price !== money(r.cents)) return null;
+    if (!['/month', 'for one month', 'once'].includes(r.per)) return null;
+    if (!(r.term === '' || /^\d{1,2} months?$/.test(r.term))) return null;
+    out[r.key] = { price: r.price, per: r.per, term: r.term };
+  }
+  return out;
+}

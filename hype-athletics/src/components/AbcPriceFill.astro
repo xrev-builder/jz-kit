@@ -1,0 +1,27 @@
+---
+// Fills ABC's prices into a page while the online checkout is shown (rendered only then, so its script ships only
+// on that build). Markup it reads, inside one [data-abc-prices] box:
+//   [data-abc-row="<gym>:<key>"]   shown only once ABC gives that plan a price (rows start hidden)
+//   [data-abc-price="<gym>:<key>"] gets the price, e.g. "$25/mo" (textContent only)
+//   [data-abc-none]                shown when no gym in the box got any price (ABC data missing or failed a check)
+// No price from ABC: nothing is shown in its place, never a number typed into src/data/site.ts.
+---
+<script>
+  import { pricesFor, type GymId } from '../lib/join-prices';
+  const short = (p: { price: string; per: string }) => (p.per === '/month' ? `${p.price}/mo` : `${p.price} ${p.per}`);
+  document.querySelectorAll<HTMLElement>('[data-abc-prices]').forEach(async (box) => {
+    const gyms = [...new Set([...box.querySelectorAll<HTMLElement>('[data-abc-row], [data-abc-price]')]
+      .map((el) => (el.dataset.abcRow || el.dataset.abcPrice || '').split(':')[0]))].filter(Boolean) as GymId[];
+    const got = Object.fromEntries(await Promise.all(gyms.map(async (g) => [g, await pricesFor(g)] as const)));
+    let any = false;
+    box.querySelectorAll<HTMLElement>('[data-abc-price]').forEach((el) => {
+      const [g, k] = el.dataset.abcPrice!.split(':'); const p = got[g] && got[g]![k];
+      el.textContent = p ? short(p) : '';
+      if (p) any = true;
+    });
+    box.querySelectorAll<HTMLElement>('[data-abc-row]').forEach((el) => {
+      const [g, k] = el.dataset.abcRow!.split(':'); el.hidden = !(got[g] && got[g]![k]);
+    });
+    box.querySelectorAll<HTMLElement>('[data-abc-none]').forEach((el) => { el.hidden = any; });
+  });
+</script>

@@ -1,6 +1,14 @@
 ---
 import Page from '../components/Page.astro';
-import { hours } from '../data/site';
+import { hours, membership, joinCheckoutShown } from '../data/site';
+// The cost answer (CTO): no price typed twice. Checkout off: the Individual bank-draft prices from src/data/site.ts,
+// the same figures the gym tables show. Checkout shown: no number at all, since prices then come only from ABC
+// (counsel's launch condition). General Counsel: the checkout-shown sentence is new copy.
+const indiv = (id: string) => membership.locations.find((m) => m.id === id)?.tiers.find((t) => t.name === 'Individual')?.eft ?? null;
+const [dhIndiv, wayneIndiv] = [indiv('dearborn-heights'), indiv('wayne')];
+const costAnswer = joinCheckoutShown || dhIndiv == null || wayneIndiv == null
+  ? 'Prices for every plan at both centers are on the Membership page, where you can also join online. An enrollment fee applies when you join. Program prices vary. See each program for details or call (313) 436-0043.'
+  : `An individual adult membership is $${dhIndiv} a month by bank draft in Dearborn Heights and $${wayneIndiv} a month in Wayne. Other plans are listed on the Membership page, or call the center for prices. An enrollment fee applies when you join. Program prices vary. See each program for details or call (313) 436-0043.`;
 const faqs = [
   { g: 'General', items: [
     ['What is HYPE Athletics?', 'HYPE Athletics is a community-focused nonprofit offering sports leagues, fitness programs, educational enrichment and facility rentals for youth and adults. We run recreation centers in Dearborn Heights and Wayne, Michigan, and manage the Belle Isle Athletic Complex in Detroit.'],
@@ -14,7 +22,7 @@ const faqs = [
   ]},
   { g: 'Membership & pricing', items: [
     ['Do I need a membership to join a program?', 'No. Membership isn’t required for most programs. Member benefits differ by center and are listed on the Membership page.'],
-    ['How much does it cost?', 'An individual adult membership is $40 a month by bank draft in Dearborn Heights and $25 a month in Wayne. Other plans are listed on the Membership page, or call the center for prices. An enrollment fee applies when you join. Program prices vary. See each program for details or call (313) 436-0043.'],
+    ['How much does it cost?', costAnswer],
   ]},
   { g: 'Rentals', items: [
     ['Can I rent space for an event or practice?', 'Yes. We rent basketball courts, indoor turf, an event hall and outdoor fields. See Rentals for contacts and a quote form.'],
