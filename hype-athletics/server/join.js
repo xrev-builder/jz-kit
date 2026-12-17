@@ -204,10 +204,11 @@ const hashEq = async (a, b) => {
   return (await h(a)) === (await h(b));   // compare hashes, so the time taken says nothing about the key
 };
 async function metaTest(request, env) {
-  if (env.PREVIEW_ENV !== 'true' || !String(env.META_TEST_EVENT_CODE || '').trim()) return json(404, { error: 'not_found' });
-  if (request.method !== 'POST') return json(405, { error: 'method' });
   const key = String(env.META_TEST_KEY || '');
-  if (!key || !(await hashEq(String(request.headers.get('X-Meta-Test') || ''), key))) return json(401, { error: 'unauthorized' });
+  // A short or missing key turns the route off (CTO: the 401 path has no rate limit, so the key must be 32+ chars).
+  if (env.PREVIEW_ENV !== 'true' || !String(env.META_TEST_EVENT_CODE || '').trim() || key.length < 32) return json(404, { error: 'not_found' });
+  if (request.method !== 'POST') return json(405, { error: 'method' });
+  if (!(await hashEq(String(request.headers.get('X-Meta-Test') || ''), key))) return json(401, { error: 'unauthorized' });
   if (!env.JOIN_DB) return json(503, { error: 'not_configured' });   // no rate limit, no send
   if ((await bump(env.JOIN_DB, `metatest:${new Date().toISOString().slice(0, 16)}`)) > 1) return json(429, { error: 'slow_down' });
   const { result, eventId } = await sendMetaTestPurchase(env);

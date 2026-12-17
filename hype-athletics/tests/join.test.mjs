@@ -1390,7 +1390,7 @@ test('pay in full is off online (JOIN_PIF_ENABLED): not offered, and the server 
 
 test('meta-test (preview only): 404 without its env, 401 with a wrong key, synthetic body always with test_event_code, no token back, 1 per minute', async () => {
   const TOKEN = 'tok-SECRET-should-never-leak';
-  const ENV = () => ({ PREVIEW_ENV: 'true', META_TEST_EVENT_CODE: 'TEST54916', META_TEST_KEY: 'k-123456789', META_PIXEL_ID: '123456789012', META_CAPI_TOKEN: TOKEN, META_CAPI_ENABLED: 'false', JOIN_DB: new FakeD1() });
+  const ENV = () => ({ PREVIEW_ENV: 'true', META_TEST_EVENT_CODE: 'TEST54916', META_TEST_KEY: 'aaaaaaaaaaaaaaaa0123456789abcdef0123456789abcdef0123456789abcdef', META_PIXEL_ID: '123456789012', META_CAPI_TOKEN: TOKEN, META_CAPI_ENABLED: 'false', JOIN_DB: new FakeD1() });
   const post = (env, key, body) => handleJoin(new Request('https://hype.test/api/join/meta-test', { method: 'POST',
     headers: { 'content-type': 'application/json', ...(key == null ? {} : { 'X-Meta-Test': key }) }, body: body ? JSON.stringify(body) : undefined }), env, 'meta-test');
   const metaCalls = () => calls.filter((c) => c.url.includes('graph.facebook.com'));
@@ -1398,18 +1398,19 @@ test('meta-test (preview only): 404 without its env, 401 with a wrong key, synth
   // 404 without either env var (and so never on production, which has neither), even with the right key.
   for (const drop of ['PREVIEW_ENV', 'META_TEST_EVENT_CODE']) {
     const env = ENV(); delete env[drop];
-    assert.equal((await post(env, 'k-123456789')).status, 404, drop);
+    assert.equal((await post(env, 'aaaaaaaaaaaaaaaa0123456789abcdef0123456789abcdef0123456789abcdef')).status, 404, drop);
   }
-  assert.equal((await post({ ...ENV(), PREVIEW_ENV: 'false' }, 'k-123456789')).status, 404);
-  assert.equal((await post({ ...ENV(), META_TEST_EVENT_CODE: '  ' }, 'k-123456789')).status, 404);
+  assert.equal((await post({ ...ENV(), PREVIEW_ENV: 'false' }, 'aaaaaaaaaaaaaaaa0123456789abcdef0123456789abcdef0123456789abcdef')).status, 404);
+  assert.equal((await post({ ...ENV(), META_TEST_EVENT_CODE: '  ' }, 'aaaaaaaaaaaaaaaa0123456789abcdef0123456789abcdef0123456789abcdef')).status, 404);
   // 401: wrong key, no key, or no META_TEST_KEY secret set.
   assert.equal((await post(ENV(), 'wrong')).status, 401);
   assert.equal((await post(ENV(), null)).status, 401);
-  assert.equal((await post({ ...ENV(), META_TEST_KEY: '' }, '')).status, 401);
+  assert.equal((await post({ ...ENV(), META_TEST_KEY: '' }, '')).status, 404);   // no secret: route off (CTO)
+  assert.equal((await post({ ...ENV(), META_TEST_KEY: 'short-key' }, 'short-key')).status, 404);   // under 32 chars: route off
   assert.equal(metaCalls().length, 0);
   // Right key: one synthetic Purchase, with the test code, whatever is posted (the body is never read).
   const env = ENV();
-  const r = await post(env, 'k-123456789', { member: { email: 'real.person@gmail.com' }, value: 9999 });
+  const r = await post(env, 'aaaaaaaaaaaaaaaa0123456789abcdef0123456789abcdef0123456789abcdef', { member: { email: 'real.person@gmail.com' }, value: 9999 });
   assert.equal(r.status, 200);
   const text = await r.text(); const out = JSON.parse(text);
   assert.deepEqual(Object.keys(out).sort(), ['eventId', 'result']);
@@ -1429,11 +1430,11 @@ test('meta-test (preview only): 404 without its env, 401 with a wrong key, synth
   assert.deepEqual(ev.user_data.country, [await sha('us')]);
   assert.ok(!JSON.stringify(sent).includes('real.person') && !JSON.stringify(sent).includes('9999'), 'nothing from the request');
   // 1 per minute: the second call in the same minute is refused, and nothing more is sent.
-  assert.equal((await post(env, 'k-123456789')).status, 429);
+  assert.equal((await post(env, 'aaaaaaaaaaaaaaaa0123456789abcdef0123456789abcdef0123456789abcdef')).status, 429);
   assert.equal(metaCalls().length, 1);
   // Meta refuses: "rejected:NNN" only, never Meta's body or the token.
   mockAbc([[/graph\.facebook\.com/, { status: 400, body: { error: { message: 'raw-meta-error', fbtrace_id: 'x' } } }]]);
-  const bad = await (await post(ENV(), 'k-123456789')).text();
+  const bad = await (await post(ENV(), 'aaaaaaaaaaaaaaaa0123456789abcdef0123456789abcdef0123456789abcdef')).text();
   assert.equal(JSON.parse(bad).result, 'rejected:400');
   assert.ok(!bad.includes('raw-meta-error') && !bad.includes(TOKEN));
   // No test code means no send, even called directly.
