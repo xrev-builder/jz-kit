@@ -257,7 +257,8 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
     .ne.is-row .ne-date { font-size: var(--t-13); }
     .ne.is-row .ne-datefee { display: inline; margin-left: auto; color: var(--fg); font-weight: 600; }
     .ne.is-row .ne-title { font-size: var(--t-14); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .ne.is-row .ne-meta { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-13); }
+    /* Block, not flex: text-overflow only ellipsizes inline text, so a long line ends in "…" instead of a hard cut. */
+    .ne.is-row .ne-meta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-13); }
     .ne.is-row .ne-sport, .ne.is-row .ne-fee { display: none; }
     /* Only "Ages · Gym" shows here, so the only separator is the one between them (never a leading dot). */
     .ne.is-row .ne-meta > span::before { content: none; }
