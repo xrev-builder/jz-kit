@@ -243,7 +243,8 @@ const clubs = clubIds.map((id) => {
   // ABC's sandbox club, test site only: a preview build reached by the unlinked /join/?club=9003. Never listed. The
   // server answers for it only with JOIN_SANDBOX on (server/abc.js sandboxOn); otherwise plans don't load.
   const qsClub = new URLSearchParams(location.search).get('club');
-  if (root.dataset.preview === '1' && (qsClub === '9003' || qsClub === 'abc-sandbox')) {
+  const sandboxPage = root.dataset.preview === '1' && (qsClub === '9003' || qsClub === 'abc-sandbox');
+  if (sandboxPage) {
     CLUBS.push({ number: '9003', id: 'abc-sandbox', name: 'ABC sandbox 9003', street: '', city: '', phone: '', phoneHref: '', mapsUrl: '', hours: [], perks: [] });
   }
   const preview = root.dataset.preview === '1';
@@ -251,7 +252,9 @@ const clubs = clubIds.map((id) => {
   const $$ = (sel: string, el: ParentNode = document) => Array.from(el.querySelectorAll<HTMLElement>(sel));
   // Events carry ids and amounts only, never a name, email or phone.
   // Join events go to GA4 and the dataLayer only, never to Meta (CTO: no Meta event on /join/ reads form fields).
-  const track = (n: string, p: Json = {}) => (window as any).hypeTrack?.(n, { ...p, page: location.pathname }, { meta: false });
+  // No analytics at all on the sandbox page or for the sandbox club (CTO): no fake funnel steps in HYPE's GA4.
+  const track = (n: string, p: Json = {}) => (sandboxPage || st.club === '9003' ? undefined
+    : (window as any).hypeTrack?.(n, { ...p, page: location.pathname }, { meta: false }));
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
   // money comes from server/join-flow.mjs (one copy, tested there).
 

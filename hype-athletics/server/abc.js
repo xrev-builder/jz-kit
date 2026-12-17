@@ -22,7 +22,8 @@ export const CLUBS = {
   '9554': { id: 'dearborn-heights', name: 'Dearborn Heights', online: true },
   '9553': { id: 'wayne', name: 'Wayne', online: true },
   // ABC's sandbox club (Jamal, 2026-12-16: "There should be a test sandbox location in the api that we can test").
-  // Reachable ONLY when sandboxOn(env): the test site with JOIN_SANDBOX="true". Never on the live site, never listed on
+  // Reachable ONLY when sandboxOn(env, request): the test site's host with JOIN_SANDBOX="true" and JOIN_PREVIEW="true";
+  // sales only with JOIN_SANDBOX_WRITES="true". The live Pages function refuses it outright. Never listed on
   // the page, reached by the unlinked address /join/?club=9003. ABC's FAQ: the sandbox is a production location with a
   // real merchant account, so only $0 plans are listed (ALLOWED_PLANS['9003']).
   '9003': { id: 'abc-sandbox', name: 'ABC sandbox 9003', online: true, sandbox: true },
@@ -678,8 +679,19 @@ export const ALLOWED_PLANS = {
     '214748b78d1a4c0d91c23579e42a8a43': { tab: 'single', sandbox: true },   // !! test Ignite Cash Plan with Zero due
   },
 };
-// The sandbox club is open only on the test site with its own switch (both must be "true"; the live site has neither).
-export const sandboxOn = (env) => Boolean(env && env.JOIN_SANDBOX === 'true' && env.JOIN_PREVIEW === 'true');
+// The sandbox club is open only on the test site: its own switch and the preview flag (both "true"; the live site has
+// neither) AND a request to the test site's own host (CTO lock: a stray setting on live still can't open it).
+export const PREVIEW_HOST = /^(hypeathletics\.xrev\.co|hype-athletics-preview\.[a-z0-9-]+\.workers\.dev)$/i;
+export function sandboxOn(env, request) {
+  if (!env || env.JOIN_SANDBOX !== 'true' || env.JOIN_PREVIEW !== 'true' || !request) return false;
+  let host = ''; try { host = new URL(request.url).hostname; } catch { return false; }
+  return PREVIEW_HOST.test(host);
+}
+// The ids that name a sandbox club (number or page id). The live Pages function refuses these before anything runs.
+export const SANDBOX_CLUB_IDS = Object.keys(CLUBS).filter((k) => CLUBS[k].sandbox).flatMap((k) => [k, CLUBS[k].id]);
+// Sandbox writes: their own switch (CTO). HYPE's gyms keep needing ABC_AGREEMENTS_ENABLED, which stays off during the
+// sandbox test, so a sandbox test can never open sales at 9553 or 9554.
+export const sandboxWritesOn = (env) => Boolean(env && env.JOIN_SANDBOX_WRITES === 'true');
 // A sandbox plan that bills nothing, today or later: sold without a card step (ABC's guide: billing details are
 // required only when a down payment is due, code 0021, or recurring payments are due, code 0022).
 export const noCardPlan = (club, plan) => Boolean(CLUBS[club] && CLUBS[club].sandbox && plan

@@ -1228,26 +1228,33 @@ const SBX_ROUTES = (agreement) => [
   [/\/9003\/clubs\/plans\/214748/, { paymentPlan: SBX_DETAIL }], [/\/9003\/clubs$/, { status: { message: 'success' }, club: {} }],
   [/\/9003\/members\/agreements$/, agreement], [/\/notes$/, { status: { message: 'success' } }],
 ];
-const SBX_ON = () => ({ ...READY(), JOIN_PREVIEW: 'true', JOIN_SANDBOX: 'true' });
+// The test site with the sandbox fully on: switch, preview flag, sandbox writes. HYPE's ABC_AGREEMENTS_ENABLED off.
+const SBX_ON = () => ({ ...READY(), ABC_AGREEMENTS_ENABLED: '', JOIN_PREVIEW: 'true', JOIN_SANDBOX: 'true', JOIN_SANDBOX_WRITES: 'true' });
+const PREVIEW = 'https://hypeathletics.xrev.co';
+const sreq = (path, body, origin = PREVIEW) => new Request(`${origin}${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
 const SBX_SALE = () => ({ club: '9003', planId: SBX_ID, shownSummary: planSummary(normalizePlan(SBX_DETAIL)),
   member: { ...MEMBER, birthday: '1990-04-02' }, payment: { transactionId: '', paymentType: '' }, turnstile: 't' });
 
-test('sandbox: club 9003 exists only on the test site with JOIN_SANDBOX on; never otherwise', async () => {
+test('sandbox: club 9003 exists only on the test site\'s host with JOIN_SANDBOX and JOIN_PREVIEW; never otherwise', async () => {
   mockAbc(SBX_ROUTES(OK));
-  for (const env of [READY(), { ...READY(), JOIN_SANDBOX: 'true' }, { ...READY(), JOIN_PREVIEW: 'true' }]) {
-    assert.equal((await handleJoin(req('/api/join/plans?club=9003'), env, 'plans')).status, 400);
-    assert.equal((await handleJoin(req('/api/join/agreement', SBX_SALE()), env, 'agreement')).status, 400);
-    assert.equal((await handleJoin(req('/api/join/plans?club=abc-sandbox'), env, 'plans')).status, 400);
+  const off = [[READY(), PREVIEW], [{ ...SBX_ON(), JOIN_SANDBOX: '' }, PREVIEW], [{ ...SBX_ON(), JOIN_PREVIEW: '' }, PREVIEW],
+    [SBX_ON(), 'https://hypeathletics.org'], [SBX_ON(), 'https://hype.test'], [SBX_ON(), 'https://evil-hype-athletics-preview.x.workers.dev']];
+  for (const [env, origin] of off) {
+    assert.equal((await handleJoin(sreq('/api/join/plans?club=9003', null, origin), env, 'plans')).status, 400, origin);
+    assert.equal((await handleJoin(sreq('/api/join/agreement', SBX_SALE(), origin), env, 'agreement')).status, 400, origin);
+    assert.equal((await handleJoin(sreq('/api/join/plans?club=abc-sandbox', null, origin), env, 'plans')).status, 400, origin);
   }
   assert.equal(calls.filter((c) => c.url.includes('/9003/')).length, 0);
-  const d = await (await handleJoin(req('/api/join/plans?club=9003'), SBX_ON(), 'plans')).json();
+  // The workers.dev name of the preview Worker counts as the test site too.
+  assert.equal((await handleJoin(sreq('/api/join/plans?club=9003', null, 'https://hype-athletics-preview.abc123.workers.dev'), SBX_ON(), 'plans')).status, 200);
+  const d = await (await handleJoin(sreq('/api/join/plans?club=9003'), SBX_ON(), 'plans')).json();
   assert.deepEqual(d.plans.map((p) => [p.planId, p.noCard]), [[SBX_ID, true]]);   // the $0 Cash plan only
 });
 
 test('sandbox: the $0 Cash plan is sold with no card and no billing block; no GA4 report, no Meta; a run log with no personal data', async () => {
   mockAbc(SBX_ROUTES({ ...OK, result: { agreementNumber: '9', memberId: 'e'.repeat(32) } }));
   const env = SBX_ON();
-  const r = await handleJoin(req('/api/join/agreement', SBX_SALE()), env, 'agreement');
+  const r = await handleJoin(sreq('/api/join/agreement', SBX_SALE()), env, 'agreement');
   const d = await r.json();
   assert.equal(d.state, 'created');
   const sent = JSON.parse(abcPosts()[0].body);
@@ -1275,8 +1282,39 @@ test('sandbox: no card only for a plan that bills nothing; a HYPE gym always nee
   assert.equal(noCardPlan('9003', { ...sbx, totalContractValue: null }), false);   // unreadable is not $0
   assert.throws(() => buildAgreementBody({ plan: MTM, hash: 1, member: MEMBER, noBilling: true }), /billing_needed/);
   mockAbc(routes(OK));
-  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), payment: { transactionId: '', paymentType: '' } }), SBX_ON(), 'agreement');
+  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), payment: { transactionId: '', paymentType: '' } }), READY(), 'agreement');
   assert.equal(r.status, 400);
+  assert.equal(abcPosts().length, 0);
+});
+
+test('sandbox: during the test HYPE\'s gyms stay closed; 9003 sells only with JOIN_SANDBOX_WRITES', async () => {
+  mockAbc(routes(OK));
+  // Sandbox fully on, ABC_AGREEMENTS_ENABLED off: a real Dearborn Heights sale gets 503 and no ABC write.
+  const r = await handleJoin(sreq('/api/join/agreement', SALE()), SBX_ON(), 'agreement');
+  assert.equal(r.status, 503);
+  assert.equal(abcPosts().length, 0);
+  // Sandbox on but its write switch off: 9003 gets 503 too, even with HYPE's switch on.
+  mockAbc(SBX_ROUTES(OK));
+  for (const env of [{ ...SBX_ON(), JOIN_SANDBOX_WRITES: '' }, { ...SBX_ON(), JOIN_SANDBOX_WRITES: '', ABC_AGREEMENTS_ENABLED: 'true' }]) {
+    assert.equal((await handleJoin(sreq('/api/join/agreement', SBX_SALE()), env, 'agreement')).status, 503);
+  }
+  assert.equal(abcPosts().length, 0);
+  // No prospects for the sandbox club.
+  assert.equal((await handleJoin(sreq('/api/join/prospect', { club: '9003', member: MEMBER, turnstile: 't' }), { ...SBX_ON(), ABC_PROSPECTS_ENABLED: 'true' }, 'prospect')).status, 503);
+});
+
+test('sandbox: the live Pages function refuses 9003 with 400 even with every sandbox setting on and the test host', async () => {
+  const { onRequest } = await import('../functions/api/join/[action].js');
+  mockAbc(SBX_ROUTES(OK));
+  const ctx = (request, action) => ({ request, env: SBX_ON(), params: { action }, waitUntil: () => {} });
+  for (const origin of [PREVIEW, 'https://hypeathletics.org']) {
+    for (const q of ['9003', 'abc-sandbox']) {
+      assert.equal((await onRequest(ctx(sreq(`/api/join/plans?club=${q}`, null, origin), 'plans'))).status, 400, `${origin} ${q}`);
+      assert.equal((await onRequest(ctx(sreq('/api/join/paypage', { club: q, planId: SBX_ID }, origin), 'paypage'))).status, 400);
+      assert.equal((await onRequest(ctx(sreq('/api/join/agreement', { ...SBX_SALE(), club: q }, origin), 'agreement'))).status, 400);
+    }
+  }
+  assert.equal(calls.filter((c) => c.url.includes('/9003/')).length, 0);
   assert.equal(abcPosts().length, 0);
 });
 

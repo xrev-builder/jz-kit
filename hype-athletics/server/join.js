@@ -31,7 +31,7 @@ import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
-  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, noCardPlan,
+  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxWritesOn, noCardPlan,
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
@@ -50,11 +50,12 @@ const VISITOR_LIMITS = { plans: 60, terms: 60, paypage: 20, agreement: 5, prospe
 
 class CapReached extends Error {}
 
-// The sandbox club (9003) exists only when sandboxOn(env): test site plus JOIN_SANDBOX. Otherwise it's unknown.
-function clubFrom(v, env) {
+// The sandbox club (9003) exists only when sandboxOn(env, request): the test site's host, JOIN_PREVIEW and
+// JOIN_SANDBOX. Otherwise it's unknown.
+function clubFrom(v, env, request) {
   const n = String(v || '');
   const k = CLUBS[n] ? n : Object.keys(CLUBS).find((c) => CLUBS[c].id === n) || null;
-  if (k && CLUBS[k].sandbox && !sandboxOn(env)) return null;
+  if (k && CLUBS[k].sandbox && !sandboxOn(env, request)) return null;
   return k;
 }
 
@@ -266,7 +267,7 @@ async function route(request, env, action, ctx) {
   // GET /api/join/plans?club=9554
   if (action === 'plans') {
     if (request.method !== 'GET') return json(405, { error: 'method' });
-    const club = clubFrom(url.searchParams.get('club'), env);
+    const club = clubFrom(url.searchParams.get('club'), env, request);
     if (!club) return json(400, { error: 'club' });
     const info = CLUBS[club];
     if (!info.online) return json(200, { club, clubName: info.name, blocked: info.blockedReason || 'closed', plans: [] });
@@ -285,7 +286,7 @@ async function route(request, env, action, ctx) {
   // GET /api/join/terms?club=9554&plan=<planId>: the agreement terms exactly as ABC returns them.
   if (action === 'terms') {
     if (request.method !== 'GET') return json(405, { error: 'method' });
-    const club = clubFrom(url.searchParams.get('club'), env);
+    const club = clubFrom(url.searchParams.get('club'), env, request);
     const planId = String(url.searchParams.get('plan') || '');
     if (!club || !CLUBS[club].online || !/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'input' });
     if (!allowedEntry(club, planId)) return json(404, { error: 'plan' });   // only plans this gym sells
@@ -299,7 +300,7 @@ async function route(request, env, action, ctx) {
 
   const body = await readBody(request);
   if (!body) return json(400, { error: 'input' });
-  const club = clubFrom(body.club, env);
+  const club = clubFrom(body.club, env, request);
   if (!club || !CLUBS[club].online) return json(400, { error: 'club' });
 
   // POST /api/join/paypage: ABC's Pay Page address, built from HYPE's ppsId (ABC sent it 2026-12-16; one for both
@@ -322,7 +323,10 @@ async function route(request, env, action, ctx) {
 
   // POST /api/join/agreement: create the membership. One attempt only, never retried.
   if (action === 'agreement') {
-    if (!on(env, 'ABC_AGREEMENTS_ENABLED') || agreementBlockers(env).length) return json(503, { error: 'not_enabled' });
+    // A sandbox club sells only with JOIN_SANDBOX_WRITES; HYPE's gyms only with ABC_AGREEMENTS_ENABLED (CTO). During the
+    // sandbox test the second stays off, so 9553 and 9554 answer not_enabled with no ABC call.
+    const writesOn = CLUBS[club].sandbox ? sandboxWritesOn(env) : on(env, 'ABC_AGREEMENTS_ENABLED');
+    if (!writesOn || agreementBlockers(env).length) return json(503, { error: 'not_enabled' });
     // Launch guard (General Counsel, 2026-12-16): no online sale until the online agreement link is set. Online
     // joiners must be able to read the agreement they sign.
     if (!launchTermsReady(env)) return json(409, { error: 'needs_staff' });
@@ -505,7 +509,7 @@ async function route(request, env, action, ctx) {
 
   // POST /api/join/prospect: "start your membership"; staff finish payment. Off until Jamal's go.
   if (action === 'prospect') {
-    if (!on(env, 'ABC_PROSPECTS_ENABLED') || !live(env)) return json(503, { error: 'not_enabled' });
+    if (!on(env, 'ABC_PROSPECTS_ENABLED') || !live(env) || CLUBS[club].sandbox) return json(503, { error: 'not_enabled' });
     if (!(await turnstileOk(request, env, body.turnstile))) return json(403, { error: 'verify' });
     const v = validateMember(body.member || {}, ['firstName', 'lastName', 'email', 'cellPhone']);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });

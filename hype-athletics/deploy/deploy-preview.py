@@ -175,6 +175,9 @@ def upload_worker():
             # ABC sandbox club 9003 at the unlinked /join/?club=9003 (server/abc.js sandboxOn). OFF until Jamal's go for
             # the sandbox test; "true" opens only the $0 Cash plan, no card. Never set on the live site.
             {'type': 'plain_text', 'name': 'JOIN_SANDBOX', 'text': ''},
+            # Sandbox sales (POST /members/agreements for club 9003 only). OFF until Jamal's go. ABC_AGREEMENTS_ENABLED
+            # stays off during the sandbox test, so HYPE's gyms can't sell.
+            {'type': 'plain_text', 'name': 'JOIN_SANDBOX_WRITES', 'text': ''},
             # Staff sign-up alerts while testing: HYPE marketing inbox only (Jamal, 2026-12-16).
             {'type': 'plain_text', 'name': 'JOIN_ALERT_TO', 'text': 'marketing@hypeathletics.org'},
         ],
