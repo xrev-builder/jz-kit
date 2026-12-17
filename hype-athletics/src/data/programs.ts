@@ -46,9 +46,12 @@ export const programs: Program[] = [
     ages: 'Ages 10–13', days: 'Wednesdays', time: '5:15–6:30 PM', dates: 'Feb 3 – Mar 3, 2027', start: '2027-02-03', end: '2027-03-03',
     fee: '$60', spots: 40, url: `${DH}/camps/5184588-fundamental-basketball-clinic-winter-2027`,
     blurb: 'Sharpen dribbling, court vision, shooting form, passing and defense with experienced coaches.' },
+  // Fee: LeagueApps' registration line reads "REGULAR 100.0 + Transaction Fee" (page 5114207, read 2026-12-17), but the
+  // same page's description says "Camp Cost: $125" (where the old $125 came from). The site shows what LeagueApps
+  // charges, as with Saad Mondays; HYPE is to fix the conflict on its page. (Session 2's line is 125.0.)
   { slug: 'winter-break-basketball-camp-1', title: 'Winter Break Basketball Camp · Session 1', sport: 'basketball', location: 'dearborn-heights',
     ages: 'Ages 8–13', days: 'Mon – Wed', time: '8:45 AM – 2:00 PM', dates: 'Dec 21 – 23, 2026', start: '2026-12-21', end: '2026-12-23',
-    fee: '$125', spots: 49, url: `${DH}/camps/5114207-winter-break-basketball-camp-session-1`,
+    fee: '$100', spots: 49, url: `${DH}/camps/5114207-winter-break-basketball-camp-session-1`,
     blurb: 'Three full days of drills, competition and games over winter break, with a lunch break each day.' },
   { slug: 'winter-break-basketball-camp-2', title: 'Winter Break Basketball Camp · Session 2', sport: 'basketball', location: 'dearborn-heights',
     ages: 'Ages 8–13', days: 'Mon – Wed', time: '8:45 AM – 2:00 PM', dates: 'Dec 28 – 30, 2026', start: '2026-12-28', end: '2026-12-30',
