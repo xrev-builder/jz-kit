@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const MODE = process.env.HYPE_BUILD;               // 'preview' | 'live' | undefined
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -116,6 +116,8 @@ test('live build: no page references the ABC price tools, by script name or by t
 // its two program pages, and careers changed on purpose from the c4f5756 copy). Whenever a release INTENDS to change live
 // pages, rewrite it on purpose from that release's live build (HYPE_WRITE_LIVE_MANIFEST=1) and commit it with the
 // release; otherwise this test fails on the intended change.
+// Format since the fixed build date (CTO, 2026-12-17): { buildDate, pages }. The stored 8db2295 copy is the older flat
+// format with no date, so this test fails until it is rewritten from a live build (README, release steps).
 const MANIFEST = new URL('./fixtures/live-pages.json', import.meta.url);
 // "/_astro/index.Ce-d6Jwn.css" -> "/_astro/index.css"; "/_astro/join.astro_astro_type_script_index_0_lang.dIownYf4.js"
 // -> "/_astro/join.astro_astro_type_script_index_0_lang.js": the last dotted segment before the extension is the hash.
@@ -123,11 +125,30 @@ const normalize = (html) => html.replace(/(\/_astro\/[^"'\s)<>]*?)\.[A-Za-z0-9_-
 const pageHashes = () => Object.fromEntries(pages().map(({ f, html }) => [f.slice(DIST.length + 1), createHash('sha256').update(normalize(html)).digest('hex')]).sort(([a], [b]) => (a < b ? -1 : 1)));
 // Unskippable on a live check (CTO): no stored manifest is a failure, not a skip. The deploy check also refuses to run
 // with HYPE_WRITE_LIVE_MANIFEST set (deploy/deploy-preview.py check_build).
+// The build date (CTO, 2026-12-17): page content depends on the day a build is made (finished programs drop off,
+// "Starts ..." labels, the home page's upcoming list, the footer year), so the manifest records the date its build
+// used: { buildDate, pages }. The build records its own date in .astro/og-sources.json (integrations/og-images.mjs).
+// The check needs the candidate built with the manifest's date: HYPE_BUILD_DATE=<buildDate> npm run build. A build
+// made with any other date fails here with that instruction, before any page is compared.
+const builtWith = () => {
+  const f = new URL('../.astro/og-sources.json', import.meta.url);
+  assert.ok(existsSync(f), '.astro/og-sources.json is missing: build first');
+  const rec = JSON.parse(readFileSync(f, 'utf8'));
+  assert.equal(resolve(rec.dist).replace(/\/$/, ''), resolve(DIST), '.astro/og-sources.json is from another build folder');
+  assert.match(String(rec.buildDate), /^\d{4}-\d{2}-\d{2}$/, 'the build did not record its date');
+  return rec.buildDate;
+};
 test('live build: every page matches the stored last-release manifest, apart from asset hashes', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
-  const now = pageHashes();
-  if (process.env.HYPE_WRITE_LIVE_MANIFEST) { writeFileSync(MANIFEST, JSON.stringify(now, null, 1) + '\n'); return; }
+  const pagesNow = pageHashes();
+  const date = builtWith();
+  if (process.env.HYPE_WRITE_LIVE_MANIFEST) { writeFileSync(MANIFEST, JSON.stringify({ buildDate: date, pages: pagesNow }, null, 1) + '\n'); return; }
   assert.ok(existsSync(MANIFEST), 'tests/fixtures/live-pages.json is missing: the live pages cannot be checked');
-  const was = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+  const stored = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+  assert.ok(stored && typeof stored.buildDate === 'string' && stored.pages && typeof stored.pages === 'object',
+    'tests/fixtures/live-pages.json has no build date: rewrite it from a live build (HYPE_WRITE_LIVE_MANIFEST=1)');
+  assert.equal(date, stored.buildDate, `this build used ${date}; build again with HYPE_BUILD_DATE=${stored.buildDate} to compare with the manifest`);
+  const now = pagesNow;
+  const was = stored.pages;
   assert.deepEqual(Object.keys(now), Object.keys(was), 'live page list changed');
   const changed = Object.keys(now).filter((k) => now[k] !== was[k]);
   assert.deepEqual(changed, [], `live pages changed: ${changed.join(', ')}`);

@@ -36,11 +36,15 @@ export const ON_SITE_APPROVED: ReadonlySet<string> = new Set([...Object.keys(SHA
 
 // Any page photo not on the list (a new photo, a headshot) gets this one in its share image.
 export const SHARE_FALLBACK = 'dh-courts';
+// A page tied to one gym falls back to that gym's own photo instead (CTO, 2026-12-17: a Wayne program page must not
+// share a Dearborn Heights court picture).
+export const SHARE_FALLBACK_BY_GYM: Record<string, string> = { wayne: 'wayne-courts', 'belle-isle': 'belle-isle' };
 
-// The photo a page's share image uses: its own photo if approved, else the fixed fallback. Whatever comes out must be
-// on the list, or the build fails.
-export function sharePhoto(key: string): string {
-  const pick = key in SHARE_APPROVED ? key : SHARE_FALLBACK;
+// The photo a page's share image uses: its own photo if approved, else the fallback for its gym (if it names one),
+// else the fixed fallback. Whatever comes out must be on the list, or the build fails.
+export function sharePhoto(key: string, gym?: string): string {
+  const fallback = gym && Object.prototype.hasOwnProperty.call(SHARE_FALLBACK_BY_GYM, gym) ? SHARE_FALLBACK_BY_GYM[gym] : SHARE_FALLBACK;
+  const pick = key in SHARE_APPROVED ? key : fallback;
   if (!(pick in SHARE_APPROVED)) throw new Error(`Share image: "${pick}" (for page photo "${key}") is not an approved share photo (src/data/share-photos.ts)`);
   return pick;
 }

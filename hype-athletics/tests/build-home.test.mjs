@@ -4,7 +4,7 @@
 // Without HYPE_BUILD these tests are skipped, because dist/ may be stale or missing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, relative, sep } from 'node:path';
 import { photoByKey, allowed, HELD } from '../src/lib/program-photos.mjs';
 
@@ -147,11 +147,35 @@ test('home: age chips are links to the programs page filtered by age; the link t
 
 // Which photo each share image was made from: recorded by integrations/og-images.mjs on every build, outside dist
 // (.astro/og-sources.json), because each share image carries its own page title and so can't be compared by bytes.
-test('share images: no share image is made from an on-site-only or held photo; the four sport pages and their program pages use the fallback', { skip }, () => {
+const ogRecord = () => {
   const f = new URL('../.astro/og-sources.json', import.meta.url);
   assert.ok(existsSync(f), '.astro/og-sources.json is missing: build first');
   const rec = JSON.parse(readFileSync(f, 'utf8'));
+  // CTO: the record must be from the dist under test, so a stale file from another build can't pass or fail a test.
   assert.equal(resolve(rec.dist).replace(/\/$/, ''), resolve(DIST), 'the record is from another build folder');
+  return rec;
+};
+
+// CTO: share-image changes are invisible to the HTML manifest (the og URL stays the same), so the live share photos
+// are stored too: tests/fixtures/live-og-sources.json (page -> photo key) from the last release's live build. This
+// test lists every page whose share photo changed, for Jamal's sheet of new public imagery. Write it on purpose from a
+// release's live build with HYPE_WRITE_OG_SOURCES=1 (the deploy check refuses that flag); no stored copy fails.
+const OG_STORED = new URL('./fixtures/live-og-sources.json', import.meta.url);
+test('live build: every page\'s share photo matches the stored last-release record (lists the pages that changed)', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
+  const rec = ogRecord();
+  const now = Object.fromEntries(Object.entries(rec.pages).map(([p, v]) => [p, v.key]).sort(([a], [b]) => (a < b ? -1 : 1)));
+  // Which program pages exist depends on the build date (finished programs drop off), so the record keeps it too.
+  if (process.env.HYPE_WRITE_OG_SOURCES) { writeFileSync(OG_STORED, JSON.stringify({ buildDate: rec.buildDate, pages: now }, null, 1) + '\n'); return; }
+  assert.ok(existsSync(OG_STORED), 'tests/fixtures/live-og-sources.json is missing: the share photos cannot be compared');
+  const stored = JSON.parse(readFileSync(OG_STORED, 'utf8'));
+  assert.equal(rec.buildDate, stored.buildDate, `this build used ${rec.buildDate}; build again with HYPE_BUILD_DATE=${stored.buildDate} to compare`);
+  const was = stored.pages;
+  const pages = [...new Set([...Object.keys(was), ...Object.keys(now)])].sort();
+  const changed = pages.filter((p) => was[p] !== now[p]).map((p) => `${p}: ${was[p] ?? '(none)'} -> ${now[p] ?? '(none)'}`);
+  assert.deepEqual(changed, [], `share photos changed:\n${changed.join('\n')}`);
+});
+test('share images: no share image is made from an on-site-only or held photo; the four sport pages and their program pages use the fallback', { skip }, () => {
+  const rec = ogRecord();
   // The record covers exactly the built pages that have a share image (so it is this build's record).
   const withOg = htmlFiles(DIST).filter((p) => /<meta property="og:image"/.test(readFileSync(p, 'utf8'))).map((p) => relative(DIST, p).split(sep).join('/')).sort();
   assert.deepEqual(Object.keys(rec.pages).sort(), withOg, 'the record does not match this build');
@@ -173,5 +197,21 @@ test('share images: no share image is made from an on-site-only or held photo; t
   }
   const progPages = withOg.filter((p) => p.startsWith('programs/') && p !== 'programs/index.html');
   assert.ok(progPages.length >= 20, `only ${progPages.length} program pages in the record`);
+  // Per-gym fallback (CTO): a program page never shares the other gym's court photo. The page's gym is read from its
+  // own Register button (data-location, placement "detail").
+  const gymOf = (p) => (readFileSync(join(DIST, p), 'utf8').match(/<a [^>]*data-location="([a-z-]+)"[^>]*data-placement="detail"/) || [])[1];
+  let wayne = 0;
+  for (const p of progPages) {
+    const gym = gymOf(p);
+    const key = rec.pages[p].key;
+    if (gym === 'wayne') { wayne++; assert.notEqual(key, 'dh-courts', `${p}: a Wayne page shares the Dearborn Heights courts`); }
+    if (gym === 'dearborn-heights') assert.notEqual(key, 'wayne-courts', `${p}: a Dearborn Heights page shares the Wayne courts`);
+  }
+  assert.ok(wayne >= 5, `only ${wayne} Wayne program pages found`);
+  // The five the CTO named (each checked only while its program is still built; finished programs drop off).
+  const named = ['wayne-gymnastics', 'wayne-hype-up-classic', 'wayne-karate', 'wayne-winter-break-camp', 'wayne-winter-league-2027']
+    .map((s) => `programs/${s}/index.html`).filter((p) => rec.pages[p]);
+  assert.ok(named.length > 0, 'none of the five named Wayne program pages was built');
+  for (const p of named) assert.equal(rec.pages[p].key, 'wayne-courts', `${p}: share image is not the Wayne fallback`);
   assert.notEqual(rec.pages['soccer/index.html']?.key, fallback, 'sanity: a page with an approved photo keeps its own');
 });

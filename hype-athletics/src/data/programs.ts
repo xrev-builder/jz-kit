@@ -1,6 +1,7 @@
 // Program details pulled from HYPE's LeagueApps pages on 18 Nov 2026.
 // Fields listed in `todo` were not published anywhere; get them from Ali / program staff.
 import type { SportId, LocationId } from './site';
+import { BUILD_DAY } from '../lib/build-date.mjs';
 
 export type Program = {
   slug: string;
@@ -206,7 +207,9 @@ export const programs: Program[] = [
 
 /* ------------------------------------------------------------------ helpers */
 
-const today = new Date().toISOString().slice(0, 10);
+// The build's day (src/lib/build-date.mjs: HYPE_BUILD_DATE if set, else today in Detroit), so a fixed-date build is
+// repeatable (CTO, 2026-12-17). Was the UTC date, which could be a day ahead of Detroit late in the evening.
+const today = BUILD_DAY;
 
 export function isCurrent(p: Program) {
   return p.ongoing || !p.end || p.end >= today;

@@ -45,7 +45,7 @@ const ld = p.start ? {
   provider: { '@id': 'https://hypeathletics.org/#org' }, areaServed: place, ...(offer ? { offers: offer } : {}),
 };
 ---
-<Base title={seoTitle} description={desc} ogPhoto={sport.photo} jsonLd={ld}
+<Base title={seoTitle} description={desc} ogPhoto={sport.photo} ogGym={p.location} jsonLd={ld}
   crumbs={[{ name: 'Programs', href: '/programs/' }, { name: sport.name, href: `/${sport.id}/` }, { name: p.title, href: `/programs/${p.slug}/` }]}>
   <section class="hero">
     <div class="wrap grid2">

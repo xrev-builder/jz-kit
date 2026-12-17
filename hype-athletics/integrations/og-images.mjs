@@ -12,6 +12,9 @@ import { join, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { inflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+// The day this build used for page content (HYPE_BUILD_DATE if set), recorded so the live manifest check can tell
+// which date a build was made with (CTO, 2026-12-17).
+import { BUILD_DAY } from '../src/lib/build-date.mjs';
 
 const W = 1200, H = 630, PAD = 64;
 const MAX_BYTES = 300 * 1024;
@@ -184,7 +187,7 @@ export default function ogImages() {
           await writeFile(f, next);
         }
         await mkdir(join(root, '.astro'), { recursive: true });
-        await writeFile(join(root, '.astro', 'og-sources.json'), JSON.stringify({ dist: out, pages: record }, null, 1) + '\n');
+        await writeFile(join(root, '.astro', 'og-sources.json'), JSON.stringify({ dist: out, buildDate: BUILD_DAY, pages: record }, null, 1) + '\n');
         // The plain 1200x630 photos were only inputs: delete each one nothing in dist links (CTO). Only a plain
         // /_astro/<file>.<image type> path is ever deleted, and every text file that could link it is searched.
         const texts = await Promise.all((await filesWith(out, TEXT_EXT)).map((f) => readFile(f, 'utf8')));

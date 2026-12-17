@@ -2,7 +2,8 @@
 import Logo from './Logo.astro';
 import Icon from './Icon.astro';
 import { org, locations, hours, portals, dayPassEnabled } from '../data/site';
-const year = new Date().getFullYear();
+import { BUILD_YEAR } from '../lib/build-date.mjs';
+const year = BUILD_YEAR;   // the build's day (HYPE_BUILD_DATE if set), so a fixed-date build is repeatable
 const cols = [
   { title: 'Join', links: [['Membership & prices', '/membership/'], ...(dayPassEnabled ? [['Free day pass', '/day-pass/']] : []), ['Facility tour', '/facilities/'], ['Insurance memberships', '/insurance/'], ['Personal training', '/personal-group-fitness/']] },
   { title: 'Play', links: [['All programs', '/programs/'], ['Basketball', '/basketball/'], ['Soccer', '/soccer/'], ['Adult leagues', '/adult-leagues/'], ['Summer Discovery', '/summer-discovery/']] },

@@ -17,6 +17,7 @@ interface Props {
   title: string;             // page name; " | HYPE Athletics" is appended
   description: string;
   ogPhoto?: string;
+  ogGym?: string;            // the page's gym (location id), for the share image's fallback photo
   jsonLd?: object | object[];
   bare?: boolean;            // use title as-is
   crumbs?: { name: string; href: string }[];   // breadcrumb trail (without Home)
@@ -24,7 +25,7 @@ interface Props {
   noindex?: boolean;         // keep this page out of search (e.g. checkout steps)
   ogTitle?: string;          // the words on this page's share image (default: title)
 }
-const { title, description, ogPhoto = 'dh-courts', jsonLd, bare = false, crumbs, bar = 'join', noindex = false, ogTitle } = Astro.props;
+const { title, description, ogPhoto = 'dh-courts', ogGym, jsonLd, bare = false, crumbs, bar = 'join', noindex = false, ogTitle } = Astro.props;
 const fullTitle = bare ? title : `${title} | HYPE Athletics`;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
 const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
@@ -32,8 +33,9 @@ const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
 // gradient, wordmark, title) and removes the hype-og marker. Image URLs use the origin the page is served from, so a
 // test-site link shows its picture: the preview origin on a preview build, hypeathletics.org on a live one. The
 // canonical and og:url stay on hypeathletics.org.
-// The share image uses only a photo on the approved list (src/data/share-photos.ts), else the fixed fallback.
-const og = await getImage({ src: photo(sharePhoto(ogPhoto)), width: 1200, height: 630, format: 'jpg', quality: 82, fit: 'cover' });
+// The share image uses only a photo on the approved list (src/data/share-photos.ts), else the fallback for the page's
+// gym, else the fixed fallback.
+const og = await getImage({ src: photo(sharePhoto(ogPhoto, ogGym)), width: 1200, height: 630, format: 'jpg', quality: 82, fit: 'cover' });
 const shareTitle = ogTitle ?? title;
 const ogSlug = Astro.url.pathname.toLowerCase().replace(/\.html$/, '').replace(/^\/+|\/+$/g, '').replace(/[^a-z0-9]+/g, '-') || 'home';
 const assetOrigin = preview ? (import.meta.env.PUBLIC_PREVIEW_ORIGIN || 'https://hypeathletics.xrev.co') : Astro.site;

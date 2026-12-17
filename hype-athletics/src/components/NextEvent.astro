@@ -16,10 +16,11 @@ import { locations, sportById } from '../data/site';
 import { currentPrograms, ageBuckets, bucketsFor, ageRange } from '../data/programs';
 import { ON_SITE_APPROVED } from '../data/share-photos';
 import { candidates, bigCandidates, assign, photoByKey } from '../lib/program-photos.mjs';
+import { BUILD_DAY } from '../lib/build-date.mjs';
 
 const SHOW = 5, KEEP = 24;
 const approved = ON_SITE_APPROVED;
-const buildDay = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
+const buildDay = BUILD_DAY;   // src/lib/build-date.mjs: HYPE_BUILD_DATE if set, else today in Detroit
 const dated = currentPrograms
   .filter((p) => p.start && p.url && p.start >= buildDay)
   .sort((a, b) => a.start!.localeCompare(b.start!) || a.title.localeCompare(b.title));
@@ -170,6 +171,10 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
     let current: string | null = null;
     chips.forEach((c) => {
       c.setAttribute('role', 'button');
+      // A button answers Space as well as Enter (a link only answers Enter). CTO, 2026-12-17.
+      c.addEventListener('keydown', (e) => {
+        if (e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); c.click(); }
+      });
       c.addEventListener('click', (e) => {
         e.preventDefault();
         current = current === c.dataset.age ? null : (c.dataset.age ?? null);
