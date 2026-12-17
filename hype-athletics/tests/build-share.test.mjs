@@ -412,10 +412,10 @@ test('Fundamental Basketball Clinic: registration closed, so no Register for it 
 });
 
 // Facility tour photos (counsel PASS 2026-12-17). The tour is on the home, facilities and membership pages.
-test('facility tour: the stock photo always carries "Stock photo"; studio and courts photos as passed by counsel', { skip }, () => {
+test('facility tour: the stock photo always carries "Stock photo"; studio, sauna and courts photos as passed by counsel', { skip }, () => {
   const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
   assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
-  let stock = 0, studio = 0, courts = 0;
+  let stock = 0, studio = 0, courts = 0, sauna = 0;
   for (const p of pages) {
     const html = readFileSync(join(DIST, p), 'utf8');
     const slides = [...html.matchAll(/<figure[^>]*data-slide="([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/figure>/g)];
@@ -439,6 +439,12 @@ test('facility tour: the stock photo always carries "Stock photo"; studio and co
         const ws = [...body.matchAll(/ (\d+)w\b/g)].map((m) => Number(m[1]));
         assert.ok(ws.length && Math.max(...ws) <= 1080, `${p}: studio widths ${ws}`);
       }
+      if (id === 'sauna') {
+        sauna++;
+        assert.ok(/\/dh-sauna\./.test(body), `${p}: the sauna slide does not show its photo`);
+        assert.equal(alt, 'Wood benches and a tiled floor inside the sauna', `${p}: sauna alt`);
+        assert.equal(note, undefined, `${p}: the sauna photo carries a caption`);
+      }
       if (id === 'courts') {
         courts++;
         assert.ok(/\/dh-courts-flags-wide\./.test(body), `${p}: the courts slide does not show the flags photo`);
@@ -446,5 +452,6 @@ test('facility tour: the stock photo always carries "Stock photo"; studio and co
       }
     }
   }
-  assert.ok(stock >= pages.length && studio === pages.length && courts === pages.length, `stock ${stock}, studio ${studio}, courts ${courts}`);
+  assert.ok(stock >= pages.length && studio === pages.length && courts === pages.length && sauna === pages.length,
+    `stock ${stock}, studio ${studio}, courts ${courts}, sauna ${sauna}`);
 });
