@@ -59,16 +59,19 @@ export const programs: Program[] = [
     ages: 'Ages 10–13', days: 'Wednesdays', time: '5:15–6:30 PM', dates: 'Feb 3 – Mar 3, 2027', start: '2027-02-03', end: '2027-03-03',
     fee: '$60', txFee: true, spots: 40, registerOff: true,
     blurb: 'Sharpen dribbling, court vision, shooting form, passing and defense with experienced coaches.' },
-  // Fee: LeagueApps' registration line reads "REGULAR 100.0 + Transaction Fee" (page 5114207, read 2026-12-17), but the
-  // same page's description says "Camp Cost: $125" (where the old $125 came from). The site shows what LeagueApps
-  // charges, as with Saad Mondays; HYPE is to fix the conflict on its page. (Session 2's line is 125.0.)
+  // Fees: each session's price comes from its own link's registration line. HYPE changed both amounts on 2026-12-17
+  // between the 09:59 read and the 11:24 and 11:25 re-reads (research/leagueapps-winter-break-camp-sessions-2026-12-17/).
+  // Session 1 (5114207): line was 100.0 at 09:59, now "REGULAR 125.0 + Transaction Fee"; its description says
+  // "Camp Cost: $125", so no conflict is left. Session 2 (5114213): line was 125.0 at 09:59, now
+  // "REGULAR 100.0 + Transaction Fee", but its description still says "Camp Cost: $125". The site shows what
+  // registration charges ($100); HYPE is to fix the description.
   { slug: 'winter-break-basketball-camp-1', title: 'Winter Break Basketball Camp · Session 1', sport: 'basketball', location: 'dearborn-heights',
     ages: 'Ages 8–13', days: 'Mon – Wed', time: '8:45 AM – 2:00 PM', dates: 'Dec 21 – 23, 2026', start: '2026-12-21', end: '2026-12-23',
-    fee: '$100', txFee: true, spots: 49, url: `${DH}/camps/5114207-winter-break-basketball-camp-session-1`,
+    fee: '$125', txFee: true, spots: 49, url: `${DH}/camps/5114207-winter-break-basketball-camp-session-1`,
     blurb: 'Three full days of drills, competition and games over winter break, with a lunch break each day.' },
   { slug: 'winter-break-basketball-camp-2', title: 'Winter Break Basketball Camp · Session 2', sport: 'basketball', location: 'dearborn-heights',
     ages: 'Ages 8–13', days: 'Mon – Wed', time: '8:45 AM – 2:00 PM', dates: 'Dec 28 – 30, 2026', start: '2026-12-28', end: '2026-12-30',
-    fee: '$125', txFee: true, spots: 49, url: `${DH}/camps/5114213-winter-break-basketball-camp-session-2`,
+    fee: '$100', txFee: true, spots: 49, url: `${DH}/camps/5114213-winter-break-basketball-camp-session-2`,
     blurb: 'Session two of our winter break camp. Same full-day format, new week.' },
   // Register button off (HYPE staff via Jamal, 2026-12-17: "Take off Register off Premier Winter Basketball for Boys
   // Grades 1-6, girls grades 2-8"). The listing stays. Its LeagueApps link was

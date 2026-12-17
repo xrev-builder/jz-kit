@@ -109,14 +109,14 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
                 )}
               </div>
               <div class="ne-body">
-                <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span>{fee && <span class="ne-datefee">{fee.amount}{fee.tx && <span class="ne-tx"> {TX_FEE_WORDS}</span>}</span>}</p>
+                <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span>{fee && <span class="ne-datefee">{fee.amount}{fee.tx && <span class="ne-tx">{' ' + TX_FEE_WORDS}</span>}</span>}</p>
                 <h3 class="ne-title"><a href={`/programs/${p.slug}/`}>{p.title}</a></h3>
                 <p class="ne-meta small">
                   {sportWord && <span class="ne-sport">{sportWord}</span>}
                   {p.ages && <span class="ne-agetext">{p.ages}</span>}
                   <span class="ne-loc">{loc.short}</span>
                   {when && <span class="ne-when">{when}</span>}
-                  {fee && <span class="ne-fee">{fee.amount}{fee.tx && <span class="ne-tx"> {TX_FEE_WORDS}</span>}{fee.rest && <span class="ne-feenote"> · {fee.rest}</span>}</span>}
+                  {fee && <span class="ne-fee">{fee.amount}{fee.tx && <span class="ne-tx">{' ' + TX_FEE_WORDS}</span>}{fee.rest && <span class="ne-feenote">{' · ' + fee.rest}</span>}</span>}
                 </p>
                 {p.blurb && <p class="ne-blurb">{p.blurb}</p>}
                 <div class="ne-actions">
