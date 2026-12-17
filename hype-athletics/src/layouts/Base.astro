@@ -21,19 +21,28 @@ interface Props {
   crumbs?: { name: string; href: string }[];   // breadcrumb trail (without Home)
   bar?: 'join' | 'rental' | 'none';           // which sticky CTA phones see
   noindex?: boolean;         // keep this page out of search (e.g. checkout steps)
+  ogTitle?: string;          // the words on this page's share image (default: title)
 }
-const { title, description, ogPhoto = 'dh-courts', jsonLd, bare = false, crumbs, bar = 'join', noindex = false } = Astro.props;
+const { title, description, ogPhoto = 'dh-courts', jsonLd, bare = false, crumbs, bar = 'join', noindex = false, ogTitle } = Astro.props;
 const fullTitle = bare ? title : `${title} | HYPE Athletics`;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
-const og = await getImage({ src: photo(ogPhoto), width: 1200, height: 630, format: 'jpg', quality: 78, fit: 'cover' });
-const ogUrl = new URL(og.src, Astro.site).href;
 const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
+// Share image: integrations/og-images.mjs turns the page photo below into /og/<slug>.jpg after the build (photo, dark
+// gradient, wordmark, title) and removes the hype-og marker. Image URLs use the origin the page is served from, so a
+// test-site link shows its picture: the preview origin on a preview build, hypeathletics.org on a live one. The
+// canonical and og:url stay on hypeathletics.org.
+const og = await getImage({ src: photo(ogPhoto), width: 1200, height: 630, format: 'jpg', quality: 82, fit: 'cover' });
+const shareTitle = ogTitle ?? title;
+const ogSlug = Astro.url.pathname.toLowerCase().replace(/\.html$/, '').replace(/^\/+|\/+$/g, '').replace(/[^a-z0-9]+/g, '-') || 'home';
+const assetOrigin = preview ? (import.meta.env.PUBLIC_PREVIEW_ORIGIN || 'https://hypeathletics.xrev.co') : Astro.site;
+const ogUrl = new URL(`/og/${ogSlug}.jpg`, assetOrigin).href;
+const ogAlt = `HYPE Athletics: ${shareTitle}`;
 const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')?.eft ?? Infinity));
 
 const orgLd = {
   '@context': 'https://schema.org', '@type': 'NGO', '@id': 'https://hypeathletics.org/#org',
   name: org.name, alternateName: org.expansion, url: 'https://hypeathletics.org/',
-  logo: 'https://hypeathletics.org/favicon.svg', email: org.email, telephone: '+1-313-436-0043',
+  logo: 'https://hypeathletics.org/icon-512.png', email: org.email, telephone: '+1-313-436-0043',
   foundingDate: String(org.founded), founder: { '@type': 'Person', name: org.founder },
   description: org.mission, areaServed: { '@type': 'AdministrativeArea', name: 'Wayne County, Michigan' },
   sameAs: [org.instagram, org.facebook],
@@ -53,7 +62,10 @@ const ld = [orgLd, ...(crumbLd ? [crumbLd] : []), ...(jsonLd ? (Array.isArray(js
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
     <link rel="preload" href={displayFont} as="font" type="font/woff2" crossorigin />
     <meta name="theme-color" content="#0a0a0a" />
     <meta property="og:type" content="website" />
@@ -63,9 +75,16 @@ const ld = [orgLd, ...(crumbLd ? [crumbLd] : []), ...(jsonLd ? (Array.isArray(js
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={ogUrl} />
+    <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={ogAlt} />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={fullTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogUrl} />
+    <meta name="twitter:image:alt" content={ogAlt} />
+    <meta name="hype-og" content={ogSlug} data-src={og.src} data-title={shareTitle} />
     <meta name="geo.region" content="US-MI" />
     {(preview || noindex) && <meta name="robots" content="noindex, nofollow" />}
     <link rel="alternate" type="text/plain" href="/llms.txt" title="HYPE Athletics facts for AI assistants" />

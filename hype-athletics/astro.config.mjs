@@ -1,6 +1,7 @@
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
 import { readFileSync } from 'node:fs';
+import ogImages from './integrations/og-images.mjs';
 
 const dayPassOn = /export const dayPassEnabled = true/.test(readFileSync(new URL('./src/data/site.ts', import.meta.url), 'utf8'));
 
@@ -27,7 +28,7 @@ export default defineConfig({
   // While the free day pass is switched off in src/data/site.ts, /day-pass/ is only a forwarding page,
   // so it stays out of the sitemap. Flipping the switch back puts it in again with no change here.
   // The temporary sandbox agreement page (src/pages/join-test-agreement.astro) is never listed either.
-  integrations: [sitemap({ filter: (page) => (dayPassOn || !page.includes('/day-pass/')) && !page.includes('/join/') && !page.includes('/join-test-agreement/') })],
+  integrations: [sitemap({ filter: (page) => (dayPassOn || !page.includes('/day-pass/')) && !page.includes('/join/') && !page.includes('/join-test-agreement/') }), ogImages()],
   image: { responsiveStyles: false },
   build: { inlineStylesheets: 'auto' },
 });

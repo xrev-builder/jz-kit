@@ -1,0 +1,104 @@
+// Share images and icons, checked on a BUILT site (dist/). Run after a build, naming which build it is:
+//   PUBLIC_PREVIEW=1 npm run build && HYPE_BUILD=preview node --test tests/build-share.test.mjs
+//   npm run build && HYPE_BUILD=live node --test tests/build-share.test.mjs
+// Without HYPE_BUILD (plain `npm test`) these tests are skipped, because dist/ may be stale or missing.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import sharp from 'sharp';
+
+const MODE = process.env.HYPE_BUILD;
+const DIST = process.env.HYPE_DIST || 'dist';
+const skip = !MODE ? 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' : false;
+const ORIGIN = MODE === 'preview' ? (process.env.PUBLIC_PREVIEW_ORIGIN || 'https://hypeathletics.xrev.co') : 'https://hypeathletics.org';
+
+function htmlFiles(dir) {
+  const out = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...htmlFiles(p));
+    else if (e.name.endsWith('.html')) out.push(p);
+  }
+  return out;
+}
+const meta = (html, key) => (html.match(new RegExp(`<meta (?:property|name)="${key.replace(/:/g, ':')}" content="([^"]*)"`)) || [])[1];
+const unesc = (s) => s.replace(/&amp;/g, '&');
+const isStub = (html) => /http-equiv="refresh"/i.test(html);
+
+test('every real built page has its share image, alt text, Twitter card and the icon links; redirect stubs are the only pages without', { skip }, async () => {
+  assert.ok(existsSync(DIST), `${DIST}/ is missing: build first`);
+  const files = htmlFiles(DIST);
+  const stubs = [], real = [];
+  for (const f of files) (isStub(readFileSync(f, 'utf8')) ? stubs : real).push(f);
+  assert.ok(real.length >= 60, `only ${real.length} real pages`);
+  console.log(`redirect stubs (${stubs.length}): ${stubs.map((f) => '/' + relative(DIST, f)).join(' ')}`);
+  const seen = new Map();
+  for (const f of real) {
+    const html = readFileSync(f, 'utf8');
+    const where = '/' + relative(DIST, f);
+    assert.ok(!html.includes('name="hype-og"'), `${where}: the build marker was not removed`);
+    const img = meta(html, 'og:image');
+    assert.ok(img, `${where}: no og:image`);
+    const u = new URL(unesc(img));
+    assert.equal(u.origin, ORIGIN, `${where}: og:image on ${u.origin}`);
+    assert.match(u.pathname, /^\/og\/[a-z0-9-]+\.jpg$/, where);
+    assert.equal(meta(html, 'twitter:image'), img, `${where}: twitter:image`);
+    assert.equal(meta(html, 'twitter:card'), 'summary_large_image', where);
+    assert.ok((meta(html, 'og:image:alt') || '').length > 10, `${where}: og:image:alt`);
+    assert.ok((meta(html, 'twitter:image:alt') || '').length > 10, `${where}: twitter:image:alt`);
+    assert.ok(html.includes('<link rel="icon" href="/favicon.ico" sizes="32x32">') || html.includes('<link rel="icon" href="/favicon.ico" sizes="32x32"/>'), `${where}: favicon.ico link`);
+    assert.match(html, /<link rel="icon" href="\/favicon\.svg" type="image\/svg\+xml"/, where);
+    assert.match(html, /<link rel="apple-touch-icon" href="\/apple-touch-icon\.png"/, where);
+    assert.match(html, /<link rel="manifest" href="\/site\.webmanifest"/, where);
+    seen.set(u.pathname, where);
+  }
+  // Every share image exists, is a 1200 x 630 JPEG and stays under 300 KB.
+  for (const [p, where] of seen) {
+    const file = join(DIST, p);
+    assert.ok(existsSync(file), `${where}: ${p} missing`);
+    const m = await sharp(file).metadata();
+    assert.deepEqual([m.format, m.width, m.height], ['jpeg', 1200, 630], p);
+    assert.ok(statSync(file).size <= 300 * 1024, `${p} is ${statSync(file).size} bytes`);
+  }
+  // The join and membership pages carry their own joining image (/join/ is only a redirect on a live build today).
+  for (const page of ['join/index.html', 'membership/index.html']) {
+    const html = readFileSync(join(DIST, page), 'utf8');
+    if (page === 'join/index.html' && isStub(html)) { assert.equal(MODE, 'live'); continue; }
+    assert.match(meta(html, 'og:image:alt'), /Join HYPE/, page);
+  }
+});
+
+test('icons: favicon.ico (16, 32, 48), favicon.svg, apple-touch-icon 180 with no transparency, 192 and 512, and a manifest naming them', { skip }, async () => {
+  const png = async (name, size) => {
+    const m = await sharp(join(DIST, name)).metadata();
+    assert.deepEqual([m.format, m.width, m.height], ['png', size, size], name);
+    return m;
+  };
+  assert.equal((await png('apple-touch-icon.png', 180)).hasAlpha, false, 'apple-touch-icon has an alpha channel');
+  await png('icon-192.png', 192);
+  await png('icon-512.png', 512);
+
+  const ico = readFileSync(join(DIST, 'favicon.ico'));
+  assert.deepEqual([ico.readUInt16LE(0), ico.readUInt16LE(2), ico.readUInt16LE(4)], [0, 1, 3]);
+  const sizes = [];
+  for (let i = 0; i < 3; i++) {
+    const o = 6 + 16 * i, len = ico.readUInt32LE(o + 8), at = ico.readUInt32LE(o + 12);
+    const m = await sharp(ico.subarray(at, at + len)).metadata();
+    assert.equal(m.width, ico.readUInt8(o));
+    sizes.push([m.width, m.height]);
+  }
+  assert.deepEqual(sizes, [[16, 16], [32, 32], [48, 48]]);
+
+  const svg = readFileSync(join(DIST, 'favicon.svg'), 'utf8');
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(svg, /href="data:image\/png;base64,/);
+
+  const man = JSON.parse(readFileSync(join(DIST, 'site.webmanifest'), 'utf8'));
+  assert.equal(man.name, 'HYPE Athletics');
+  for (const ic of man.icons) {
+    const n = Number(ic.sizes.split('x')[0]);
+    await png(ic.src.slice(1), n);
+  }
+  assert.deepEqual(man.icons.map((i) => i.sizes), ['192x192', '512x512']);
+});
