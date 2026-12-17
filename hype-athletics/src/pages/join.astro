@@ -1604,4 +1604,9 @@ const clubs = clubIds.map((id) => {
   /* The receipt shows the later payments only on the payment step: steps 1 and 2 already show them once. */
   .join-page .join-grid:not([data-now="pay"]) .summary .lines.after { display: none; }
   @media (max-width: 399px) { .join-page .who-seg button { font-size: 13.5px; letter-spacing: -0.01em; } }
+  /* ABC's Pay Page is a wrapper with a 60px band and a fixed 670 by 500 inner frame that scrolls (measured 2026-12-16).
+     Our frame is exactly that tall, so no blank area hangs below the card form. */
+  .join-page .payframe { height: 564px; }
+  @media (min-width: 640px) { .join-page .payframe { height: 564px; } }
+  .join-page .paybox { min-height: 0; }
 </style>
