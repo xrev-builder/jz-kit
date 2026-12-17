@@ -5,6 +5,8 @@
 // Sources: hype-athletics/prep/54 (how to use the API), prep/56 (the 3 plans open online), ABC's spec in
 // research/abc-api-spec-2026-12-15/. "INFERRED" marks a reading ABC has not confirmed.
 
+import { abcField } from './join-flow.mjs';   // ABC's text formats, shared with the page
+
 export const BASE = 'https://api.abcfinancial.com/rest';
 export const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
 // HYPE's Pay Page settings id from ABC (2026-12-16, one for both clubs, prep/56). Not a secret: it sits in the
@@ -60,6 +62,14 @@ async function call(env, club, path, init, timeoutMs) {
 export async function abcGet(env, club, path) {
   let r = await call(env, club, path, { method: 'GET' }, READ_TIMEOUT_MS);
   if (!r.ok && (r.http === 0 || r.http >= 500)) r = await call(env, club, path, { method: 'GET' }, READ_TIMEOUT_MS);
+  const msg = r.body && r.body.status && String(r.body.status.message || '').toLowerCase();
+  if (r.ok && msg && msg !== 'success') r.ok = false;
+  return r;
+}
+
+// One read, no retry: for the follow-up check, where the CTO allows exactly one ABC read per sign-up.
+export async function abcGetOnce(env, club, path) {
+  const r = await call(env, club, path, { method: 'GET' }, READ_TIMEOUT_MS);
   const msg = r.body && r.body.status && String(r.body.status.message || '').toLowerCase();
   if (r.ok && msg && msg !== 'success') r.ok = false;
   return r;
@@ -356,9 +366,11 @@ const clean = (s, max = 100) => String(s || '').replace(/[\u0000-\u001f<>]/g, ''
 export function validateMember(input, required, today = new Date()) {
   const m = {}; const errors = {};
   const need = new Set(required);
-  m.firstName = clean(input.firstName); m.lastName = clean(input.lastName);
-  if (!/^[A-Za-z]/.test(m.firstName) || m.firstName.length > LIMITS.firstName) errors.firstName = 'first_name';
-  if (!/^[A-Za-z]/.test(m.lastName) || m.lastName.length > LIMITS.lastName) errors.lastName = 'last_name';
+  // ABC's formats (join-flow.mjs abcField): harmless marks fixed, anything else refused here, before the card step.
+  const fn = abcField('firstName', clean(input.firstName)); const ln = abcField('lastName', clean(input.lastName));
+  m.firstName = fn.value; m.lastName = ln.value;
+  if (!fn.ok || m.firstName.length > LIMITS.firstName) errors.firstName = 'first_name';
+  if (!ln.ok || m.lastName.length > LIMITS.lastName) errors.lastName = 'last_name';
   m.email = clean(input.email, 120).toLowerCase();
   if ((need.has('email') || m.email) && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(m.email)) errors.email = 'email';
   for (const k of ['cellPhone', 'homePhone']) {
@@ -383,19 +395,23 @@ export function validateMember(input, required, today = new Date()) {
   // Emergency contact (ABC EmergencyContactRestBody: ecFirstName, ecLastName, ecPhone). Asked when the plan requires it.
   if (need.has('emergencyContact') || input.ecFirstName || input.ecLastName || input.ecPhone) {
     let p = digits(input.ecPhone); if (p.length === 11 && p[0] === '1') p = p.slice(1);
-    const ec = { ecFirstName: clean(input.ecFirstName, LIMITS.firstName), ecLastName: clean(input.ecLastName, LIMITS.lastName), ecPhone: p };
-    if (!/^[A-Za-z]/.test(ec.ecFirstName)) errors.ecFirstName = 'first_name';
-    if (!/^[A-Za-z]/.test(ec.ecLastName)) errors.ecLastName = 'last_name';
+    const ef = abcField('ecFirstName', clean(input.ecFirstName)); const el = abcField('ecLastName', clean(input.ecLastName));
+    const ec = { ecFirstName: ef.value.slice(0, LIMITS.firstName), ecLastName: el.value.slice(0, LIMITS.lastName), ecPhone: p };
+    if (!ef.ok) errors.ecFirstName = 'first_name';
+    if (!el.ok) errors.ecLastName = 'last_name';
     if (p.length !== 10) errors.ecPhone = 'phone';
     m.emergencyContact = ec;
   }
   if (need.has('address')) {
+    const st = abcField('addressLine1', clean(input.addressLine1)); const ct = abcField('city', clean(input.city));
     m.address = {
-      addressLine1: clean(input.addressLine1, LIMITS.address), city: clean(input.city, LIMITS.city),
+      addressLine1: st.value, city: ct.value,
       state: clean(input.state, 2).toUpperCase(), zipCode: digits(input.zipCode).slice(0, 5),
     };
     if (!m.address.addressLine1) errors.addressLine1 = 'required';
+    else if (!st.ok || m.address.addressLine1.length > LIMITS.address) errors.addressLine1 = 'format';
     if (!m.address.city) errors.city = 'required';
+    else if (!ct.ok || m.address.city.length > LIMITS.city) errors.city = 'format';
     if (!/^[A-Z]{2}$/.test(m.address.state)) errors.state = 'state';
     if (m.address.zipCode.length !== 5) errors.zipCode = 'zip';
   }
@@ -455,11 +471,19 @@ export class AgreementInputError extends Error {}
 // Build the POST /members/agreements body. Payment only through payPageBillingInfo (never typed card or bank fields).
 // sendAgreementEmail "true": ABC emails the member a copy of their agreement (Jamal's decision, 2026-12-16, via the
 // Chief of Staff). It only fires on a real sale, which still needs his go. Booleans are strings in ABC's API.
-export function buildAgreementBody({ plan, hash, member, secondaries = [], addons = [], payment, campaignId, salesPersonId }) {
+// Two settings a real test join may need changed (CTO: a config change, not a code change), read by agreementSwitches:
+//   ABC_TX_DASHES="true"        sends Pay Page ids as 8-4-4-4-12 with dashes (default: 32 characters, no dashes)
+//   ABC_SEND_DUES_SCHEDULES="true"  also lists the plan's dues schedules by name in `schedules` (code 0024 says
+//                               "schedules required by the payment plan" must be sent; default: add-ons only)
+export const agreementSwitches = (env) => ({ txDashes: (env && env.ABC_TX_DASHES) === 'true', sendDues: (env && env.ABC_SEND_DUES_SCHEDULES) === 'true' });
+const dashed = (t) => `${t.slice(0, 8)}-${t.slice(8, 12)}-${t.slice(12, 16)}-${t.slice(16, 20)}-${t.slice(20)}`;
+export function buildAgreementBody({ plan, hash, member, secondaries = [], addons = [], payment, campaignId, salesPersonId, txDashes = false, sendDues = false }) {
   if (!plan || !plan.planId) throw new AgreementInputError('plan');
   if (hash === undefined || hash === null || hash === '') throw new AgreementInputError('hash');
-  const tx = normalizeTransactionId(payment && payment.transactionId);
-  if (!tx) throw new AgreementInputError('transaction');
+  const plain = normalizeTransactionId(payment && payment.transactionId);
+  if (!plain) throw new AgreementInputError('transaction');
+  const fmt = (t) => (txDashes ? dashed(t) : t);
+  const tx = fmt(plain);
   const type = String(payment.paymentType || '').toLowerCase();
   const isCard = type.includes('card');
   const isBank = /bank|eft|ach|checking|savings/.test(type);
@@ -480,9 +504,9 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
     const draftTx = payment.draft ? normalizeTransactionId(payment.draft.transactionId) : '';
     if (payment.draft) {
       const dType = String(payment.draft.paymentType || '').toLowerCase();
-      if (!draftTx || draftTx === tx) throw new AgreementInputError('draft_transaction');
+      if (!draftTx || draftTx === plain) throw new AgreementInputError('draft_transaction');
       if (!/bank|eft|ach|checking|savings/.test(dType)) throw new AgreementInputError('draft_payment_type');
-      pay.payPageDraftBankAccount = { draftAccountTransactionId: draftTx };
+      pay.payPageDraftBankAccount = { draftAccountTransactionId: fmt(draftTx) };
     } else if (isCard) pay.payPageDraftCreditCard = { draftCreditCardTransactionId: tx };
     else pay.payPageDraftBankAccount = { draftAccountTransactionId: tx };
   }
@@ -495,7 +519,9 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
 
   // Add-ons go in by exact profit center name, case-sensitive (CREATE-AGR codes 0023 and 0024). Held ones never go.
   const allowed = new Set(plan.addons.filter((a) => !a.held).map((a) => a.name));
-  const schedules = [...new Set(addons)].filter((n) => allowed.has(n));
+  const chosen = [...new Set(addons)].filter((n) => allowed.has(n));
+  const dues = sendDues ? (plan.dues || []).map((d) => d.name).filter(Boolean) : [];
+  const schedules = [...new Set([...dues, ...chosen])];
 
   const body = {
     paymentPlanId: plan.planId,
@@ -516,9 +542,30 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
 }
 
 // Read ABC's answer to a create-agreement call. Codes: CREATE-AGR p9 to p12 (prep/54 section 1).
-// ABC codes that ABC has confirmed are returned BEFORE any charge, so the person may simply try again.
-// Empty until ABC confirms them in writing: until then every failure is "check" (staff look before anyone retries).
-export const PRE_CHARGE_CODES = [];
+// ABC codes for a request ABC refused BEFORE creating anything (CTO: built from the saved docs, not guesses). Source:
+// ABC's create-agreement guide, "Create Agreement Error Codes" p9-12 and "Validation Codes" p13-19
+// (research/abc-createagreement-codes-2026-12-16.txt). Each is an "Invalid request" rule: the request is refused as
+// sent, so nothing was created and nothing charged. The lock is released (state 'error') and, where the person can
+// fix it, the page sends them back to that step with a new card step.
+// NOT here, so they stay 'check' (locked, staff look): API-MEM-DT-001 (any message from ABC's billing system, which
+// may include a card decline; its shape is unknown until a real test), API-MEM-DT-0019 (ABC's own error),
+// API-MEM-MEM-0018 (created, queued) and every unknown code, 5xx or time-out.
+const REFUSED_MEM = ['0002', '0003', '0004', '0005', '0006', '0007', '0009', '0011', '0012', '0013', '0014', '0015', '0016',
+  '0017', '0021', '0022', '0023', '0024', '0025', '0026'].map((n) => `API-MEM-MEM-${n}`);
+export const PRE_CHARGE_CODES = REFUSED_MEM;
+const VAL_RE = /^API-MEM-VAL-\d{4}$/;
+// Refusals the person can fix: a field on the details step, or the card or bank step.
+const FIX_FIELD = {
+  'API-MEM-VAL-0029': 'firstName', 'API-MEM-VAL-0042': 'lastName', 'API-MEM-VAL-0124': 'cellPhone', 'API-MEM-VAL-0123': 'homePhone',
+  'API-MEM-VAL-0125': 'email', 'API-MEM-VAL-0030': 'gender', 'API-MEM-VAL-0127': 'birthday', 'API-MEM-MEM-0005': 'birthday',
+  'API-MEM-VAL-0002': 'addressLine1', 'API-MEM-VAL-0015': 'city', 'API-MEM-VAL-0065': 'state', 'API-MEM-MEM-0006': 'state',
+  'API-MEM-VAL-0129': 'zipCode', 'API-MEM-VAL-0092': 'ecFirstName', 'API-MEM-VAL-0094': 'ecLastName', 'API-MEM-VAL-0095': 'ecPhone',
+};
+const FIX_PAYMENT = new Set(['API-MEM-MEM-0009', 'API-MEM-MEM-0011', 'API-MEM-MEM-0012', 'API-MEM-MEM-0013', 'API-MEM-MEM-0014',
+  'API-MEM-MEM-0021', 'API-MEM-MEM-0025',
+  ...['0084', '0085', '0086', '0087', '0097', '0098', '0099', '0100', '0101', '0102', '0103', '0104', '0105', '0106', '0107', '0108',
+    '0109', '0110', '0119'].map((n) => `API-MEM-VAL-${n}`)]);
+export const refusedBeforeCreate = (code) => PRE_CHARGE_CODES.includes(code) || VAL_RE.test(code);
 
 export function agreementOutcome(r) {
   if (r.timedOut || r.http === 0) return { state: 'check' };                 // may have gone through: staff check, no retry
@@ -527,25 +574,50 @@ export function agreementOutcome(r) {
   const code = String(st.messageCode || '');
   const result = r.body.result || {};
   if (r.ok && (code === 'API-MEM-MEM-0000' || (!code && String(st.message).toLowerCase() === 'success'))) {
-    return { state: 'created', memberId: result.memberId || '', agreementNumber: result.agreementNumber || '' };
+    const memberId = String(result.memberId || ''); const agreementNumber = String(result.agreementNumber || '');
+    // "Created" needs ABC's own proof: a member id or an agreement number. Without either, staff check it.
+    if (!memberId && !agreementNumber) return { state: 'check', code: code || 'success_without_ids' };
+    return { state: 'created', memberId, agreementNumber };
   }
-  if (code === 'API-MEM-MEM-0018') return { state: 'queued', code };        // name mismatch or minor: staff finish it
-  if (code === 'API-MEM-DT-0020') return { state: 'plan_changed', code };   // stale hash
-  if (PRE_CHARGE_CODES.includes(code)) return { state: 'error', code };
+  if (code === 'API-MEM-MEM-0018') {                                          // name mismatch or minor: staff finish it
+    return { state: 'queued', code, memberId: String(result.memberId || ''), agreementNumber: String(result.agreementNumber || '') };
+  }
+  if (code === 'API-MEM-DT-0020') return { state: 'plan_changed', code };   // stale hash: nothing created (CREATE-AGR p11)
+  // A refusal of the request itself (a listed code; ABC may send it with a 4xx or inside a 200): nothing was created,
+  // so the lock is released. fix: 'details' (with the field) or 'payment' when the person can put it right; otherwise
+  // no fix, and the page sends them to the front desk.
+  if (refusedBeforeCreate(code)) {
+    if (FIX_FIELD[code]) return { state: 'error', code, fix: 'details', field: FIX_FIELD[code] };
+    if (FIX_PAYMENT.has(code)) return { state: 'error', code, fix: 'payment' };
+    return { state: 'error', code };
+  }
   return { state: 'check', code };                                           // unknown code, 4xx or 5xx: staff check
 }
 
 // Everything the review screen shows for a plan, as one string. The browser sends back the one it showed; the server
 // compares it with a fresh copy from ABC right before the sale, so any change (not only "due today") stops the sale.
-export function planSummary(p) {
+export function planSummary(p, { dates = true } = {}) {
+  const d = (v) => (dates ? v : null);
   return JSON.stringify([
     p.planId, p.dueToday.total, p.dueToday.lines.map((l) => [l.name, l.total, l.tax]),
-    p.dues.map((d) => [d.name, d.amount, d.firstDue, d.payments, d.recurring]),
-    p.addons.map((a) => [a.name, a.amount, a.firstDue, a.payments, a.recurring, a.held]),
-    p.fees.map((f) => [f.name, f.amount, f.due, f.recurring]),
+    p.dues.map((x) => [x.name, x.amount, d(x.firstDue), x.payments, x.recurring]),
+    p.addons.map((a) => [a.name, a.amount, d(a.firstDue), a.payments, a.recurring, a.held]),
+    p.fees.map((f) => [f.name, f.amount, d(f.due), f.recurring]),
     p.renewal ? [p.renewal.term, p.renewal.amount, p.renewal.frequency] : null,
-    p.termMonths, p.term, p.frequency, p.firstDueDate, p.totalContractValue, p.additionalMembers,
+    p.termMonths, p.term, p.frequency, d(p.firstDueDate), p.totalContractValue, p.additionalMembers,
   ]);
+}
+// The summary the page sent, with its dates taken out the same way (it is planSummary's JSON; anything else: null).
+export function summaryWithoutDates(shown) {
+  let a; try { a = JSON.parse(String(shown || '')); } catch { return null; }
+  if (!Array.isArray(a) || a.length !== 13) return null;
+  try {
+    a[3] = a[3].map((x) => [x[0], x[1], null, x[3], x[4]]);
+    a[4] = a[4].map((x) => [x[0], x[1], null, x[3], x[4], x[5]]);
+    a[5] = a[5].map((x) => [x[0], x[1], null, x[3]]);
+    a[10] = null;
+    return JSON.stringify(a);
+  } catch { return null; }
 }
 
 // A New Year plan: named in NEW_YEAR_2027.planIds or named like one. Sold only inside the dates (sellable below).

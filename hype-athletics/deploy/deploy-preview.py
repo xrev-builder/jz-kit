@@ -211,8 +211,9 @@ def main():
     print('Uploading worker…')
     upload_worker()
     # Weekly purge of year-old contact details (deploy/worker.js scheduled): Mondays 09:00 UTC.
+    # Every 15 minutes: the follow-up check of unsettled sign-ups (server/join.js reconcileStale; CTO, audit item 2).
     api('PUT', f'{API}/workers/scripts/{SCRIPT}/schedules', '-H', 'content-type: application/json',
-        '--data', json.dumps([{'cron': '0 9 * * 1'}]))
+        '--data', json.dumps([{'cron': '0 9 * * 1'}, {'cron': '*/15 * * * *'}]))
     api('POST', f'{API}/workers/scripts/{SCRIPT}/subdomain', '-H', 'content-type: application/json', '--data', '{"enabled": true}')
     sub = api('GET', f'{API}/workers/subdomain')['subdomain']
     print(f'Live at https://{SCRIPT}.{sub}.workers.dev/')

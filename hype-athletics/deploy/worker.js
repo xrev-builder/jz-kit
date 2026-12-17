@@ -3,7 +3,7 @@
 // REDIRECTS and PREVIEW are injected by the deploy script.
 import { handleDayPass } from './daypass.js';
 import { handleLead } from './lead.js';
-import { handleJoin } from './join.js';
+import { handleJoin, reconcileStale } from './join.js';
 import { purgeOldContacts } from './joinstore.js';
 import SITE_TEXT from './site.js';   // pages, CSS, JS (bundled at deploy time)
 
@@ -103,9 +103,14 @@ export default {
     return new Response(request.method === 'HEAD' ? null : body, { status, headers });
   },
 
-  // Weekly Cron Trigger (set by deploy/deploy-preview.py): clear names, emails, phones and their hashes on sign-up
-  // records older than 1 year (server/joinstore.js purgeOldContacts). Also runs with each new sign-up.
+  // Cron Triggers (set by deploy/deploy-preview.py):
+  // - weekly '0 9 * * 1': clear names, emails, phones and their hashes on sign-up records older than 1 year
+  //   (server/joinstore.js purgeOldContacts). Also runs with each new sign-up.
+  // - every 15 minutes: look up sign-ups left 'pending' or 'check' at ABC, one read each, and alert staff
+  //   (server/join.js reconcileStale). Never re-sends a sign-up.
   async scheduled(event, env, ctx) {
-    if (env.JOIN_DB) ctx.waitUntil(purgeOldContacts(env.JOIN_DB));
+    if (!env.JOIN_DB) return;
+    if (event && event.cron === '0 9 * * 1') ctx.waitUntil(purgeOldContacts(env.JOIN_DB));
+    else ctx.waitUntil(reconcileStale(env).catch(() => null));
   },
 };

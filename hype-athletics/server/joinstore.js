@@ -159,17 +159,57 @@ export async function startAttempt(db, { tx, draftTx = '', club, planId, member,
 
 // The gym's plan list, shared by every Worker for 60 minutes (CTO), so plan browsing stays well under the ABC cap.
 // Hash-free: normalized plans carry no planValidation. A sale still re-reads its plan from ABC and compares.
-const PLAN_CACHE_MS = 60 * 60 * 1000;
+// 6 hours (CTO, 2026-12-16): every sale re-reads its plan from ABC and compares, so a slightly old viewing price is safe.
+export const PLAN_CACHE_MS = 6 * 60 * 60 * 1000;
 // Bump this whenever plan parsing changes (normalizePlan, planFields, FIELD_MAP, ALLOWED_PLANS, tabs). The cached
 // rows are parsed plans, so after a deploy an old row would serve old parsing for up to an hour; a new version is
 // a new key, so old rows are never read again. (2: ABC's homeNumber read as the second phone, 2026-12-16.
 // 3: the pay-in-full "PIF ANNUAL FEE" shown as the flyer's yearly fee, due June 1. 4: that override removed again, 2026-12-16.)
 export const PLAN_CACHE_VERSION = 5;   // 5: yearly fee due January 1 (ABC's date), 2026-12-16
 export const planCacheKey = (club) => `${club}:v${PLAN_CACHE_VERSION}`;
-export async function readPlanCache(db, club, now = new Date()) {
+// anyAge: the last saved list whatever its age, for viewing only when ABC is down or the day's cap is near (CTO).
+export async function readPlanCache(db, club, now = new Date(), { anyAge = false } = {}) {
   const row = await db.prepare('SELECT saved_at, data FROM join_plan_cache WHERE club = ?1').bind(planCacheKey(club)).first();
-  if (!row || now.getTime() - Date.parse(row.saved_at) > PLAN_CACHE_MS) return null;
+  if (!row || (!anyAge && now.getTime() - Date.parse(row.saved_at) > PLAN_CACHE_MS)) return null;
   try { return JSON.parse(row.data); } catch { return null; }
+}
+// A counter's value without changing it (0 when missing).
+export async function readCounter(db, key) {
+  const row = await db.prepare('SELECT n FROM join_counters WHERE k = ?1').bind(key).first();
+  return Number(row && row.n) || 0;
+}
+
+// Another sign-up in the last 24 hours with the same mobile, or the same first and last name, at any gym and on any
+// plan (CTO: a second agreement is allowed at launch, but the staff alert flags it). Count only, for the alert.
+export async function recentSimilar(db, { tx, phone, firstName, lastName, now = new Date() }) {
+  const since = new Date(now.getTime() - DAY_MS).toISOString();
+  const row = await db.prepare(
+    `SELECT COUNT(*) AS n FROM join_attempts WHERE tx != ?1 AND created_at > ?2
+       AND ((?3 != '' AND phone = ?3) OR (?4 != '' AND lower(first_name) = ?4 AND lower(last_name) = ?5))`,
+  ).bind(tx, since, String(phone || ''), String(firstName || '').toLowerCase(), String(lastName || '').toLowerCase()).first();
+  return Number(row && row.n) || 0;
+}
+
+// Reconciliation (CTO): rows still 'pending', 'check' or 'queued' (0018, waiting on staff in ABC) after 10 minutes that have not been looked up yet, oldest
+// first, a few per run. Each is looked up at ABC once (recon_at set), never re-sent.
+export const RECON_AFTER_MS = 10 * 60 * 1000;
+export async function staleAttempts(db, now = new Date(), limit = 5) {
+  const cut = new Date(now.getTime() - RECON_AFTER_MS).toISOString();
+  const r = await db.prepare(
+    `SELECT tx, created_at, club, plan_id, state, first_name, last_name, email, phone FROM join_attempts
+       WHERE state IN ('pending', 'check', 'queued') AND created_at < ?1 AND recon_at IS NULL ORDER BY created_at LIMIT ?2`,
+  ).bind(cut, limit).all();
+  return (r && r.results) || [];
+}
+// The lookup's result. found: ABC has the agreement (state created). none / unknown: state 'check', still locked,
+// for staff (CTO: never auto-release a lock unless ABC confirms no agreement exists).
+export async function markReconciled(db, tx, { result, state, agreementNumber = '', memberId = '', now = new Date() }) {
+  await db.prepare(
+    `UPDATE join_attempts SET recon_at = ?2, recon_result = ?3, state = ?4,
+         agreement_number = CASE WHEN ?5 != '' THEN ?5 ELSE agreement_number END,
+         member_id = CASE WHEN ?6 != '' THEN ?6 ELSE member_id END, updated_at = ?2
+       WHERE tx = ?1 AND recon_at IS NULL`,
+  ).bind(tx, now.toISOString(), result, state, agreementNumber, memberId).run();
 }
 export async function writePlanCache(db, club, data, now = new Date()) {
   if (JSON.stringify(data).includes('planValidation')) return false;   // never store a hash
@@ -344,7 +384,7 @@ export const visitorKey = async (request, action, now = new Date(), salt = '') =
 // can be matched against ABC. Fixed wording, no new copy. Goes only to JOIN_ALERT_TO, which needs Jamal's go
 // (who receives it). Sent through Resend, the same service the lead forms use.
 // No ABC agreement number in the email (CTO): staff find the sign-up in ABC by name, email and the Pay Page reference.
-export async function alertStaff(env, { state, club, clubName, planName, member, code, tx, sourceLabel, heard }) {
+export async function alertStaff(env, { state, club, clubName, planName, member, code, tx, sourceLabel, heard, similar = 0 }) {
   const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
   const key = env.LEAD_RESEND_API_KEY || env.RESEND_API_KEY;
   if (!to.length || !key) return false;
@@ -352,6 +392,10 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
     created: 'New online membership. Please match it in ABC.',
     queued: 'Online sign-up waiting in ABC for staff to finish (name on card did not match, or a minor).',
     check: 'Online sign-up result unknown. Check ABC before anyone tries again. The card may or may not have been charged.',
+    // Reconciliation (the 15-minute check of sign-ups left unsettled)
+    recon_found: 'An unsettled online sign-up IS in ABC (found by the website\'s follow-up check). The website did not confirm it to the member. Please contact them.',
+    recon_none: 'An unsettled online sign-up was NOT found in ABC by the website\'s follow-up check. Please confirm in ABC and contact the member before anyone tries again.',
+    recon_unknown: 'The website could not check an unsettled online sign-up with ABC. Please check ABC by hand and contact the member before anyone tries again.',
   }[state] || `Online sign-up: ${state}`;
   const lines = [
     what, '',
@@ -360,6 +404,7 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
     code ? `ABC code: ${code}` : '',
     sourceLabel ? `Came from: ${sourceLabel}` : '',
     heard ? `Heard about us: ${heard}` : '',
+    similar > 0 ? `Note: ${similar} other online sign-up${similar === 1 ? '' : 's'} with the same mobile or name in the last 24 hours. Check for a duplicate.` : '',
     `Pay Page reference: ${String(tx).slice(-8)}`,
   ].filter((l) => l !== '');
   const test = env.JOIN_PREVIEW === 'true' ? '[TEST] ' : '';

@@ -31,11 +31,12 @@ import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
-  onlineSalesperson, withServerFields,
+  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, summaryWithoutDates,
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
-import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend,readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
+import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, writePlanCache,
+  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -65,9 +66,12 @@ function todayFor(env) {
 }
 
 // Counts one ABC request against the daily cap before it is made.
+const abcCap = (env) => Number(env.ABC_DAILY_CAP) || 1500;
+// The last calls of the day's cap kept for sales (CTO: 200 of 1500); plan refreshes stop before them.
+const saleReserve = (env) => Math.min(Number(env.ABC_SALE_RESERVE) || 200, abcCap(env));
 async function abcBudget(env) {
   const n = await bump(env.JOIN_DB, `abc:${detroitDate()}`);
-  if (n > (Number(env.ABC_DAILY_CAP) || 1500)) throw new CapReached();
+  if (n > abcCap(env)) throw new CapReached();
 }
 const get = async (env, club, path) => { await abcBudget(env); return abcGet(env, club, path); };
 
@@ -116,7 +120,23 @@ async function loadPlansCached(env, club) {
   // personal data) so a silent failure shows up.
   const note = (what) => bump(env.JOIN_DB, `plancache_${what}:${detroitDate()}`).catch(() => 0);   // real date, never the test date
   try { const hit = await readPlanCache(env.JOIN_DB, club); if (hit) return hit; } catch (e) { await note(`err:read:${errReason(e)}`); }
-  const fresh = await readPlansFromAbc();
+  // The last saved list, whatever its age, for VIEWING only (CTO): when ABC is down, the day's cap is reached, or
+  // only the sales reserve is left. A sale still re-reads its plan and hash from ABC, so it is refused if ABC can't
+  // answer (busy or abc_unavailable), never sold off this list.
+  const saved = async (why) => {
+    await note(`stale:${why}`);
+    try { const s = await readPlanCache(env.JOIN_DB, club, new Date(), { anyAge: true }); return s ? { ...s, stale: true } : null; } catch { return null; }
+  };
+  // Keep the last SALE_RESERVE calls of the day's cap for sales: past that, no plan refreshes.
+  let used = 0;
+  try { used = await readCounter(env.JOIN_DB, `abc:${detroitDate()}`); } catch { used = 0; }
+  if (used >= abcCap(env) - saleReserve(env)) { const s = await saved('reserve'); if (s) return s; throw new CapReached(); }
+  let fresh;
+  try { fresh = await readPlansFromAbc(); } catch (e) {
+    if (e instanceof CapReached) { const s = await saved('cap'); if (s) return s; }
+    throw e;
+  }
+  if (fresh.error) return (await saved('abc')) || fresh;
   if (!fresh.error) {
     try { await note((await writePlanCache(env.JOIN_DB, club, fresh)) ? 'write' : 'skip:hash'); }
     catch (e) { await note(`err:write:${errReason(e)}`); }
@@ -192,6 +212,7 @@ export function agreementBlockers(env) {
   return miss;
 }
 
+export const AGREEMENT_TIMEOUT_MS = 25000;   // CTO, 2026-12-16; ABC has taken up to 45 s (prep/54), so slow ones become 'check'
 const NOTE_TIMEOUT_MS = 8000;   // the ABC note runs after the reply; the CTO's limit is 10 s
 
 // ctx: the Worker or Pages Function context, for waitUntil (work that finishes after the reply). Optional in tests.
@@ -291,7 +312,9 @@ async function route(request, env, action, ctx) {
     // refuses the others too, so a hand-made request can't buy one.
     if (!termEndKnown(plan)) return json(409, { error: 'needs_staff' });
     // The person saw a summary; if anything in it changed since (amounts, dates, fees, term), show the new one.
-    if (String(body.shownSummary || '') !== planSummary(plan)) return json(409, { error: 'plan_changed', plan: { ...plan, summary: planSummary(plan) } });
+    // Dates alone don't count (CTO, audit low item 8): ABC's due dates roll over at midnight, so a page opened before
+    // midnight would otherwise always be told the plan changed. Amounts, fees, term and renewal must match exactly.
+    if (summaryWithoutDates(body.shownSummary) !== planSummary(plan, { dates: false })) return json(409, { error: 'plan_changed', plan: { ...plan, summary: planSummary(plan) } });
 
     const v = validateMember(body.member || {}, plan.fields.required);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
@@ -322,6 +345,7 @@ async function route(request, env, action, ctx) {
         payment: { transactionId: tx, paymentType: body.payment.paymentType, draft: body.payment.draft || undefined },
         campaignId: source.campaignId,
         salesPersonId: onlineSalesperson(env, club) || undefined,   // HYPE's online salesperson, when set
+        ...agreementSwitches(env),   // ABC_TX_DASHES, ABC_SEND_DUES_SCHEDULES: settled by the one real test join
       });
     } catch (e) {
       if (e instanceof AgreementInputError) return json(400, { error: e.message });
@@ -346,15 +370,33 @@ async function route(request, env, action, ctx) {
     const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, member: v.member, dueToday: plan.dueToday.total, source, tracking });
     if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
 
-    const outcome = agreementOutcome(await abcPost(env, club, '/members/agreements', agreement));
-    try { await finishAttempt(env.JOIN_DB, tx, outcome); } catch { /* the alert below still goes out */ }
-    // Staff alert first (CTO), so a slow note can never delay it.
-    if (['created', 'queued', 'check'].includes(outcome.state)) {
-      await alertStaff(env, {
-        state: outcome.state, club, clubName: CLUBS[club].name, planName: plan.name, member: v.member,
-        code: outcome.code, tx, sourceLabel: source.label, heard: heard ? heard.text : '',
-      });
-    }
+    // The ABC call, our record of its outcome and the staff alert are ONE promise, handed to waitUntil before it is
+    // awaited (CTO, audit item 1). If the person closes the page mid-call, Cloudflare may cancel work that is not
+    // under waitUntil; this keeps going for up to 30 seconds after the disconnect (Cloudflare docs, Context API:
+    // "If any Promises have not settled after 30 seconds, they are canceled"). Past that, the row stays 'pending'
+    // and the 15-minute follow-up check (reconcileStale) looks it up at ABC and alerts staff.
+    const settle = (async () => {
+      let outcome;
+      // 25 seconds, not 60 (CTO): inside the ~30 seconds waitUntil gets after a disconnect. A time-out is 'check'.
+      try { outcome = agreementOutcome(await abcPost(env, club, '/members/agreements', agreement, AGREEMENT_TIMEOUT_MS)); }
+      catch { outcome = { state: 'check' }; }   // never thrown today; if it were, staff check, nobody retries
+      try { await finishAttempt(env.JOIN_DB, tx, outcome); } catch { /* the alert below still goes out */ }
+      // Staff alert first (CTO), so a slow note can never delay it. A second sign-up with another email, plan or gym
+      // is allowed (CTO), but the alert flags one with the same mobile or name in the last 24 hours.
+      if (['created', 'queued', 'check'].includes(outcome.state)) {
+        let similar = 0;
+        try { similar = await recentSimilar(env.JOIN_DB, { tx, phone: v.member.cellPhone, firstName: v.member.firstName, lastName: v.member.lastName }); } catch { similar = 0; }
+        try {
+          await alertStaff(env, {
+            state: outcome.state, club, clubName: CLUBS[club].name, planName: plan.name, member: v.member,
+            code: outcome.code, tx, sourceLabel: source.label, heard: heard ? heard.text : '', similar,
+          });
+        } catch { /* the follow-up check still finds an unsettled row */ }
+      }
+      return outcome;
+    })();
+    try { if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(settle); } catch { /* awaited below anyway */ }
+    const outcome = await settle;
     // Where they came from goes on the new member's ABC record as a note (POST /members/{memberId}/notes, body
     // { note: { text } }): their answer, the website source, UTMs and the ad click id type. One try, never retried,
     // at most 8 seconds, after the answer has gone back to the member (waitUntil). Its result is saved on our record.
@@ -368,7 +410,8 @@ async function route(request, env, action, ctx) {
     // One opaque id per sale: the GA4 purchase transaction_id and the Meta event_id (so the two can be matched).
     const eventId = outcome.state === 'created' ? await opaqueSaleId(tx, env.JOIN_EVENT_SALT || '') : '';
     const clean = cleanTracking(body.source, body.page);
-    if (outcome.state === 'created' && /^[0-9a-f]{32}$/i.test(outcome.memberId || '')) {
+    // Queued sign-ups (0018) exist in ABC too, so they get the note when ABC gave a member id (audit low item 7).
+    if ((outcome.state === 'created' || outcome.state === 'queued') && /^[0-9a-f]{32}$/i.test(outcome.memberId || '')) {
       const text = sourceNote(clean, { label: source.label, channel: source.channel, heard });
       await later((async () => {
         let result = 'failed';
@@ -415,6 +458,48 @@ async function route(request, env, action, ctx) {
   }
 
   return json(404, { error: 'not_found' });
+}
+
+// ---------------------------------------------------------------- follow-up check (audit item 2, CTO's first version)
+// Every 15 minutes (Worker cron): sign-ups still 'pending', 'check' or 'queued' after 10 minutes, a few per run, each looked up
+// at ABC with exactly ONE read (GET /members, members created around the time of the sign-up, inside abcBudget), then
+// marked and sent to staff. Never re-sends the sign-up. Never releases a lock: whatever it finds, the row stays
+// locked ('created' when found, 'check' otherwise) and staff decide. A row is looked up once (recon_at).
+// The match is done here in memory, on email and last name; nothing about other members is kept or logged.
+const RECON_PAGE = 200;   // members per lookup; a full page with no match counts as "unknown", never "none"
+const tsAbc = (d) => d.toISOString().replace('T', ' ').replace('Z', '').replace(/\.(\d{3})$/, '.$1000');
+export async function reconcileStale(env, now = new Date(), limit = 5) {
+  if (!env.JOIN_DB || !live(env)) return { checked: 0 };
+  const rows = await staleAttempts(env.JOIN_DB, now, limit);
+  let checked = 0;
+  for (const row of rows) {
+    // ABC's time zone for this filter isn't stated in its docs, so the window is a full day either side.
+    const t = Date.parse(row.created_at);
+    const range = `${tsAbc(new Date(t - 24 * 3600e3))},${tsAbc(new Date(t + 24 * 3600e3))}`;
+    try { await abcBudget(env); } catch (e) { if (e instanceof CapReached) break; throw e; }   // next run tries again
+    const r = await abcGetOnce(env, row.club, `/members?createdTimestampRange=${encodeURIComponent(range)}&size=${RECON_PAGE}`);
+    const members = r.ok && r.body && Array.isArray(r.body.members) ? r.body.members : null;
+    const low = (s) => String(s || '').trim().toLowerCase();
+    const hit = members && members.find((m) => m && m.personal && row.email && low(m.personal.email) === low(row.email)
+      && low(m.personal.lastName) === low(row.last_name));
+    const result = hit ? 'found' : members && members.length < RECON_PAGE ? 'none' : 'unknown';
+    const agreementNumber = hit && hit.agreement ? String(hit.agreement.agreementNumber || '') : '';
+    const memberId = hit ? String(hit.memberId || '') : '';
+    try {
+      // A queued sign-up stays 'queued' (staff still finish it in ABC); others become 'created' when found, else 'check'.
+      const state = row.state === 'queued' ? 'queued' : hit ? 'created' : 'check';
+      await markReconciled(env.JOIN_DB, row.tx, { result, state, agreementNumber, memberId, now });
+    } catch { continue; }   // not marked: no alert, so staff never get one per run for the same row
+    checked += 1;
+    try {
+      await alertStaff(env, {
+        state: `recon_${result}`, club: row.club, clubName: (CLUBS[row.club] || {}).name || row.club, planName: row.plan_id,
+        member: { firstName: row.first_name, lastName: row.last_name, email: row.email, cellPhone: row.phone },
+        code: agreementNumber ? `agreement ${agreementNumber}` : '', tx: row.tx,
+      });
+    } catch { /* marked; staff still see it in the record */ }
+  }
+  return { checked };
 }
 
 export { SUPPORTED_FIELDS };

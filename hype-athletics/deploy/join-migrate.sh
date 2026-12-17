@@ -10,7 +10,8 @@ WHERE="${2:---remote}"
 
 COLUMNS="channel source_label utm_campaign campaign_id heard heard_other utm_source utm_medium utm_term utm_content
 gclid gbraid wbraid fbclid msclkid ttclid referrer landing_page first_seen ga_client_id fbc fbp consent_ad_user_data
-consent_ad_personalization page_path email_sha256 phone_sha256 draft_tx note_state meta_state gpc opt_out has_minor ads_upload_ok"
+consent_ad_personalization page_path email_sha256 phone_sha256 draft_tx note_state meta_state gpc opt_out has_minor ads_upload_ok
+recon_at recon_result"
 
 have="$(npx wrangler d1 execute "$DB" "$WHERE" --json --command "PRAGMA table_info(join_attempts)")"
 for col in $COLUMNS; do
@@ -27,4 +28,6 @@ done
 npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE TABLE IF NOT EXISTS join_plan_cache (club TEXT PRIMARY KEY, saved_at TEXT NOT NULL, data TEXT NOT NULL)"
 # SQLite can't add a UNIQUE column with ALTER; a unique index gives draft_tx the same lock.
 npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE UNIQUE INDEX IF NOT EXISTS join_attempts_draft_tx ON join_attempts (draft_tx)"
+# The 15-minute follow-up check (server/join.js reconcileStale) looks for unsettled rows by state and age.
+npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at)"
 echo "done"

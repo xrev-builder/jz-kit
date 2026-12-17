@@ -7,9 +7,10 @@ import {
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
-  onlineSalesperson, withServerFields,
+  onlineSalesperson, withServerFields, agreementSwitches,
 } from '../server/abc.js';
-import { handleJoin, agreementBlockers } from '../server/join.js';
+import { abcField } from '../server/join-flow.mjs';
+import { handleJoin, agreementBlockers, reconcileStale } from '../server/join.js';
 import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, metaName, metaCity, metaState, metaZip, metaExternalId } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 
@@ -191,11 +192,77 @@ test('agreementOutcome maps ABC codes', () => {
   assert.equal(agreementOutcome({ ok: false, http: 400, body: { status: { messageCode: 'API-MEM-MEM-0018' } } }).state, 'queued');
   assert.equal(agreementOutcome({ ok: false, http: 400, body: { status: { messageCode: 'API-MEM-DT-0020' } } }).state, 'plan_changed');
   assert.equal(agreementOutcome({ ok: false, http: 0, timedOut: true, body: null }).state, 'check');
-  // Not confirmed by ABC as "before any charge": staff check, never "try again".
-  assert.equal(agreementOutcome({ ok: false, http: 400, body: { status: { messageCode: 'API-MEM-VAL-0001' } } }).state, 'check');
   assert.equal(agreementOutcome({ ok: true, http: 200, body: null }).state, 'check');
   assert.equal(agreementOutcome({ ok: true, http: 200, body: { status: { messageCode: 'API-XYZ' } } }).state, 'check');
   assert.equal(agreementOutcome({ ok: false, http: 503, body: {} }).state, 'check');
+});
+
+test('agreementOutcome: ABC\'s documented "Invalid request" refusals release the lock; unknown outcomes stay check', () => {
+  const o = (code, http = 400, result) => agreementOutcome({ ok: http < 300, http, body: { status: { messageCode: code }, ...(result ? { result } : {}) } });
+  // A field ABC refused as sent (validation codes, CREATE-AGR p13-19): back to that field.
+  assert.deepEqual(o('API-MEM-VAL-0029'), { state: 'error', code: 'API-MEM-VAL-0029', fix: 'details', field: 'firstName' });
+  assert.equal(o('API-MEM-VAL-0002').field, 'addressLine1');
+  assert.equal(o('API-MEM-MEM-0005').field, 'birthday');
+  // Card or bank details refused: a new card step.
+  assert.equal(o('API-MEM-MEM-0011').fix, 'payment');
+  assert.equal(o('API-MEM-VAL-0103').fix, 'payment');
+  // Refused, but nothing the person can fix (our request's shape): released, front desk.
+  assert.deepEqual(o('API-MEM-MEM-0024'), { state: 'error', code: 'API-MEM-MEM-0024' });
+  assert.equal(o('API-MEM-VAL-0082').state, 'error');
+  // Never released: ABC's billing system messages (may be a decline), its own error, unknown codes, 5xx, time-outs.
+  for (const c of ['API-MEM-DT-001', 'API-MEM-DT-0019', 'API-MEM-MEM-0001', 'API-MEM-MEM-0008', 'API-MEM-VAL-12', 'API-XYZ']) assert.equal(o(c).state, 'check', c);
+  assert.equal(o('API-MEM-VAL-0029', 503).state, 'error');   // the code decides: ABC refused that request as sent
+  assert.equal(agreementOutcome({ ok: false, http: 0, timedOut: true, body: null }).state, 'check');
+  // "Created" only with ABC's proof (audit low item 3); queued keeps ABC's ids (low item 7).
+  assert.equal(o('API-MEM-MEM-0000', 200).state, 'check');
+  assert.equal(agreementOutcome({ ok: true, http: 200, body: { status: { message: 'success' }, result: {} } }).state, 'check');
+  assert.equal(o('API-MEM-MEM-0000', 200, { memberId: 'e'.repeat(32) }).state, 'created');
+  const q = o('API-MEM-MEM-0018', 200, { memberId: 'e'.repeat(32), agreementNumber: '777' });
+  assert.deepEqual([q.state, q.memberId, q.agreementNumber], ['queued', 'e'.repeat(32), '777']);
+});
+
+test('ABC formats: names, street and city match what ABC accepts; harmless marks fixed, not refused', () => {
+  const ok = (f, v) => abcField(f, v);
+  assert.deepEqual(ok('firstName', 'José'), { value: 'Jose', ok: true });
+  assert.deepEqual(ok('lastName', 'O’Brien'), { value: "O'Brien", ok: true });
+  assert.equal(ok('lastName', 'Smith-Jones').ok, true);
+  assert.equal(ok('firstName', '3rd').ok, false);            // must begin with a letter
+  assert.equal(ok('firstName', 'Ann!').ok, false);
+  assert.equal(ok('lastName', 'Lee <b>').ok, false);
+  assert.deepEqual(ok('addressLine1', '123 Main St.'), { value: '123 Main St', ok: true });
+  assert.equal(ok('addressLine1', 'Apt #4 / 12 Oak').ok, true);
+  assert.equal(ok('addressLine1', '12 Oak; DROP').ok, false);
+  assert.equal(ok('addressLine1', "12 O'Hare Rd").ok, false);
+  assert.deepEqual(ok('city', 'St. Clair Shores'), { value: 'St Clair Shores', ok: true });
+  assert.equal(ok('city', 'Winston-Salem').ok, true);
+  assert.equal(ok('city', 'Dearborn/Heights').ok, false);
+  assert.deepEqual(ok('email', ' a@b.co '), { value: 'a@b.co', ok: true });   // no ABC format here: trimmed only
+});
+
+test('validateMember: refuses what ABC would refuse, before the card step; sends the cleaned value', () => {
+  const base = { ...MEMBER, birthday: '1990-04-02', addressLine1: '23302 W. Warren Ave.', city: 'Dearborn Heights', state: 'MI', zipCode: '48127' };
+  const req2 = ['firstName', 'lastName', 'email', 'cellPhone', 'address'];
+  const good = validateMember(base, req2);
+  assert.equal(good.ok, true);
+  assert.equal(good.member.address.addressLine1, '23302 W Warren Ave');
+  const bad = validateMember({ ...base, firstName: 'Ann!', addressLine1: '12 Oak; Rd', city: 'Detroit, MI' }, req2);
+  assert.equal(bad.ok, false);
+  assert.ok(bad.errors.firstName && bad.errors.addressLine1);
+  assert.equal(bad.errors.city, undefined);   // "Detroit, MI" -> "Detroit MI": letters and spaces, accepted
+});
+
+test('buildAgreementBody: the two test-join switches change only what they name', () => {
+  const pay = { transactionId: TX, paymentType: 'Credit Card' };
+  const plainBody = buildAgreementBody({ plan: MTM, hash: 1, member: MEMBER, payment: pay });
+  const s = JSON.stringify(plainBody.payPageBillingInfo);
+  assert.ok(s.includes(TX32) && !/[0-9a-f]{8}-[0-9a-f]{4}/.test(s));
+  const dashedBody = buildAgreementBody({ plan: MTM, hash: 1, member: MEMBER, payment: pay, ...agreementSwitches({ ABC_TX_DASHES: 'true' }) });
+  const d = JSON.stringify(dashedBody.payPageBillingInfo);
+  assert.ok(d.includes(`${TX32.slice(0, 8)}-${TX32.slice(8, 12)}-${TX32.slice(12, 16)}-${TX32.slice(16, 20)}-${TX32.slice(20)}`));
+  assert.equal(plainBody.schedules, undefined);   // default: add-ons only, none chosen
+  const withDues = buildAgreementBody({ plan: MTM, hash: 1, member: MEMBER, payment: pay, ...agreementSwitches({ ABC_SEND_DUES_SCHEDULES: 'true' }) });
+  assert.deepEqual(withDues.schedules, MTM.dues.map((x) => x.name));
+  assert.deepEqual(agreementSwitches({}), { txDashes: false, sendDues: false });
 });
 
 test('New Year plans are sellable only inside the dates and only when matched', () => {
@@ -306,6 +373,22 @@ class FakeD1 {
         }
         if (/INSERT INTO join_counters/.test(sql)) { db.log.push(`bump:${a[0]}`); const n = (db.counters.get(a[0]) || 0) + 1; db.counters.set(a[0], n); return { n }; }
         if (/FROM join_plan_cache/.test(sql)) return db.planCache.get(a[0]) || null;
+        if (/^SELECT n FROM join_counters/.test(sql)) return db.counters.has(a[0]) ? { n: db.counters.get(a[0]) } : null;   // readCounter
+        if (/SELECT COUNT\(\*\) AS n FROM join_attempts/.test(sql)) {   // recentSimilar
+          const [tx, since, phone, fn, ln] = a;
+          const n = [...db.attempts.values()].filter((r) => r.tx !== tx && r.created_at > since
+            && ((phone !== '' && r.phone === phone) || (fn !== '' && String(r.first_name).toLowerCase() === fn && String(r.last_name).toLowerCase() === ln))).length;
+          return { n };
+        }
+        throw new Error('unexpected sql ' + sql);
+      },
+      async all() {
+        if (/FROM join_attempts\s+WHERE state IN/.test(sql)) {   // staleAttempts
+          const [cut, limit] = a;
+          const results = [...db.attempts.values()].filter((r) => ['pending', 'check', 'queued'].includes(r.state) && r.created_at < cut && !r.recon_at)
+            .sort((x, y) => (x.created_at < y.created_at ? -1 : 1)).slice(0, limit);
+          return { results };
+        }
         throw new Error('unexpected sql ' + sql);
       },
       async run() {
@@ -350,6 +433,17 @@ class FakeD1 {
           return { meta: { changes: 0 } };
         }
         if (/UPDATE join_attempts SET note_state/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.note_state = a[1]; return {}; }
+        if (/UPDATE join_attempts SET recon_at/.test(sql)) {   // markReconciled: once per row
+          const r = db.attempts.get(a[0]);
+          if (!r || r.recon_at) return { meta: { changes: 0 } };
+          Object.assign(r, { recon_at: a[1], recon_result: a[2], state: a[3], updated_at: a[1] });
+          if (a[4]) r.agreement_number = a[4];
+          if (a[5]) r.member_id = a[5];
+          return { meta: { changes: 1 } };
+        }
+        if (/UPDATE join_attempts SET state = \?2, code/.test(sql)) {   // finishAttempt
+          const r = db.attempts.get(a[0]); if (r) Object.assign(r, { state: a[1], code: a[2], agreement_number: a[3], member_id: a[4] }); return {};
+        }
         if (/UPDATE join_attempts/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.state = a[1]; return {}; }
         throw new Error('unexpected sql ' + sql);
       },
@@ -378,7 +472,7 @@ function mockAbc(routes) {
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url); calls.push({ url: u, method: init.method || 'GET', body: init.body, headers: init.headers });
     for (const [re, reply] of routes) if (re.test(u)) {
-      const r = typeof reply === 'function' ? reply(u, init) : reply;
+      const r = typeof reply === 'function' ? await reply(u, init) : reply;
       const http = typeof r.status === 'number' ? r.status : 200;   // ABC bodies also have a `status` object
       return new Response(JSON.stringify(typeof r.status === 'number' ? r.body : r), { status: http });
     }
@@ -525,7 +619,8 @@ test('agreement: the ABC note runs in waitUntil when the platform gives one', as
   const env = READY(); const waits = [];
   const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement', { waitUntil: (p) => waits.push(p) });
   assert.equal((await r.json()).state, 'created');
-  assert.equal(waits.length, 2);   // two separate background jobs: the ABC note and the Meta Purchase
+  // Three background jobs: the ABC call with its record and staff alert (one promise), the ABC note, the Meta Purchase.
+  assert.equal(waits.length, 3);
   await Promise.all(waits);
   assert.equal(env.JOIN_DB.attempts.get(TX32).note_state, 'added');
   assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:disabled');   // META_CAPI_ENABLED is off by default
@@ -543,7 +638,7 @@ test('agreement: a Meta failure never touches the note or the reply', async () =
   assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'failed');
 });
 
-test('plans: the list is shared in D1 for 60 minutes, without hashes', async () => {
+test('plans: the list is shared in D1 for 6 hours, without hashes', async () => {
   mockAbc(routes(OK));
   const env = READY();
   const a = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
@@ -553,9 +648,12 @@ test('plans: the list is shared in D1 for 60 minutes, without hashes', async () 
   const b = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
   assert.equal(calls.length, gets);                     // second load: no ABC calls
   assert.deepEqual(b.plans.map((p) => p.planId), a.plans.map((p) => p.planId));
-  env.JOIN_DB.planCache.get(planCacheKey('9554')).saved_at = new Date(Date.now() - 61 * 60 * 1000).toISOString();
+  env.JOIN_DB.planCache.get(planCacheKey('9554')).saved_at = new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString();
   await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');
-  assert.ok(calls.length > gets);                       // older than 60 minutes: read ABC again
+  assert.equal(calls.length, gets);                     // 5 hours old: still served from D1
+  env.JOIN_DB.planCache.get(planCacheKey('9554')).saved_at = new Date(Date.now() - 6 * 60 * 60 * 1000 - 60000).toISOString();
+  await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');
+  assert.ok(calls.length > gets);                       // older than 6 hours: read ABC again
   assert.ok([...env.JOIN_DB.counters.keys()].some((k) => k.startsWith('plancache_write:')));
 });
 
@@ -1031,9 +1129,9 @@ test('agreement: fresh hash, one POST, never retried on time-out; result saved a
   assert.ok(calls.some((c) => c.url.includes('api.resend.com')));
 });
 
-test('agreement: refuses when anything shown changed, before any POST', async () => {
+test('agreement: refuses when any amount or term shown changed, before any POST (dates alone: audit 8 test)', async () => {
   mockAbc(routes(OK));
-  const changed = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: planSummary({ ...MTM, firstDueDate: 'other' }) }), READY(), 'agreement');
+  const changed = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: planSummary({ ...MTM, totalContractValue: 1 }) }), READY(), 'agreement');
   assert.equal((await changed.json()).error, 'plan_changed');
   assert.equal(abcPosts().length, 0);
 });
@@ -1057,6 +1155,186 @@ test('ageOn counts whole years and the plans answer carries the site age rule', 
   assert.equal(d.settings.minAge, null);   // unset until Jamal decides
   const d2 = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_MIN_AGE: '18' }, 'plans')).json();
   assert.equal(d2.settings.minAge, 18);
+});
+
+// ---------------------------------------------------------------- ABC wiring audit fixes (2026-12-16)
+
+const alerts = () => calls.filter((c) => c.url.includes('api.resend.com')).map((c) => JSON.parse(c.body).text);
+
+test('audit 1: the visitor leaves mid-call; the ABC call, our record and the staff alert still finish under waitUntil', async () => {
+  const ac = new AbortController();
+  let release;
+  const abcReplied = new Promise((r) => { release = r; });
+  mockAbc([...routes(async () => { ac.abort(); await abcReplied; return { ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }; }),
+    [/\/notes$/, { status: { message: 'success' } }]]);
+  const env = READY(); const waits = [];
+  const request = new Request('https://hype.test/api/join/agreement', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(SALE()), signal: ac.signal });
+  const answer = handleJoin(request, env, 'agreement', { waitUntil: (p) => waits.push(p) });   // nobody reads it
+  while (!waits.length) await new Promise((r) => setTimeout(r, 1));
+  assert.equal(ac.signal.aborted, true);                   // the person is gone while ABC is still working
+  assert.equal(env.JOIN_DB.attempts.get(TX32).state, 'pending');
+  release();
+  await waits[0];                                         // only the work handed to waitUntil
+  assert.equal(env.JOIN_DB.attempts.get(TX32).state, 'created');
+  assert.equal(env.JOIN_DB.attempts.get(TX32).agreement_number, '12345');
+  assert.equal(alerts().length, 1);
+  await answer;
+});
+
+test('audit 1: the agreement call gives up after 25 seconds, inside waitUntil\'s 30, and the result is check', async () => {
+  const { AGREEMENT_TIMEOUT_MS } = await import('../server/join.js');
+  assert.equal(AGREEMENT_TIMEOUT_MS, 25000);
+  mockAbc(routes((u, init) => new Promise((_, no) => init.signal.addEventListener('abort', () => no(Object.assign(new Error('aborted'), { name: 'AbortError' }))))));
+  const realSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...a) => realSetTimeout(fn, ms === 25000 ? 0 : ms, ...a);   // no real 25 s wait
+  try {
+    const env = READY();
+    const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+    assert.equal(r.status, 202);
+    assert.equal((await r.json()).state, 'check');
+    assert.equal(env.JOIN_DB.attempts.get(TX32).state, 'check');
+    assert.equal(alerts().length, 1);
+  } finally { globalThis.setTimeout = realSetTimeout; }
+});
+
+test('audit 3: a refusal ABC documents as "Invalid request" frees the lock; the same person retries with a new card step', async () => {
+  let reply = { status: 400, body: { status: { messageCode: 'API-MEM-VAL-0029', message: 'Invalid value for field firstName' } } };
+  mockAbc(routes(() => reply));
+  const env = READY();
+  const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+  assert.equal(r.status, 422);
+  const d = await r.json();
+  assert.deepEqual([d.state, d.fix, d.field], ['error', 'details', 'firstName']);
+  assert.equal(alerts().length, 0);                                       // nothing in ABC: nothing for staff
+  // Same card step again: refused, it was used (tx is unique).
+  assert.equal((await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json()).state, 'check');
+  // A new card step: the lock is free, the sale goes through.
+  reply = OK;
+  const again = { ...SALE(), payment: { transactionId: 'a'.repeat(32), paymentType: 'Credit Card' } };
+  assert.equal((await (await handleJoin(req('/api/join/agreement', again), env, 'agreement')).json()).state, 'created');
+  assert.equal(abcPosts().length, 2);
+});
+
+test('audit 3: an unknown outcome keeps the lock for 24 hours', async () => {
+  mockAbc(routes({ status: 400, body: { status: { messageCode: 'API-MEM-DT-001', message: 'Card declined' } } }));
+  const env = READY();
+  assert.equal((await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json()).state, 'check');
+  const again = { ...SALE(), payment: { transactionId: 'b'.repeat(32), paymentType: 'Credit Card' } };
+  const d = await (await handleJoin(req('/api/join/agreement', again), env, 'agreement')).json();
+  assert.deepEqual([d.state, d.reason], ['check', 'recent_signup']);
+  assert.equal(abcPosts().length, 1);
+});
+
+test('audit 5: a second sign-up with another email is allowed, and the staff alert flags the same mobile', async () => {
+  mockAbc(routes({ ...OK, result: { agreementNumber: '1', memberId: 'e'.repeat(32) } }));
+  const env = READY();
+  await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+  const second = { ...SALE(), member: { ...SALE().member, email: 'other@example.com' }, payment: { transactionId: 'c'.repeat(32), paymentType: 'Credit Card' } };
+  assert.equal((await (await handleJoin(req('/api/join/agreement', second), env, 'agreement')).json()).state, 'created');
+  const [first, flagged] = alerts();
+  assert.equal(/same mobile or name/.test(first), false);
+  assert.match(flagged, /1 other online sign-up with the same mobile or name in the last 24 hours/);
+});
+
+test('audit 8 (low): a due date that moved at midnight is not a changed plan; an amount still is', async () => {
+  const shifted = { ...SAMPLE.detail[MTM_ID] };
+  mockAbc(routes({ ...OK, result: { agreementNumber: '1', memberId: 'e'.repeat(32) } }));
+  const plan = normalizePlan(shifted);
+  const yesterday = JSON.parse(planSummary(plan));
+  yesterday[10] = '01/01/2020';                                  // the first due date the page showed yesterday
+  const env = READY();
+  const ok = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: JSON.stringify(yesterday) }), env, 'agreement');
+  assert.equal((await ok.json()).state, 'created');
+  const cheaper = JSON.parse(planSummary(plan)); cheaper[1] = 1;
+  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: JSON.stringify(cheaper), payment: { transactionId: 'd'.repeat(32), paymentType: 'Credit Card' } }), READY(), 'agreement');
+  assert.equal((await r.json()).error, 'plan_changed');
+});
+
+test('audit 7: the saved plan list is served for viewing when the cap is reached or ABC is down; sales still refuse', async () => {
+  mockAbc(routes(OK));
+  const env = { ...READY(), ABC_DAILY_CAP: '1500' };
+  await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');        // saved
+  env.JOIN_DB.planCache.get(planCacheKey('9554')).saved_at = new Date(Date.now() - 3 * 24 * 3600e3).toISOString();   // days old
+  // Above 1300 calls today: no refresh, the saved list (the last 200 are kept for sales).
+  env.JOIN_DB.counters.set(`abc:${detroitDate()}`, 1300);
+  const before = calls.length;
+  const a = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+  assert.equal(calls.length, before);
+  assert.equal(a.stale, true);
+  assert.ok(a.plans.length > 0);
+  // ABC down: the saved list too.
+  env.JOIN_DB.counters.set(`abc:${detroitDate()}`, 0);
+  mockAbc([]);
+  const b = await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');
+  assert.equal(b.status, 200);
+  assert.equal((await b.json()).stale, true);
+  // A sale needs ABC's fresh plan and hash: refused, nothing sent.
+  mockAbc([[/challenges\.cloudflare\.com/, { success: true }]]);
+  const s = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+  assert.equal(s.status, 502);
+  assert.equal(abcPosts().length, 0);
+  // Cap reached with nothing saved: busy, as before.
+  const fresh = { ...READY(), ABC_DAILY_CAP: '1500' };
+  fresh.JOIN_DB.counters.set(`abc:${detroitDate()}`, 1500);
+  assert.equal((await handleJoin(req('/api/join/plans?club=9554'), fresh, 'plans')).status, 503);
+});
+
+test('audit 2: the follow-up check looks each stale sign-up up once (one GET), marks it, alerts staff, never re-sends', async () => {
+  const env = READY();
+  const m = { firstName: 'Ana', lastName: 'Lee', email: 'ana@example.com', cellPhone: '3135550100' };
+  const old = new Date(Date.now() - 20 * 60 * 1000);
+  await startAttempt(env.JOIN_DB, { tx: '1'.repeat(32), club: '9554', planId: MTM_ID, member: m, now: old });                       // pending
+  await startAttempt(env.JOIN_DB, { tx: '2'.repeat(32), club: '9554', planId: 'p2', member: { ...m, email: 'bo@example.com', lastName: 'Bo' }, now: old });
+  env.JOIN_DB.attempts.get('2'.repeat(32)).state = 'check';
+  await startAttempt(env.JOIN_DB, { tx: '3'.repeat(32), club: '9554', planId: 'p3', member: { ...m, email: 'new@example.com' } });      // 0 minutes: too new
+  mockAbc([[/api\.resend\.com/, { id: 'email' }],
+    [/\/members\?createdTimestampRange=/, { status: { message: 'success' }, members: [
+      { memberId: 'f'.repeat(32), personal: { firstName: 'ANA', lastName: 'LEE', email: 'Ana@Example.com' }, agreement: { agreementNumber: '555' } },
+      { memberId: '0'.repeat(32), personal: { firstName: 'X', lastName: 'Y', email: 'x@example.com' }, agreement: {} }] }]]);
+  assert.deepEqual(await reconcileStale(env), { checked: 2 });
+  const found = env.JOIN_DB.attempts.get('1'.repeat(32));
+  assert.deepEqual([found.state, found.recon_result, found.agreement_number, found.member_id], ['created', 'found', '555', 'f'.repeat(32)]);
+  const none = env.JOIN_DB.attempts.get('2'.repeat(32));
+  assert.deepEqual([none.state, none.recon_result], ['check', 'none']);   // not found: still locked, staff decide
+  assert.equal(env.JOIN_DB.attempts.get('3'.repeat(32)).recon_at, undefined);
+  const gets = calls.filter((c) => c.url.includes('/members?'));
+  assert.equal(gets.length, 2);
+  assert.ok(gets.every((c) => c.method === 'GET'));
+  assert.equal(calls.some((c) => c.method === 'POST' && c.url.includes('abcfinancial')), false);
+  assert.equal(alerts().length, 2);
+  assert.match(alerts()[0], /IS in ABC/);
+  // Next run: nothing left to look up; no second alert.
+  assert.deepEqual(await reconcileStale(env), { checked: 0 });
+  assert.equal(alerts().length, 2);
+});
+
+test('audit 2: ABC unreadable or a full page without a match is "unknown", never "none"; a queued sign-up stays queued', async () => {
+  const env = READY();
+  const m = { firstName: 'Ana', lastName: 'Lee', email: 'ana@example.com', cellPhone: '3135550100' };
+  const old = new Date(Date.now() - 20 * 60 * 1000);
+  await startAttempt(env.JOIN_DB, { tx: '1'.repeat(32), club: '9554', planId: MTM_ID, member: m, now: old });
+  await startAttempt(env.JOIN_DB, { tx: '2'.repeat(32), club: '9554', planId: 'p2', member: { ...m, email: 'q@example.com' }, now: old });
+  env.JOIN_DB.attempts.get('2'.repeat(32)).state = 'queued';
+  let n = 0;
+  mockAbc([[/api\.resend\.com/, { id: 'email' }],
+    [/\/members\?/, () => (n++ === 0 ? { status: 500, body: {} }
+      : { status: { message: 'success' }, members: Array.from({ length: 200 }, (_, i) => ({ memberId: String(i), personal: { email: `z${i}@example.com` } })) })]]);
+  await reconcileStale(env);
+  assert.equal(n, 2);                                             // one read each: the 500 was not retried
+  const a = env.JOIN_DB.attempts.get('1'.repeat(32)); const q = env.JOIN_DB.attempts.get('2'.repeat(32));
+  assert.deepEqual([a.state, a.recon_result], ['check', 'unknown']);
+  assert.deepEqual([q.state, q.recon_result], ['queued', 'unknown']);
+  assert.match(alerts()[0], /could not check/);
+});
+
+test('audit 2: the follow-up check stops at the daily cap and tries again next run', async () => {
+  const env = { ...READY(), ABC_DAILY_CAP: '10' };
+  env.JOIN_DB.counters.set(`abc:${detroitDate()}`, 10);
+  await startAttempt(env.JOIN_DB, { tx: '1'.repeat(32), club: '9554', planId: MTM_ID, member: MEMBER, now: new Date(Date.now() - 20 * 60 * 1000) });
+  mockAbc([]);
+  assert.deepEqual(await reconcileStale(env), { checked: 0 });
+  assert.equal(calls.length, 0);
+  assert.equal(env.JOIN_DB.attempts.get('1'.repeat(32)).recon_at, undefined);
 });
 
 test('agreement: a plan outside the club online list is refused, before any POST', async () => {

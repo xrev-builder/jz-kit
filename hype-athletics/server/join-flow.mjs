@@ -185,6 +185,29 @@ export function payCompare(plans, key) {
   return out;
 }
 
+// ABC's text formats for names, street and city (create-agreement guide, CREATE-AGR p4-5 and p14-16, as cited in
+// research/abc-join-wiring-audit-2026-12-16.md): names are letters with spaces, hyphens and apostrophes, starting with
+// a letter; the street is letters and numbers with spaces, "/" and "#"; the city is letters and numbers with spaces
+// and hyphens. One copy for the server (validateMember) and the page (field checks), so ABC never refuses details
+// after the card step (CTO, 2026-12-16). Harmless marks are fixed for the person rather than refused: accents
+// dropped (José -> Jose), curly apostrophes straightened, periods and commas removed from street and city
+// ("123 Main St." -> "123 Main St", "St. Clair Shores" -> "St Clair Shores"), extra spaces collapsed.
+const fold = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[‘’ʼ]/g, "'");
+const squash = (s) => s.replace(/\s+/g, ' ').trim();
+export const ABC_FORMATS = {
+  name: { clean: (s) => squash(fold(s)), ok: (v) => /^[A-Za-z][A-Za-z '-]*$/.test(v) },
+  street: { clean: (s) => squash(fold(s).replace(/[.,]/g, ' ')), ok: (v) => /^[A-Za-z0-9][A-Za-z0-9 /#]*$/.test(v) },
+  city: { clean: (s) => squash(fold(s).replace(/[.,]/g, ' ')), ok: (v) => /^[A-Za-z0-9][A-Za-z0-9 -]*$/.test(v) },
+};
+const FORMAT_OF = { firstName: 'name', lastName: 'name', ecFirstName: 'name', ecLastName: 'name', addressLine1: 'street', city: 'city' };
+// { value: what is sent to ABC, ok } for a field with an ABC format; fields without one pass through.
+export function abcField(field, raw) {
+  const f = ABC_FORMATS[FORMAT_OF[field]];
+  if (!f) return { value: String(raw ?? '').trim(), ok: true };
+  const value = f.clean(raw);
+  return { value, ok: f.ok(value) };
+}
+
 // The one card (the 12-month membership unless another way to pay was chosen) and the other ways to pay.
 export function offerFor(plans, key, pay = 'term') {
   const byPay = {};

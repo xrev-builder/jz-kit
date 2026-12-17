@@ -40,8 +40,12 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   consent_ad_personalization TEXT,
   page_path TEXT,
   -- For a later Google Data Manager upload (not built): SHA-256 of email and phone normalized Google's way
-  email_sha256 TEXT, phone_sha256 TEXT
+  email_sha256 TEXT, phone_sha256 TEXT,
+  -- Reconciliation (server/join.js reconcileStale): when the follow-up check looked this sign-up up at ABC, and what it
+  -- found (found, none, unknown). Set once; a row is never looked up twice. Existing databases: deploy/join-migrate.sh
+  recon_at TEXT, recon_result TEXT
 );
+CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at);
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);
 
 -- The gym's plan list for 60 minutes (no hashes), so browsing doesn't spend the ABC call cap.
