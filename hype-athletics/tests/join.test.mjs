@@ -1500,7 +1500,9 @@ test('join page copy (prep/64): ID name line, trust line, key terms, steps named
   assert.match(src, /a month until you cancel\./);
   assert.match(src, /a month, until you cancel\./);
   assert.ok(!src.includes('unless you renew'));
-  assert.match(src, /Due today: \$\{money\(p\.dueToday\.total\)\}/);
+  // Key terms open with three dated rows (2026-12-16 redesign): today's amount with ABC's own lines, then the next payments.
+  assert.match(src, /\[\['Today', money\(p\.dueToday\.total\), parts\.join\(', '\)\]\]/);
+  assert.match(src, /yearly fee each \$\{YEARLY_FEE_DAY\}, while you’re a member/);
   assert.match(src, /Next: your info/);
   assert.match(src, /data-keyterms/);
   assert.match(src, /<span>Membership<\/span>.*<span>Your info<\/span>.*<span>Payment<\/span>/);
