@@ -423,6 +423,9 @@ test('facility tour: the stock photo always carries "Stock photo"; studio, sauna
     for (const [, id, body] of slides) {
       const note = (body.match(/<span[^>]*data-photonote[^>]*>([^<]*)<\/span>/) || [])[1];
       const alt = unesc((body.match(/<img [^>]*alt="([^"]*)"/) || [])[1] ?? '');
+      // Image weight (CTO, 2026-12-17): no tour image is built wider than 1400.
+      const built = [...body.matchAll(/ (\d+)w\b/g)].map((m) => Number(m[1]));
+      if (/<img /.test(body)) assert.ok(built.length && Math.max(...built) <= 1400, `${p} ${id}: tour widths ${built}`);
       // Every slide showing the stock photo shows the caption; no other slide does.
       if (/\/after-school-tutoring\./.test(body)) {
         stock++;
