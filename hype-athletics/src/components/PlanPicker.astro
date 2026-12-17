@@ -120,7 +120,10 @@ const d0 = locs[0];
   .gym-card b { font-size: var(--t-21); font-weight: 600; }
   .gym-card small { font-size: var(--t-13); color: var(--fg-3); }
   .gym-card .btn { margin-top: 12px; pointer-events: none; }
-  .picker { display: grid; gap: 24px; }
+  /* One column under 1000 px, and minmax(0, 1fr), not the implicit auto column: an auto track grew to the form's
+     content width (the two-up cards sized at their full text width, 302 px) and pushed the home page to 324 px at
+     320 px (found 2026-12-17). The columns now take the page's width and the cards wrap their text instead. */
+  .picker { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
   @media (min-width: 1000px) { .picker { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 40px; align-items: start; } }
   .steps { display: grid; gap: 32px; }
   fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }

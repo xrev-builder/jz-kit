@@ -114,7 +114,8 @@ const d0 = locs[0];
 
 <style>
   [hidden] { display: none !important; }
-  .picker { display: grid; gap: 24px; }
+  /* minmax(0, 1fr), not the implicit auto column, so the form never sizes the page (same fix as PlanPicker.astro). */
+  .picker { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
   @media (min-width: 1000px) { .picker { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 40px; align-items: start; } }
   .steps { display: grid; gap: 32px; }
   fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
