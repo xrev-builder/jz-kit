@@ -32,7 +32,9 @@ export const clubByNumber = (n) => CLUBS[String(n)] || null;
 
 // Add-ons (ABC "schedules" with addon=true) held back until Jamal confirms them. Lowercase profit center names.
 // "Cc fee" $3/mo: what it is and when it applies is not confirmed (prep/56, ABC Financial session).
-export const HELD_ADDONS = ['cc fee'];
+// "Locker" ($10 or $12/mo): held 2026-12-17 on Jamal's word, "Get rid of the locker add on for now. No lockers
+// available. Might add later". It comes back only on his word: delete the 'locker' entry below.
+export const HELD_ADDONS = ['cc fee', 'locker'];
 
 // Offer labels. Off by default. A label can only attach to a plan ABC returns (by planId), and only after HYPE's CEO
 // decides the offer in writing, Jamal confirms it, and HYPE turns the matching ABC plan on for online sale (prep/57).

@@ -36,7 +36,9 @@ test('normalizePlan keeps prices, splits add-ons, holds Cc fee, drops the hash',
   assert.deepEqual(MTM.dueToday.lines.map((l) => l.total), [9900, 4000]);
   assert.equal(MTM.addons.length, 2);
   assert.equal(MTM.addons.find((a) => a.name === 'Cc fee').held, true);
-  assert.equal(MTM.addons.find((a) => a.name === 'Locker').held, false);
+  // Locker held 2026-12-17 (Jamal: "Get rid of the locker add on for now. No lockers available. Might add later").
+  assert.equal(MTM.addons.find((a) => a.name === 'Locker').held, true);
+  assert.equal(MTM.addons.filter((a) => !a.held).length, 0, 'no add-on left to show, so the Add-ons group hides');
   assert.equal('planValidation' in MTM, false);
   assert.equal(JSON.stringify(MTM).includes('planValidation'), false);
   assert.equal(PIF.dueToday.total, 48900);
@@ -169,7 +171,7 @@ test('card sign-up with money due today and recurring dues', () => {
   assert.equal(b.planValidationHash, '-102505');
   assert.equal(b.sendAgreementEmail, 'true');
   assert.equal(b.activePresale, 'false');
-  assert.deepEqual(b.schedules, ['Locker']);                       // held and unknown add-ons never go
+  assert.equal(b.schedules, undefined);                            // held (Locker, Cc fee) and unknown add-ons never go
   assert.deepEqual(b.payPageBillingInfo, {
     payPageDueTodayCreditCard: { todayCreditCardTransactionId: TX32 },
     payPageDraftCreditCard: { draftCreditCardTransactionId: TX32 },
@@ -1185,6 +1187,16 @@ test('agreement: fresh hash, one POST, never retried on time-out; result saved a
   assert.equal(sent.sendAgreementEmail, 'true');   // ABC emails the member their agreement (Jamal, 2026-12-16)
   assert.equal(env.JOIN_DB.attempts.get(TX32).state, 'check');
   assert.ok(calls.some((c) => c.url.includes('api.resend.com')));
+});
+
+test('agreement: a Locker sent from the browser never reaches ABC (held 2026-12-17, no lockers available)', async () => {
+  mockAbc(routes(OK));
+  const env = READY();
+  await handleJoin(req('/api/join/agreement', { ...SALE(), addons: ['Locker', 'locker', ' Locker ', 'Cc fee'] }), env, 'agreement');
+  assert.equal(abcPosts().length, 1);
+  const sent = JSON.parse(abcPosts()[0].body);
+  assert.equal(sent.schedules, undefined);
+  assert.ok(!/locker/i.test(JSON.stringify(sent)), 'a locker schedule reached the agreement body');
 });
 
 test('agreement: refuses when any amount or term shown changed, before any POST (dates: next test)', async () => {
