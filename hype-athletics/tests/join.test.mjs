@@ -9,7 +9,7 @@ import {
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
   onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff, freqOff,
 } from '../server/abc.js';
-import { abcField } from '../server/join-flow.mjs';
+import { abcField, payOf, termEndKnown } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale } from '../server/join.js';
 import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, metaName, metaCity, metaState, metaZip, metaExternalId } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
@@ -1228,10 +1228,13 @@ const SBX_ROUTES = (agreement) => [
   [/\/9003\/clubs\/plans\/214748/, { paymentPlan: SBX_DETAIL }], [/\/9003\/clubs$/, { status: { message: 'success' }, club: {} }],
   [/\/9003\/members\/agreements$/, agreement], [/\/notes$/, { status: { message: 'success' } }],
 ];
-// The test site with the sandbox fully on: switch, preview flag, sandbox writes. HYPE's ABC_AGREEMENTS_ENABLED off.
-const SBX_ON = () => ({ ...READY(), ABC_AGREEMENTS_ENABLED: '', JOIN_PREVIEW: 'true', JOIN_SANDBOX: 'true', JOIN_SANDBOX_WRITES: 'true' });
+// The test site with the sandbox fully on: switch, preview flag, sandbox writes, the key. HYPE's ABC_AGREEMENTS_ENABLED off.
+const SBX_KEY = 'k'.repeat(40);
+const SBX_ON = () => ({ ...READY(), ABC_AGREEMENTS_ENABLED: '', JOIN_PREVIEW: 'true', JOIN_SANDBOX: 'true', JOIN_SANDBOX_WRITES: 'true', JOIN_SANDBOX_KEY: SBX_KEY });
 const PREVIEW = 'https://hypeathletics.xrev.co';
-const sreq = (path, body, origin = PREVIEW) => new Request(`${origin}${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+const sreq = (path, body, origin = PREVIEW, key = SBX_KEY) => new Request(`${origin}${path}`, {
+  ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+  headers: { 'content-type': 'application/json', ...(key ? { 'x-hype-sandbox-key': key } : {}) } });
 const SBX_SALE = () => ({ club: '9003', planId: SBX_ID, shownSummary: planSummary(normalizePlan(SBX_DETAIL)),
   member: { ...MEMBER, birthday: '1990-04-02' }, payment: { transactionId: '', paymentType: '' }, turnstile: 't' });
 
@@ -1327,6 +1330,87 @@ test('plan shape: a change to plan parsing fails here until PLAN_CACHE_VERSION i
   const shape = JSON.stringify(inputs.map(([k, v]) => [k, normalizePlan(v)]));
   const hash = createHash('sha256').update(shape).digest('hex');
   assert.equal(hash, PLAN_SHAPE_HASH, `plan shape changed: bump PLAN_CACHE_VERSION and update the hash (now ${hash}, version ${PLAN_CACHE_VERSION})`);
+});
+
+// ---------------------------------------------------------------- Sandbox stage 2 (CTO and General Counsel, 2026-12-17)
+
+const NADIA_ID = '5a89d5418be04ad48f747e39494be8da';
+// "! nadia 0409 open with dp0" as ABC sent it (research/abc-9003-zero-due-plan-details-2026-12-16.json), trimmed.
+const NADIA = { planName: '! nadia 0409 open with dp0', planId: NADIA_ID, active: true, membershipType: '!ABC!', agreementTerm: 'Open',
+  scheduleFrequency: 'Monthly', termInMonths: 5, firstDueDate: '01/16/2027', onlineSignupAllowedPaymentMethods: 'ALL', preferredPaymentMethod: 'Credit Card',
+  totalContractValue: '$0.00', downPaymentTotalAmount: '$0.00',
+  downPayments: [{ name: 'Enrollment Fee', total: '$0.00' }, { name: '1st Months Dues', total: '$0.00' }], scheduleTotalAmount: '$120.00',
+  schedules: [{ profitCenter: 'Dues', scheduleDueDate: '01/16/2027', scheduleAmount: '$120.00', numberOfPayments: 'Recurring', recurring: true, addon: false, defaultChecked: true }],
+  agreementTerms: 'PHA+dGVzdDwvcD4=', clubFeeTotalAmount: '$0.00',
+  fieldOption: [{ fieldOptionCode: 'firstName', state: 'required' }, { fieldOptionCode: 'lastName', state: 'required' }, { fieldOptionCode: 'email', state: 'required' }],
+  planValidation: 88 };
+const STAGE2_ROUTES = (agreement) => [[/\/9003\/clubs\/plans\/5a89d5/, { paymentPlan: NADIA }], ...SBX_ROUTES(agreement)];
+
+test('sandbox key gate: with the switches on and the test host, no key or a wrong key gets 404 on every route; the key opens it', async () => {
+  mockAbc(STAGE2_ROUTES(OK));
+  const env = SBX_ON();
+  for (const key of ['', 'k'.repeat(39), 'x'.repeat(40), 'k'.repeat(41)]) {
+    assert.equal((await handleJoin(sreq('/api/join/plans?club=9003', null, PREVIEW, key), env, 'plans')).status, 404, key.length);
+    assert.equal((await handleJoin(sreq(`/api/join/terms?club=9003&plan=${NADIA_ID}`, null, PREVIEW, key), env, 'terms')).status, 404);
+    assert.equal((await handleJoin(sreq('/api/join/paypage', { club: '9003', planId: NADIA_ID }, PREVIEW, key), env, 'paypage')).status, 404);
+    assert.equal((await handleJoin(sreq('/api/join/agreement', SBX_SALE(), PREVIEW, key), env, 'agreement')).status, 404);
+  }
+  // A secret shorter than 32 characters keeps the sandbox shut even when the request matches it.
+  const short = { ...env, JOIN_SANDBOX_KEY: 's'.repeat(31) };
+  assert.equal((await handleJoin(sreq('/api/join/plans?club=9003', null, PREVIEW, 's'.repeat(31)), short, 'plans')).status, 404);
+  assert.equal((await handleJoin(sreq('/api/join/plans?club=9003', null, PREVIEW, ''), { ...env, JOIN_SANDBOX_KEY: '' }, 'plans')).status, 404);
+  assert.equal(calls.filter((c) => c.url.includes('/9003/')).length, 0);
+  // The right key, by header or by the page's cookie.
+  assert.equal((await handleJoin(sreq('/api/join/plans?club=9003'), env, 'plans')).status, 200);
+  const byCookie = new Request(`${PREVIEW}/api/join/plans?club=9003`, { headers: { cookie: `other=1; hype_sandbox_key=${SBX_KEY}` } });
+  assert.equal((await handleJoin(byCookie, env, 'plans')).status, 200);
+  // HYPE's gyms never need the key.
+  mockAbc(routes(OK));
+  assert.equal((await handleJoin(sreq('/api/join/plans?club=9554', null, PREVIEW, ''), env, 'plans')).status, 200);
+});
+
+test('sandbox stage 2: the open $0-today plan reads as month to month, no term length, card step required', async () => {
+  mockAbc(STAGE2_ROUTES(OK));
+  const d = await (await handleJoin(sreq('/api/join/plans?club=9003'), SBX_ON(), 'plans')).json();
+  const p = d.plans.find((x) => x.planId === NADIA_ID);
+  assert.ok(p);
+  assert.deepEqual([p.sandboxPay, p.termMonths, p.noCard, payOf(p), termEndKnown(p)], ['mtm', null, undefined, 'mtm', true]);
+  assert.deepEqual([d.feeOff, d.freqOff], [[], []]);
+  // Without the override the same plan is refused: its name says neither, and ABC sends no renewal.
+  const bare = normalizePlan(NADIA);
+  assert.deepEqual([payOf(bare), termEndKnown(bare)], ['term', false]);
+});
+
+test('sandbox stage 2: the pay flag is ignored for HYPE\'s gyms, and a HYPE plan with no renewal is still refused', () => {
+  const id = TERM12.planId;
+  const before = ALLOWED_PLANS['9554'][id];
+  ALLOWED_PLANS['9554'][id] = { ...before, pay: 'mtm' };
+  try {
+    const p = withServerFields({ ...TERM12, renewal: null, summary: 'x' }, READY(), '9554');
+    assert.equal(p.sandboxPay, undefined);
+    assert.equal(p.termMonths, TERM12.termMonths);
+    assert.equal(p.summary, 'x');
+    assert.deepEqual([payOf(p), termEndKnown(p)], ['term', false]);
+  } finally { ALLOWED_PLANS['9554'][id] = before; }
+});
+
+test('sandbox stage 2: the sale sends billing from the card page and logs the id format and the card page report, no personal data', async () => {
+  mockAbc(STAGE2_ROUTES({ ...OK, result: { agreementNumber: '9', memberId: 'e'.repeat(32) } }));
+  const env = SBX_ON();
+  const listed = (await (await handleJoin(sreq('/api/join/plans?club=9003'), env, 'plans')).json()).plans.find((x) => x.planId === NADIA_ID);
+  mockAbc(STAGE2_ROUTES({ ...OK, result: { agreementNumber: '9', memberId: 'e'.repeat(32) } }));
+  const sale = { club: '9003', planId: NADIA_ID, shownSummary: listed.summary, member: { ...MEMBER, birthday: '1990-04-02' },
+    payment: { transactionId: TX, paymentType: 'Credit Card' }, turnstile: 't',
+    sandboxRun: { messages: 1, keys: ['transactionId', 'paymentType', 'bad key!', 'x'.repeat(60)] } };
+  const d = await (await handleJoin(sreq('/api/join/agreement', sale), env, 'agreement')).json();
+  assert.equal(d.state, 'created');
+  const sent = JSON.parse(abcPosts()[0].body);
+  assert.ok(sent.payPageBillingInfo);
+  assert.equal(d.sandboxLog.sent.billing === 'none', false);
+  assert.ok(['dashes', 'no dashes'].includes(d.sandboxLog.sent.payPageIdFormat));
+  assert.deepEqual(d.sandboxLog.cardPage, { messages: 1, keys: ['paymentType', 'transactionId'] });
+  const raw = JSON.stringify(d.sandboxLog);
+  for (const bad of [MEMBER.email, MEMBER.firstName, TX, 'e'.repeat(32)]) assert.equal(raw.includes(bad), false, bad);
 });
 
 // ---------------------------------------------------------------- Monthly only (CTO and General Counsel, 2026-12-17)

@@ -31,7 +31,7 @@ import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
-  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxWritesOn, noCardPlan, feeOff, freqOff,
+  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff,
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
@@ -57,6 +57,14 @@ function clubFrom(v, env, request) {
   const k = CLUBS[n] ? n : Object.keys(CLUBS).find((c) => CLUBS[c].id === n) || null;
   if (k && CLUBS[k].sandbox && !sandboxOn(env, request)) return null;
   return k;
+}
+// The refusal for a club the request may not use. The sandbox club with its switches on and the test host but without
+// the key (CTO key gate): 404, as if it didn't exist. Everything else: 400 club.
+function noClub(v, env, request, error = 'club') {
+  const n = String(v || '');
+  const k = CLUBS[n] ? n : Object.keys(CLUBS).find((c) => CLUBS[c].id === n) || null;
+  if (k && CLUBS[k].sandbox && sandboxReachable(env, request) && !sandboxKeyOk(env, request)) return json(404, { error: 'not_found' });
+  return json(400, { error });
 }
 
 // Today in Detroit. JOIN_TEST_DATE is honored only on the preview Worker (JOIN_PREVIEW), never on hypeathletics.org.
@@ -240,6 +248,15 @@ export function sentShape(body) {
   };
 }
 
+// Counsel's question for the sandbox run: did ABC's card page post a message back, and with which field names? The
+// sandbox page counts the messages and keeps the key names only (never values); here they are cut to safe words.
+export function cardPageShape(r) {
+  const o = r && typeof r === 'object' ? r : {};
+  const n = Number(o.messages);
+  const keys = Array.isArray(o.keys) ? o.keys.map(String).filter((k) => /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k)).slice(0, 20) : [];
+  return { messages: Number.isInteger(n) && n >= 0 && n < 1000 ? n : null, keys: [...new Set(keys)].sort() };
+}
+
 export const AGREEMENT_TIMEOUT_MS = 25000;   // CTO, 2026-12-16; ABC has taken up to 45 s (prep/54), so slow ones become 'check'
 const NOTE_TIMEOUT_MS = 8000;   // the ABC note runs after the reply; the CTO's limit is 10 s
 
@@ -268,7 +285,7 @@ async function route(request, env, action, ctx) {
   if (action === 'plans') {
     if (request.method !== 'GET') return json(405, { error: 'method' });
     const club = clubFrom(url.searchParams.get('club'), env, request);
-    if (!club) return json(400, { error: 'club' });
+    if (!club) return noClub(url.searchParams.get('club'), env, request);
     const info = CLUBS[club];
     if (!info.online) return json(200, { club, clubName: info.name, blocked: info.blockedReason || 'closed', plans: [] });
     const data = await loadPlans(env, club);
@@ -296,7 +313,8 @@ async function route(request, env, action, ctx) {
     if (request.method !== 'GET') return json(405, { error: 'method' });
     const club = clubFrom(url.searchParams.get('club'), env, request);
     const planId = String(url.searchParams.get('plan') || '');
-    if (!club || !CLUBS[club].online || !/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'input' });
+    if (!club) return noClub(url.searchParams.get('club'), env, request, 'input');
+    if (!CLUBS[club].online || !/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'input' });
     if (!allowedEntry(club, planId)) return json(404, { error: 'plan' });   // only plans this gym sells
     const raw = live(env) ? await cached(`terms-${club}-${planId}`, async () => {
       const p = await planDetail(env, club, planId);
@@ -309,7 +327,8 @@ async function route(request, env, action, ctx) {
   const body = await readBody(request);
   if (!body) return json(400, { error: 'input' });
   const club = clubFrom(body.club, env, request);
-  if (!club || !CLUBS[club].online) return json(400, { error: 'club' });
+  if (!club) return noClub(body.club, env, request);
+  if (!CLUBS[club].online) return json(400, { error: 'club' });
 
   // POST /api/join/paypage: ABC's Pay Page address, built from HYPE's ppsId (ABC sent it 2026-12-16; one for both
   // clubs). Loading the page charges nothing. ABC_PAYPAGE_OFF="true" hides it again.
@@ -508,7 +527,7 @@ async function route(request, env, action, ctx) {
     // Sandbox only: the run log that settles the open points (what ABC answered, what we sent), in the reply and in
     // the Worker log (wrangler tail). Shapes and names only, never a person's details.
     if (CLUBS[club].sandbox) {
-      const sandboxLog = { ...runShape, outcome: outcome.state, sent: sentShape(agreement) };
+      const sandboxLog = { ...runShape, outcome: outcome.state, sent: sentShape(agreement), cardPage: cardPageShape(body.sandboxRun) };
       try { console.log('sandbox-join', JSON.stringify(sandboxLog)); } catch { /* logging only */ }
       return json(status, { ...outcome, memberId: undefined, report, sandboxLog });
     }

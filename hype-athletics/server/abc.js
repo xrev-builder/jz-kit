@@ -716,16 +716,47 @@ export const ALLOWED_PLANS = {
   // account. Adding one needs the CTO's ruling first.
   '9003': {
     '214748b78d1a4c0d91c23579e42a8a43': { tab: 'single', sandbox: true },   // !! test Ignite Cash Plan with Zero due
+    // Stage 2 (General Counsel's choice, 2026-12-17): "! nadia 0409 open with dp0". Open, $0 today, $120 a month
+    // recurring from 01/16/2027, no fee, renewal null (research/abc-9003-zero-due-plan-details-2026-12-16.json).
+    // pay:'mtm' (CTO): read as month to month, honored ONLY for a sandbox club (withServerFields); its name says
+    // neither. Cancelled by hand in ABC by 2026-12-30 (Chief of Staff, with Jamal's go).
+    '5a89d5418be04ad48f747e39494be8da': { tab: 'single', sandbox: true, pay: 'mtm' },
   },
 };
 // The sandbox club is open only on the test site: its own switch and the preview flag (both "true"; the live site has
 // neither) AND a request to the test site's own host (CTO lock: a stray setting on live still can't open it).
 export const PREVIEW_HOST = /^(hypeathletics\.xrev\.co|hype-athletics-preview\.[a-z0-9-]+\.workers\.dev)$/i;
-export function sandboxOn(env, request) {
+export function sandboxReachable(env, request) {
   if (!env || env.JOIN_SANDBOX !== 'true' || env.JOIN_PREVIEW !== 'true' || !request) return false;
   let host = ''; try { host = new URL(request.url).hostname; } catch { return false; }
   return PREVIEW_HOST.test(host);
 }
+// The key gate (CTO, required before a card is involved): JOIN_SANDBOX_KEY, a Worker secret Jamal enters himself
+// (never in the repo), 32 characters or more. The request must carry the same value in the x-hype-sandbox-key header
+// or the hype_sandbox_key cookie (the sandbox page sets that cookie from the address's #key=..., which never reaches
+// a server or a referrer). Shorter or missing secret: the sandbox stays shut.
+export const SANDBOX_KEY_HEADER = 'x-hype-sandbox-key';
+export const SANDBOX_KEY_COOKIE = 'hype_sandbox_key';
+export const SANDBOX_KEY_MIN = 32;
+function cookieOf(request, name) {
+  const raw = String((request.headers && request.headers.get('cookie')) || '');
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) { try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return ''; } }
+  }
+  return '';
+}
+export function sandboxKeyOk(env, request) {
+  const want = String((env && env.JOIN_SANDBOX_KEY) || '');
+  if (want.length < SANDBOX_KEY_MIN || !request || !request.headers) return false;
+  const got = String(request.headers.get(SANDBOX_KEY_HEADER) || cookieOf(request, SANDBOX_KEY_COOKIE) || '');
+  if (got.length !== want.length) return false;
+  let diff = 0;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ got.charCodeAt(i);   // same time for any mismatch
+  return diff === 0;
+}
+// Open only with every lock: switches, test host, and the key.
+export const sandboxOn = (env, request) => sandboxReachable(env, request) && sandboxKeyOk(env, request);
 // The ids that name a sandbox club (number or page id). The live Pages function refuses these before anything runs.
 export const SANDBOX_CLUB_IDS = Object.keys(CLUBS).filter((k) => CLUBS[k].sandbox).flatMap((k) => [k, CLUBS[k].id]);
 // Sandbox writes: their own switch (CTO). HYPE's gyms keep needing ABC_AGREEMENTS_ENABLED, which stays off during the
@@ -750,6 +781,14 @@ export function onlineSalesperson(env, club) {
 // The plan as the site can fill it: with a salesperson set for the gym, ABC's salesPersonId requirement is met by
 // the server, so it is no longer "unknown". Nothing else changes.
 export function withServerFields(plan, env, club) {
+  // Sandbox only (CTO): a list entry's `pay` sets how the page reads the plan, and an open plan shows no term length.
+  // Never for HYPE's gyms, whatever their list entries say.
+  const e = plan && CLUBS[club] && CLUBS[club].sandbox ? allowedEntry(club, plan.planId) : null;
+  if (e && e.pay) {
+    plan = { ...plan, sandboxPay: e.pay, termMonths: e.pay === 'mtm' ? null : plan.termMonths };
+    // The list's summary is made before this; remake it so the sale's summary check sees the same plan the page did.
+    if ('summary' in plan) plan.summary = planSummary(plan);
+  }
   if (!plan || !plan.fields || !onlineSalesperson(env, club)) return plan;
   const unknownRequired = plan.fields.unknownRequired.filter((c) => String(c).toLowerCase() !== 'salespersonid');
   return unknownRequired.length === plan.fields.unknownRequired.length ? plan : { ...plan, fields: { ...plan.fields, unknownRequired } };

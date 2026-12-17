@@ -1,0 +1,15 @@
+---
+// TEMPORARY, test site only (General Counsel, 2026-12-17): the agreement link for the sandbox test runs. It is what
+// JOIN_AGREEMENT_URL points to on the test site (https://hypeathletics.xrev.co/join-test-agreement/) until HYPE's real
+// online agreement link exists. Not on the live site (a live build sends it to /membership/), noindex, unlinked.
+// Wording word for word from General Counsel. Delete this page when the real agreement link is set.
+import Base from '../layouts/Base.astro';
+const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
+if (!preview) return Astro.redirect('/membership/');
+---
+<Base title="Test run" description="Test run." bar="none" noindex>
+  <section class="wrap" style="padding-block: 4rem;">
+    <h1 class="display h3">Test run</h1>
+    <p>Test run. The agreement ABC emails you is the one that applies.</p>
+  </section>
+</Base>

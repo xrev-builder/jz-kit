@@ -244,6 +244,17 @@ const clubs = clubIds.map((id) => {
   // server answers for it only with JOIN_SANDBOX on (server/abc.js sandboxOn); otherwise plans don't load.
   const qsClub = new URLSearchParams(location.search).get('club');
   const sandboxPage = root.dataset.preview === '1' && (qsClub === '9003' || qsClub === 'abc-sandbox');
+  // Sandbox run log for counsel: messages from ABC's card page and their field names (never values).
+  const sbxRun = { messages: 0, keys: [] as string[] };
+  if (sandboxPage) {
+    // The key gate (CTO): Jamal opens /join/?club=9003#key=<the secret>. The part after # never reaches a server or a
+    // referrer; it goes into a session cookie sent only to /api/join, and is wiped from the address bar.
+    const hk = /(?:^#|&)key=([^&]+)/.exec(location.hash);
+    if (hk) {
+      document.cookie = `hype_sandbox_key=${encodeURIComponent(decodeURIComponent(hk[1]))}; path=/api/join; secure; samesite=strict`;
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  }
   if (sandboxPage) {
     CLUBS.push({ number: '9003', id: 'abc-sandbox', name: 'ABC sandbox 9003', street: '', city: '', phone: '', phoneHref: '', mapsUrl: '', hours: [], perks: [] });
   }
@@ -1034,6 +1045,13 @@ const clubs = clubIds.map((id) => {
     if (!d || typeof d !== 'object') return;
     // Card or bank details were submitted on ABC's page (even if refused): never cleared for this visit.
     st.cardEntered = true;
+    if (sandboxPage) {
+      sbxRun.messages += 1;
+      sbxRun.keys = [...new Set([...sbxRun.keys, ...Object.keys(d)])].slice(0, 20);
+      const log = $('[data-sbx-log]') || $('[data-step="pay"]').appendChild(Object.assign(document.createElement('p'), { className: 'mono small muted' }));
+      log.setAttribute('data-sbx-log', '');
+      log.textContent = `Sandbox run log: card page messages ${sbxRun.messages}; fields ${sbxRun.keys.join(', ') || 'none'}; transaction id ${d.transactionId ? 'yes' : 'no'}.`;
+    }
     if (!d.transactionId) { track('payment_error'); err('pay', d.errorMessage ? 'The payment form reported a problem. Please check your card details and try again.' : 'Payment was not completed.'); return; }
     const got = { transactionId: String(d.transactionId), paymentType: String(d.paymentType || '') };
     if (canSplit() && st.draftChoice === 'bank') {
@@ -1069,9 +1087,16 @@ const clubs = clubIds.map((id) => {
           club: st.club, planId: st.plan.planId, shownSummary: st.plan.summary, addons: [...st.addons],
           member: st.member, secondaries: st.secondaries || [], payment: { transactionId, paymentType, ...(draft ? { draft } : {}) }, turnstile: tsToken,
           source: (window as any).hypeSource?.() || {}, page: pageData(), heard: st.heard || undefined,
+          ...(sandboxPage ? { sandboxRun: sbxRun } : {}),
         }),
       });
       res = await r.json().catch(() => ({ state: 'check' }));
+      // Sandbox: the server's run log (ABC's reply shape, what was sent, the card page report), for the screenshot.
+      if (sandboxPage && res.sandboxLog) {
+        const pre = Object.assign(document.createElement('pre'), { className: 'mono small' });
+        pre.textContent = `Sandbox run log\n${JSON.stringify(res.sandboxLog, null, 2)}`;
+        document.querySelector('main')?.appendChild(pre);
+      }
       if (res.error === 'plan_changed' && res.plan) {
         // ABC changed something on this plan: show the new numbers on step 1. Nothing was charged.
         st.submitting = false; $('[data-paybox]').classList.remove('busy');

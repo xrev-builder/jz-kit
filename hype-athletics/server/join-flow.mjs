@@ -21,6 +21,8 @@ export function whoOf(p) {
 
 // How a plan is paid, from ABC's plan name (the names HYPE uses in ABC).
 export function payOf(p) {
+  // Set by the server for ABC's sandbox club only (server/abc.js withServerFields); HYPE's plans never carry it.
+  if (p && ['mtm', 'term', 'pif', 'onemonth'].includes(p.sandboxPay)) return p.sandboxPay;
   const n = String((p && p.name) || '');
   if (/one\s*month/i.test(n)) return 'onemonth';
   if (/\bpif\b|paid\s*in\s*full/i.test(n)) return 'pif';

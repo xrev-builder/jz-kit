@@ -178,6 +178,9 @@ def upload_worker():
             # Sandbox sales (POST /members/agreements for club 9003 only). OFF until Jamal's go. ABC_AGREEMENTS_ENABLED
             # stays off during the sandbox test, so HYPE's gyms can't sell.
             {'type': 'plain_text', 'name': 'JOIN_SANDBOX_WRITES', 'text': ''},
+            # JOIN_SANDBOX_KEY is a Worker SECRET (32+ characters) that Jamal enters himself; never here, never in git.
+            # Without it the sandbox club answers 404. For the sandbox runs JOIN_AGREEMENT_URL is
+            # https://hypeathletics.xrev.co/join-test-agreement/ (src/pages/join-test-agreement.astro, test site only).
             # Staff sign-up alerts while testing: HYPE marketing inbox only (Jamal, 2026-12-16).
             {'type': 'plain_text', 'name': 'JOIN_ALERT_TO', 'text': 'marketing@hypeathletics.org'},
         ],
