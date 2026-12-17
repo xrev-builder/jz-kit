@@ -38,6 +38,45 @@ export function laLink(gym, kind, id) {
   return `https://${site.host}/${kind}/${id}`;
 }
 
+// The LeagueApps program id in a hand-kept registration link (src/data/programs.ts url), only when the link is on that
+// gym's own host: "https://hypedearborn.leagueapps.com/camps/5114207-winter-break…" -> "5114207". Else null.
+export function laIdOf(url, gym) {
+  const site = SITES.find((s) => s.gym === gym);
+  if (!site || typeof url !== 'string') return null;
+  const m = url.match(/^https?:\/\/([a-z0-9.-]+)\/(?:[^/?#]+\/)*?(\d{4,12})(?:-[^/?#]*)?(?:[/?#]|$)/i);
+  return m && m[1].toLowerCase() === site.host ? m[2] : null;
+}
+
+// Merge, never replace (CTO, 2026-12-17). The reader's list for a gym is matched to the hand-kept programs by
+// LeagueApps id:
+// - a match keeps the hand-kept item (its own page, photo, ages, Details link, featured place). Only its price may
+//   change: prices come only from LeagueApps (Jamal), so the shown price becomes the reader's exact one, or none when
+//   LeagueApps gives none readable or says free. Never the hand-typed price over a readable LeagueApps one.
+// - a reader item matching a hand-kept program that is not shown here (past the shown 24, or not dated) is not added:
+//   that program is already on the site.
+// - only reader items matching nothing are added, as bare rows.
+// - hand-kept items the reader did not return stay as they are (a skipped item never makes a program disappear).
+// hand: the shown hand-kept items, in order: [{ gym, id (LeagueApps id or null), fee (shown price or null) }].
+// known: every hand-kept LeagueApps id per gym: { gym: string[] }. byGym: checkEvents(...) output.
+// Returns { price: [{ index, fee }] (only where the shown price changes), add: [{ gym, item }] }.
+export function mergeEvents(hand, known, byGym) {
+  const price = [];
+  const add = [];
+  for (const g of GYMS) {
+    const list = byGym && byGym[g];
+    if (!Array.isArray(list)) continue;   // null: this gym is untouched
+    const byId = new Map(list.map((it) => [it.id, it]));
+    hand.forEach((h, index) => {
+      if (!h || h.gym !== g || !h.id || !byId.has(h.id)) return;
+      const fee = byId.get(h.id).fee ?? null;
+      if (fee !== (h.fee || null)) price.push({ index, fee });
+    });
+    const have = new Set([...((known && known[g]) || []), ...hand.filter((h) => h && h.gym === g && h.id).map((h) => h.id)]);
+    for (const it of list) if (!have.has(it.id)) add.push({ gym: g, item: it });
+  }
+  return { price, add };
+}
+
 // One item, checked. Returns a clean copy or null; never repairs a value.
 export function checkItem(x) {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return null;

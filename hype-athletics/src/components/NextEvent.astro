@@ -17,6 +17,7 @@ import { currentPrograms, ageBuckets, bucketsFor, ageRange } from '../data/progr
 import { ON_SITE_APPROVED } from '../data/share-photos';
 import { candidates, bigCandidates, assign, photoByKey } from '../lib/program-photos.mjs';
 import { BUILD_DAY } from '../lib/build-date.mjs';
+import { laIdOf } from '../lib/events-shape.mjs';
 
 const SHOW = 5, KEEP = 24;
 const approved = ON_SITE_APPROVED;
@@ -62,11 +63,15 @@ const autoKeys = autoEvents
   : [];
 const usedKeys = [...new Set([...items.flatMap((x) => x.pics), ...autoKeys])];
 const locShort = autoEvents ? JSON.stringify(Object.fromEntries(autoGyms.map((g) => [g, locations[g].short]))) : undefined;
+// Every hand-kept program's LeagueApps id per gym, so the reader's list is merged, not swapped in (CTO, 2026-12-17).
+const laKnown = autoEvents
+  ? JSON.stringify(Object.fromEntries(autoGyms.map((g) => [g, currentPrograms.filter((p) => p.location === g).map((p) => laIdOf(p.url, g)).filter(Boolean)])))
+  : undefined;
 // Only the age chips that match at least one kept program.
 const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').includes(b.id)));
 ---
 {items.length > 0 && (
-  <section class="section next-event" data-next-event aria-labelledby="next-event-h" data-auto-events={autoEvents ? '1' : undefined} data-loc-short={locShort}>
+  <section class="section next-event" data-next-event aria-labelledby="next-event-h" data-auto-events={autoEvents ? '1' : undefined} data-loc-short={locShort} data-la-known={laKnown}>
     <div class="wrap">
       <div class="sec-head reveal">
         <div>
@@ -88,7 +93,8 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
             <li class:list={['ne', p.slug === bigSlug ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
               data-start={p.start} data-featured={p.featured ? '1' : undefined} data-ages={ages}
               data-slug={p.slug} data-sport={p.sport} data-loc={p.location} data-range={range ? range.join('-') : ''}
-              data-pics={pics.join(' ')} data-pics-big={bigPics.join(' ')} data-pic={key ?? ''} hidden={!buildPic.has(p.slug)}>
+              data-pics={pics.join(' ')} data-pics-big={bigPics.join(' ')} data-pic={key ?? ''} hidden={!buildPic.has(p.slug)}
+              data-la-id={autoEvents ? (laIdOf(p.url, p.location) ?? undefined) : undefined} data-fee={autoEvents ? (p.fee ?? '') : undefined}>
               <div class="ne-media" data-ne-media>
                 {ph ? (
                   <>
@@ -142,11 +148,12 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
   // The first shown is big. Then photos: each shown item takes its first allowed photo not used by an earlier one
   // (src/lib/program-photos.mjs assign), copied in from the section's templates. With no age chosen and nothing left,
   // the section hides; with an age chosen and nothing for it, the empty line shows.
-  // Test site only (data-auto-events, set on preview builds): ask /api/events for LeagueApps' lists. Each gym whose
-  // list comes back replaces that gym's hand-kept programs; a gym that comes back null keeps them (CTO). Every value
-  // goes in with textContent; every link is rebuilt from the gym, kind and numeric id on that gym's exact host.
+  // Test site only (data-auto-events, set on preview builds): ask /api/events for LeagueApps' lists and merge each
+  // gym's list into the hand-kept programs by LeagueApps id (mergeEvents); a gym that comes back null is untouched
+  // (CTO). Every value goes in with textContent; every link is rebuilt from the gym, kind and numeric id on that gym's
+  // exact host.
   import { assign, candidates, bigCandidates } from '../lib/program-photos.mjs';
-  import { checkEvents, laLink } from '../lib/events-shape.mjs';
+  import { checkEvents, laLink, mergeEvents } from '../lib/events-shape.mjs';
   const SHOW = 5;
   document.querySelectorAll<HTMLElement>('[data-next-event]').forEach((root) => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
@@ -257,14 +264,23 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
         li.append(media, body);
         return li;
       };
-      let changed = false;
-      for (const [gym, list] of Object.entries(byGym)) {
-        if (!list) continue;   // null: this gym keeps its hand-kept programs
-        all.filter((li) => li.dataset.loc === gym).forEach((li) => li.remove());
-        for (const it of list) { const li = build(it, gym); if (li) ol.append(li); }
-        changed = true;
+      // Merge, never replace (CTO, 2026-12-17; server/events-shape.mjs mergeEvents): matched hand-kept items stay,
+      // with only their price set from LeagueApps; unmatched reader items are added; nothing hand-kept is removed.
+      let known: Record<string, string[]> = {};
+      try { known = JSON.parse(root.dataset.laKnown || '{}'); } catch { known = {}; }
+      const hand = all.map((li) => ({ gym: li.dataset.loc ?? '', id: li.dataset.laId || null, fee: li.dataset.fee || null }));
+      const plan = mergeEvents(hand, known, byGym);
+      for (const { index, fee } of plan.price) {
+        const li = all[index];
+        li.querySelectorAll('.ne-datefee, .ne-fee').forEach((x) => x.remove());   // the hand-typed price and its note go
+        if (fee) {
+          li.querySelector('.ne-date')?.append(el('span', 'ne-datefee', fee));
+          li.querySelector('.ne-meta')?.append(el('span', 'ne-fee', fee));
+        }
+        li.dataset.fee = fee ?? '';
       }
-      if (!changed) return;
+      for (const { gym, item } of plan.add) { const li = build(item, gym); if (li) ol.append(li); }
+      if (!plan.price.length && !plan.add.length) return;
       const title = (li: HTMLElement) => li.querySelector('.ne-title')?.textContent ?? '';
       all = [...ol.querySelectorAll<HTMLElement>('li.ne')]
         .sort((x, y) => (x.dataset.start ?? '').localeCompare(y.dataset.start ?? '') || title(x).localeCompare(title(y)));

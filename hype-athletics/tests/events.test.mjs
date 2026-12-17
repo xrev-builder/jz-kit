@@ -6,7 +6,7 @@ import {
   parseProgram, priceText, cleanText, startDay, readSite, runEvents, serveEvents, programList,
   TIMEOUT_MS, STALE_MS, EVENTS_CRON, LA_API,
 } from '../server/events.js';
-import { SITES, laLink, checkEvents, checkItem, MAX_ITEMS } from '../server/events-shape.mjs';
+import { SITES, laLink, checkEvents, checkItem, MAX_ITEMS, laIdOf, mergeEvents } from '../server/events-shape.mjs';
 
 const NOW = new Date('2026-12-17T15:00:00Z');     // 10 AM in Detroit
 const DAY = 24 * 3600 * 1000;
@@ -191,4 +191,46 @@ test('page check: a bad reply keeps both hand-kept lists; a bad item is dropped 
   const got = checkEvents({ sites: { 'dearborn-heights': [good, noPrice, { ...good, title: '<img src=x onerror=alert(1)>' }, { ...good, url: 'https://evil.example' }, { ...good, fee: '$0' }, { ...good, fee: 'Free' }, { ...good, fee: undefined }] } });
   assert.deepEqual(got['dearborn-heights'], [good, noPrice], 'Free is never accepted from the reply; null (no price) is');
   assert.equal(checkItem({ ...good, kind: 'javascript' }), null);
+});
+
+// Merge, never replace (CTO, 2026-12-17).
+test('laIdOf: the LeagueApps id from a hand-kept link, only on that gym\'s own host', () => {
+  assert.equal(laIdOf('https://hypedearborn.leagueapps.com/camps/5114207-winter-break-basketball-camp-session-1', 'dearborn-heights'), '5114207');
+  assert.equal(laIdOf('https://hypedearborn.leagueapps.com/leagues/basketball/5165234-premier-winter-basketball-league-2027-boys-varsity-6th-8th-grade', 'dearborn-heights'), '5165234');
+  assert.equal(laIdOf('https://hypedearborn.leagueapps.com/events/5244188-saad-soccer-train--play-mondays', 'dearborn-heights'), '5244188');
+  assert.equal(laIdOf('https://hypewayne.leagueapps.com/events/4747181-karate', 'wayne'), '4747181');
+  assert.equal(laIdOf('https://hypewayne.leagueapps.com/events/4747181-karate', 'dearborn-heights'), null, 'the other gym\'s host');
+  assert.equal(laIdOf('https://www.michiganacademy.com/hype-athletics-center-wayne/', 'wayne'), null);
+  assert.equal(laIdOf('https://evil.example/camps/5114207-x', 'dearborn-heights'), null);
+  assert.equal(laIdOf(undefined, 'wayne'), null);
+});
+
+test('merge: a match keeps the hand-kept item and only its price follows LeagueApps; unmatched reader items are added; nothing is removed', () => {
+  const it = (id, fee) => ({ id, kind: 'camps', title: 'T' + id, start: '2027-01-10', fee });
+  const hand = [
+    { gym: 'dearborn-heights', id: '100', fee: '$125' },   // 0: LeagueApps agrees
+    { gym: 'dearborn-heights', id: '200', fee: '$100' },   // 1: LeagueApps has another price
+    { gym: 'dearborn-heights', id: '300', fee: '$60' },    // 2: LeagueApps gives no readable price, or says free
+    { gym: 'dearborn-heights', id: '400', fee: null },     // 3: Daddy & Daughter: no price, LeagueApps says free
+    { gym: 'dearborn-heights', id: '500', fee: '$30' },    // 4: the read skipped it
+    { gym: 'dearborn-heights', id: null, fee: null },      // 5: no LeagueApps link (pickleball)
+    { gym: 'wayne', id: '900', fee: '$45' },               // 6: Wayne, whose part is null
+  ];
+  const known = { 'dearborn-heights': ['100', '200', '300', '400', '500', '600'], wayne: ['900'] };
+  const byGym = { 'dearborn-heights': [it('100', '$125'), it('200', '$110'), it('300', null), it('400', null), it('600', '$5'), it('700', '$9')], wayne: null };
+  const plan = mergeEvents(hand, known, byGym);
+  // Prices: only where the shown price changes; the reader's exact price, or none. Never the hand-typed one kept.
+  assert.deepEqual(plan.price, [{ index: 1, fee: '$110' }, { index: 2, fee: null }]);
+  // Added: only 700. 600 is a hand-kept program not shown here, so it is not added twice; Wayne is untouched.
+  assert.deepEqual(plan.add.map((x) => [x.gym, x.item.id]), [['dearborn-heights', '700']]);
+  // Nothing hand-kept is ever removed: the plan has no removals at all.
+  assert.deepEqual(Object.keys(plan).sort(), ['add', 'price']);
+  // Daddy & Daughter: once LeagueApps carries a real price, that price shows.
+  assert.deepEqual(mergeEvents(hand, known, { 'dearborn-heights': [it('400', '$35')] }).price, [{ index: 3, fee: '$35' }]);
+  // A gym that comes back null changes nothing; an empty list adds nothing and removes nothing.
+  assert.deepEqual(mergeEvents(hand, known, { 'dearborn-heights': null, wayne: null }), { price: [], add: [] });
+  assert.deepEqual(mergeEvents(hand, known, { 'dearborn-heights': [], wayne: [] }), { price: [], add: [] });
+  // The other gym's list never matches or prices this gym's items.
+  assert.deepEqual(mergeEvents(hand, known, { wayne: [it('200', '$1')] }).price, []);
+  assert.deepEqual(mergeEvents(hand, known, { wayne: [it('200', '$1')] }).add.map((x) => x.gym), ['wayne']);
 });
