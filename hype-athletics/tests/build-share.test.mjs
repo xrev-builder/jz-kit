@@ -134,10 +134,15 @@ test('staff changes 2026-12-17: Premier Winter has no Register anywhere, removed
   const PREMIER = 'premier-winter-league-2026-27';
   const all = htmlFiles(DIST).map((f) => [f, readFileSync(f, 'utf8')]);
   for (const [f, html] of all) assert.ok(!html.includes('5063232'), relative(DIST, f) + ': links the Premier Winter registration page');
+  // No Register for this program on any page. Other programs' cards (the related list on its own page) keep theirs,
+  // so only tags naming this program count.
+  for (const [f, html] of all) {
+    const own = [...html.matchAll(/<[a-z]+\b[^>]*>/g)].map((m) => m[0]).filter((t) => t.includes(`data-program="${PREMIER}"`));
+    assert.ok(!own.some((t) => t.includes('program_register_click')), relative(DIST, f) + ': a Register button for Premier Winter');
+  }
   const page = join(DIST, 'programs', PREMIER, 'index.html');
   if (existsSync(page)) {   // built while the league runs (to Jan 30, 2027)
     const html = readFileSync(page, 'utf8');
-    assert.ok(!/program_register_click/.test(html), 'the Premier Winter page has a Register button');
     // (The related-program cards lower down may be other programs' "Front desk" cards; only this page's own lines count.)
     assert.ok(!/front desk, or call us/.test(html) && !/to confirm before you come/.test(html), 'the Premier Winter page claims front-desk registration');
     const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
