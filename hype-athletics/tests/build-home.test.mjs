@@ -207,7 +207,8 @@ test('share images: no share image is made from an on-site-only or held photo; t
     if (gym === 'wayne') { wayne++; assert.notEqual(key, 'dh-courts', `${p}: a Wayne page shares the Dearborn Heights courts`); }
     if (gym === 'dearborn-heights') assert.notEqual(key, 'wayne-courts', `${p}: a Dearborn Heights page shares the Wayne courts`);
   }
-  assert.ok(wayne >= 5, `only ${wayne} Wayne program pages found`);
+  // At least the two ongoing Wayne programs (karate, gymnastics) are always built; dated ones come and go.
+  assert.ok(wayne >= 2, `only ${wayne} Wayne program pages found`);
   // The five the CTO named (each checked only while its program is still built; finished programs drop off).
   const named = ['wayne-gymnastics', 'wayne-hype-up-classic', 'wayne-karate', 'wayne-winter-break-camp', 'wayne-winter-league-2027']
     .map((s) => `programs/${s}/index.html`).filter((p) => rec.pages[p]);

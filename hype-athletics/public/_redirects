@@ -26,3 +26,12 @@
 /timetable/event/personal-training/    /personal-group-fitness/   301
 /timetable/event/zumba/                /personal-group-fitness/   301
 /wrestling/                            /programs/                 301
+
+# Program pages removed on HYPE staff's request (via Jamal, 2026-12-17)
+/programs/winter-indoor-soccer-clinic/       /programs/saad-soccer-train-and-play-mondays/   301
+/programs/elite-football-training/           /programs/   301
+/programs/mens-winter-basketball-league/     /programs/   301
+/programs/adult-coed-volleyball-league/      /programs/   301
+/programs/fearless-small-group-4/            /programs/   301
+/programs/fearless-small-group-12/           /programs/   301
+/programs/fearless-walk-in/                  /programs/   301

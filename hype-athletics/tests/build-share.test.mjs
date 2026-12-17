@@ -126,3 +126,27 @@ test('Daddy & Daughter shows no price and is never called free: program page, JS
     assert.ok(!/free/i.test(line), 'llms.txt calls the event free');
   }
 });
+
+// HYPE staff's program changes (via Jamal, 2026-12-17). Premier Winter Basketball keeps its listing with no Register
+// button and no link to its LeagueApps page anywhere; the removed programs are not built; the Saad Soccer Mondays
+// listing links to exactly the address staff gave, over https.
+test('staff changes 2026-12-17: Premier Winter has no Register anywhere, removed programs are gone, Saad Soccer Mondays links exactly', { skip }, () => {
+  const PREMIER = 'premier-winter-league-2026-27';
+  const all = htmlFiles(DIST).map((f) => [f, readFileSync(f, 'utf8')]);
+  for (const [f, html] of all) assert.ok(!html.includes('5063232'), relative(DIST, f) + ': links the Premier Winter registration page');
+  const page = join(DIST, 'programs', PREMIER, 'index.html');
+  if (existsSync(page)) {   // built while the league runs (to Jan 30, 2027)
+    const html = readFileSync(page, 'utf8');
+    assert.ok(!/program_register_click/.test(html), 'the Premier Winter page has a Register button');
+    // (The related-program cards lower down may be other programs' "Front desk" cards; only this page's own lines count.)
+    assert.ok(!/front desk, or call us/.test(html) && !/to confirm before you come/.test(html), 'the Premier Winter page claims front-desk registration');
+    const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
+    assert.ok(!/"offers"/.test(ld), 'the Premier Winter JSON-LD carries an offer');
+  }
+  for (const s of ['winter-indoor-soccer-clinic', 'elite-football-training', 'mens-winter-basketball-league', 'adult-coed-volleyball-league', 'fearless-small-group-4', 'fearless-small-group-12', 'fearless-walk-in']) {
+    assert.ok(!existsSync(join(DIST, 'programs', s, 'index.html')), s + ' is still built');
+    for (const [f, html] of all) assert.ok(!html.includes('/programs/' + s + '/'), relative(DIST, f) + ' links removed ' + s);
+  }
+  const saad = join(DIST, 'programs', 'saad-soccer-train-and-play-mondays', 'index.html');
+  if (existsSync(saad)) assert.ok(readFileSync(saad, 'utf8').includes('href="https://hypedearborn.leagueapps.com/events/5244188-saad-soccer-train--play-mondays"'), 'Saad Soccer Mondays does not link the exact address');
+});

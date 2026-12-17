@@ -33,7 +33,7 @@ const text = `${p.title} ${sport.name} ${loc.name} ${p.ages ?? ''} ${p.days ?? '
       <a href={p.url} class="btn btn-primary btn-sm reg" rel="noopener" target="_blank" data-track="program_register_click" data-program={p.slug} data-sport={p.sport} data-location={p.location} data-placement="card">
         Register<span class="sr-only"> for {p.title} (opens registration site)</span>
       </a>
-    ) : (
+    ) : p.registerOff ? null : (
       <span class="small muted">Front desk</span>
     )}
   </div>

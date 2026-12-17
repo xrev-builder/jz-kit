@@ -1038,7 +1038,8 @@ test('click ids are kept whole up to 500 characters, dropped above, never cut', 
 
 test('pixel allowlist (General Counsel P1/P2): only listed pages; unlisted pages and programs get none', async () => {
   const { pixelAllowedOn, PIXEL_PAGES } = await import('../src/lib/pixel-pages.mjs');
-  assert.equal(PIXEL_PAGES.size, 25);
+  assert.equal(PIXEL_PAGES.size, 23);   // 25 until the two adult league program pages were removed (2026-12-17)
+  for (const p of ['/programs/mens-winter-basketball-league/', '/programs/adult-coed-volleyball-league/']) assert.equal(pixelAllowedOn(p), false, p);
   for (const p of ['/', '/membership/', '/membership', '/faq/index.html', '/programs/tae-kwon-do-adults/', '/adult-leagues/']) assert.equal(pixelAllowedOn(p), true, p);
   for (const p of ['/404.html', '/404/', '/404', '/programs/premier-spring-hs-boys-league-2027/', '/join/', '/programs/', '/programs/little-shooters-winter-2027/', '/programs/some-new-camp/', '/basketball/',
     '/s-a-f-e/', '/insurance/', '/scholarship/', '/social-services/', '/incident-report/', '/personalized-meal-plans/',

@@ -23,6 +23,8 @@ export type Program = {
   frontDesk?: boolean;     // register in person
   todo?: string[];         // missing details to collect
   featured?: boolean;      // HYPE asked for it to be seen: it keeps a row in the home page's "next" block until it starts
+  registerOff?: boolean;   // HYPE asked for the Register button off: no `url`, and nothing printed in its place (no
+                           // "front desk" or "call" line either, since that would be a new claim), and no JSON-LD offer
 };
 
 const DH = 'https://hypedearborn.leagueapps.com';
@@ -50,9 +52,12 @@ export const programs: Program[] = [
     ages: 'Ages 8–13', days: 'Mon – Wed', time: '8:45 AM – 2:00 PM', dates: 'Dec 28 – 30, 2026', start: '2026-12-28', end: '2026-12-30',
     fee: '$125', spots: 49, url: `${DH}/camps/5114213-winter-break-basketball-camp-session-2`,
     blurb: 'Session two of our winter break camp. Same full-day format, new week.' },
+  // Register button off (HYPE staff via Jamal, 2026-12-17: "Take off Register off Premier Winter Basketball for Boys
+  // Grades 1-6, girls grades 2-8"). The listing stays. Its LeagueApps link was
+  // ${DH}/leagues/basketball/5063232-premier-winter-basketball-league-2627 (not printed anywhere while registerOff).
   { slug: 'premier-winter-league-2026-27', title: 'Premier Winter Basketball League', sport: 'basketball', location: 'dearborn-heights',
     ages: 'Boys grades 1–6 · Girls grades 2–8', days: 'Practices Mon–Thu · Games weekends', dates: 'Nov 16, 2026 – Jan 30, 2027', start: '2026-11-16', end: '2027-01-30',
-    fee: '$225', url: `${DH}/leagues/basketball/5063232-premier-winter-basketball-league-2627`,
+    fee: '$225', registerOff: true,
     blurb: 'Full uniform, 10 regular-season games, weekly team practices and a playoff run. Hundreds of young players every season.' },
   { slug: 'premier-winter-league-boys-varsity-2027', title: 'Premier Winter League · Boys Varsity', sport: 'basketball', location: 'dearborn-heights',
     ages: 'Boys grades 6–8', days: 'Tue & Thu', dates: 'Feb 2 – Mar 18, 2027', start: '2027-02-02', end: '2027-03-18',
@@ -90,10 +95,15 @@ export const programs: Program[] = [
     blurb: 'NBA-style uniform, 8 regular-season games, team practices, playoffs and an All-Star Day with awards. Now in its 5th year.' },
 
   // ---------------------------------------------------------------- Soccer
-  { slug: 'winter-indoor-soccer-clinic', title: 'Winter Indoor Soccer Clinic', sport: 'soccer', location: 'dearborn-heights',
+  // Replaces the Winter Indoor Soccer Clinic (HYPE staff via Jamal, 2026-12-17). From HYPE's LeagueApps page, read
+  // 2026-12-17 09:30 (research/leagueapps-staff-changes-2026-12-17/). Fee: the registration lines, "REGULAR 250.0 +
+  // Transaction Fee" for both age groups and "REGULAR 40.0" per drop-in date. CONFLICT inside LeagueApps: the same
+  // page's description says "Full Winter Program (12 sessions): $300". $250 is what the register step charges; the
+  // Chief of Staff is taking the conflict to Jamal so HYPE fixes one. Blurb: LeagueApps' own words, trimmed.
+  { slug: 'saad-soccer-train-and-play-mondays', title: 'Saad Soccer Train & Play Mondays', sport: 'soccer', location: 'dearborn-heights',
     ages: 'Ages 4–7 · 8–12', days: 'Mondays', time: '5–6 PM (4–7) · 6–7 PM (8–12)', dates: 'Nov 30, 2026 – Mar 1, 2027', start: '2026-11-30', end: '2027-03-01',
-    fee: '$160', url: `${DH}/camps/5174130-winter-indoor-soccer-clinic-2627`,
-    blurb: 'Play faster and smarter in tight spaces on our indoor turf. No sessions Dec 21 or 28.' },
+    fee: '$250', feeNote: '12 sessions · $40 drop-in', url: `${DH}/events/5244188-saad-soccer-train--play-mondays`,
+    blurb: 'Elite soccer training with Saad Soccer School on Monday nights. 12 training sessions.' },
   { slug: 'friday-futsal-3-6', title: 'Friday Futsal', sport: 'soccer', location: 'dearborn-heights',
     ages: 'Ages 3–6', days: 'Fridays', time: '5:00–6:00 PM', dates: 'Nov 6 – Dec 18, 2026', start: '2026-11-06', end: '2026-12-18',
     fee: '$150', feeNote: '6 sessions · $30 drop-in', url: `${DH}/events/5187601-friday-futsal`,
@@ -145,11 +155,8 @@ export const programs: Program[] = [
     url: `${DH}/events/4747111-boxing-fitness--training-ages-8-16-monday-wednesday--friday`,
     blurb: 'Dark Side Team Boxing with Coach Mohamed Hamood. Strength, confidence and grit in a high-energy, co-ed room.' },
 
-  // ---------------------------------------------------------------- Football & pickleball
-  { slug: 'elite-football-training', title: 'HYPE Elite Football Training', sport: 'football', location: 'dearborn-heights',
-    days: 'Sundays', time: '10:00–11:30 AM', ongoing: true, fee: '$160', feeNote: '/month · 4 sessions',
-    url: `${DH}/events/4869503-hype-elite-football-training`,
-    blurb: 'Position-specific training for defensive backs and wide receivers in small groups, with Coaches Anthony Frezzell and Baqer Sayed.', todo: ['ages'] },
+  // ---------------------------------------------------------------- Pickleball
+  // HYPE Elite Football Training removed (HYPE staff via Jamal, 2026-12-17).
   { slug: 'drop-in-pickleball', title: 'Drop-in Pickleball', sport: 'pickleball', location: 'dearborn-heights', frontDesk: true,
     blurb: 'Open play on our courts. Ask at the front desk for times.', todo: ['days', 'times', 'fee'] },
 
@@ -160,14 +167,7 @@ export const programs: Program[] = [
     blurb: 'Parent & Tot, Kinder, Super Kinder, Girls Red and tumbling, coached by Michigan Academy of Gymnastics.' },
 
   // ---------------------------------------------------------------- Adult leagues
-  { slug: 'mens-winter-basketball-league', title: 'Men’s Winter Basketball League', sport: 'adult-leagues', location: 'dearborn-heights',
-    ages: 'Men 18–35', days: 'Thursdays', time: '7:00–10:00 PM', dates: 'Nov 5, 2026 – Feb 4, 2027', start: '2026-11-05', end: '2027-02-04',
-    fee: '$155', feeNote: 'per player', url: `${DH}/leagues/basketball/5154881-mens-league-winter-basketball--wahidi`,
-    blurb: '5v5 full court. 9 games, playoffs, custom jerseys, refs and game film. No team? Email arashid@hypeathletics.org.' },
-  { slug: 'adult-coed-volleyball-league', title: 'Adult Co-ed Volleyball League', sport: 'adult-leagues', location: 'dearborn-heights',
-    ages: '18+', days: 'Mondays', time: '7:30, 8:30 or 9:30 PM', dates: 'Nov 30, 2026 – Feb 1, 2027', start: '2026-11-30', end: '2027-02-01',
-    fee: '$950', feeNote: 'per team', url: `${DH}/leagues/volleyball-(indoor)/5171125-hype-adult-co-ed-volleyball-league`,
-    blurb: '7 regular-season games plus playoffs. Teams keep at least two women on the court.' },
+  // Men's Winter Basketball League and Adult Co-ed Volleyball League removed (HYPE staff via Jamal, 2026-12-17).
 
   // ---------------------------------------------------------------- Training
   { slug: 'sports-performance-training', title: 'Sports Fitness & Performance Training', sport: 'speed-strength', location: 'dearborn-heights',
@@ -178,18 +178,7 @@ export const programs: Program[] = [
     ages: 'Grade 3 – high school', ongoing: true, fee: '$360', feeNote: 'package · first session free',
     url: `${DH}/events/5052658-hype-skillz-training-with-jamey-petree`,
     blurb: 'Small-group training grouped by age, gender and level with a trainer who has developed players from youth to the pros.', todo: ['session times', 'what the package includes'] },
-  { slug: 'fearless-small-group-4', title: 'Fearless Training · Small Group Starter', sport: 'basketball-training', location: 'wayne',
-    ages: '2–5 athletes', ongoing: true, fee: '$200', feeNote: '4 sessions',
-    url: `${W}/camps/4964999-fearless-training-w-joshua-dudley-small-group-training-2-5-athletes--starter-4-s`,
-    blurb: 'Train with friends or teammates with Joshua Dudley. Pick your day and time: jdudley@hypeathletics.org.' },
-  { slug: 'fearless-small-group-12', title: 'Fearless Training · Small Group Elite', sport: 'basketball-training', location: 'wayne',
-    ages: '2–5 athletes', ongoing: true, fee: '$435', feeNote: '12 sessions',
-    url: `${W}/camps/4965017-fearless-training-w-joshua-dudley-small-group-training-2-5-athletes-12-sessions`,
-    blurb: 'For athletes ready to commit: maximum reps and detailed instruction.' },
-  { slug: 'fearless-walk-in', title: 'Fearless Training · Big Group Walk-in', sport: 'basketball-training', location: 'wayne',
-    days: 'Mon & Wed', time: '5:30–8:30 PM', ongoing: true,
-    url: `${W}/camps/4966290-fearless-training-w-joshua-dudley-big-group-walk-in-training`,
-    blurb: 'Drop into a group session with Joshua Dudley.', todo: ['ages', 'fee'] },
+  // All of Fearless Training (Wayne) removed (HYPE staff via Jamal, 2026-12-17).
 
   // ---------------------------------------------------------------- Family events
   // From HYPE's LeagueApps page, read 17 Dec 2026 (staff asked for it on the site, Dec 15). Title without the emoji and

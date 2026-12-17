@@ -32,7 +32,8 @@ const name = `${p.title}${p.ages ? ` (${p.ages})` : ''}`;
 const desc = `${p.title} at HYPE Athletics ${loc.name}. ${[p.ages, p.days, p.time, p.dates, p.fee && `${p.fee}${p.feeNote ? ' ' + p.feeNote : ''}`].filter(Boolean).join(' · ')}. ${p.blurb}`.slice(0, 160);
 const place = { '@type': 'Place', name: loc.fullName, address: { '@type': 'PostalAddress', streetAddress: loc.street, addressLocality: loc.city, addressRegion: loc.region, postalCode: loc.zip, addressCountry: 'US' } };
 // Only an exact fee ("$58") is published as a price. "From $58" or "Call for pricing" is not.
-const offer = p.fee && /^\$\d/.test(p.fee) ? { '@type': 'Offer', price: p.fee.replace(/[^\d.]/g, ''), priceCurrency: 'USD', url: `https://hypeathletics.org/programs/${p.slug}/` }
+// Registration off (registerOff): no offer at all.
+const offer = p.registerOff ? undefined : p.fee && /^\$\d/.test(p.fee) ? { '@type': 'Offer', price: p.fee.replace(/[^\d.]/g, ''), priceCurrency: 'USD', url: `https://hypeathletics.org/programs/${p.slug}/` }
   : p.fee === 'Free' ? { '@type': 'Offer', price: '0', priceCurrency: 'USD', url: `https://hypeathletics.org/programs/${p.slug}/` } : undefined;
 // Family events (a cooking class, not a sport) are a plain Event.
 const kind = sport.group === 'community' ? { '@type': 'Event' } : { '@type': 'SportsEvent', sport: sport.name };
@@ -73,7 +74,7 @@ const ld = p.start ? {
       <dl class="board">
         {facts.map(([k, v]) => <div><dt>{k}</dt><dd class={v === tbd ? 'tbd' : undefined}>{v}</dd></div>)}
       </dl>
-      <p class="small muted note">Schedule and fee as listed on Nov 18, 2026. {p.url ? 'The registration page has the latest details.' : `Call ${loc.phone} to confirm before you come.`}</p>
+      <p class="small muted note">Schedule and fee as listed on Nov 18, 2026.{p.url ? ' The registration page has the latest details.' : p.registerOff ? '' : ` Call ${loc.phone} to confirm before you come.`}</p>
       {p.todo?.length ? <p class="small muted note">For the details not listed here, call <a href={`tel:${loc.phoneHref}`}>{loc.phone}</a> and we’ll help.</p> : null}
     </div>
   </section>
@@ -85,6 +86,7 @@ const ld = p.start ? {
         <ul class="checks small">
           {p.url
             ? <li><Icon name="Check" size={14} />The Register button opens a secure registration page where you sign up and pay.</li>
+            : p.registerOff ? null
             : <li><Icon name="Check" size={14} />Register in person at the HYPE {loc.name} front desk, or call us.</li>}
           <li><Icon name="Check" size={14} />Refund rules are on the Program policies page.</li>
           <li><Icon name="Check" size={14} />Most programs don’t require a membership.</li>

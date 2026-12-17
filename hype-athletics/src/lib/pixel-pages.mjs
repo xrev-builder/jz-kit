@@ -13,8 +13,10 @@ export const PIXEL_PAGES = new Set([
   // links with personal data in the query, and the pixel's PageView would send Meta that full address.
   '/personal-group-fitness/', '/policies-2/', '/rentals/', '/volunteer/', '/wayne/',
   '/pickleball/', '/adult-leagues/',
-  '/programs/tae-kwon-do-adults/', '/programs/mens-winter-basketball-league/', '/programs/adult-coed-volleyball-league/',
+  '/programs/tae-kwon-do-adults/',
   '/programs/drop-in-pickleball/',
+  // Removed 2026-12-17 with their programs (HYPE staff via Jamal): /programs/mens-winter-basketball-league/,
+  // /programs/adult-coed-volleyball-league/. Those addresses now redirect to /programs/ (public/_redirects).
   // Not /programs/premier-spring-hs-boys-league-2027/ (General Counsel, 2026-12-16): one age line, 18, everywhere.
 ]);
 
