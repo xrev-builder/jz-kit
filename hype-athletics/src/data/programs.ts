@@ -188,9 +188,11 @@ export const programs: Program[] = [
   // LeagueApps' listing still calls it a cooking class ("Whisking Up Memories") with "Camper Fees: FREE". Jamal says it
   // is a dance and not free (2026-12-17: "It's a daddy daughter DANCE"; "Daddy daughter is not a free program"; "Only
   // ever get pricing from the league app"). HYPE is to fix the listing. Until then: his title, no description (no
-  // cooking, kitchen or menu anywhere), and no price until LeagueApps carries the real one. The slug stays as it was.
+  // cooking, kitchen or menu anywhere), and no price until LeagueApps carries the real one.
+  // Slug renamed from daddy-daughter-whisking-up-memories-2027 (a cooking word in the address and share links); the old
+  // address 301s here (public/_redirects). The Register link below stays exactly as HYPE publishes it on LeagueApps.
   // Photo: licensed stock, not taken at HYPE (see daddy-daughter-dance in src/lib/program-photos.mjs).
-  { slug: 'daddy-daughter-whisking-up-memories-2027', title: 'Daddy Daughter Dance', sport: 'family-events', location: 'dearborn-heights',
+  { slug: 'daddy-daughter-dance-2027', title: 'Daddy Daughter Dance', sport: 'family-events', location: 'dearborn-heights',
     ages: 'Dads and daughters', days: 'Monday', time: '5:00–7:00 PM', dates: 'Jan 11, 2027', start: '2027-01-11', end: '2027-01-11',
     url: `${DH}/camps/5259743--daddy--daughter-whisking-up-memorie`,
     photo: 'daddy-daughter-dance', photoAlt: 'Silhouettes of a man and a girl in a dress dancing by a window',

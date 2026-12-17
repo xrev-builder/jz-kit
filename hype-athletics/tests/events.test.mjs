@@ -240,27 +240,32 @@ test('price check: lists every hand fee that differs from LeagueApps, with its n
   const DHU = 'https://hypedearborn.leagueapps.com/camps/';
   const WU = 'https://hypewayne.leagueapps.com/events/';
   const it = (id, fee) => ({ id, kind: 'camps', title: 'T' + id, start: '2027-01-10', fee });
+  // Real LeagueApps ids have 4 to 12 digits (laIdOf); these are 7.
   const programs = [
-    { slug: 'same', location: 'dearborn-heights', url: DHU + '100-a', fee: '$125' },
-    { slug: 'other-price', location: 'dearborn-heights', url: DHU + '200-b', fee: '$100' },
-    { slug: 'noted', location: 'dearborn-heights', url: DHU + '300-c', fee: '$40', feeNote: '/month' },
-    { slug: 'la-free', location: 'dearborn-heights', url: DHU + '400-d', fee: '$60' },
-    { slug: 'hand-none', location: 'dearborn-heights', url: DHU + '500-e' },
-    { slug: 'both-none', location: 'dearborn-heights', url: DHU + '600-f' },
-    { slug: 'not-read', location: 'dearborn-heights', url: DHU + '700-g', fee: '$9' },
+    { slug: 'same', location: 'dearborn-heights', url: DHU + '5000100-a', fee: '$125' },
+    { slug: 'other-price', location: 'dearborn-heights', url: DHU + '5000200-b', fee: '$100' },
+    { slug: 'noted', location: 'dearborn-heights', url: DHU + '5000300-c', fee: '$40', feeNote: '/month' },
+    { slug: 'la-free', location: 'dearborn-heights', url: DHU + '5000400-d', fee: '$60' },
+    { slug: 'hand-none', location: 'dearborn-heights', url: DHU + '5000500-e' },
+    { slug: 'both-none', location: 'dearborn-heights', url: DHU + '5000600-f' },
+    { slug: 'not-read', location: 'dearborn-heights', url: DHU + '5000700-g', fee: '$9' },
     { slug: 'no-link', location: 'dearborn-heights', fee: '$5' },
-    { slug: 'wayne-unread-gym', location: 'wayne', url: WU + '800-h', fee: '$45' },
+    { slug: 'wayne-unread-gym', location: 'wayne', url: WU + '5000800-h', fee: '$45' },
   ];
-  const byGym = { 'dearborn-heights': [it('100', '$125'), it('200', '$110'), it('300', '$45'), it('400', null), it('500', '$30'), it('600', null)], wayne: null };
+  const byGym = { 'dearborn-heights': [it('5000100', '$125'), it('5000200', '$110'), it('5000300', '$45'), it('5000400', null), it('5000500', '$30'), it('5000600', null)], wayne: null };
   const { mismatch, unread } = priceMismatches(programs, byGym);
   assert.deepEqual(mismatch, [
-    { slug: 'other-price', gym: 'dearborn-heights', id: '200', hand: '$100', note: null, leagueapps: '$110' },
-    { slug: 'noted', gym: 'dearborn-heights', id: '300', hand: '$40', note: '/month', leagueapps: '$45' },
-    { slug: 'la-free', gym: 'dearborn-heights', id: '400', hand: '$60', note: null, leagueapps: null },
-    { slug: 'hand-none', gym: 'dearborn-heights', id: '500', hand: null, note: null, leagueapps: '$30' },
+    { slug: 'other-price', gym: 'dearborn-heights', id: '5000200', hand: '$100', note: null, leagueapps: '$110' },
+    { slug: 'noted', gym: 'dearborn-heights', id: '5000300', hand: '$40', note: '/month', leagueapps: '$45' },
+    { slug: 'la-free', gym: 'dearborn-heights', id: '5000400', hand: '$60', note: null, leagueapps: null },
+    { slug: 'hand-none', gym: 'dearborn-heights', id: '5000500', hand: null, note: null, leagueapps: '$30' },
   ]);
-  // A gym with no read (null) is not compared and not listed as unread.
-  assert.deepEqual(unread, [{ slug: 'not-read', gym: 'dearborn-heights', id: '700' }]);
-  // The same id on the other gym's host never matches.
-  assert.deepEqual(priceMismatches([{ slug: 'x', location: 'wayne', url: DHU + '200-b', fee: '$1' }], byGym), { mismatch: [], unread: [] });
+  // Not read: the Dearborn Heights program missing from its gym's read. The Wayne program is not listed, because
+  // Wayne had no read (null), so nothing there is compared.
+  assert.deepEqual(unread, [{ slug: 'not-read', gym: 'dearborn-heights', id: '5000700' }]);
+  // Once Wayne has a read, its program is compared (5000800 differs) and listed.
+  const withWayne = { ...byGym, wayne: [it('5000800', '$50')] };
+  assert.deepEqual(priceMismatches(programs, withWayne).mismatch.map((x) => [x.slug, x.hand, x.leagueapps]).slice(-1), [['wayne-unread-gym', '$45', '$50']]);
+  // The same id on the other gym's host never matches: a Wayne program with a Dearborn Heights link has no id.
+  assert.deepEqual(priceMismatches([{ slug: 'x', location: 'wayne', url: DHU + '5000800-b', fee: '$1' }], withWayne), { mismatch: [], unread: [] });
 });

@@ -87,7 +87,7 @@ export const PHOTOS = [
   // use; license text and screenshots in research/stock-photo-daddy-daughter-dance-2026-12-17/). Silhouettes, no
   // recognizable face. Counsel PASS 2026-12-17 on the site and in share images; alt is counsel's, exactly.
   { key: 'daddy-daughter-dance', kind: 'program', ages: null, team: null, gym: null, sports: ['family-events'],
-    programs: ['daddy-daughter-whisking-up-memories-2027'],
+    programs: ['daddy-daughter-dance-2027'],
     alt: 'Silhouettes of a man and a girl in a dress dancing by a window' },
 ];
 

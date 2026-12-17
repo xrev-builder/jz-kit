@@ -216,6 +216,6 @@ test('share images: no share image is made from an on-site-only or held photo; t
   for (const p of named) assert.equal(rec.pages[p].key, 'wayne-courts', `${p}: share image is not the Wayne fallback`);
   assert.notEqual(rec.pages['soccer/index.html']?.key, fallback, 'sanity: a page with an approved photo keeps its own');
   // The Daddy Daughter Dance shares its own photo (counsel PASS for share images, 2026-12-17), while it is built.
-  const dance = rec.pages['programs/daddy-daughter-whisking-up-memories-2027/index.html'];
+  const dance = rec.pages['programs/daddy-daughter-dance-2027/index.html'];
   if (dance) assert.equal(dance.key, 'daddy-daughter-dance', 'the dance page does not share its own photo');
 });

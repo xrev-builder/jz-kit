@@ -108,7 +108,7 @@ test('icons: favicon.ico (16, 32, 48), favicon.svg, apple-touch-icon 180 with no
 
 // Daddy & Daughter (Jamal, 2026-12-17: "Daddy daughter is not a free program"; prices only from LeagueApps): LeagueApps
 // still says FREE, so no price is shown anywhere until the real one is known. Checked while the event is still built.
-const DD = 'daddy-daughter-whisking-up-memories-2027';
+const DD = 'daddy-daughter-dance-2027';
 test('Daddy & Daughter shows no price and is never called free: program page, JSON-LD, home section, llms.txt', { skip }, () => {
   const page = join(DIST, 'programs', DD, 'index.html');
   if (!existsSync(page)) return;   // the event has finished and is no longer built
@@ -136,19 +136,30 @@ test('Daddy Daughter Dance: its title and photo, and no cooking class wording an
   if (!existsSync(page)) return;   // the event has finished and is no longer built
   const ALT = 'Silhouettes of a man and a girl in a dress dancing by a window';
   const COOK = /cook|kitchen|menu|whisk|chicken|veggie/i;
+  // The one exemption: the Register link, exactly as HYPE publishes it on LeagueApps (we cannot change that address).
+  const LA = 'https://hypedearborn.leagueapps.com/camps/5259743--daddy--daughter-whisking-up-memorie';
+  // What a reader or a share sees: visible text (tags, scripts and styles removed, so attribute names such as
+  // data-menu or aria-controls="menu-0" never count), plus every alt, title, meta content and href value.
+  const visible = (h) => unesc(h.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]*>/g, ' '));
+  const values = (h) => [...h.matchAll(/\s(?:alt|title|content|href)="([^"]*)"/g)].map((m) => unesc(m[1])).filter((v) => v !== LA);
   const html = readFileSync(page, 'utf8');
   assert.ok(/<h1[^>]*>Daddy Daughter Dance<\/h1>/.test(html), 'the page title is not "Daddy Daughter Dance"');
   assert.ok(html.includes(`alt="${ALT}"`), 'the page photo is not the dance photo with counsel\'s alt');
-  // The page's own parts only: the related-program cards lower down are other programs.
-  const own = html.split('You might also like')[0].replace(/<(nav|header)\b[\s\S]*?<\/\1>/g, '');
-  assert.ok(!COOK.test(own.replace(/class="[^"]*"/g, '')), 'the page still has cooking class wording');
+  assert.ok(html.includes(`href="${LA}"`), 'the Register link is not HYPE\'s exact LeagueApps address');
+  // The page's own parts only: the related-program cards lower down are other programs. The head (meta, canonical,
+  // share image addresses) is in the first part.
+  const own = html.split('You might also like')[0].replace(/<(nav|header)\b[\s\S]*?<\/\1>/g, ' ');
+  assert.ok(!COOK.test(visible(own)), 'the page text still has cooking class wording');
+  const bad = values(own).filter((v) => COOK.test(v));
+  assert.deepEqual(bad, [], 'cooking wording in an address, alt, title or meta value');
   assert.ok(!COOK.test(meta(html, 'description') ?? ''), 'the meta description has cooking class wording');
   const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
-  assert.ok(ld.includes('Daddy Daughter Dance') && !COOK.test(ld), 'the JSON-LD has the old name or cooking wording');
+  assert.ok(ld.includes('Daddy Daughter Dance') && !COOK.test(ld.split(LA).join(' ')), 'the JSON-LD has the old name or cooking wording');
   const home = readFileSync(join(DIST, 'index.html'), 'utf8');
   const li = (home.match(new RegExp('<li[^>]*data-slug="' + DD + '"[\\s\\S]*?</li>')) || [])[0];
   if (li) {
-    assert.ok(li.includes('Daddy Daughter Dance') && !COOK.test(li.replace(/class="[^"]*"/g, '')), 'the home row has the old name or cooking wording');
+    assert.ok(visible(li).includes('Daddy Daughter Dance') && !COOK.test(visible(li)), 'the home row has the old name or cooking wording');
+    assert.deepEqual(values(li).filter((v) => COOK.test(v)), [], 'the home row has cooking wording in an address or alt');
     assert.ok(/data-pic="daddy-daughter-dance"/.test(li) && li.includes(`alt="${ALT}"`), 'the home row does not use the dance photo');
   }
   const llms = join(DIST, 'llms.txt');

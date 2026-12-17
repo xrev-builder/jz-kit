@@ -20,7 +20,7 @@ const approvedKeys = () => new Set([...shareKeys(), ...onSiteOnly()]);
 const prog = (o) => ({ slug: 'x', sport: 'basketball', location: 'dearborn-heights', range: [8, 13], ...o });
 
 test('a program\'s own photo goes only beside the programs it names, and first for them', () => {
-  const dd = { slug: 'daddy-daughter-whisking-up-memories-2027', sport: 'family-events', location: 'dearborn-heights', range: null };
+  const dd = { slug: 'daddy-daughter-dance-2027', sport: 'family-events', location: 'dearborn-heights', range: null };
   assert.equal(candidates(dd)[0], 'daddy-daughter-dance');
   assert.ok(!candidates({ ...dd, slug: 'some-other-family-event' }).includes('daddy-daughter-dance'));
   assert.ok(!candidates({ ...dd, sport: 'basketball', slug: 'little-shooters' }).includes('daddy-daughter-dance'));
