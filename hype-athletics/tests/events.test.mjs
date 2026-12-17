@@ -56,11 +56,14 @@ test('title: mechanical cleanup only (entities, spaces); markup, empty or over 1
   assert.equal(cleanText(42), null);
 });
 
-test('price: exact $N or $N.NN, Free only when the source says free; anything else skips the item', () => {
+test('price: copied exactly as the source gives it ($N or $N.NN, never reformatted); a free program is listed with no price (Free held); anything else skips the item', () => {
   assert.equal(priceText({ price: 125 }), '$125');
-  assert.equal(priceText({ price: 12.5 }), '$12.50');
+  assert.equal(priceText({ price: 12.75 }), '$12.75');
+  assert.equal(priceText({ price: 12.5 }), null, 'not padded to $12.50');
   assert.equal(priceText({ price: '$30' }), '$30');
   assert.equal(priceText({ price: '45.00' }), '$45.00');
+  assert.equal(priceText({ price: '45' }), '$45');
+  assert.equal(priceText({ price: '$45.5' }), null);
   assert.equal(priceText({ price: 'Free' }), 'Free');
   assert.equal(priceText({ free: true, price: 0 }), 'Free');
   for (const p of [0, -5, 12.345, '10-20', '$10+', 'call', null, undefined, NaN, 1e6]) assert.equal(priceText({ price: p }), null, String(p));

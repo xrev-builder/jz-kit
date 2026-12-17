@@ -62,14 +62,14 @@ export function priceText(raw) {
   const p = field(raw, FIELDS.price);
   if (free === true) return 'Free';
   if (typeof p === 'string' && /^\s*free\s*$/i.test(p)) return 'Free';
-  let n = null;
-  if (typeof p === 'number' && Number.isFinite(p)) n = p;
-  else if (typeof p === 'string') { const m = p.trim().match(/^\$?(\d{1,5}(?:\.\d{2})?)$/); if (m) n = Number(m[1]); }
-  if (n === null || !(n > 0) || n >= 100000) return null;
-  if (Number.isInteger(n)) return `$${n}`;
-  const cents = Math.round(n * 100);
-  if (Math.abs(cents - n * 100) > 1e-6) return null;   // more than two decimals: not exact
-  return `$${(cents / 100).toFixed(2)}`;
+  // Copied exactly as LeagueApps gives it, never reformatted (Jamal, 2026-12-17): "45.00" shows "$45.00", "45" shows
+  // "$45". A number keeps its own digits (45 -> "$45"); one that is not whole dollars or exactly two decimals as
+  // written (12.5) is skipped rather than padded.
+  let digits = null;
+  if (typeof p === 'number' && Number.isFinite(p)) digits = String(p);
+  else if (typeof p === 'string') { const m = p.trim().match(/^\$?(\d+(?:\.\d+)?)$/); if (m) digits = m[1]; }
+  if (digits === null || !/^\d{1,5}(\.\d{2})?$/.test(digits) || !(Number(digits) > 0)) return null;
+  return `$${digits}`;
 }
 
 // Start: an ISO date or date-time, or epoch milliseconds, as a Detroit date. Anything else: null (skip).
