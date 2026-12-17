@@ -1337,6 +1337,16 @@ test('fee rule: only the exact ABC names pass; a trailing space, a shortened nam
   }
   // ABC's own date field must agree with the list: an Enhancement fee dated June 1 is off too.
   assert.deepEqual(feeOff(normalizePlan(withFee(abcFee('Enhancement Fee - January 1', '06/01/2027')))), [{ name: 'Enhancement Fee - January 1', reason: 'fee_date' }]);
+  // No date from ABC, or an unreadable one: off too, for both listed names (counsel: the date rests on ABC's field).
+  for (const name of ['Enhancement Fee - January 1', 'PIF ANNUAL FEE']) {
+    for (const due of ['', '1/1/2027', 'January 1']) {
+      const p = normalizePlan(withFee(abcFee(name, due)));
+      assert.deepEqual(feeOff(p), [{ name, reason: 'fee_date' }], `${name} ${JSON.stringify(due)}`);
+      assert.equal(sellablePlan([p], MTM_ID, '9554', new Date('2026-12-16T17:00:00Z')), null);
+    }
+    const { feeDueDate, ...noField } = abcFee(name);
+    assert.deepEqual(feeOff(normalizePlan(withFee(noField))), [{ name, reason: 'fee_date' }]);
+  }
   // No ABC fee: no fee line, still sellable.
   const none = normalizePlan({ ...SAMPLE.detail[MTM_ID], clubFees: [] });
   assert.deepEqual([feeOff(none), none.fees], [[], []]);

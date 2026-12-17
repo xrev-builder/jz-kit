@@ -115,10 +115,12 @@ const ABC_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 export function feeShown(f) {
   const r = Object.prototype.hasOwnProperty.call(FEE_RULES, f.name) ? FEE_RULES[f.name] : null;
   if (!r) return { ...f, off: 'fee_name' };
-  const m = f.due ? ABC_DATE.exec(f.due) : null;
-  if (f.due && !m) return { ...f, off: 'fee_date' };
+  // ABC's own date field is required (counsel): missing or unreadable takes the plan off, so the date shown always
+  // rests on it.
+  const m = ABC_DATE.exec(String(f.due || ''));
+  if (!m) return { ...f, off: 'fee_date' };
   if (r.rule === 'jan1') {
-    if (m && (Number(m[1]) !== r.month || Number(m[2]) !== r.day)) return { ...f, off: 'fee_date' };   // ABC's date must agree
+    if (Number(m[1]) !== r.month || Number(m[2]) !== r.day) return { ...f, off: 'fee_date' };   // ABC's date must agree
     return { ...f, name: r.shownName, abcName: f.name, rule: 'jan1', month: r.month, day: r.day, dayLabel: r.dayLabel, due: `Due ${r.dayLabel}` };
   }
   return { ...f, rule: 'anniversary' };   // kept as ABC sends it; the page names no date for it
