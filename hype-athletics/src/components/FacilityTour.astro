@@ -1,10 +1,19 @@
 ---
 import Photo from './Photo.astro';
 import Icon from './Icon.astro';
+import { photo } from '../lib/photos';
 import { spaces, locations, type LocationId } from '../data/site';
 interface Props { only?: LocationId[]; id?: string; deepLink?: boolean }
 const { only = ['dearborn-heights', 'wayne', 'belle-isle'], id = 'tour', deepLink = false } = Astro.props;
 const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: spaces.filter((s) => s.location === loc) }));
+// The stage crops each photo to cover it (4:5 under 640 px, 16:10 from 640 px up; 860 px wide from 1100 px). A photo
+// wider than the stage is shown wider than the stage, so `sizes` asks for that wider size (a 2:1 photo in the 4:5
+// stage is 250vw wide). Photo.astro never builds a size wider than the source, so nothing is upscaled.
+const sizesFor = (key: string) => {
+  const { width, height } = photo(key);
+  const k = (box: number) => Math.max(1, (width / height) / box);
+  return `(min-width: 1100px) ${Math.ceil(860 * k(16 / 10))}px, (min-width: 640px) ${Math.ceil(100 * k(16 / 10))}vw, ${Math.ceil(100 * k(4 / 5))}vw`;
+};
 ---
 <div class="tour" id={id} data-tour data-deeplink={deepLink ? '1' : ''}>
   {groups.length > 1 && (
@@ -18,7 +27,7 @@ const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: space
         {g.items.map((s, i) => (
           <figure class:list={['slide', { on: i === 0 }]} data-slide={s.id} aria-hidden={i === 0 ? 'false' : 'true'}>
             {s.photo ? (
-              <Photo src={s.photo} alt={s.alt ?? s.name} sizes="(min-width: 1100px) 860px, 100vw" widths={s.widths ?? [640, 960, 1400]} position={s.position} eager={gi === 0 && i === 0} />
+              <Photo src={s.photo} alt={s.alt ?? s.name} sizes={sizesFor(s.photo)} widths={s.widths ?? [640, 960, 1400, 1920]} position={s.position} eager={gi === 0 && i === 0} />
             ) : (
               <div class="nophoto"><Icon name={s.icon as any} size={56} /><span class="mono small">Photo coming soon</span></div>
             )}
@@ -96,9 +105,12 @@ const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: space
 </script>
 
 <style>
-  .tour { display: grid; gap: 20px; }
+  /* minmax(0, 1fr): an implicit grid track grows to its content, so on a 320 px phone the three location tabs on
+     /facilities/ (they do not wrap there) widened the tabs, panel, stage and slide past the screen. The tracks now
+     stay the screen's width, and the tab row scrolls sideways if it is wider. */
+  .tour { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
   .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
-  @media (max-width: 599px) { .tabs { flex-wrap: nowrap; gap: 6px; } .tabs button { padding: 0 14px !important; font-size: var(--t-13) !important; white-space: nowrap; } .tabs button .mono { display: none; } }
+  @media (max-width: 599px) { .tabs { flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; } .tabs::-webkit-scrollbar { display: none; } .tabs button { padding: 0 14px !important; font-size: var(--t-13) !important; white-space: nowrap; } .tabs button .mono { display: none; } }
   .tabs button {
     display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 18px; border-radius: var(--r-full);
     border: 1px solid var(--line-strong); background: transparent; color: var(--fg-2); font-weight: 500; font-size: var(--t-14); cursor: pointer;
@@ -107,7 +119,7 @@ const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: space
   .tabs button .mono { font-size: var(--t-12); color: var(--fg-3); }
   .tabs button[aria-selected='true'] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
   .tabs button[aria-selected='true'] .mono { color: var(--bg); opacity: .6; }
-  .panel { display: grid; gap: 16px; }
+  .panel { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
   @media (min-width: 1100px) { .panel { grid-template-columns: minmax(0, 1fr) 260px; gap: 20px; } }
   .stage { position: relative; aspect-ratio: 4 / 5; border-radius: var(--r-18); overflow: hidden; background: var(--surface); isolation: isolate; touch-action: pan-y; }
   @media (min-width: 640px) { .stage { aspect-ratio: 16 / 10; } }
