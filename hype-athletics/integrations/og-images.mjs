@@ -7,8 +7,10 @@
 // display font) and removes the marker from the page. Title text only: no prices or claims go in the image.
 // A page whose image can't be made fails the build, so a share link never points at a missing file.
 import sharp from 'sharp';
-import { readFile, writeFile, mkdir, readdir, stat } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir, mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { inflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const W = 1200, H = 630, PAD = 64;
@@ -42,12 +44,52 @@ async function wordmark(root) {
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
+// The display font. libvips' font loader does not read .woff, so the site's own fontsource file is unpacked into a
+// plain TrueType file (WOFF 1.0 is the same tables, each zlib-compressed) and that file is handed to sharp.
+const FONT = 'Barlow Condensed SemiBold Italic';
+export function woffToTtf(woff) {
+  if (woff.toString('latin1', 0, 4) !== 'wOFF') throw new Error('og image: the display font is not a WOFF 1.0 file');
+  const flavor = woff.readUInt32BE(4), n = woff.readUInt16BE(12);
+  const tables = [];
+  for (let i = 0; i < n; i++) {
+    const o = 44 + 20 * i;
+    const [tag, off, comp, orig, sum] = [0, 4, 8, 12, 16].map((k) => woff.readUInt32BE(o + k));
+    const raw = woff.subarray(off, off + comp);
+    const data = comp < orig ? inflateSync(raw) : raw;
+    if (data.length !== orig) throw new Error('og image: a font table did not unpack to its stated size');
+    tables.push({ tag, sum, data });
+  }
+  const log = Math.floor(Math.log2(n)), range = 2 ** log * 16;
+  const head = Buffer.alloc(12 + 16 * n);
+  head.writeUInt32BE(flavor, 0); head.writeUInt16BE(n, 4); head.writeUInt16BE(range, 6); head.writeUInt16BE(log, 8); head.writeUInt16BE(n * 16 - range, 10);
+  const parts = [head];
+  let at = head.length;
+  tables.forEach((t, i) => {
+    const o = 12 + 16 * i;
+    head.writeUInt32BE(t.tag, o); head.writeUInt32BE(t.sum, o + 4); head.writeUInt32BE(at, o + 8); head.writeUInt32BE(t.data.length, o + 12);
+    const pad = (4 - (t.data.length % 4)) % 4;
+    parts.push(t.data, Buffer.alloc(pad));
+    at += t.data.length + pad;
+  });
+  return Buffer.concat(parts);
+}
+
+// Fails the build if the display font did not load: Pango then quietly falls back to a wide sans, which is what a
+// title in an unknown family looks like too. Barlow Condensed is far narrower, so the same word must come out narrower.
+export async function checkFont(fontfile) {
+  const width = async (font, file) => (await sharp({ text: { text: 'HYPE ATHLETICS MEMBERSHIP', font: `${font} 100`, rgba: true, ...(file ? { fontfile: file } : {}) } }).png().toBuffer()
+    .then((b) => sharp(b).metadata())).width;
+  // The fallback is measured first, before our file is registered with the font loader.
+  const fallback = await width('HypeNoSuchFont Italic'), ours = await width(FONT, fontfile);
+  if (!(ours < fallback * 0.85)) throw new Error(`og image: the display font did not load (${ours} px wide vs ${fallback} px for the fallback)`);
+}
+
 async function titleImage(text, fontfile) {
   for (const size of SIZES) {
     const buf = await sharp({
       text: {
         text: `<span foreground="#ffffff" letter_spacing="-512">${pango(text.toUpperCase())}</span>`,
-        font: `Barlow Condensed SemiBold Italic ${size}`,
+        font: `${FONT} ${size}`,
         fontfile, width: W - PAD * 2, rgba: true, wrap: 'word',
       },
     }).png().toBuffer();
@@ -99,8 +141,10 @@ export default function ogImages() {
       'astro:config:done': ({ config }) => { root = fileURLToPath(config.root); },
       'astro:build:done': async ({ dir, logger }) => {
         const out = fileURLToPath(dir);
-        const fontfile = join(root, 'node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-600-italic.woff');
-        await stat(fontfile);
+        const woff = await readFile(join(root, 'node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-600-italic.woff'));
+        const fontfile = join(await mkdtemp(join(tmpdir(), 'hype-og-')), 'BarlowCondensed-SemiBoldItalic.ttf');
+        await writeFile(fontfile, woffToTtf(woff));
+        await checkFont(fontfile);
         const logo = await wordmark(root);
         await mkdir(join(out, 'og'), { recursive: true });
         const made = new Map();   // slug -> title, so two pages never fight over one file

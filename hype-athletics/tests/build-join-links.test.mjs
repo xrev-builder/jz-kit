@@ -27,7 +27,7 @@ const pages = () => {
 // Every <a ...> opening tag in a page.
 const anchors = (html) => html.match(/<a\s[^>]*>/g) || [];
 const attr = (tag, name) => (tag.match(new RegExp(`\\s${name}="([^"]*)"`)) || [])[1];
-const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'");
+const unesc = (s) => s.replace(/&quot;|&#34;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'");
 const pickerData = (html) => [...html.matchAll(/data-plans="([^"]*)"/g)].map((m) => JSON.parse(unesc(m[1])));
 const isJoinClick = (tag) => attr(tag, 'data-track') === 'join_click';
 
