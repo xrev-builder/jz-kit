@@ -31,7 +31,7 @@ import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
-  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, summaryWithoutDates,
+  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches,
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
@@ -278,6 +278,16 @@ async function route(request, env, action, ctx) {
   // clubs). Loading the page charges nothing. ABC_PAYPAGE_OFF="true" hides it again.
   if (action === 'paypage') {
     if (on(env, 'ABC_PAYPAGE_OFF')) return json(503, { error: 'paypage_not_ready' });
+    // The plan is still open online, checked BEFORE the card step (General Counsel, 2026-12-16), so nobody enters a
+    // card for a plan they can't buy. From the shared plan list; if that list can't be read, the card step goes
+    // ahead and the agreement call checks again (the backstop).
+    if (body.planId !== undefined) {
+      const pid = String(body.planId || '');
+      if (!/^[0-9a-f]{32}$/i.test(pid)) return json(400, { error: 'plan' });
+      let list = null;
+      try { list = await loadPlans(env, club); } catch { list = null; }
+      if (list && !list.error && Array.isArray(list.plans) && !sellablePlan(list.plans, pid, club, todayFor(env))) return json(409, { error: 'plan_unavailable' });
+    }
     const u = payPageUrl(env.ABC_PPS_ID, body.accountTypes);
     return u ? json(200, { url: u }) : json(502, { error: 'paypage_unavailable' });
   }
@@ -312,9 +322,8 @@ async function route(request, env, action, ctx) {
     // refuses the others too, so a hand-made request can't buy one.
     if (!termEndKnown(plan)) return json(409, { error: 'needs_staff' });
     // The person saw a summary; if anything in it changed since (amounts, dates, fees, term), show the new one.
-    // Dates alone don't count (CTO, audit low item 8): ABC's due dates roll over at midnight, so a page opened before
-    // midnight would otherwise always be told the plan changed. Amounts, fees, term and renewal must match exactly.
-    if (summaryWithoutDates(body.shownSummary) !== planSummary(plan, { dates: false })) return json(409, { error: 'plan_changed', plan: { ...plan, summary: planSummary(plan) } });
+    // Dates count too (CTO, 2026-12-16): due dates are disclosed terms, so a page that spans midnight re-confirms.
+    if (String(body.shownSummary || '') !== planSummary(plan)) return json(409, { error: 'plan_changed', plan: { ...plan, summary: planSummary(plan) } });
 
     const v = validateMember(body.member || {}, plan.fields.required);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
@@ -383,7 +392,8 @@ async function route(request, env, action, ctx) {
       try { await finishAttempt(env.JOIN_DB, tx, outcome); } catch { /* the alert below still goes out */ }
       // Staff alert first (CTO), so a slow note can never delay it. A second sign-up with another email, plan or gym
       // is allowed (CTO), but the alert flags one with the same mobile or name in the last 24 hours.
-      if (['created', 'queued', 'check'].includes(outcome.state)) {
+      // 'error' too (CTO): every lock release is seen by a person, with ABC's code.
+      if (['created', 'queued', 'check', 'error'].includes(outcome.state)) {
         let similar = 0;
         try { similar = await recentSimilar(env.JOIN_DB, { tx, phone: v.member.cellPhone, firstName: v.member.firstName, lastName: v.member.lastName }); } catch { similar = 0; }
         try {
@@ -461,14 +471,15 @@ async function route(request, env, action, ctx) {
 }
 
 // ---------------------------------------------------------------- follow-up check (audit item 2, CTO's first version)
-// Every 15 minutes (Worker cron): sign-ups still 'pending', 'check' or 'queued' after 10 minutes, a few per run, each looked up
+// Every 15 minutes (Worker cron): sign-ups still 'pending', 'check' or 'queued' after 10 minutes, one per run, each looked up
 // at ABC with exactly ONE read (GET /members, members created around the time of the sign-up, inside abcBudget), then
 // marked and sent to staff. Never re-sends the sign-up. Never releases a lock: whatever it finds, the row stays
 // locked ('created' when found, 'check' otherwise) and staff decide. A row is looked up once (recon_at).
 // The match is done here in memory, on email and last name; nothing about other members is kept or logged.
 const RECON_PAGE = 200;   // members per lookup; a full page with no match counts as "unknown", never "none"
 const tsAbc = (d) => d.toISOString().replace('T', ' ').replace('Z', '').replace(/\.(\d{3})$/, '.$1000');
-export async function reconcileStale(env, now = new Date(), limit = 5) {
+// limit 1: one row per 15-minute run until the account's Workers plan (and its Cron CPU limit) is known (CTO).
+export async function reconcileStale(env, now = new Date(), limit = 1) {
   if (!env.JOIN_DB || !live(env)) return { checked: 0 };
   const rows = await staleAttempts(env.JOIN_DB, now, limit);
   let checked = 0;

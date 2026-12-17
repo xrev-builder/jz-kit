@@ -191,7 +191,7 @@ export async function recentSimilar(db, { tx, phone, firstName, lastName, now = 
 }
 
 // Reconciliation (CTO): rows still 'pending', 'check' or 'queued' (0018, waiting on staff in ABC) after 10 minutes that have not been looked up yet, oldest
-// first, a few per run. Each is looked up at ABC once (recon_at set), never re-sent.
+// first, one per run by default (reconcileStale). Each is looked up at ABC once (recon_at set), never re-sent.
 export const RECON_AFTER_MS = 10 * 60 * 1000;
 export async function staleAttempts(db, now = new Date(), limit = 5) {
   const cut = new Date(now.getTime() - RECON_AFTER_MS).toISOString();
@@ -392,9 +392,10 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
     created: 'New online membership. Please match it in ABC.',
     queued: 'Online sign-up waiting in ABC for staff to finish (name on card did not match, or a minor).',
     check: 'Online sign-up result unknown. Check ABC before anyone tries again. The card may or may not have been charged.',
+    error: 'ABC refused an online sign-up as sent (code below), so the website let the person correct it and try again. Please make sure nothing was created or charged in ABC.',
     // Reconciliation (the 15-minute check of sign-ups left unsettled)
     recon_found: 'An unsettled online sign-up IS in ABC (found by the website\'s follow-up check). The website did not confirm it to the member. Please contact them.',
-    recon_none: 'An unsettled online sign-up was NOT found in ABC by the website\'s follow-up check. Please confirm in ABC and contact the member before anyone tries again.',
+    recon_none: 'Not found by the website\'s automatic check. It may still exist (for example, a returning member). Check ABC by the member\'s name before anyone tries again.',
     recon_unknown: 'The website could not check an unsettled online sign-up with ABC. Please check ABC by hand and contact the member before anyone tries again.',
   }[state] || `Online sign-up: ${state}`;
   const lines = [

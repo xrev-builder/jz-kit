@@ -950,8 +950,17 @@ const clubs = clubIds.map((id) => {
     try {
       // A bank account can't pay an amount due today (ABC), so card only then.
       const accountTypes = phase === 'draft' ? 'eft' : (st.plan.dueToday.total || 0) > 0 ? 'card' : 'card,eft';
-      const r = await fetch('/api/join/paypage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, accountTypes }) });
+      const r = await fetch('/api/join/paypage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, accountTypes, planId: st.plan.planId }) });
       if (r.ok) url = (await r.json()).url || '';
+      else if (r.status === 409 && st.step === 'pay') {
+        // The plan closed before the card step: nothing entered, nothing sent to ABC (checked again on the sale). In
+        // part 2 of a card-plus-bank split a card was already entered, so that case gets the after-card ending.
+        show('plan'); pickClub(st.club);
+        err('plan', phase === 'draft'
+          ? 'That plan is no longer open online. Please choose again. Your sign-up didn’t go through.'
+          : 'That plan is no longer open online. Please choose again. You have not been charged.');
+        return;
+      }
     } catch {}
     if (st.step !== 'pay') return;
     if (!url || !url.startsWith(PAYPAGE_ORIGIN + '/')) { $('[data-pay-loading]').textContent = 'The payment form isn’t available right now.'; payAlt(); return; }
@@ -1059,10 +1068,10 @@ const clubs = clubIds.map((id) => {
       if (res.error === 'plan_unavailable') {
         st.submitting = false; $('[data-paybox]').classList.remove('busy');
         show('plan'); pickClub(st.club);
-        err('plan', 'That plan is no longer open online. Please choose again. You have not been charged.');
+        err('plan', 'That plan is no longer open online. Please choose again. Your sign-up didn’t go through.');
         return;
       }
-      if (res.error === 'plan_age') { st.submitting = false; $('[data-paybox]').classList.remove('busy'); show('details'); err('details', `This plan is for members ${res.minAge} and over. Please choose another plan. You have not been charged.`); return; }
+      if (res.error === 'plan_age') { st.submitting = false; $('[data-paybox]').classList.remove('busy'); show('details'); err('details', `This plan is for members ${res.minAge} and over. Please choose another plan. Your sign-up didn’t go through.`); return; }
       if (res.error === 'too_young') { st.submitting = false; $('[data-paybox]').classList.remove('busy'); show('details'); err('details', `Members under ${res.minAge} need a parent or guardian to sign up with them at the front desk.`); return; }
       // Details ABC (or our server, before any card use) refused as sent: nothing was created and nothing charged, so the
       // person fixes the field and goes through a fresh card step (a used card step can't be sent twice).

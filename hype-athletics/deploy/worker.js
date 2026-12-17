@@ -111,6 +111,6 @@ export default {
   async scheduled(event, env, ctx) {
     if (!env.JOIN_DB) return;
     if (event && event.cron === '0 9 * * 1') ctx.waitUntil(purgeOldContacts(env.JOIN_DB));
-    else ctx.waitUntil(reconcileStale(env).catch(() => null));
+    else ctx.waitUntil(reconcileStale(env, new Date(), 1).catch(() => null));   // one sign-up per run (CTO)
   },
 };

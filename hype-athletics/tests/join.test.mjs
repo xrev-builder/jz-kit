@@ -211,6 +211,9 @@ test('agreementOutcome: ABC\'s documented "Invalid request" refusals release the
   assert.equal(o('API-MEM-VAL-0082').state, 'error');
   // Never released: ABC's billing system messages (may be a decline), its own error, unknown codes, 5xx, time-outs.
   for (const c of ['API-MEM-DT-001', 'API-MEM-DT-0019', 'API-MEM-MEM-0001', 'API-MEM-MEM-0008', 'API-MEM-VAL-12', 'API-XYZ']) assert.equal(o(c).state, 'check', c);
+  // Only validation codes printed in ABC's guide release the lock (CTO); an unseen one stays check.
+  for (const c of ['API-MEM-VAL-0001', 'API-MEM-VAL-0120', 'API-MEM-VAL-0128', 'API-MEM-VAL-9999']) assert.equal(o(c).state, 'check', c);
+  assert.equal(o('API-MEM-VAL-0129').state, 'error');   // zipCode, printed on p16
   assert.equal(o('API-MEM-VAL-0029', 503).state, 'error');   // the code decides: ABC refused that request as sent
   assert.equal(agreementOutcome({ ok: false, http: 0, timedOut: true, body: null }).state, 'check');
   // "Created" only with ABC's proof (audit low item 3); queued keeps ABC's ids (low item 7).
@@ -546,6 +549,23 @@ test('write steps stay off without their switches, and never call ABC', async ()
     assert.equal(r.status, 503, a);
   }
   assert.equal(calls.length, 0);
+});
+
+test('paypage: a plan no longer open online is refused BEFORE the card step (General Counsel); an open one gets the card step', async () => {
+  mockAbc(routes(OK));
+  const env = READY();
+  const open = await handleJoin(req('/api/join/paypage', { club: '9554', accountTypes: 'card', planId: MTM_ID }), env, 'paypage');
+  assert.equal(open.status, 200);
+  assert.ok((await open.json()).url);
+  const closed = await handleJoin(req('/api/join/paypage', { club: '9554', accountTypes: 'card', planId: 'f'.repeat(32) }), env, 'paypage');
+  assert.equal(closed.status, 409);
+  assert.equal((await closed.json()).error, 'plan_unavailable');
+  assert.equal((await handleJoin(req('/api/join/paypage', { club: '9554', planId: 'x' }), env, 'paypage')).status, 400);
+  // The plan list can't be read: the card step still goes ahead; the sale checks again.
+  mockAbc([]);
+  const down = await handleJoin(req('/api/join/paypage', { club: '9554', planId: MTM_ID }), READY(), 'paypage');
+  assert.equal(down.status, 200);
+  assert.equal(abcPosts().length, 0);
 });
 
 test('paypage: HYPE ppsId on ABC host, no ABC call, can be switched off', async () => {
@@ -1131,7 +1151,7 @@ test('agreement: fresh hash, one POST, never retried on time-out; result saved a
   assert.ok(calls.some((c) => c.url.includes('api.resend.com')));
 });
 
-test('agreement: refuses when any amount or term shown changed, before any POST (dates alone: audit 8 test)', async () => {
+test('agreement: refuses when any amount or term shown changed, before any POST (dates: next test)', async () => {
   mockAbc(routes(OK));
   const changed = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: planSummary({ ...MTM, totalContractValue: 1 }) }), READY(), 'agreement');
   assert.equal((await changed.json()).error, 'plan_changed');
@@ -1207,7 +1227,10 @@ test('audit 3: a refusal ABC documents as "Invalid request" frees the lock; the 
   assert.equal(r.status, 422);
   const d = await r.json();
   assert.deepEqual([d.state, d.fix, d.field], ['error', 'details', 'firstName']);
-  assert.equal(alerts().length, 0);                                       // nothing in ABC: nothing for staff
+  // The lock is released, so a person sees it (CTO): one staff alert with ABC's code.
+  assert.equal(alerts().length, 1);
+  assert.match(alerts()[0], /ABC refused an online sign-up as sent/);
+  assert.match(alerts()[0], /API-MEM-VAL-0029/);
   // Same card step again: refused, it was used (tx is unique).
   assert.equal((await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json()).state, 'check');
   // A new card step: the lock is free, the sale goes through.
@@ -1238,15 +1261,15 @@ test('audit 5: a second sign-up with another email is allowed, and the staff ale
   assert.match(flagged, /1 other online sign-up with the same mobile or name in the last 24 hours/);
 });
 
-test('audit 8 (low): a due date that moved at midnight is not a changed plan; an amount still is', async () => {
-  const shifted = { ...SAMPLE.detail[MTM_ID] };
+test('audit 8 (CTO): a due date that moved at midnight is a changed plan (dates are disclosed terms); so is an amount', async () => {
   mockAbc(routes({ ...OK, result: { agreementNumber: '1', memberId: 'e'.repeat(32) } }));
-  const plan = normalizePlan(shifted);
+  const plan = normalizePlan(SAMPLE.detail[MTM_ID]);
   const yesterday = JSON.parse(planSummary(plan));
   yesterday[10] = '01/01/2020';                                  // the first due date the page showed yesterday
   const env = READY();
-  const ok = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: JSON.stringify(yesterday) }), env, 'agreement');
-  assert.equal((await ok.json()).state, 'created');
+  const moved = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: JSON.stringify(yesterday) }), env, 'agreement');
+  assert.equal((await moved.json()).error, 'plan_changed');
+  assert.equal(abcPosts().length, 0);
   const cheaper = JSON.parse(planSummary(plan)); cheaper[1] = 1;
   const r = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: JSON.stringify(cheaper), payment: { transactionId: 'd'.repeat(32), paymentType: 'Credit Card' } }), READY(), 'agreement');
   assert.equal((await r.json()).error, 'plan_changed');
@@ -1293,7 +1316,10 @@ test('audit 2: the follow-up check looks each stale sign-up up once (one GET), m
     [/\/members\?createdTimestampRange=/, { status: { message: 'success' }, members: [
       { memberId: 'f'.repeat(32), personal: { firstName: 'ANA', lastName: 'LEE', email: 'Ana@Example.com' }, agreement: { agreementNumber: '555' } },
       { memberId: '0'.repeat(32), personal: { firstName: 'X', lastName: 'Y', email: 'x@example.com' }, agreement: {} }] }]]);
-  assert.deepEqual(await reconcileStale(env), { checked: 2 });
+  // One sign-up per run (CTO, until the Workers plan is known): oldest first, the next one on the next run.
+  assert.deepEqual(await reconcileStale(env), { checked: 1 });
+  assert.equal(env.JOIN_DB.attempts.get('2'.repeat(32)).recon_at, undefined);
+  assert.deepEqual(await reconcileStale(env), { checked: 1 });
   const found = env.JOIN_DB.attempts.get('1'.repeat(32));
   assert.deepEqual([found.state, found.recon_result, found.agreement_number, found.member_id], ['created', 'found', '555', 'f'.repeat(32)]);
   const none = env.JOIN_DB.attempts.get('2'.repeat(32));
@@ -1305,6 +1331,7 @@ test('audit 2: the follow-up check looks each stale sign-up up once (one GET), m
   assert.equal(calls.some((c) => c.method === 'POST' && c.url.includes('abcfinancial')), false);
   assert.equal(alerts().length, 2);
   assert.match(alerts()[0], /IS in ABC/);
+  assert.match(alerts()[1], /Not found by the website's automatic check\. It may still exist \(for example, a returning member\)\. Check ABC by the member's name before anyone tries again\./);
   // Next run: nothing left to look up; no second alert.
   assert.deepEqual(await reconcileStale(env), { checked: 0 });
   assert.equal(alerts().length, 2);
@@ -1321,7 +1348,7 @@ test('audit 2: ABC unreadable or a full page without a match is "unknown", never
   mockAbc([[/api\.resend\.com/, { id: 'email' }],
     [/\/members\?/, () => (n++ === 0 ? { status: 500, body: {} }
       : { status: { message: 'success' }, members: Array.from({ length: 200 }, (_, i) => ({ memberId: String(i), personal: { email: `z${i}@example.com` } })) })]]);
-  await reconcileStale(env);
+  await reconcileStale(env, new Date(), 5);                       // a larger limit, once the plan allows it
   assert.equal(n, 2);                                             // one read each: the 500 was not retried
   const a = env.JOIN_DB.attempts.get('1'.repeat(32)); const q = env.JOIN_DB.attempts.get('2'.repeat(32));
   assert.deepEqual([a.state, a.recon_result], ['check', 'unknown']);

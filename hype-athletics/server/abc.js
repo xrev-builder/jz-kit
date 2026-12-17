@@ -545,15 +545,20 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
 // ABC codes for a request ABC refused BEFORE creating anything (CTO: built from the saved docs, not guesses). Source:
 // ABC's create-agreement guide, "Create Agreement Error Codes" p9-12 and "Validation Codes" p13-19
 // (research/abc-createagreement-codes-2026-12-16.txt). Each is an "Invalid request" rule: the request is refused as
-// sent, so nothing was created and nothing charged. The lock is released (state 'error') and, where the person can
-// fix it, the page sends them back to that step with a new card step.
+// sent, so nothing was created. The lock is released (state 'error'), staff get an alert with the code (CTO: every
+// release is seen by a person) and, where the person can fix it, the page sends them back to that step with a new
+// card step.
 // NOT here, so they stay 'check' (locked, staff look): API-MEM-DT-001 (any message from ABC's billing system, which
 // may include a card decline; its shape is unknown until a real test), API-MEM-DT-0019 (ABC's own error),
 // API-MEM-MEM-0018 (created, queued) and every unknown code, 5xx or time-out.
 const REFUSED_MEM = ['0002', '0003', '0004', '0005', '0006', '0007', '0009', '0011', '0012', '0013', '0014', '0015', '0016',
   '0017', '0021', '0022', '0023', '0024', '0025', '0026'].map((n) => `API-MEM-MEM-${n}`);
-export const PRE_CHARGE_CODES = REFUSED_MEM;
-const VAL_RE = /^API-MEM-VAL-\d{4}$/;
+// Only the validation codes printed in ABC's guide (p13-19); a code not printed there stays 'check' (CTO, 2026-12-16).
+const REFUSED_VAL = ['0002', '0003', '0015', '0018', '0021', '0029', '0030', '0042', '0049', '0065', '0075', '0082', '0084', '0085',
+  '0086', '0087', '0091', '0092', '0094', '0095', '0096', '0097', '0098', '0099', '0100', '0101', '0102', '0103', '0104', '0105',
+  '0106', '0107', '0108', '0109', '0110', '0111', '0112', '0113', '0114', '0116', '0118', '0119', '0123', '0124', '0125', '0126',
+  '0127', '0129'].map((n) => `API-MEM-VAL-${n}`);
+export const PRE_CHARGE_CODES = [...REFUSED_MEM, ...REFUSED_VAL];
 // Refusals the person can fix: a field on the details step, or the card or bank step.
 const FIX_FIELD = {
   'API-MEM-VAL-0029': 'firstName', 'API-MEM-VAL-0042': 'lastName', 'API-MEM-VAL-0124': 'cellPhone', 'API-MEM-VAL-0123': 'homePhone',
@@ -565,7 +570,7 @@ const FIX_PAYMENT = new Set(['API-MEM-MEM-0009', 'API-MEM-MEM-0011', 'API-MEM-ME
   'API-MEM-MEM-0021', 'API-MEM-MEM-0025',
   ...['0084', '0085', '0086', '0087', '0097', '0098', '0099', '0100', '0101', '0102', '0103', '0104', '0105', '0106', '0107', '0108',
     '0109', '0110', '0119'].map((n) => `API-MEM-VAL-${n}`)]);
-export const refusedBeforeCreate = (code) => PRE_CHARGE_CODES.includes(code) || VAL_RE.test(code);
+export const refusedBeforeCreate = (code) => PRE_CHARGE_CODES.includes(code);
 
 export function agreementOutcome(r) {
   if (r.timedOut || r.http === 0) return { state: 'check' };                 // may have gone through: staff check, no retry
@@ -596,28 +601,15 @@ export function agreementOutcome(r) {
 
 // Everything the review screen shows for a plan, as one string. The browser sends back the one it showed; the server
 // compares it with a fresh copy from ABC right before the sale, so any change (not only "due today") stops the sale.
-export function planSummary(p, { dates = true } = {}) {
-  const d = (v) => (dates ? v : null);
+export function planSummary(p) {
   return JSON.stringify([
     p.planId, p.dueToday.total, p.dueToday.lines.map((l) => [l.name, l.total, l.tax]),
-    p.dues.map((x) => [x.name, x.amount, d(x.firstDue), x.payments, x.recurring]),
-    p.addons.map((a) => [a.name, a.amount, d(a.firstDue), a.payments, a.recurring, a.held]),
-    p.fees.map((f) => [f.name, f.amount, d(f.due), f.recurring]),
+    p.dues.map((d) => [d.name, d.amount, d.firstDue, d.payments, d.recurring]),
+    p.addons.map((a) => [a.name, a.amount, a.firstDue, a.payments, a.recurring, a.held]),
+    p.fees.map((f) => [f.name, f.amount, f.due, f.recurring]),
     p.renewal ? [p.renewal.term, p.renewal.amount, p.renewal.frequency] : null,
-    p.termMonths, p.term, p.frequency, d(p.firstDueDate), p.totalContractValue, p.additionalMembers,
+    p.termMonths, p.term, p.frequency, p.firstDueDate, p.totalContractValue, p.additionalMembers,
   ]);
-}
-// The summary the page sent, with its dates taken out the same way (it is planSummary's JSON; anything else: null).
-export function summaryWithoutDates(shown) {
-  let a; try { a = JSON.parse(String(shown || '')); } catch { return null; }
-  if (!Array.isArray(a) || a.length !== 13) return null;
-  try {
-    a[3] = a[3].map((x) => [x[0], x[1], null, x[3], x[4]]);
-    a[4] = a[4].map((x) => [x[0], x[1], null, x[3], x[4], x[5]]);
-    a[5] = a[5].map((x) => [x[0], x[1], null, x[3]]);
-    a[10] = null;
-    return JSON.stringify(a);
-  } catch { return null; }
 }
 
 // A New Year plan: named in NEW_YEAR_2027.planIds or named like one. Sold only inside the dates (sellable below).
