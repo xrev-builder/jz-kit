@@ -1532,7 +1532,7 @@ test('one month: the switch lifts only its own lock; the fee, frequency, kind an
   // ABC requiring a salesperson the site can't fill: its own 409 needs_staff, switch or not.
   const sp = { ...ONE, fieldOption: [{ fieldOptionCode: 'firstName', state: 'required' }, { fieldOptionCode: 'salesPersonId', state: 'required' }] };
   mockAbc(ONE_ROUTES(sp));
-  const r = await handleJoin(req('/api/join/agreement', { ...ONE_SALE(), shownSummary: planSummary(normalizePlan(sp)) }), env, 'agreement');
+  const r = await handleJoin(req('/api/join/agreement', { ...ONE_SALE(), shownSummary: planSummary(normalizePlan(sp)) }), { ...env, JOIN_DB: new FakeD1() }, 'agreement');
   assert.deepEqual([r.status, (await r.json()).error], [409, 'needs_staff']);
   assert.equal(abcPosts().length, 0);
 });
