@@ -125,6 +125,24 @@ export function feeShown(f) {
   }
   return { ...f, rule: 'anniversary' };   // kept as ABC sends it; the page names no date for it
 }
+// Billing frequency (CTO and General Counsel, 2026-12-17): MONTHLY ONLY, at every club, an exact match like the fee
+// names ("monthly", "Bi-Weekly", '' or missing are all off). ABC gives one frequency for all of a plan's dues and add-on
+// schedules (scheduleFrequency; the schedules carry no frequency of their own), and renewalFrequency for the renewal.
+// Checked: scheduleFrequency whenever the plan has any dues or add-on schedule; renewalFrequency whenever ABC sends
+// renewal information, except a renewal whose term is exactly "None" (nothing renews, so nothing is billed at that
+// frequency; HYPE's pay-in-full plans read "None" + "Monthly", ABC's sandbox Cash plan "None" + "Bi-Weekly").
+// A plan with no schedules and no renewal (pay in full, the sandbox $0 plan) bills nothing repeatedly: no check.
+// Reads the parsed fields only, so the saved plan cache needs no new version.
+export const MONTHLY = 'Monthly';
+export function freqOff(p) {
+  if (!p) return [];
+  const out = [];
+  const billed = ((p.dues || []).length + (p.addons || []).length) > 0;
+  if (billed && p.frequency !== MONTHLY) out.push({ field: 'scheduleFrequency', value: String(p.frequency || '') });
+  if (p.renewal && p.renewal.term !== 'None' && p.renewal.frequency !== MONTHLY) out.push({ field: 'renewalFrequency', value: String(p.renewal.frequency || '') });
+  return out;
+}
+
 // The fee names that take a plan off online ([] when none).
 export const feeOff = (p) => ((p && p.fees) || []).filter((f) => f.off).map((f) => ({ name: f.name, reason: f.off }));
 
@@ -755,6 +773,7 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027) 
   const p = plans.find((x) => x.planId === planId);
   if (!p) return null;
   if (feeOff(p).length) return null;   // a fee name or date not on counsel's list: off until reviewed
+  if (freqOff(p).length) return null;  // billed anything but Monthly: off at every club
   // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
   // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
   if (!isPromoPlan(p, promo)) return clubAllows(club, p) ? p : null;

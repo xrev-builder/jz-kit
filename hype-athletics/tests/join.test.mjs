@@ -7,7 +7,7 @@ import {
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
-  onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff,
+  onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff, freqOff,
 } from '../server/abc.js';
 import { abcField } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale } from '../server/join.js';
@@ -1327,6 +1327,53 @@ test('plan shape: a change to plan parsing fails here until PLAN_CACHE_VERSION i
   const shape = JSON.stringify(inputs.map(([k, v]) => [k, normalizePlan(v)]));
   const hash = createHash('sha256').update(shape).digest('hex');
   assert.equal(hash, PLAN_SHAPE_HASH, `plan shape changed: bump PLAN_CACHE_VERSION and update the hash (now ${hash}, version ${PLAN_CACHE_VERSION})`);
+});
+
+// ---------------------------------------------------------------- Monthly only (CTO and General Counsel, 2026-12-17)
+
+const DAY = new Date('2026-12-16T17:00:00Z');
+test('monthly only: Weekly, Biweekly, empty, missing or lowercase frequency take a plan off, on the plan or its renewal', () => {
+  const base = SAMPLE.detail[MTM_ID];
+  assert.deepEqual(freqOff(normalizePlan(base)), []);
+  for (const f of ['Weekly', 'Biweekly', 'Bi-Weekly', '', undefined, 'monthly', 'Monthly ']) {
+    const d = { ...base }; if (f === undefined) delete d.scheduleFrequency; else d.scheduleFrequency = f;
+    const p = normalizePlan(d);
+    assert.deepEqual(freqOff(p), [{ field: 'scheduleFrequency', value: f || '' }], JSON.stringify(f));
+    assert.equal(sellablePlan([p], MTM_ID, '9554', DAY), null);
+  }
+  // The renewal is checked too: a 12-month plan renewing weekly, or with no renewal frequency, is off.
+  const term = SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5'];
+  assert.deepEqual(freqOff(normalizePlan(term)), []);
+  for (const rf of ['Weekly', 'monthly', '', undefined]) {
+    const ri = { ...term.renewalInformation }; if (rf === undefined) delete ri.renewalFrequency; else ri.renewalFrequency = rf;
+    assert.deepEqual(freqOff(normalizePlan({ ...term, renewalInformation: ri })), [{ field: 'renewalFrequency', value: rf || '' }], JSON.stringify(rf));
+  }
+  // Nothing billed repeatedly: no check (pay in full; a renewal of term exactly "None").
+  assert.deepEqual(freqOff(normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0)), []);
+  assert.deepEqual(freqOff(normalizePlan(SBX_DETAIL)), []);   // ABC's $0 Cash plan: renewal "None" + "Bi-Weekly"
+  assert.deepEqual(freqOff(normalizePlan({ ...SBX_DETAIL, renewalInformation: { term: 'none', renewalFrequency: 'Bi-Weekly' } })).length, 1);
+});
+
+test('monthly only: every saved real HYPE plan passes', async () => {
+  const { readFileSync } = await import('node:fs');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  const plans = Object.values(saved).map(normalizePlan).filter(Boolean);
+  assert.ok(plans.length > 0);
+  for (const p of plans) assert.deepEqual(freqOff(p), [], p.name);
+});
+
+test('monthly only: a weekly plan is hidden, named in freqOff, and refused on the sale and the card step with no ABC write', async () => {
+  const weekly = { ...SAMPLE.detail[MTM_ID], scheduleFrequency: 'Weekly' };
+  const rts = routes(OK).map(([re, v]) => (String(re) === String(/\/clubs\/plans\/d088/) ? [re, { paymentPlan: { ...weekly, planValidation: 5 } }] : [re, v]));
+  mockAbc(rts);
+  const d = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
+  assert.deepEqual(d.plans.map((p) => p.planId), []);
+  assert.deepEqual(d.freqOff, [{ planId: MTM_ID, name: 'Individual MTM', freq: [{ field: 'scheduleFrequency', value: 'Weekly' }] }]);
+  mockAbc(rts);
+  assert.equal((await handleJoin(req('/api/join/agreement', SALE()), READY(), 'agreement')).status, 409);
+  assert.equal(abcPosts().length, 0);
+  mockAbc(rts);
+  assert.equal((await handleJoin(req('/api/join/paypage', { club: '9554', planId: MTM_ID }), { ...READY(), ABC_PPS_ID: 'p' }, 'paypage')).status, 409);
 });
 
 // ---------------------------------------------------------------- Yearly fee date: counsel's exact-name list (2026-12-16)
