@@ -106,6 +106,37 @@ export function feeShort(p) {
   return `${money(f.amount)} ${String(f.name).toLowerCase()}${f.due ? ` ${String(f.due).replace(/^Due\b/, 'due')}` : ''}`;
 }
 
+// What comes after today's payment, in date order (General Counsel C1, 2026-12-16). The yearly fee is due on the next
+// January 1 after today (Detroit time); when that comes before ABC's first monthly due date, it is named first.
+// now: the clock (tests pass a fixed one).
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const abcYMD = (s) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '')); return m ? { y: +m[3], m: +m[1], d: +m[2] } : null; };
+const ymdKey = (x) => x.y * 10000 + x.m * 100 + x.d;
+const shortDate = (x) => `${MONTHS[x.m - 1]} ${x.d}`;
+export function detroitYear(now = new Date()) {
+  return Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', year: 'numeric' }).format(now));
+}
+export function nextPayments(p, now = new Date()) {
+  const d = ((p && p.dues) || []).find((x) => (x.amount || 0) > 0); if (!d) return null;
+  const first = abcYMD(d.firstDue || p.firstDueDate); if (!first) return null;
+  const fee = shownFees(p).find((f) => f.abcName && (f.amount || 0) > 0);   // the yearly fee (server/abc.js FEE_FLYER)
+  const feeDay = { y: detroitYear(now) + 1, m: 1, d: 1 };                   // the next January 1 after today
+  return { monthly: d.amount, firstDue: shortDate(first),
+    fee: fee && ymdKey(feeDay) < ymdKey(first) ? { amount: fee.amount, on: shortDate(feeDay) } : null };
+}
+// Key terms: "Next payments: $40 yearly fee on Jan 1, then $69 on Jan 16 and every month after." or
+// "Next payment: $69 on Jan 16, then every month."
+export function nextPaymentLine(p, now = new Date()) {
+  const n = nextPayments(p, now); if (!n) return '';
+  return n.fee ? `Next payments: ${money(n.fee.amount)} yearly fee on ${n.fee.on}, then ${money(n.monthly)} on ${n.firstDue} and every month after.`
+    : `Next payment: ${money(n.monthly)} on ${n.firstDue}, then every month.`;
+}
+// The step-1 card rows after "Today": ["Jan 1", "$40 yearly fee"] when it comes first, then ["Then", "$69 a month from Jan 16"].
+export function thenRows(p, now = new Date()) {
+  const n = nextPayments(p, now); if (!n) return [];
+  return [...(n.fee ? [[n.fee.on, `${money(n.fee.amount)} yearly fee`]] : []), ['Then', `${money(n.monthly)} a month from ${n.firstDue}`]];
+}
+
 // The monthly dues amount (cents) of a plan, or null for a one-payment plan.
 export const monthlyOf = (p) => { const d = ((p && p.dues) || []).find((x) => (x.amount || 0) > 0); return d ? d.amount : null; };
 

@@ -233,7 +233,7 @@ const clubs = clubIds.map((id) => {
 <script>
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
-    THREE_DAY_LINE, earlyEndLine, pifEndLine } from '../lib/join-flow.mjs';
+    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPaymentLine, thenRows, nextPayments } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -388,8 +388,7 @@ const clubs = clubIds.map((id) => {
   }
   // Pay in full shown as what it works out to a month: ABC's total contract value over the term (fees included).
   const perMonthOfTotal = (p: Json) => (p.totalContractValue && p.termMonths ? Math.round(p.totalContractValue / Number(p.termMonths)) : null);
-  // ABC dates come as MM/DD/YYYY: "Jan 15".
-  const fmtAbcDate = (s: string) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '')); return m ? new Date(+m[3], +m[1] - 1, +m[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
+  // ABC's MM/DD/YYYY dates are shown as "Jan 15" by server/join-flow.mjs (nextPayments).
   // The yearly fee in plain words. 12-month and month to month: "$40 yearly fee each January 1, while you're a member"
   // (feeShort, server/join-flow.mjs; ABC's date, General Counsel final wording, 2026-12-16).
   // Pay in full, where today's payment already has a yearly-fee line: only "Includes your $40 yearly fee." with no
@@ -422,9 +421,12 @@ const clubs = clubIds.map((id) => {
   const agreementLink = () => String((st.data && st.data.settings && st.data.settings.agreementUrl) || '').trim();
   // Plain schedule for the chosen way to pay (prep/64 item 4): Today, Then, the yearly fee. Every number is ABC's.
   function scheduleLines(p: Json) {
-    const d = firstDues(p); const from = d ? fmtAbcDate(d.firstDue) : '';
+    const d = firstDues(p);
     const rows: [string, string][] = [['Today', money(p.dueToday.total)]];
-    if (d) rows.push(['Then', `${money(d.amount)} a month${from ? ` from ${from}` : ''}`]);
+    // In date order (counsel C1): "Jan 1: $40 yearly fee" when it comes before the first monthly payment (thenRows).
+    const then = thenRows(p) as [string, string][];
+    if (then.length) rows.push(...then);
+    else if (d) rows.push(['Then', `${money(d.amount)} a month`]);
     else if (Number(p.termMonths) > 1) rows.push(['Covers', months(Number(p.termMonths))]);
     const fee = feeShort(p); if (fee) rows.push(['Plus', fee]);
     if (feeIncluded(p)) rows.push(['', feeIncluded(p)]);
@@ -538,11 +540,10 @@ const clubs = clubIds.map((id) => {
     const d = firstDues(p); const key = payOf(p);
     const fee = feeShort(p);
     const chosen = p.addons.filter((a: Json) => st.addons.has(a.name) && !a.held);
-    const next = d ? fmtAbcDate(d.firstDue) : '';
     const r = p.renewal && Number(p.renewal.amount) > 0 ? p.renewal.amount : 0;
     const items = [
       dueTodayText(p),   // counsel R3: every amount from ABC's lines
-      d && next ? `Next payment: ${money(d.amount)} on ${next}, then every month.` : '',   // counsel R4
+      nextPaymentLine(p),   // counsel R4 and C1: the yearly fee first when it comes before the first monthly payment
       feeIncluded(p),
       key === 'term' && d && p.termMonths ? `${months(Number(p.termMonths))} at ${money(d.amount)} a month.` : '',
       key === 'mtm' && d ? `Month to month at ${money(d.amount)} a month until you cancel.` : '',
@@ -1091,8 +1092,9 @@ const clubs = clubIds.map((id) => {
     if (st.plan) facts.push(`<div><dt>Plan</dt><dd>${esc(headline(st.plan))}</dd></div>`);
     if (st.plan && state === 'created') {
       facts.push(`<div><dt>Paid today</dt><dd>${money(st.plan.dueToday.total)}</dd></div>`);
-      const d = firstDues(st.plan); const next = d ? fmtAbcDate(d.firstDue) : '';
-      if (d && next) facts.push(`<div><dt>Next charge</dt><dd>${money(d.amount)} on ${esc(next)}</dd></div>`);
+      // Same date order as the key terms (counsel C1): the yearly fee first when it comes before the first monthly payment.
+      const n = nextPayments(st.plan);
+      if (n) facts.push(`<div><dt>Next charge</dt><dd>${n.fee ? `${money(n.fee.amount)} yearly fee on ${esc(n.fee.on)}, then ` : ''}${money(n.monthly)} on ${esc(n.firstDue)}</dd></div>`);
     }
     $('[data-result-facts]').innerHTML = facts.join('');
     const visit = $('[data-visit]');

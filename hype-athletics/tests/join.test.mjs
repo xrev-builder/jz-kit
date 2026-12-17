@@ -1273,7 +1273,6 @@ test('pay in full (counsel round 2): no fee override, "Includes your $40 yearly 
   assert.match(src, /return 'yearly fee';/);
   assert.match(src, /`\$\{money\(l\.total\)\} \$\{plainLine\(l\.name, p\)\}`/);
   assert.match(src, /parts\.join\(', '\)/);
-  assert.match(src, /`Next payment: \$\{money\(d\.amount\)\} on \$\{next\}, then every month\.`/);
   assert.ok(!src.includes('First monthly payment on'));
   // Consent label: R5 (pay in full) withdrawn in counsel round 3; every plan uses R6, fixed in the HTML, never swapped.
   assert.ok(!src.includes('including the payment of'));
@@ -1389,6 +1388,36 @@ test('pay in full is off online (JOIN_PIF_ENABLED): not offered, and the server 
   assert.equal(pifRenewalMonthly(w, w[0]), w[1].dues.find((d) => d.amount > 0).amount);
 });
 
+test('next payments in date order (counsel C1): the yearly fee first when its January 1 comes before the first monthly due date', async () => {
+  const { nextPaymentLine, thenRows, nextPayments, shownFees } = await import('../src/lib/join-flow.mjs');
+  const plan = (firstDue) => ({ dueToday: { total: 11800, lines: [] }, dues: [{ amount: 6900, firstDue }],
+    fees: [{ name: 'Annual maintenance fee', abcName: 'Enhancement Fee - January 1', amount: 4000, due: 'Due January 1' }] });
+  // Dec 16 join, first monthly payment Jan 16: the fee on Jan 1 comes first.
+  const dec = new Date('2026-12-16T17:00:00Z');
+  assert.equal(nextPaymentLine(plan('01/16/2027'), dec), 'Next payments: $40 yearly fee on Jan 1, then $69 on Jan 16 and every month after.');
+  assert.deepEqual(thenRows(plan('01/16/2027'), dec), [['Jan 1', '$40 yearly fee'], ['Then', '$69 a month from Jan 16']]);
+  // Nov 1 join, first due Dec 1: the monthly payment comes first; the monthly line only.
+  const nov = new Date('2026-11-01T16:00:00Z');
+  assert.equal(nextPaymentLine(plan('12/01/2026'), nov), 'Next payment: $69 on Dec 1, then every month.');
+  assert.deepEqual(thenRows(plan('12/01/2026'), nov), [['Then', '$69 a month from Dec 1']]);
+  // A first due date of Jan 1 itself: not before, so the monthly line only.
+  assert.equal(nextPayments(plan('01/01/2027'), dec).fee, null);
+  // Detroit time: 8 pm Dec 31 in Detroit is already Jan 1 in UTC, and the next January 1 is still tomorrow.
+  assert.equal(nextPaymentLine(plan('01/16/2027'), new Date('2027-01-01T01:00:00Z')).startsWith('Next payments: $40 yearly fee on Jan 1'), true);
+  // No yearly fee (none on the plan): the monthly line only. No monthly dues or no date: nothing.
+  assert.equal(nextPaymentLine({ ...plan('01/16/2027'), fees: [] }, dec), 'Next payment: $69 on Jan 16, then every month.');
+  assert.equal(nextPaymentLine({ ...plan('01/16/2027'), dues: [] }, dec), '');
+  assert.equal(nextPaymentLine(plan(''), dec), '');
+  assert.deepEqual(thenRows(plan(''), dec), []);
+  // A real ABC plan (saved DH Couple 12-month): its yearly fee is the one recognised (marked by server/abc.js).
+  const { readFileSync } = await import('node:fs');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  const term = normalizePlan(saved['9554 Couple - 12 Months Term']);
+  assert.ok(shownFees(term).find((f) => f.amount > 0).abcName);
+  const real = nextPayments({ ...term, dues: [{ amount: 6900, firstDue: '01/16/2027' }] }, dec);
+  assert.deepEqual(real.fee, { amount: 4000, on: 'Jan 1' });
+});
+
 test('yearly fee date is ABC\'s January 1 whatever the join month (no join-month switch, no June 1)', async () => {
   const mod = await import('../src/lib/join-flow.mjs');
   assert.equal(mod.YEARLY_FEE_DAY, 'January 1');
@@ -1457,7 +1486,6 @@ test('join page copy (prep/64): ID name line, trust line, key terms, steps named
   assert.match(src, /a month, until you cancel\./);
   assert.ok(!src.includes('unless you renew'));
   assert.match(src, /Due today: \$\{money\(p\.dueToday\.total\)\}/);
-  assert.match(src, /Next payment: \$\{money\(d\.amount\)\} on \$\{next\}, then every month\./);
   assert.match(src, /Next: your info/);
   assert.match(src, /data-keyterms/);
   assert.match(src, /<span>Membership<\/span>.*<span>Your info<\/span>.*<span>Payment<\/span>/);
