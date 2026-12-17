@@ -26,15 +26,19 @@ const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&g
   .replace(/&amp;/g, '&');
 const pango = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-async function htmlFiles(dir) {
+const TEXT_EXT = ['.html', '.css', '.js', '.mjs', '.json', '.xml', '.txt', '.webmanifest', '.svg'];
+const SAFE_TO_DELETE = /^\/_astro\/[^/]+\.(jpe?g|webp|png)$/;
+
+async function filesWith(dir, exts) {
   const out = [];
   for (const e of await readdir(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
-    if (e.isDirectory()) out.push(...(await htmlFiles(p)));
-    else if (e.name.endsWith('.html')) out.push(p);
+    if (e.isDirectory()) out.push(...(await filesWith(p, exts)));
+    else if (exts.some((x) => e.name.endsWith(x))) out.push(p);
   }
   return out;
 }
+const htmlFiles = (dir) => filesWith(dir, ['.html']);
 
 async function wordmark(root) {
   // HYPE's wordmark (src/assets/logo.svg, viewBox 2681 x 248), white, 440 px wide.
@@ -143,7 +147,9 @@ export default function ogImages() {
       'astro:build:done': async ({ dir, logger }) => {
         const out = fileURLToPath(dir);
         const woff = await readFile(join(root, 'node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-600-italic.woff'));
-        const fontfile = join(await mkdtemp(join(tmpdir(), 'hype-og-')), 'BarlowCondensed-SemiBoldItalic.ttf');
+        const fontDir = await mkdtemp(join(tmpdir(), 'hype-og-'));
+        try {
+        const fontfile = join(fontDir, 'BarlowCondensed-SemiBoldItalic.ttf');
         await writeFile(fontfile, woffToTtf(woff));
         await checkFont(fontfile);
         const logo = await wordmark(root);
@@ -173,15 +179,20 @@ export default function ogImages() {
           if (next.includes('name="hype-og"')) throw new Error(`og image: a second hype-og marker in ${f}`);
           await writeFile(f, next);
         }
-        // The plain 1200x630 photos were only inputs: delete each one no page links (CTO nit, 76 orphan files).
-        const all = await Promise.all(pages.map((f) => readFile(f, 'utf8')));
+        // The plain 1200x630 photos were only inputs: delete each one nothing in dist links (CTO). Only a plain
+        // /_astro/<file>.<image type> path is ever deleted, and every text file that could link it is searched.
+        const texts = await Promise.all((await filesWith(out, TEXT_EXT)).map((f) => readFile(f, 'utf8')));
         let removed = 0;
         for (const src of sources) {
-          if (all.some((h) => h.includes(src))) continue;
+          if (!SAFE_TO_DELETE.test(src)) continue;
+          if (texts.some((t) => t.includes(src))) continue;
           await rm(join(out, src));
           removed++;
         }
         logger.info(`made ${made.size} share images in /og/, removed ${removed} unused source photos`);
+        } finally {
+          await rm(fontDir, { recursive: true, force: true });
+        }
       },
     },
   };

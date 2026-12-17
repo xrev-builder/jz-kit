@@ -32,7 +32,7 @@ const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
 // gradient, wordmark, title) and removes the hype-og marker. Image URLs use the origin the page is served from, so a
 // test-site link shows its picture: the preview origin on a preview build, hypeathletics.org on a live one. The
 // canonical and og:url stay on hypeathletics.org.
-// The share image never uses a photo with recognizable people (src/data/share-photos.ts, General Counsel).
+// The share image uses only a photo on the approved list (src/data/share-photos.ts), else the fixed fallback.
 const og = await getImage({ src: photo(sharePhoto(ogPhoto)), width: 1200, height: 630, format: 'jpg', quality: 82, fit: 'cover' });
 const shareTitle = ogTitle ?? title;
 const ogSlug = Astro.url.pathname.toLowerCase().replace(/\.html$/, '').replace(/^\/+|\/+$/g, '').replace(/[^a-z0-9]+/g, '-') || 'home';
