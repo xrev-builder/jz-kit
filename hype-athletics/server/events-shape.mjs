@@ -47,6 +47,15 @@ export function laIdOf(url, gym) {
   return m && m[1].toLowerCase() === site.host ? m[2] : null;
 }
 
+// A program's LeagueApps id (CTO, 2026-12-17): its explicit `laId` when it has one (registration-off programs keep
+// their id with no link, so the reader never brings them back as bare rows with a Register button), else the id in
+// its link. The explicit id is only taken alone: 4 to 12 digits, and only on a program with no link.
+export function laIdFor(p, gym) {
+  if (!p || typeof p !== 'object') return null;
+  if (own(p, 'laId')) return !p.url && typeof p.laId === 'string' && /^\d{4,12}$/.test(p.laId) ? p.laId : null;
+  return laIdOf(p.url, gym);
+}
+
 // Merge, never replace (CTO, 2026-12-17). The reader's list for a gym is matched to the hand-kept programs by
 // LeagueApps id:
 // - a match keeps the hand-kept item (its own page, photo, ages, Details link, featured place). Only its price may
@@ -114,7 +123,7 @@ export function priceMismatches(programs, byGym) {
     const gym = p && p.location;
     const list = byGym && byGym[gym];
     if (!Array.isArray(list)) continue;
-    const id = laIdOf(p.url, gym);
+    const id = laIdFor(p, gym);
     if (!id) continue;
     const it = list.find((x) => x && x.id === id);
     if (!it) { unread.push({ slug: p.slug, gym, id }); continue; }

@@ -6,7 +6,7 @@ import {
   parseProgram, priceText, cleanText, startDay, readSite, runEvents, serveEvents, programList,
   TIMEOUT_MS, STALE_MS, EVENTS_CRON, LA_API,
 } from '../server/events.js';
-import { SITES, laLink, checkEvents, checkItem, MAX_ITEMS, laIdOf, mergeEvents, priceMismatches } from '../server/events-shape.mjs';
+import { SITES, laLink, checkEvents, checkItem, MAX_ITEMS, laIdOf, laIdFor, mergeEvents, priceMismatches } from '../server/events-shape.mjs';
 import { TX_FEE_WORDS, TX_FEE_WORDS_ONLINE, feeLine, feeParts } from '../src/lib/fee-text.mjs';
 import { metaDescription, META_MAX } from '../src/lib/program-meta.mjs';
 
@@ -205,6 +205,39 @@ test('laIdOf: the LeagueApps id from a hand-kept link, only on that gym\'s own h
   assert.equal(laIdOf('https://www.michiganacademy.com/hype-athletics-center-wayne/', 'wayne'), null);
   assert.equal(laIdOf('https://evil.example/camps/5114207-x', 'dearborn-heights'), null);
   assert.equal(laIdOf(undefined, 'wayne'), null);
+});
+
+// Registration-off programs keep their LeagueApps id with no link (CTO, 2026-12-17).
+test('laIdFor: an explicit laId on a program with no link, else the id in its link', () => {
+  const DH = 'https://hypedearborn.leagueapps.com/camps/';
+  assert.equal(laIdFor({ registerOff: true, laId: '5184588' }, 'dearborn-heights'), '5184588');
+  assert.equal(laIdFor({ url: DH + '5114207-x' }, 'dearborn-heights'), '5114207');
+  assert.equal(laIdFor({ url: DH + '5114207-x', laId: '5184588' }, 'dearborn-heights'), null, 'a laId beside a link is refused');
+  assert.equal(laIdFor({ laId: 5184588 }, 'dearborn-heights'), null, 'only a string');
+  assert.equal(laIdFor({ laId: '518' }, 'dearborn-heights'), null, '4 to 12 digits');
+  assert.equal(laIdFor({ laId: '5184588-x' }, 'dearborn-heights'), null);
+  assert.equal(laIdFor({}, 'dearborn-heights'), null);
+  assert.equal(laIdFor(null, 'dearborn-heights'), null);
+});
+
+test('merge: a registration-off program known by its laId is neither added back nor priced when the reader returns it', () => {
+  const it = (id, fee) => ({ id, kind: 'camps', title: 'T' + id, start: '2027-02-03', fee });
+  const programs = [
+    { slug: 'fundamental', location: 'dearborn-heights', registerOff: true, laId: '5184588', fee: '$60' },
+    { slug: 'premier-winter', location: 'dearborn-heights', registerOff: true, laId: '5063232', fee: '$225' },
+    { slug: 'open', location: 'dearborn-heights', url: 'https://hypedearborn.leagueapps.com/camps/5184653-x', fee: '$100' },
+  ];
+  // The known list, built the way the home block builds it.
+  const known = { 'dearborn-heights': programs.map((p) => laIdFor(p, 'dearborn-heights')).filter(Boolean), wayne: [] };
+  assert.deepEqual(known['dearborn-heights'], ['5184588', '5063232', '5184653']);
+  // Closed programs are not shown as rows; the open one is.
+  const hand = [{ gym: 'dearborn-heights', id: '5184653', fee: '$100', tx: false }];
+  const plan = mergeEvents(hand, known, { 'dearborn-heights': [it('5184588', '$60'), it('5063232', '$250'), it('5184653', '$100'), it('5999999', '$5')], wayne: [] });
+  assert.deepEqual(plan.add.map((x) => x.item.id), ['5999999'], 'only the unknown item is added');
+  assert.deepEqual(plan.price, [], 'no closed program is priced');
+  // Without the laId (link removed, no id), the closed program would come back: the case this guards.
+  const bare = mergeEvents(hand, { 'dearborn-heights': ['5184653'], wayne: [] }, { 'dearborn-heights': [it('5184588', '$60')], wayne: [] });
+  assert.deepEqual(bare.add.map((x) => x.item.id), ['5184588']);
 });
 
 test('merge: a match keeps the hand-kept item and only its price follows LeagueApps; unmatched reader items are added; nothing is removed', () => {

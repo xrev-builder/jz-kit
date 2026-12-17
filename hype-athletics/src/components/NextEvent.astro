@@ -17,7 +17,7 @@ import { currentPrograms, ageBuckets, bucketsFor, ageRange } from '../data/progr
 import { ON_SITE_APPROVED } from '../data/share-photos';
 import { candidates, bigCandidates, assign, photoByKey } from '../lib/program-photos.mjs';
 import { BUILD_DAY } from '../lib/build-date.mjs';
-import { laIdOf } from '../lib/events-shape.mjs';
+import { laIdFor } from '../lib/events-shape.mjs';
 import { feeParts } from '../lib/fee-text.mjs';
 
 const SHOW = 5, KEEP = 24;
@@ -65,8 +65,10 @@ const autoKeys = autoEvents
 const usedKeys = [...new Set([...items.flatMap((x) => x.pics), ...autoKeys])];
 const locShort = autoEvents ? JSON.stringify(Object.fromEntries(autoGyms.map((g) => [g, locations[g].short]))) : undefined;
 // Every hand-kept program's LeagueApps id per gym, so the reader's list is merged, not swapped in (CTO, 2026-12-17).
+// Registration-off programs are in it by their explicit laId (no link), so the reader never adds them back as bare
+// rows with a Register button. Preview builds only; an id here is data, not a link.
 const laKnown = autoEvents
-  ? JSON.stringify(Object.fromEntries(autoGyms.map((g) => [g, currentPrograms.filter((p) => p.location === g).map((p) => laIdOf(p.url, g)).filter(Boolean)])))
+  ? JSON.stringify(Object.fromEntries(autoGyms.map((g) => [g, currentPrograms.filter((p) => p.location === g).map((p) => laIdFor(p, g)).filter(Boolean)])))
   : undefined;
 // Only the age chips that match at least one kept program.
 const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').includes(b.id)));
@@ -96,7 +98,7 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
               data-start={p.start} data-featured={p.featured ? '1' : undefined} data-ages={ages}
               data-slug={p.slug} data-sport={p.sport} data-loc={p.location} data-range={range ? range.join('-') : ''}
               data-pics={pics.join(' ')} data-pics-big={bigPics.join(' ')} data-pic={key ?? ''} hidden={!buildPic.has(p.slug)}
-              data-la-id={autoEvents ? (laIdOf(p.url, p.location) ?? undefined) : undefined} data-fee={autoEvents ? (p.fee ?? '') : undefined}
+              data-la-id={autoEvents ? (laIdFor(p, p.location) ?? undefined) : undefined} data-fee={autoEvents ? (p.fee ?? '') : undefined}
               data-tx={autoEvents ? (p.txFee ? '1' : '') : undefined} data-desk={autoEvents && p.frontDesk ? '1' : undefined}>
               <div class="ne-media" data-ne-media>
                 {ph ? (

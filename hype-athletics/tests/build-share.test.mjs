@@ -195,7 +195,11 @@ test('counsel 2026-12-17: a sport with nothing open is in no menu or sport list 
 test('staff changes 2026-12-17: Premier Winter has no Register anywhere, removed programs are gone, Saad Soccer Mondays links exactly', { skip }, () => {
   const PREMIER = 'premier-winter-league-2026-27';
   const all = htmlFiles(DIST).map((f) => [f, readFileSync(f, 'utf8')]);
-  for (const [f, html] of all) assert.ok(!html.includes('5063232'), relative(DIST, f) + ': links the Premier Winter registration page');
+  // No page links (or names in any other way) its closed registration. The one exception: the home block's
+  // data-la-known list on preview builds, which carries the bare id as data so the reader never adds it back (CTO,
+  // 2026-12-17). That attribute is not a link; it is removed before the check, and only on preview builds.
+  const noKnown = (h) => (MODE === 'preview' ? h.replace(/\sdata-la-known="[^"]*"/g, '') : h);
+  for (const [f, html] of all) assert.ok(!noKnown(html).includes('5063232'), relative(DIST, f) + ': links the Premier Winter registration page');
   // No Register for this program on any page. Other programs' cards (the related list on its own page) keep theirs,
   // so only tags naming this program count.
   for (const [f, html] of all) {
@@ -319,6 +323,34 @@ test('meta description on every program page: whole pieces only, fee line whole 
     if (fee) assert.ok(d.includes(fee), `${p.slug}: its fee line did not fit first: "${d}"`);
   }
   assert.ok(n > 20, `only ${n} program pages checked`);
+});
+
+// Registration-off programs keep their LeagueApps id as data (CTO, 2026-12-17): on preview builds the home block's known
+// list has it, so the reader never adds the program back as a bare row; on live builds it appears nowhere.
+test('registration-off programs: each has a laId and no link; preview known list carries it; live pages never do', { skip }, async () => {
+  const programs = await loadPrograms();
+  const off = programs.filter((p) => p.registerOff);
+  assert.ok(off.length >= 2, 'sanity: Premier Winter and the Fundamental Clinic are registration-off');
+  for (const p of off) {
+    assert.ok(!p.url, `${p.slug}: registration-off with a link`);
+    assert.match(p.laId ?? '', /^\d{4,12}$/, `${p.slug}: registration-off without its LeagueApps id`);
+  }
+  assert.ok(!programs.some((p) => p.laId && !p.registerOff), 'a laId on a program that is not registration-off');
+  const home = readFileSync(join(DIST, 'index.html'), 'utf8');
+  const attr = (home.match(/\sdata-la-known="([^"]*)"/) || [])[1];
+  if (MODE === 'preview') {
+    assert.ok(attr, 'preview home has no data-la-known');
+    const known = JSON.parse(unesc(attr));
+    for (const p of off.filter((p) => existsSync(join(DIST, 'programs', p.slug, 'index.html')))) {
+      assert.ok((known[p.location] || []).includes(p.laId), `${p.slug}: its id is not in the known list`);
+    }
+  } else {
+    assert.equal(attr, undefined, 'live home carries data-la-known');
+    for (const f of htmlFiles(DIST)) {
+      const html = readFileSync(f, 'utf8');
+      for (const p of off) assert.ok(!html.includes(p.laId), `${relative(DIST, f)}: carries ${p.slug}'s LeagueApps id`);
+    }
+  }
 });
 
 // "Schedule and fee as listed on" shows the read that set them (counsel C-d, 2026-12-17).

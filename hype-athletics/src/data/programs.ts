@@ -31,6 +31,8 @@ export type Program = {
   featured?: boolean;      // HYPE asked for it to be seen: it keeps a row in the home page's "next" block until it starts
   registerOff?: boolean;   // HYPE asked for the Register button off: no `url`, and nothing printed in its place (no
                            // "front desk" or "call" line either, since that would be a new claim), and no JSON-LD offer
+  laId?: string;           // registerOff programs only: the LeagueApps id with no link, so the reader knows the program
+                           // and never adds it back as a bare row (CTO, 2026-12-17; server/events-shape.mjs laIdFor)
 };
 
 const DH = 'https://hypedearborn.leagueapps.com';
@@ -71,7 +73,7 @@ export const programs: Program[] = [
   // Its fee line showed "REGULAR 60.0 + Transaction Fee", so txFee stays set.
   { slug: 'fundamental-basketball-clinic-winter-2027', title: 'Fundamental Basketball Clinic', sport: 'basketball', location: 'dearborn-heights',
     ages: 'Ages 10–13', days: 'Wednesdays', time: '5:15–6:30 PM', dates: 'Feb 3 – Mar 3, 2027', start: '2027-02-03', end: '2027-03-03',
-    fee: '$60', txFee: true, spots: 40, registerOff: true, readOn: READ_1217,
+    fee: '$60', txFee: true, spots: 40, registerOff: true, laId: '5184588', readOn: READ_1217,
     blurb: 'Sharpen dribbling, court vision, shooting form, passing and defense with experienced coaches.' },
   // Fees: each session's price comes from its own link's registration line. HYPE changed both amounts on 2026-12-17
   // between the 09:59 read and the 11:24 and 11:25 re-reads (research/leagueapps-winter-break-camp-sessions-2026-12-17/).
@@ -92,7 +94,7 @@ export const programs: Program[] = [
   // ${DH}/leagues/basketball/5063232-premier-winter-basketball-league-2627 (not printed anywhere while registerOff).
   { slug: 'premier-winter-league-2026-27', title: 'Premier Winter Basketball League', sport: 'basketball', location: 'dearborn-heights',
     ages: 'Boys grades 1–6 · Girls grades 2–8', days: 'Practices Mon–Thu · Games weekends', dates: 'Nov 16, 2026 – Jan 30, 2027', start: '2026-11-16', end: '2027-01-30',
-    fee: '$225', registerOff: true,
+    fee: '$225', registerOff: true, laId: '5063232',
     blurb: 'Full uniform, 10 regular-season games, weekly team practices and a playoff run. Hundreds of young players every season.' },
   { slug: 'premier-winter-league-boys-varsity-2027', title: 'Premier Winter League · Boys Varsity', sport: 'basketball', location: 'dearborn-heights',
     ages: 'Boys grades 6–8', days: 'Tue & Thu', dates: 'Feb 2 – Mar 18, 2027', start: '2027-02-02', end: '2027-03-18',
