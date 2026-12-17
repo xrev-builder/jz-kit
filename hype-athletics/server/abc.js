@@ -21,6 +21,11 @@ export const payPageUrl = (ppsId, accountTypes) =>
 export const CLUBS = {
   '9554': { id: 'dearborn-heights', name: 'Dearborn Heights', online: true },
   '9553': { id: 'wayne', name: 'Wayne', online: true },
+  // ABC's sandbox club (Jamal, 2026-12-16: "There should be a test sandbox location in the api that we can test").
+  // Reachable ONLY when sandboxOn(env): the test site with JOIN_SANDBOX="true". Never on the live site, never listed on
+  // the page, reached by the unlinked address /join/?club=9003. ABC's FAQ: the sandbox is a production location with a
+  // real merchant account, so only $0 plans are listed (ALLOWED_PLANS['9003']).
+  '9003': { id: 'abc-sandbox', name: 'ABC sandbox 9003', online: true, sandbox: true },
 };
 export const clubByNumber = (n) => CLUBS[String(n)] || null;
 
@@ -477,9 +482,13 @@ export class AgreementInputError extends Error {}
 //                               "schedules required by the payment plan" must be sent; default: add-ons only)
 export const agreementSwitches = (env) => ({ txDashes: (env && env.ABC_TX_DASHES) === 'true', sendDues: (env && env.ABC_SEND_DUES_SCHEDULES) === 'true' });
 const dashed = (t) => `${t.slice(0, 8)}-${t.slice(8, 12)}-${t.slice(12, 16)}-${t.slice(16, 20)}-${t.slice(20)}`;
-export function buildAgreementBody({ plan, hash, member, secondaries = [], addons = [], payment, campaignId, salesPersonId, txDashes = false, sendDues = false }) {
+// noBilling: a sandbox plan that bills nothing (noCardPlan): no payPageBillingInfo at all, no card step.
+export function buildAgreementBody({ plan, hash, member, secondaries = [], addons = [], payment, campaignId, salesPersonId, txDashes = false, sendDues = false, noBilling = false }) {
   if (!plan || !plan.planId) throw new AgreementInputError('plan');
   if (hash === undefined || hash === null || hash === '') throw new AgreementInputError('hash');
+  if (noBilling && (((plan.dueToday && plan.dueToday.total) || 0) > 0 || hasRecurring(plan))) throw new AgreementInputError('billing_needed');
+  let pay = null;
+  if (!noBilling) {
   const plain = normalizeTransactionId(payment && payment.transactionId);
   if (!plain) throw new AgreementInputError('transaction');
   const fmt = (t) => (txDashes ? dashed(t) : t);
@@ -491,7 +500,7 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
 
   const dueToday = (plan.dueToday && plan.dueToday.total) || 0;
   const recurring = hasRecurring(plan);
-  const pay = {};
+  pay = {};
   // A down payment needs a card (CREATE-AGR code 0021); the Pay Page has no "due today bank account" slot (prep/54 Q3).
   if (dueToday > 0) {
     if (!isCard) throw new AgreementInputError('due_today_needs_card');
@@ -511,6 +520,7 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
     else pay.payPageDraftBankAccount = { draftAccountTransactionId: tx };
   }
   if (!Object.keys(pay).length) throw new AgreementInputError('nothing_to_bill');
+  }
 
   const contact = { firstName: member.firstName, lastName: member.lastName, agreementAddressInfo: { country: 'US' } };
   for (const k of ['email', 'cellPhone', 'homePhone', 'birthday', 'gender', 'middleInitial']) if (member[k]) contact[k] = member[k];
@@ -537,7 +547,7 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
     if (secondaries.length > (plan.additionalMembers || 0)) throw new AgreementInputError('too_many_people');
     body.secondaryMembers = { secondaryMemberInfo: secondaries };
   }
-  body.payPageBillingInfo = pay;   // "at the end of the request body" (ABC video 3:08)
+  if (pay) body.payPageBillingInfo = pay;   // "at the end of the request body" (ABC video 3:08)
   return body;
 }
 
@@ -659,7 +669,22 @@ export const ALLOWED_PLANS = {
     '94dc5725d95247d091682782050089f1': { tab: 'family' },  // Wayne Only Family - 12 Months Term
     c39dee8a27a3438abee810b7b06bf67a: { tab: 'senior', minAge: SENIOR_MIN_AGE },   // Wayne Only Senior - 12 Months Term
   },
+  // ABC sandbox (test site only, sandboxOn). research/abc-9003-zero-due-plan-details-2026-12-16.json.
+  // Stage 1: "!! test Ignite Cash Plan with Zero due": Cash, $0.00 down, $0.00 total, no schedules. Nothing is billed,
+  // so no card step (noCardPlan). Stage 2 plans (installment, $0 down, later dues) are NOT listed: their renewal is
+  // "None" with no price, which the site's end-of-term rule refuses, and they bill later through a real merchant
+  // account. Adding one needs the CTO's ruling first.
+  '9003': {
+    '214748b78d1a4c0d91c23579e42a8a43': { tab: 'single', sandbox: true },   // !! test Ignite Cash Plan with Zero due
+  },
 };
+// The sandbox club is open only on the test site with its own switch (both must be "true"; the live site has neither).
+export const sandboxOn = (env) => Boolean(env && env.JOIN_SANDBOX === 'true' && env.JOIN_PREVIEW === 'true');
+// A sandbox plan that bills nothing, today or later: sold without a card step (ABC's guide: billing details are
+// required only when a down payment is due, code 0021, or recurring payments are due, code 0022).
+export const noCardPlan = (club, plan) => Boolean(CLUBS[club] && CLUBS[club].sandbox && plan
+  && (plan.dueToday.total || 0) === 0 && !hasRecurring(plan) && !(plan.fees || []).some((f) => (f.amount || 0) > 0)
+  && plan.totalContractValue === 0);   // cents; null (unreadable) is not $0
 // ABC's salesperson for online sign-ups (salesPersonId on POST /members/agreements: "The GUID for the salesperson
 // associated with this agreement"; valid ids from GET /{club}/employees/salespersons, read-only). Some HYPE plans
 // (the Couple, Family, Senior and Senior Couple paid-in-full plans, 2026-12-16) require it. Set per gym in the

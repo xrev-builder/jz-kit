@@ -172,6 +172,9 @@ def upload_worker():
             {'type': 'plain_text', 'name': 'JOIN_TEST_DATE', 'text': '2027-01-03'},
             # Marks this Worker as the preview: the only place JOIN_TEST_DATE is honored.
             {'type': 'plain_text', 'name': 'JOIN_PREVIEW', 'text': 'true'},
+            # ABC sandbox club 9003 at the unlinked /join/?club=9003 (server/abc.js sandboxOn). OFF until Jamal's go for
+            # the sandbox test; "true" opens only the $0 Cash plan, no card. Never set on the live site.
+            {'type': 'plain_text', 'name': 'JOIN_SANDBOX', 'text': ''},
             # Staff sign-up alerts while testing: HYPE marketing inbox only (Jamal, 2026-12-16).
             {'type': 'plain_text', 'name': 'JOIN_ALERT_TO', 'text': 'marketing@hypeathletics.org'},
         ],

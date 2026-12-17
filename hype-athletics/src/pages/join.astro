@@ -240,6 +240,12 @@ const clubs = clubIds.map((id) => {
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
   const CLUBS: Json[] = JSON.parse(root.dataset.clubs || '[]');
+  // ABC's sandbox club, test site only: a preview build reached by the unlinked /join/?club=9003. Never listed. The
+  // server answers for it only with JOIN_SANDBOX on (server/abc.js sandboxOn); otherwise plans don't load.
+  const qsClub = new URLSearchParams(location.search).get('club');
+  if (root.dataset.preview === '1' && (qsClub === '9003' || qsClub === 'abc-sandbox')) {
+    CLUBS.push({ number: '9003', id: 'abc-sandbox', name: 'ABC sandbox 9003', street: '', city: '', phone: '', phoneHref: '', mapsUrl: '', hours: [], perks: [] });
+  }
   const preview = root.dataset.preview === '1';
   const $ = <T extends Element = HTMLElement>(sel: string, el: ParentNode = document) => el.querySelector(sel) as T;
   const $$ = (sel: string, el: ParentNode = document) => Array.from(el.querySelectorAll<HTMLElement>(sel));
@@ -875,7 +881,7 @@ const clubs = clubIds.map((id) => {
     const go = $('[data-primary="details"]') as HTMLButtonElement;
     const label = go.innerHTML;
     go.classList.add('is-busy'); go.setAttribute('aria-busy', 'true'); go.disabled = true; go.textContent = 'Getting payment ready…';
-    Promise.resolve(preparePay()).finally(() => { go.classList.remove('is-busy'); go.removeAttribute('aria-busy'); go.disabled = false; go.innerHTML = label; });
+    Promise.resolve(st.plan.noCard ? prepareNoCard() : preparePay()).finally(() => { go.classList.remove('is-busy'); go.removeAttribute('aria-busy'); go.disabled = false; go.innerHTML = label; });
   });
 
   async function loadTerms() {
@@ -973,6 +979,24 @@ const clubs = clubIds.map((id) => {
       $('[data-pay-loading]').innerHTML = 'The payment form is taking a while. <button type="button" class="linklike" data-pay-retry>Try again</button>';
       $('[data-pay-retry]')?.addEventListener('click', () => preparePay(phase, true));
     }, 15000);
+  }
+  // Sandbox plan that bills nothing (server flag noCard): no card form. The spam check still runs, then one button
+  // sends the sign-up with no payment details; the server makes the record's key and sends no billing to ABC.
+  function prepareNoCard() {
+    show('pay'); err('pay', ''); resetTurnstile();
+    $('[data-busy-note]').hidden = true;
+    $('[data-paychoice]').hidden = true;
+    $('[data-pay-phase]').hidden = true;
+    $('[data-pay-alt]').hidden = true;
+    turnstile();
+    $('[data-paybox]').querySelector('iframe')?.remove();
+    $('[data-pay-placeholder]').hidden = false;
+    $('[data-pay-loading]').innerHTML = 'Sandbox test plan: nothing to pay, no card needed. <button type="button" class="btn btn-primary" data-nocard-go>Finish test sign-up</button>';
+    $('[data-nocard-go]')?.addEventListener('click', async () => {
+      if (st.submitting || st.done) return;
+      if (root.dataset.turnstile && !tsToken) { err('pay', 'Please finish the check above first.'); return; }
+      await submitAgreement('', '');
+    });
   }
   async function payAlt() {
     $('[data-pay-alt]').hidden = false;

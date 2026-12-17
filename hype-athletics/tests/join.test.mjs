@@ -7,7 +7,7 @@ import {
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
-  onlineSalesperson, withServerFields, agreementSwitches,
+  onlineSalesperson, withServerFields, agreementSwitches, noCardPlan,
 } from '../server/abc.js';
 import { abcField } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale } from '../server/join.js';
@@ -1213,6 +1213,71 @@ test('ageOn counts whole years and the plans answer carries the site age rule', 
   assert.equal(d.settings.minAge, null);   // unset until Jamal decides
   const d2 = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_MIN_AGE: '18' }, 'plans')).json();
   assert.equal(d2.settings.minAge, 18);
+});
+
+// ---------------------------------------------------------------- ABC sandbox club 9003 (test site only)
+
+const SBX_ID = '214748b78d1a4c0d91c23579e42a8a43';
+// The shape of ABC's "!! test Ignite Cash Plan with Zero due" (research/abc-9003-zero-due-plan-details-2026-12-16.json).
+const SBX_DETAIL = { planName: '!! test Ignite Cash Plan with Zero due', planId: SBX_ID, membershipType: 'Basic', agreementTerm: 'Cash',
+  termInMonths: 5, onlineSignupAllowedPaymentMethods: 'ALL', totalContractValue: '$0.00', downPaymentTotalAmount: '$0.00',
+  downPayments: [{ name: 'Enrollment Fee', subTotal: '$0.00', tax: '$0.00', total: '$0.00' }], scheduleTotalAmount: '$0.00',
+  renewalInformation: { term: 'None', renewalFrequency: 'Bi-Weekly' }, agreementTerms: '', planValidation: 77 };
+const SBX_ROUTES = (agreement) => [
+  [/challenges\.cloudflare\.com/, { success: true }], [/api\.resend\.com/, { id: 'email' }],
+  [/\/9003\/clubs\/plans\/214748/, { paymentPlan: SBX_DETAIL }], [/\/9003\/clubs$/, { status: { message: 'success' }, club: {} }],
+  [/\/9003\/members\/agreements$/, agreement], [/\/notes$/, { status: { message: 'success' } }],
+];
+const SBX_ON = () => ({ ...READY(), JOIN_PREVIEW: 'true', JOIN_SANDBOX: 'true' });
+const SBX_SALE = () => ({ club: '9003', planId: SBX_ID, shownSummary: planSummary(normalizePlan(SBX_DETAIL)),
+  member: { ...MEMBER, birthday: '1990-04-02' }, payment: { transactionId: '', paymentType: '' }, turnstile: 't' });
+
+test('sandbox: club 9003 exists only on the test site with JOIN_SANDBOX on; never otherwise', async () => {
+  mockAbc(SBX_ROUTES(OK));
+  for (const env of [READY(), { ...READY(), JOIN_SANDBOX: 'true' }, { ...READY(), JOIN_PREVIEW: 'true' }]) {
+    assert.equal((await handleJoin(req('/api/join/plans?club=9003'), env, 'plans')).status, 400);
+    assert.equal((await handleJoin(req('/api/join/agreement', SBX_SALE()), env, 'agreement')).status, 400);
+    assert.equal((await handleJoin(req('/api/join/plans?club=abc-sandbox'), env, 'plans')).status, 400);
+  }
+  assert.equal(calls.filter((c) => c.url.includes('/9003/')).length, 0);
+  const d = await (await handleJoin(req('/api/join/plans?club=9003'), SBX_ON(), 'plans')).json();
+  assert.deepEqual(d.plans.map((p) => [p.planId, p.noCard]), [[SBX_ID, true]]);   // the $0 Cash plan only
+});
+
+test('sandbox: the $0 Cash plan is sold with no card and no billing block; no GA4 report, no Meta; a run log with no personal data', async () => {
+  mockAbc(SBX_ROUTES({ ...OK, result: { agreementNumber: '9', memberId: 'e'.repeat(32) } }));
+  const env = SBX_ON();
+  const r = await handleJoin(req('/api/join/agreement', SBX_SALE()), env, 'agreement');
+  const d = await r.json();
+  assert.equal(d.state, 'created');
+  const sent = JSON.parse(abcPosts()[0].body);
+  assert.equal(sent.payPageBillingInfo, undefined);
+  assert.equal(sent.agreementContactInfo.birthday, '04/02/1990');
+  assert.equal(d.report, undefined);                                        // no GA4 purchase on the page
+  assert.equal(calls.some((c) => c.url.includes('graph.facebook.com')), false);
+  assert.deepEqual(d.sandboxLog.sent, { billing: 'none', payPageIdFormat: 'none', birthdayFormat: '99/99/9999', schedules: [] });
+  assert.deepEqual([d.sandboxLog.http, d.sandboxLog.messageCode, d.sandboxLog.hasMemberId, d.sandboxLog.hasAgreementNumber], [200, 'API-MEM-MEM-0000', true, true]);
+  assert.deepEqual(d.sandboxLog.resultKeys, ['agreementNumber', 'memberId']);
+  const raw = JSON.stringify(d.sandboxLog);
+  for (const bad of [MEMBER.email, MEMBER.firstName, MEMBER.cellPhone, '1990', 'e'.repeat(32)]) assert.equal(raw.includes(bad), false, bad);
+  // Our record has a server-made key, and the staff alert went out (marked [TEST] on the test site).
+  const [row] = [...env.JOIN_DB.attempts.values()];
+  assert.match(row.tx, /^[0-9a-f]{32}$/);
+  assert.equal(row.state, 'created');
+  assert.match(JSON.parse(calls.find((c) => c.url.includes('api.resend.com')).body).subject, /^\[TEST\] /);
+});
+
+test('sandbox: no card only for a plan that bills nothing; a HYPE gym always needs the card step', async () => {
+  const sbx = normalizePlan(SBX_DETAIL);
+  assert.equal(noCardPlan('9003', sbx), true);
+  assert.equal(noCardPlan('9554', sbx), false);                             // never at a real gym
+  assert.equal(noCardPlan('9003', MTM), false);                             // money due: card step
+  assert.equal(noCardPlan('9003', { ...sbx, totalContractValue: null }), false);   // unreadable is not $0
+  assert.throws(() => buildAgreementBody({ plan: MTM, hash: 1, member: MEMBER, noBilling: true }), /billing_needed/);
+  mockAbc(routes(OK));
+  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), payment: { transactionId: '', paymentType: '' } }), SBX_ON(), 'agreement');
+  assert.equal(r.status, 400);
+  assert.equal(abcPosts().length, 0);
 });
 
 // ---------------------------------------------------------------- ABC wiring audit fixes (2026-12-16)

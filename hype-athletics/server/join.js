@@ -31,7 +31,7 @@ import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
-  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches,
+  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, noCardPlan,
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
@@ -50,11 +50,12 @@ const VISITOR_LIMITS = { plans: 60, terms: 60, paypage: 20, agreement: 5, prospe
 
 class CapReached extends Error {}
 
-function clubFrom(v) {
+// The sandbox club (9003) exists only when sandboxOn(env): test site plus JOIN_SANDBOX. Otherwise it's unknown.
+function clubFrom(v, env) {
   const n = String(v || '');
-  if (CLUBS[n]) return n;
-  const byId = Object.keys(CLUBS).find((k) => CLUBS[k].id === n);
-  return byId || null;
+  const k = CLUBS[n] ? n : Object.keys(CLUBS).find((c) => CLUBS[c].id === n) || null;
+  if (k && CLUBS[k].sandbox && !sandboxOn(env)) return null;
+  return k;
 }
 
 // Today in Detroit. JOIN_TEST_DATE is honored only on the preview Worker (JOIN_PREVIEW), never on hypeathletics.org.
@@ -212,6 +213,32 @@ export function agreementBlockers(env) {
   return miss;
 }
 
+// The sandbox run log (test site only). What ABC answered: HTTP status, ABC's code and message (cut to 200
+// characters), the key names of `result`, and whether a member id and agreement number came back, never their values.
+export function replyShape(r) {
+  const b = (r && r.body && typeof r.body === 'object') ? r.body : null;
+  const st = (b && b.status) || {};
+  const res = (b && b.result && typeof b.result === 'object') ? b.result : {};
+  return {
+    http: r ? r.http : null, timedOut: Boolean(r && r.timedOut),
+    messageCode: String(st.messageCode || ''), message: String(st.message || '').slice(0, 200),
+    resultKeys: Object.keys(res).sort(), hasMemberId: Boolean(res.memberId), hasAgreementNumber: Boolean(res.agreementNumber),
+  };
+}
+// What we sent: the Pay Page id format, the birthday format (digits shown as 9), the schedule names and which billing
+// slots were filled. No names, contact details or ids.
+export function sentShape(body) {
+  const pay = (body && body.payPageBillingInfo) || null;
+  const ids = pay ? Object.values(pay).flatMap((o) => Object.values(o || {})).map(String) : [];
+  const bday = String(((body && body.agreementContactInfo) || {}).birthday || '');
+  return {
+    billing: pay ? Object.keys(pay).sort() : 'none',
+    payPageIdFormat: !ids.length ? 'none' : ids.every((t) => /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(t)) ? 'dashes' : 'no dashes',
+    birthdayFormat: bday ? bday.replace(/\d/g, '9') : 'none',
+    schedules: Array.isArray(body && body.schedules) ? body.schedules : [],
+  };
+}
+
 export const AGREEMENT_TIMEOUT_MS = 25000;   // CTO, 2026-12-16; ABC has taken up to 45 s (prep/54), so slow ones become 'check'
 const NOTE_TIMEOUT_MS = 8000;   // the ABC note runs after the reply; the CTO's limit is 10 s
 
@@ -239,7 +266,7 @@ async function route(request, env, action, ctx) {
   // GET /api/join/plans?club=9554
   if (action === 'plans') {
     if (request.method !== 'GET') return json(405, { error: 'method' });
-    const club = clubFrom(url.searchParams.get('club'));
+    const club = clubFrom(url.searchParams.get('club'), env);
     if (!club) return json(400, { error: 'club' });
     const info = CLUBS[club];
     if (!info.online) return json(200, { club, clubName: info.name, blocked: info.blockedReason || 'closed', plans: [] });
@@ -249,7 +276,8 @@ async function route(request, env, action, ctx) {
     // matched them inside the dates; outside, only the regular plans.
     const promo = promoState(data.plans, club, todayFor(env));
     const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
-    const plans = data.plans.filter((p) => !isPromoPlan(p) || offered.has(p.planId));
+    // noCard: a sandbox plan that bills nothing goes from details straight to the sale, with no card step.
+    const plans = data.plans.filter((p) => !isPromoPlan(p) || offered.has(p.planId)).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
     return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), agreementUrl: agreementUrl(env), pifEnabled: pifEnabled(env) }, plans, promo });
   }
@@ -257,7 +285,7 @@ async function route(request, env, action, ctx) {
   // GET /api/join/terms?club=9554&plan=<planId>: the agreement terms exactly as ABC returns them.
   if (action === 'terms') {
     if (request.method !== 'GET') return json(405, { error: 'method' });
-    const club = clubFrom(url.searchParams.get('club'));
+    const club = clubFrom(url.searchParams.get('club'), env);
     const planId = String(url.searchParams.get('plan') || '');
     if (!club || !CLUBS[club].online || !/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'input' });
     if (!allowedEntry(club, planId)) return json(404, { error: 'plan' });   // only plans this gym sells
@@ -271,7 +299,7 @@ async function route(request, env, action, ctx) {
 
   const body = await readBody(request);
   if (!body) return json(400, { error: 'input' });
-  const club = clubFrom(body.club);
+  const club = clubFrom(body.club, env);
   if (!club || !CLUBS[club].online) return json(400, { error: 'club' });
 
   // POST /api/join/paypage: ABC's Pay Page address, built from HYPE's ppsId (ABC sent it 2026-12-16; one for both
@@ -301,8 +329,9 @@ async function route(request, env, action, ctx) {
     if (!(await turnstileOk(request, env, body.turnstile))) return json(403, { error: 'verify' });
     const planId = String(body.planId || '');
     if (!/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'plan' });
-    const tx = normalizeTransactionId(body.payment && body.payment.transactionId);
-    if (!tx) return json(400, { error: 'payment' });
+    let tx = normalizeTransactionId(body.payment && body.payment.transactionId);
+    // No card step only for a sandbox plan that bills nothing (checked below, once the plan is read).
+    if (!tx && !CLUBS[club].sandbox) return json(400, { error: 'payment' });
 
     // Only a plan in the club's current online list, and a New Year plan only inside its dates.
     const list = await loadPlans(env, club);
@@ -321,6 +350,10 @@ async function route(request, env, action, ctx) {
     // The page only offers plans whose end-of-term terms are known (src/lib/join-flow.mjs termEndKnown); the server
     // refuses the others too, so a hand-made request can't buy one.
     if (!termEndKnown(plan)) return json(409, { error: 'needs_staff' });
+    // Sandbox, no card: only a plan that bills nothing. Our record still needs a unique key, so the server makes one.
+    const noBilling = !tx && noCardPlan(club, plan);
+    if (!tx && !noBilling) return json(400, { error: 'payment' });
+    if (noBilling) tx = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
     // The person saw a summary; if anything in it changed since (amounts, dates, fees, term), show the new one.
     // Dates count too (CTO, 2026-12-16): due dates are disclosed terms, so a page that spans midnight re-confirms.
     if (String(body.shownSummary || '') !== planSummary(plan)) return json(409, { error: 'plan_changed', plan: { ...plan, summary: planSummary(plan) } });
@@ -351,7 +384,8 @@ async function route(request, env, action, ctx) {
     try {
       agreement = buildAgreementBody({
         plan, hash: raw.planValidation, member: v.member, secondaries: sec.members, addons: Array.isArray(body.addons) ? body.addons : [],
-        payment: { transactionId: tx, paymentType: body.payment.paymentType, draft: body.payment.draft || undefined },
+        payment: { transactionId: tx, paymentType: (body.payment || {}).paymentType, draft: (body.payment || {}).draft || undefined },
+        noBilling,
         campaignId: source.campaignId,
         salesPersonId: onlineSalesperson(env, club) || undefined,   // HYPE's online salesperson, when set
         ...agreementSwitches(env),   // ABC_TX_DASHES, ABC_SEND_DUES_SCHEDULES: settled by the one real test join
@@ -375,7 +409,7 @@ async function route(request, env, action, ctx) {
     const minor = [age, ...otherAges].some((a) => a !== null && a < 18);
     const insurance = isInsurancePlan(club, plan);   // General Counsel P4: insurance-paid plans are never shared
     const tracking = { source: body.source, page: body.page, gpc, optOut, minor, insurance };   // source/page cleaned in cleanTracking
-    const draftTx = body.payment.draft ? normalizeTransactionId(body.payment.draft.transactionId) : '';
+    const draftTx = body.payment && body.payment.draft ? normalizeTransactionId(body.payment.draft.transactionId) : '';
     const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, member: v.member, dueToday: plan.dueToday.total, source, tracking });
     if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
 
@@ -384,11 +418,15 @@ async function route(request, env, action, ctx) {
     // under waitUntil; this keeps going for up to 30 seconds after the disconnect (Cloudflare docs, Context API:
     // "If any Promises have not settled after 30 seconds, they are canceled"). Past that, the row stays 'pending'
     // and the 15-minute follow-up check (reconcileStale) looks it up at ABC and alerts staff.
+    let runShape = {};
     const settle = (async () => {
       let outcome;
       // 25 seconds, not 60 (CTO): inside the ~30 seconds waitUntil gets after a disconnect. A time-out is 'check'.
-      try { outcome = agreementOutcome(await abcPost(env, club, '/members/agreements', agreement, AGREEMENT_TIMEOUT_MS)); }
-      catch { outcome = { state: 'check' }; }   // never thrown today; if it were, staff check, nobody retries
+      try {
+        const r = await abcPost(env, club, '/members/agreements', agreement, AGREEMENT_TIMEOUT_MS);
+        runShape = replyShape(r);
+        outcome = agreementOutcome(r);
+      } catch { outcome = { state: 'check' }; }   // never thrown today; if it were, staff check, nobody retries
       try { await finishAttempt(env.JOIN_DB, tx, outcome); } catch { /* the alert below still goes out */ }
       // Staff alert first (CTO), so a slow note can never delay it. A second sign-up with another email, plan or gym
       // is allowed (CTO), but the alert flags one with the same mobile or name in the last 24 hours.
@@ -432,7 +470,8 @@ async function route(request, env, action, ctx) {
     // Meta Conversions API Purchase (Jamal, 2026-12-16: "Yes, full Meta setup"). Server only, one try, after the
     // reply. The opt-outs (GPC, privacy-choices cookie, denied, a minor) are decided here, at purchase time, and the
     // outcome is saved on this order as meta_state. The row is claimed before the call, so it is sent once at most.
-    if (outcome.state === 'created') {
+    // Never for a sandbox sale: it isn't a HYPE member.
+    if (outcome.state === 'created' && !CLUBS[club].sandbox) {
       await later((async () => {
         let result = 'failed';
         try {
@@ -450,9 +489,17 @@ async function route(request, env, action, ctx) {
     const status = outcome.state === 'created' ? 200 : outcome.state === 'error' ? 422 : 202;
     // For the page's one analytics sale event (CTO): an opaque id, and report names only. Never a name, email,
     // phone, the typed "Other" words, the ABC agreement number, member id or Pay Page id.
-    const report = outcome.state === 'created'
+    // No report for a sandbox sale: the page sends no GA4 purchase for it.
+    const report = outcome.state === 'created' && !CLUBS[club].sandbox
       ? { eventId, channel: source.channel || '', sourceLabel: source.label || '', heard: heard ? heard.label : '' }
       : undefined;
+    // Sandbox only: the run log that settles the open points (what ABC answered, what we sent), in the reply and in
+    // the Worker log (wrangler tail). Shapes and names only, never a person's details.
+    if (CLUBS[club].sandbox) {
+      const sandboxLog = { ...runShape, outcome: outcome.state, sent: sentShape(agreement) };
+      try { console.log('sandbox-join', JSON.stringify(sandboxLog)); } catch { /* logging only */ }
+      return json(status, { ...outcome, memberId: undefined, report, sandboxLog });
+    }
     return json(status, { ...outcome, memberId: undefined, report });   // the member id stays with ABC and staff
   }
 
