@@ -1,0 +1,34 @@
+---
+// A facility tour photo: the same <picture> markup as Photo.astro (avif and webp sources, jpg fallback, widths capped
+// to the source so nothing is upscaled), with one difference. With `defer`, the image sources are held in data-src,
+// data-srcset and data-sizes, so the browser loads nothing until the tour script copies them back (FacilityTour.astro
+// does this for the slide being shown and its two neighbours). Alt text is always in the markup, loaded or not.
+import { getImage } from 'astro:assets';
+import { photo } from '../lib/photos';
+interface Props { src: string; alt: string; sizes: string; widths: number[]; eager?: boolean; position?: string; defer?: boolean }
+const { src, alt, sizes, widths, eager = false, position = 'center', defer = false } = Astro.props;
+const img = photo(src);
+const w = widths.filter((x) => x <= img.width);
+if (!w.length) w.push(img.width);
+const common = {
+  src: img, alt, widths: w, sizes,
+  loading: eager ? 'eager' : 'lazy', fetchpriority: eager ? 'high' : 'auto', decoding: eager ? 'sync' : 'async',
+  style: `object-position:${position};`,
+} as const;
+const sources = await Promise.all((['avif', 'webp'] as const).map(async (format) => {
+  const r = await getImage({ ...common, format });
+  return { type: `image/${format}`, srcset: r.srcSet.attribute };
+}));
+const fallback = await getImage({ ...common, format: 'jpg' });
+const { sizes: _s, src: _src, srcset: _ss, alt: _a, class: _c, ...attrs } = fallback.attributes as Record<string, unknown>;
+const imgSrc = fallback.src;
+const imgSrcset = fallback.srcSet.attribute;
+---
+<picture>
+  {sources.map((s) => defer
+    ? <source type={s.type} data-srcset={s.srcset} data-sizes={sizes} />
+    : <source type={s.type} srcset={s.srcset} sizes={sizes} />)}
+  {defer
+    ? <img {...attrs} alt={alt} class="photo" data-src={imgSrc} data-srcset={imgSrcset} data-sizes={sizes} />
+    : <img {...attrs} alt={alt} class="photo" src={imgSrc} srcset={imgSrcset} sizes={sizes} />}
+</picture>

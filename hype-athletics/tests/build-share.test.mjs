@@ -458,3 +458,61 @@ test('facility tour: the stock photo always carries "Stock photo"; studio, sauna
   assert.ok(stock >= pages.length && studio === pages.length && courts === pages.length && sauna === pages.length,
     `stock ${stock}, studio ${studio}, courts ${courts}, sauna ${sauna}`);
 });
+
+// Image weight (CTO conditions, 2026-12-17): each tour is built with real image sources on exactly three slides (the
+// first panel's first slide and its two neighbours); every other slide holds them in data-src, data-srcset and
+// data-sizes. Other locations' panels carry no real source. Alt text and labels are in the markup either way.
+test('facility tour: three slides per tour have real image sources at build; the rest are held; no file wider than its source or 1400', { skip }, async () => {
+  const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
+  assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
+  const PHOTOS = new URL('../src/assets/photos/', import.meta.url);
+  const srcWidth = new Map();
+  const widthOf = async (key) => {
+    if (!srcWidth.has(key)) {
+      const f = readdirSync(PHOTOS).find((n) => n.replace(/\.[a-z]+$/, '') === key);
+      assert.ok(f, `no source file for ${key}`);
+      srcWidth.set(key, (await sharp(new URL(f, PHOTOS).pathname).metadata()).width);
+    }
+    return srcWidth.get(key);
+  };
+  const realSrc = /<(?:img|source) [^>]*?(?<![\w-])(?:src|srcset)="/;
+  for (const p of pages) {
+    const html = readFileSync(join(DIST, p), 'utf8');
+    const tours = html.split(/<div class="tour[^"]*"[^>]*data-tour/).slice(1);
+    assert.equal(tours.length, 1, `${p}: ${tours.length} tours`);
+    const panels = tours[0].split(/<div class="panel[^"]*"[^>]*data-panel="/).slice(1);
+    assert.ok(panels.length >= 2, `${p}: ${panels.length} panels`);
+    let live = 0;
+    for (const [pi, panel] of panels.entries()) {
+      const slides = [...panel.matchAll(/<figure[^>]*data-slide="([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/figure>/g)];
+      const n = slides.length;
+      for (const [si, [, id, body]] of slides.entries()) {
+        const pic = (body.match(/<picture[\s\S]*?<\/picture>/) || [])[0];
+        if (!pic) continue;
+        const where = `${p} ${id}`;
+        // Alt text is always there.
+        assert.match(pic, /<img [^>]*alt="[^"]{10,}"/, `${where}: no alt`);
+        const isLive = realSrc.test(pic);
+        const held = /data-srcset="/.test(pic);
+        assert.ok(isLive !== held, `${where}: both real and held sources, or neither`);
+        if (isLive) {
+          live++;
+          assert.equal(pi, 0, `${where}: a slide in another location's panel loads with the page`);
+          assert.ok(si === 0 || si === 1 || si === n - 1, `${where}: slide ${si + 1} of ${n} loads with the page`);
+          assert.ok(!/data-src(?:set)?="/.test(pic), `${where}: real sources and held ones mixed`);
+        } else {
+          assert.match(pic, /<img [^>]*data-src="[^"]+"/, `${where}: held img without data-src`);
+          assert.ok(!/<img [^>]*?(?<![\w-])src="/.test(pic), `${where}: held img has a src`);
+          assert.ok((pic.match(/data-sizes="/g) || []).length >= 3, `${where}: held sources without data-sizes`);
+        }
+        // No file wider than its source, or than 1400 (held or not).
+        const key = (pic.match(/\/_astro\/([a-z0-9-]+)\.[^.\s"]+\.(?:avif|webp|jpg)/) || [])[1];
+        assert.ok(key, `${where}: no built image name`);
+        const max = Math.min(1400, await widthOf(key));
+        const ws = [...pic.matchAll(/ (\d+)w\b/g)].map((m) => Number(m[1]));
+        assert.ok(ws.length && Math.max(...ws) <= max, `${where}: widths ${ws}, max ${max}`);
+      }
+    }
+    assert.equal(live, 3, `${p}: ${live} tour slides load with the page, not 3`);
+  }
+});
