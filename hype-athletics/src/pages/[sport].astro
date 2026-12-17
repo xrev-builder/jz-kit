@@ -20,7 +20,7 @@ const others = sports.filter((x) => x.id !== s.id && x.group !== 'training').sli
   <section class="hero">
     <Photo src={s.photo} alt="" eager sizes="100vw" widths={[640, 1200, 1800]} class="bg" />
     <div class="wrap content">
-      <p class="eyebrow red">{s.group === 'adults' ? 'Adults' : s.group === 'training' ? 'Training' : 'Youth sports'}</p>
+      <p class="eyebrow red">{s.group === 'adults' ? 'Adults' : s.group === 'training' ? 'Training' : s.group === 'community' ? 'Community' : 'Youth sports'}</p>
       <h1 class="display h1">{s.name}</h1>
       <p class="lede">{s.intro}</p>
       {list.length > 0 && <a href="#programs" class="btn btn-primary btn-lg">See {list.length} program{list.length === 1 ? '' : 's'}<Icon name="ArrowDown" size={18} /></a>}

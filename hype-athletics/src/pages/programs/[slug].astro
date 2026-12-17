@@ -32,9 +32,12 @@ const name = `${p.title}${p.ages ? ` (${p.ages})` : ''}`;
 const desc = `${p.title} at HYPE Athletics ${loc.name}. ${[p.ages, p.days, p.time, p.dates, p.fee && `${p.fee}${p.feeNote ? ' ' + p.feeNote : ''}`].filter(Boolean).join(' · ')}. ${p.blurb}`.slice(0, 160);
 const place = { '@type': 'Place', name: loc.fullName, address: { '@type': 'PostalAddress', streetAddress: loc.street, addressLocality: loc.city, addressRegion: loc.region, postalCode: loc.zip, addressCountry: 'US' } };
 // Only an exact fee ("$58") is published as a price. "From $58" or "Call for pricing" is not.
-const offer = p.fee && /^\$\d/.test(p.fee) ? { '@type': 'Offer', price: p.fee.replace(/[^\d.]/g, ''), priceCurrency: 'USD', url: `https://hypeathletics.org/programs/${p.slug}/` } : undefined;
+const offer = p.fee && /^\$\d/.test(p.fee) ? { '@type': 'Offer', price: p.fee.replace(/[^\d.]/g, ''), priceCurrency: 'USD', url: `https://hypeathletics.org/programs/${p.slug}/` }
+  : p.fee === 'Free' ? { '@type': 'Offer', price: '0', priceCurrency: 'USD', url: `https://hypeathletics.org/programs/${p.slug}/` } : undefined;
+// Family events (a cooking class, not a sport) are a plain Event.
+const kind = sport.group === 'community' ? { '@type': 'Event' } : { '@type': 'SportsEvent', sport: sport.name };
 const ld = p.start ? {
-  '@context': 'https://schema.org', '@type': 'SportsEvent', name, description: p.blurb, sport: sport.name,
+  '@context': 'https://schema.org', ...kind, name, description: p.blurb,
   startDate: p.start, endDate: p.end ?? p.start, eventStatus: 'https://schema.org/EventScheduled',
   eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode', location: place,
   organizer: { '@id': 'https://hypeathletics.org/#org' }, ...(offer ? { offers: offer } : {}),} : {

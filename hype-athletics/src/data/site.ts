@@ -109,7 +109,8 @@ export const locations: Record<LocationId, {
 
 export type SportId =
   | 'basketball' | 'soccer' | 'volleyball' | 'martial-arts' | 'boxing'
-  | 'football' | 'pickleball' | 'gymnastics' | 'adult-leagues' | 'speed-strength' | 'basketball-training';
+  | 'football' | 'pickleball' | 'gymnastics' | 'adult-leagues' | 'speed-strength' | 'basketball-training'
+  | 'family-events';
 
 export { programs, currentPrograms, status, isCurrent, type Program } from './programs';
 
@@ -117,7 +118,7 @@ export type Sport = {
   id: SportId;
   name: string;
   nav: string;           // label in menus
-  group: 'sports' | 'training' | 'adults';
+  group: 'sports' | 'training' | 'adults' | 'community';
   photo: string;         // key into photos map
   headline: string;
   intro: string;
@@ -158,6 +159,12 @@ export const sports: Sport[] = [
   { id: 'basketball-training', name: 'Basketball Training', nav: 'Basketball Training', group: 'training', photo: 'team-elite', extra: 'skillz',
     headline: 'Small-group basketball training',
     intro: 'Skill development with professional trainers, grouped by age and level, from 3rd grade through high school.' },
+  // Events for families that aren't a sport (first: the Daddy & Daughter cooking class, Jan 2027). No event photos
+  // exist, so the photo is the Dearborn Heights building itself, never a stock or unrelated picture.
+  // TODO(General Counsel): headline and intro are new public copy.
+  { id: 'family-events', name: 'Family Events', nav: 'Family Events', group: 'community', photo: 'dh-exterior',
+    headline: 'Family events at HYPE',
+    intro: 'Special events for families at our centers. Dates, times and fees come from our registration site, where you sign up.' },
 ];
 
 export const sportById = Object.fromEntries(sports.map((s) => [s.id, s])) as Record<SportId, Sport>;
