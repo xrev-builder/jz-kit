@@ -110,8 +110,11 @@ const ld = {
   .head { padding-block: 56px 32px; }
   @media (min-width: 900px) { .head { padding-block: 96px 40px; } }
   .head .h1 { margin-top: 16px; }
-  .filters { margin-top: 40px; display: grid; gap: 20px; }
-  fieldset { border: 0; padding: 0; margin: 0; }
+  /* Sideways page scroll on phones (found 2026-12-17, 533 px wide at 375): a fieldset's default min-width is
+     min-content, and a grid track's is too, so both grew to the full width of the one-line chip strip below and its
+     own sideways scroll never took effect. min-width 0 and a minmax(0, 1fr) track keep the strip inside the page. */
+  .filters { margin-top: 40px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   .label, .field label { font-size: var(--t-13); font-weight: 500; color: var(--fg-2); margin-bottom: 10px; display: block; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .chips label { position: relative; cursor: pointer; }

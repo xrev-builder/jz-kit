@@ -382,12 +382,18 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
     /* Phone rows near 130 px: price on the date line (date left, price right), title one size down and two lines at
        most, the meta on one line (ages and gym; no sport word, no price). */
     .ne.is-row .ne-thumb { width: 96px; margin: 10px 0 10px 10px; }
-    .ne.is-row .ne-body { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 8px 12px; }
+    /* Row order on phones: date, title, ages · gym, price. CSS only: the date line's box steps aside (display:
+       contents), so its icon, date and price become cells of this grid; the price takes its own full-width last row,
+       left-aligned, and its words wrap under the amount, never cut (they must always show in full). Every row is
+       laid out the same, flagged or not; rows with no price simply have no fourth line. Reading order is unchanged. */
+    .ne.is-row .ne-body { grid-template-columns: auto minmax(0, 1fr); gap: 3px 6px; padding: 8px 12px; }
     .ne.is-row .ne-actions { display: none; }
-    .ne.is-row .ne-date { font-size: var(--t-13); flex-wrap: wrap; row-gap: 0; }
-    /* With the transaction-fee words the price may not fit beside the date at 375 px: it then wraps onto its own line,
-       right-aligned, and its words wrap rather than being cut (they must always show in full). */
-    .ne.is-row .ne-datefee { display: inline; margin-left: auto; color: var(--fg); font-weight: 600; text-align: right; }
+    .ne.is-row .ne-date { display: contents; font-size: var(--t-13); }
+    .ne.is-row .ne-date > :global(svg) { grid-column: 1; grid-row: 1; }
+    .ne.is-row .ne-short { grid-column: 2; grid-row: 1; }
+    .ne.is-row .ne-title { grid-column: 1 / -1; grid-row: 2; }
+    .ne.is-row .ne-meta { grid-column: 1 / -1; grid-row: 3; }
+    .ne.is-row .ne-datefee { display: block; grid-column: 1 / -1; grid-row: 4; min-width: 0; color: var(--fg); font-weight: 600; text-align: left; }
     .ne.is-row .ne-title { font-size: var(--t-14); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     /* Block, not flex: text-overflow only ellipsizes inline text, so a long line ends in "…" instead of a hard cut. */
     .ne.is-row .ne-meta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-13); }

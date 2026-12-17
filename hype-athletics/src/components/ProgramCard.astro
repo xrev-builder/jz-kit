@@ -72,6 +72,8 @@ const text = `${p.title} ${sport.name} ${loc.name} ${p.ages ?? ''} ${p.days ?? '
   @media (max-width: 599px) {
     .pc { padding: 20px; gap: 10px; }
     .fee .muted { display: none; }
+    /* The transaction-fee words on their own line under the amount, kept together (not split beside the button). */
+    .fee .tx { display: block; }
     .title { font-size: var(--t-21); }
   }
 </style>
