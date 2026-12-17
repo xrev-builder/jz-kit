@@ -56,6 +56,12 @@ test('preview build: every join button opens /join/ in the same tab; nothing poi
   const home = all.find((p) => p.f === join(DIST, 'index.html')).html;
   assert.ok(anchors(home).some((t) => isJoinClick(t) && attr(t, 'data-placement') === 'header' && attr(t, 'href') === '/join/'));
   assert.ok(anchors(home).some((t) => isJoinClick(t) && attr(t, 'data-placement') === 'plan_picker' && attr(t, 'href') === '/join/?club=dearborn-heights'));
+  // The picker quotes no typed-in price while the checkout (ABC's prices) is one click away.
+  for (const page of ['index.html', 'membership/index.html']) {
+    const html = all.find((p) => p.f === join(DIST, page)).html;
+    assert.equal(pickerData(html).length, 0, `${page}: price picker shown`);
+    assert.ok(anchors(html).some((t) => isJoinClick(t) && attr(t, 'href') === '/join/?club=wayne'), `${page}: Wayne chooser`);
+  }
   // The member login is not a join link and stays where it was.
   assert.ok(all.some(({ html }) => html.includes('https://www.myiclubonline.com/iclub/members')));
 });

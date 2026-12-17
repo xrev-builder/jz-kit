@@ -5,6 +5,10 @@ import { membership, locations, joinHref, joinCheckoutShown, dayPassEnabled } fr
 // new tab as before (joinHref in src/data/site.ts decides).
 const locs = membership.locations.map((m) => ({ id: m.id as 'dearborn-heights' | 'wayne', name: locations[m.id].name, access: m.access, tiers: m.tiers, join: joinHref(m.id as 'dearborn-heights' | 'wayne') }));
 const away = joinCheckoutShown ? {} : { rel: 'noopener', target: '_blank' };
+// While the online checkout is shown, prices come only from ABC, on /join/. The prices typed into src/data/site.ts
+// disagree with ABC (Wayne: $40 here, $25 in the checkout), so the picker then quotes none: it picks the center and
+// opens the checkout with that center chosen. Checkout off (live today): the price picker below, unchanged.
+// TODO(General Counsel): the chooser's fine print is new copy.
 const planNames = locs[0].tiers.map((t) => t.name);
 const blurbs: Record<string, string> = {
   'Individual': 'One adult',
@@ -16,6 +20,21 @@ const blurbs: Record<string, string> = {
 const data = JSON.stringify(Object.fromEntries(locs.map((l) => [l.id, { access: l.access, join: l.join, tiers: Object.fromEntries(l.tiers.map((t) => [t.name, [t.eft, t.card]])) }])));
 const d0 = locs[0];
 ---
+{joinCheckoutShown ? (
+  <div class="gyms">
+    <p class="gyms-legend"><span class="n mono">01</span>Choose your home center</p>
+    <div class="gym-cards">
+      {locs.map((l) => (
+        <a href={l.join} class="gym-card" data-track="join_click" data-placement="plan_picker" data-location={l.id}>
+          <b>{l.name}</b>
+          <small>{l.access}</small>
+          <span class="btn btn-primary btn-sm">See plans and prices<Icon name="ArrowRight" size={16} /></span>
+        </a>
+      ))}
+    </div>
+    <p class="fine small muted">Every plan’s price, fees and terms are shown on the next screen, before you pay.</p>
+  </div>
+) : (
 <div class="picker" data-picker data-plans={data}>
   <form class="steps" onsubmit="return false">
     <fieldset>
@@ -65,9 +84,10 @@ const d0 = locs[0];
     {dayPassEnabled
       ? <a href="/day-pass/" class="btn btn-secondary btn-lg cta2" data-track="daypass_click" data-placement="plan_picker">Try it first: free day pass</a>
       : <a href="/facilities/" class="btn btn-secondary btn-lg cta2" data-track="tour_click" data-placement="plan_picker">See it first: book a tour</a>}
-    <p class="fine small muted">Price shown is per month. An enrollment fee applies when you join.{!joinCheckoutShown && ' You’ll finish joining on our secure member portal.'}</p>
+    <p class="fine small muted">Price shown is per month. An enrollment fee applies when you join. You’ll finish joining on our secure member portal.</p>
   </aside>
 </div>
+)}
 
 <script>
   document.querySelectorAll<HTMLElement>('[data-picker]').forEach((root) => {
@@ -103,6 +123,15 @@ const d0 = locs[0];
 
 <style>
   [data-perk-loc][hidden] { display: none !important; }
+  .gyms { display: grid; gap: 16px; }
+  .gyms-legend { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: var(--t-18); margin: 0; }
+  .gym-cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .gym-card { display: grid; gap: 6px; justify-items: start; padding: 24px; border-radius: var(--r-12); border: 1px solid var(--line-strong); background: var(--surface); color: var(--fg); text-decoration: none; transition: border-color var(--d-micro) var(--ease); }
+  .gym-card:hover { border-color: var(--accent); }
+  .gym-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .gym-card b { font-size: var(--t-21); font-weight: 600; }
+  .gym-card small { font-size: var(--t-13); color: var(--fg-3); }
+  .gym-card .btn { margin-top: 12px; pointer-events: none; }
   .picker { display: grid; gap: 24px; }
   @media (min-width: 1000px) { .picker { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 40px; align-items: start; } }
   .steps { display: grid; gap: 32px; }
