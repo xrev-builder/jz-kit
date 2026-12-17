@@ -5,7 +5,12 @@ compatibility_date = "2025-01-01"
 workers_dev = false            # no public URL: it only runs on its schedule
 
 [triggers]
-crons = ["0 9 * * 1"]          # Mondays 09:00 UTC
+crons = ["0 9 * * 1", "*/15 * * * *"]   # Mondays 09:00 UTC: purge. Every 15 minutes: follow-up check of unsettled sign-ups
+
+[vars]
+ABC_DAILY_CAP = "1500"         # the same cap as the live site; the follow-up check counts against it
+# Secrets (set with wrangler secret put, never in this file): ABC_APP_ID, ABC_APP_KEY, JOIN_ALERT_TO, RESEND_API_KEY.
+# JOIN_ALERT_TO is a secret only to keep staff addresses out of the repo.
 
 [[d1_databases]]
 binding = "JOIN_DB"

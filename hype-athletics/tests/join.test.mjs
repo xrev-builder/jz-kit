@@ -808,6 +808,34 @@ test('purge Worker: the weekly run clears year-old contacts', async () => {
   assert.equal(db.attempts.get('8'.repeat(32)).email, '');
 });
 
+test('purge Worker (live): the 15-minute cron runs the follow-up check, one sign-up per run, and never the purge', async () => {
+  const { default: liveWorker, RECONCILE_CRON, RECONCILE_PER_RUN } = await import('../deploy/purge-worker.js');
+  assert.equal(RECONCILE_CRON, '*/15 * * * *');
+  assert.equal(RECONCILE_PER_RUN, 1);
+  const env = READY();
+  const old = new Date(Date.now() - 20 * 60 * 1000);
+  await startAttempt(env.JOIN_DB, { tx: '1'.repeat(32), club: '9554', planId: MTM_ID, member: MEMBER, now: old });
+  await startAttempt(env.JOIN_DB, { tx: '2'.repeat(32), club: '9554', planId: 'p2', member: { ...MEMBER, email: 'b@example.com' }, now: old });
+  // A year-old settled row: only the weekly cron may clear it.
+  await startAttempt(env.JOIN_DB, { tx: '9'.repeat(32), club: '9554', planId: 'p9', member: { ...MEMBER, email: 'y@example.com' }, now: new Date('2024-01-01T00:00:00Z') });
+  env.JOIN_DB.attempts.get('9'.repeat(32)).state = 'created';
+  mockAbc([[/api\.resend\.com/, { id: 'email' }], [/\/members\?/, { status: { message: 'success' }, members: [] }]]);
+  const waits = [];
+  await liveWorker.scheduled({ cron: '*/15 * * * *' }, env, { waitUntil: (p) => waits.push(p) });
+  await Promise.all(waits);
+  assert.equal(calls.filter((c) => c.url.includes('/members?')).length, 1);   // one sign-up, one read
+  assert.equal(env.JOIN_DB.attempts.get('1'.repeat(32)).recon_result, 'none');
+  assert.equal(env.JOIN_DB.attempts.get('2'.repeat(32)).recon_at, undefined); // next run
+  assert.equal(env.JOIN_DB.attempts.get('9'.repeat(32)).email, 'y@example.com');   // no purge on this cron
+  assert.equal(calls.some((c) => c.method === 'POST' && c.url.includes('abcfinancial')), false);
+  // The weekly cron: the purge, and no ABC call.
+  const before = calls.length; const w2 = [];
+  await liveWorker.scheduled({ cron: '0 9 * * 1' }, env, { waitUntil: (p) => w2.push(p) });
+  await Promise.all(w2);
+  assert.equal(env.JOIN_DB.attempts.get('9'.repeat(32)).email, '');
+  assert.equal(calls.length, before);
+});
+
 test('counters: ip rows go after 2 days, daily rows after 90; others kept', async () => {
   const db = new FakeD1();
   for (const k of ['ip:aaa:plans:2026-12-13T10', 'ip:bbb:plans:2026-12-15T10', 'abc:2026-09-01', 'abc:2026-12-01',
