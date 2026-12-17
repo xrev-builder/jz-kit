@@ -112,7 +112,8 @@ test('live build: no page references the ABC price tools, by script name or by t
 // CTO (c): every live page equals the last release apart from asset hashes. The stored manifest is
 // tests/fixtures/live-pages.json (page -> sha256 of its HTML with /_astro/ file hashes taken out). Write it from a
 // release build with HYPE_WRITE_LIVE_MANIFEST=1; with no manifest stored the test fails.
-// Stored copy: the live build of c4f5756 (91 pages, written 2026-12-17). Whenever a release INTENDS to change live
+// Stored copy: the live build of 8db2295 (written 2026-12-17 by the Chief of Staff; the home page, Adult Leagues and
+// its two program pages, and careers changed on purpose from the c4f5756 copy). Whenever a release INTENDS to change live
 // pages, rewrite it on purpose from that release's live build (HYPE_WRITE_LIVE_MANIFEST=1) and commit it with the
 // release; otherwise this test fails on the intended change.
 const MANIFEST = new URL('./fixtures/live-pages.json', import.meta.url);
