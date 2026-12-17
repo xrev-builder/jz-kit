@@ -89,6 +89,32 @@ export function checkItem(x) {
   return { id: x.id, kind: x.kind, title: x.title, start: x.start, fee: x.fee };
 }
 
+// Price mismatches (CTO, 2026-12-17): the home block shows LeagueApps' price while a program's own page keeps the
+// hand-typed fee, so where they differ the site shows two prices for one program. This lists each one so programs.ts
+// gets corrected. programs: programs.ts entries ({ slug, location, url, fee, feeNote }); byGym: { gym: Item[] | null }
+// (checked items from the saved read). A program is compared only when its LeagueApps id is in that gym's read.
+// Returns { mismatch: [{ slug, gym, id, hand, note, leagueapps }], unread: [{ slug, gym, id }] }:
+// - mismatch: hand fee differs from LeagueApps' exact price (leagueapps null: none readable, or free). Every hand fee
+//   with a note ("/month", a drop-in or sibling rate) that differs is in it, with the note shown, since the note may
+//   describe the old price.
+// - unread: programs with a LeagueApps link on a gym that was read, but not in the read (past, private or skipped).
+export function priceMismatches(programs, byGym) {
+  const mismatch = []; const unread = [];
+  for (const p of programs || []) {
+    const gym = p && p.location;
+    const list = byGym && byGym[gym];
+    if (!Array.isArray(list)) continue;
+    const id = laIdOf(p.url, gym);
+    if (!id) continue;
+    const it = list.find((x) => x && x.id === id);
+    if (!it) { unread.push({ slug: p.slug, gym, id }); continue; }
+    const hand = p.fee || null;
+    const la = it.fee ?? null;
+    if (hand !== la) mismatch.push({ slug: p.slug, gym, id, hand, note: p.feeNote || null, leagueapps: la });
+  }
+  return { mismatch, unread };
+}
+
 // A whole /api/events reply, checked by the page. Returns { gym: Item[] | null } for both gyms; a gym whose part is
 // missing, not a list, or too long gives null (keep the hand-kept list). A bad item is dropped on its own.
 export function checkEvents(d) {

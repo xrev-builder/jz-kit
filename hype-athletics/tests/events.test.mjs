@@ -6,7 +6,7 @@ import {
   parseProgram, priceText, cleanText, startDay, readSite, runEvents, serveEvents, programList,
   TIMEOUT_MS, STALE_MS, EVENTS_CRON, LA_API,
 } from '../server/events.js';
-import { SITES, laLink, checkEvents, checkItem, MAX_ITEMS, laIdOf, mergeEvents } from '../server/events-shape.mjs';
+import { SITES, laLink, checkEvents, checkItem, MAX_ITEMS, laIdOf, mergeEvents, priceMismatches } from '../server/events-shape.mjs';
 
 const NOW = new Date('2026-12-17T15:00:00Z');     // 10 AM in Detroit
 const DAY = 24 * 3600 * 1000;
@@ -233,4 +233,34 @@ test('merge: a match keeps the hand-kept item and only its price follows LeagueA
   // The other gym's list never matches or prices this gym's items.
   assert.deepEqual(mergeEvents(hand, known, { wayne: [it('200', '$1')] }).price, []);
   assert.deepEqual(mergeEvents(hand, known, { wayne: [it('200', '$1')] }).add.map((x) => x.gym), ['wayne']);
+});
+
+// Price mismatches between programs.ts and the saved read (CTO, 2026-12-17).
+test('price check: lists every hand fee that differs from LeagueApps, with its note; unread programs listed apart', () => {
+  const DHU = 'https://hypedearborn.leagueapps.com/camps/';
+  const WU = 'https://hypewayne.leagueapps.com/events/';
+  const it = (id, fee) => ({ id, kind: 'camps', title: 'T' + id, start: '2027-01-10', fee });
+  const programs = [
+    { slug: 'same', location: 'dearborn-heights', url: DHU + '100-a', fee: '$125' },
+    { slug: 'other-price', location: 'dearborn-heights', url: DHU + '200-b', fee: '$100' },
+    { slug: 'noted', location: 'dearborn-heights', url: DHU + '300-c', fee: '$40', feeNote: '/month' },
+    { slug: 'la-free', location: 'dearborn-heights', url: DHU + '400-d', fee: '$60' },
+    { slug: 'hand-none', location: 'dearborn-heights', url: DHU + '500-e' },
+    { slug: 'both-none', location: 'dearborn-heights', url: DHU + '600-f' },
+    { slug: 'not-read', location: 'dearborn-heights', url: DHU + '700-g', fee: '$9' },
+    { slug: 'no-link', location: 'dearborn-heights', fee: '$5' },
+    { slug: 'wayne-unread-gym', location: 'wayne', url: WU + '800-h', fee: '$45' },
+  ];
+  const byGym = { 'dearborn-heights': [it('100', '$125'), it('200', '$110'), it('300', '$45'), it('400', null), it('500', '$30'), it('600', null)], wayne: null };
+  const { mismatch, unread } = priceMismatches(programs, byGym);
+  assert.deepEqual(mismatch, [
+    { slug: 'other-price', gym: 'dearborn-heights', id: '200', hand: '$100', note: null, leagueapps: '$110' },
+    { slug: 'noted', gym: 'dearborn-heights', id: '300', hand: '$40', note: '/month', leagueapps: '$45' },
+    { slug: 'la-free', gym: 'dearborn-heights', id: '400', hand: '$60', note: null, leagueapps: null },
+    { slug: 'hand-none', gym: 'dearborn-heights', id: '500', hand: null, note: null, leagueapps: '$30' },
+  ]);
+  // A gym with no read (null) is not compared and not listed as unread.
+  assert.deepEqual(unread, [{ slug: 'not-read', gym: 'dearborn-heights', id: '700' }]);
+  // The same id on the other gym's host never matches.
+  assert.deepEqual(priceMismatches([{ slug: 'x', location: 'wayne', url: DHU + '200-b', fee: '$1' }], byGym), { mismatch: [], unread: [] });
 });
