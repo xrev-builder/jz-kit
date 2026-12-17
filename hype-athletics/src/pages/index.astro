@@ -2,19 +2,12 @@
 import Base from '../layouts/Base.astro';
 import Photo from '../components/Photo.astro';
 import Icon from '../components/Icon.astro';
-import ProgramCard from '../components/ProgramCard.astro';
 import PlanPicker from '../components/PlanPicker.astro';
 import FacilityTour from '../components/FacilityTour.astro';
 import NextEvent from '../components/NextEvent.astro';
 import { org, membership, locations, dayPassEnabled, joinHref, joinCheckoutShown } from '../data/site';
-import { currentPrograms, ageBuckets } from '../data/programs';
 
 const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')?.eft ?? Infinity));
-const today = new Date().toISOString().slice(0, 10);
-// Next programs to start (dated, not yet started), then anything in progress
-const upcoming = currentPrograms.filter((p) => p.start && p.start > today && p.url).sort((a, b) => a.start!.localeCompare(b.start!));
-const varied = upcoming.filter((p, i, a) => a.findIndex((x) => x.sport === p.sport && x.location === p.location) === i);
-const featured = [...varied, ...upcoming.filter((p) => !varied.includes(p))].slice(0, 6);
 // Hero background: the Dearborn Heights courts. Add more entries here to bring back the crossfade.
 const heroSlides = [
   { src: 'dh-courts-flags', label: '8 courts · Dearborn Heights', pos: 'center 75%' },
@@ -119,24 +112,6 @@ const ld = {
         </span>
         <span class="btn btn-primary ins-cta">Ask about my plan<Icon name="ArrowRight" size={16} /></span>
       </a>
-    </div>
-  </section>
-
-  <!-- 4 · Programs (P1) -->
-  <section class="section">
-    <div class="wrap">
-      <div class="sec-head reveal">
-        <div>
-          <p class="eyebrow">Leagues · camps · clinics</p>
-          <h2 class="display h2">Registering now</h2>
-        </div>
-        <a href="/programs/" class="btn btn-secondary">All {currentPrograms.length} programs<Icon name="ArrowRight" size={16} /></a>
-      </div>
-      <div class="ages reveal" aria-label="Find programs by age">
-        <span class="small muted">Find by age</span>
-        {ageBuckets.map((b) => <a href={`/programs/?age=${b.id}`} data-track="age_shortcut" data-placement={b.id}>{b.label}</a>)}
-      </div>
-      <div class="grid grid-3 reveal-stagger">{featured.map((p) => <ProgramCard p={p} />)}</div>
     </div>
   </section>
 
@@ -262,14 +237,7 @@ const ld = {
   .ins-names { font-size: var(--t-14); color: var(--fg-3); }
   .ins-cta { justify-self: start; }
   @media (max-width: 599px) { .ins-band { padding: 22px 20px; } .ins-cta { justify-self: stretch; } }
-  .ages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -12px 0 28px; }
-  .ages span { margin-right: 6px; }
   @media (max-width: 599px) {
-    .ages { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: calc(-1 * var(--gutter-r)); padding-right: var(--gutter-r); }
-    .ages::-webkit-scrollbar { display: none; }
-    .ages span { display: none; }
-    .ages a { flex-shrink: 0; }
-    .reveal-stagger > :global(:nth-child(n+4)) { display: none; }
     .stats dd { font-size: var(--t-40); }
     .stats dt { font-size: var(--t-11); }
     .split-card { min-height: 320px; }
@@ -277,8 +245,6 @@ const ld = {
     .close { padding-block: 72px 88px; }
     .hero-in > * + * { margin-top: 18px; }
   }
-  .ages a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: var(--r-full); border: 1px solid var(--line-strong); text-decoration: none; font-size: var(--t-14); font-weight: 500; transition: all var(--d-micro) var(--ease); }
-  .ages a:hover { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 
   .split { display: grid; }
   @media (min-width: 900px) { .split { grid-template-columns: 1fr 1fr; } }

@@ -1,22 +1,28 @@
 ---
-// Home page "next event": the next dated program to start, large, and the two or three after it as small rows.
+// Home page "Next at HYPE": the one home section for upcoming programs (it replaced the separate "Registering now"
+// section on 2026-12-17, Jamal: "These two sections are redundant"). The next dated program to start is a large card
+// with a photo; the four after it are rows with a small thumbnail. Age chips filter the list in the browser (without
+// the script they are plain links to the programs page, filtered by age). Then the link to all programs.
 // The pick is made in the visitor's browser on Detroit's date, so it rolls forward between deploys: an item drops
-// off once its start date has passed. The build supplies the next 12 dated programs with a registration link (from
-// src/data/programs.ts); with no script the build-day pick shows. Nothing here is new copy except the heading,
-// which is marked for General Counsel. Every fact is the program's own (title, dates, time, place, fee, link).
+// off once its start date has passed. The build supplies the next 24 dated programs with a registration link (from
+// src/data/programs.ts); with no script the build-day pick shows. Every fact is the program's own (title, dates, time,
+// place, fee, link). Photos: HYPE's own, by sport, from the approved list only (src/data/program-photos.ts).
+// NEW COPY for General Counsel: the empty-filter line, and the alt texts in src/data/program-photos.ts.
 import Icon from './Icon.astro';
+import Photo from './Photo.astro';
 import { locations, sportById } from '../data/site';
-import { currentPrograms } from '../data/programs';
+import { currentPrograms, ageBuckets, bucketsFor } from '../data/programs';
+import { programPhoto } from '../data/program-photos';
 
-const SHOW = 4, KEEP = 12;
+const SHOW = 5, KEEP = 24;
 const buildDay = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
 const dated = currentPrograms
   .filter((p) => p.start && p.url && p.start >= buildDay)
   .sort((a, b) => a.start!.localeCompare(b.start!) || a.title.localeCompare(b.title));
-// The next 12, plus any featured program further out (programs.ts `featured`: HYPE asked for it to be seen).
+// The next 24, plus any featured program further out (programs.ts `featured`: HYPE asked for it to be seen).
 const kept = dated.filter((p, i) => i < KEEP || p.featured);
-// Which to show: the first four by date, except that up to two featured ones not among them take the last row
-// places (still in date order). The browser script below makes the same pick on the visitor's date.
+// Which to show: the first five by date, except that up to two featured ones not among them take the last places
+// (still in date order). The browser script below makes the same pick on the visitor's date and age filter.
 function pick<T extends { start: string; featured: boolean }>(list: T[]): T[] {
   const first = list.slice(0, SHOW);
   const extra = list.filter((x) => x.featured && !first.includes(x)).slice(0, 2);
@@ -25,11 +31,13 @@ function pick<T extends { start: string; featured: boolean }>(list: T[]): T[] {
 const shown = new Set(pick(kept.map((p) => ({ start: p.start!, featured: !!p.featured, slug: p.slug }))).map((x) => x.slug));
 const items = kept
   .map((p) => ({
-    p, loc: locations[p.location], sport: sportById[p.sport],
+    p, loc: locations[p.location], sport: sportById[p.sport], pic: programPhoto(p.sport), ages: bucketsFor(p).join(' '),
     short: new Date(p.start + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
     when: [p.days, p.time].filter(Boolean).join(' · '),
   }));
 const bigSlug = items.find((x) => shown.has(x.p.slug))?.p.slug;
+// Only the age chips that match at least one kept program.
+const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').includes(b.id)));
 ---
 {items.length > 0 && (
   <section class="section next-event" data-next-event aria-labelledby="next-event-h">
@@ -39,55 +47,103 @@ const bigSlug = items.find((x) => shown.has(x.p.slug))?.p.slug;
           <p class="eyebrow red">Coming up</p>
           <h2 class="display h2" id="next-event-h">Next at HYPE</h2>
         </div>
-        <a href="/programs/" class="link-arrow">All programs<Icon name="ArrowRight" size={16} /></a>
       </div>
-      <ol class="ne-list">
-        {items.map(({ p, loc, sport, short, when }) => (
-          <li class:list={['ne', p.slug === bigSlug ? 'is-big' : 'is-row']} data-start={p.start} data-featured={p.featured ? '1' : undefined} hidden={!shown.has(p.slug)}>
-            <p class="ne-date mono"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span></p>
-            <h3 class="ne-title"><a href={`/programs/${p.slug}/`}>{p.title}</a></h3>
-            <p class="ne-meta small">
-              <span>{sport.name}</span><span>{loc.short}</span>
-              {when && <span class="ne-when">{when}</span>}
-              {p.fee && <span class="ne-fee">{p.fee}{p.feeNote ? ` ${p.feeNote}` : ''}</span>}
-            </p>
-            <p class="ne-blurb">{p.blurb}</p>
-            <div class="ne-actions btn-row">
-              <a href={p.url} class="btn btn-primary" rel="noopener" target="_blank" data-track="program_register_click" data-program={p.slug} data-sport={p.sport} data-location={p.location} data-placement="next_event">
-                Register<span class="sr-only"> for {p.title} (opens registration site)</span>
-              </a>
-              <a href={`/programs/${p.slug}/`} class="btn btn-secondary">Details</a>
+      {chips.length > 1 && (
+        <div class="ne-ages" aria-label="Find programs by age">
+          <span class="small muted">Find by age</span>
+          {chips.map((b) => <a href={`/programs/?age=${b.id}`} data-age={b.id} data-track="age_shortcut" data-placement={b.id}>{b.label}</a>)}
+        </div>
+      )}
+      <ol class="ne-list" aria-live="polite">
+        {items.map(({ p, loc, sport, pic, ages, short, when }) => (
+          <li class:list={['ne', p.slug === bigSlug ? 'is-big' : 'is-row', pic ? 'has-pic' : 'no-pic']} data-start={p.start} data-featured={p.featured ? '1' : undefined} data-ages={ages} hidden={!shown.has(p.slug)}>
+            {pic ? (
+              <>
+                <div class="ne-pic"><Photo src={pic.src} alt={pic.alt} widths={[480, 800, 1200]} sizes="(min-width: 900px) 460px, calc(100vw - 40px)" /></div>
+                <div class="ne-thumb"><Photo src={pic.src} alt={pic.alt} widths={[160]} sizes="80px" /></div>
+              </>
+            ) : (
+              <div class="ne-thumb ne-ph" aria-hidden="true"><Icon name="CalendarDays" size={20} /></div>
+            )}
+            <div class="ne-body">
+              <p class="ne-date mono"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span></p>
+              <h3 class="ne-title"><a href={`/programs/${p.slug}/`}>{p.title}</a></h3>
+              <p class="ne-meta small">
+                <span>{sport.name}</span><span>{loc.short}</span>
+                {when && <span class="ne-when">{when}</span>}
+                {p.fee && <span class="ne-fee">{p.fee}{p.feeNote ? ` ${p.feeNote}` : ''}</span>}
+              </p>
+              <p class="ne-blurb">{p.blurb}</p>
+              <div class="ne-actions btn-row">
+                <a href={p.url} class="btn btn-primary" rel="noopener" target="_blank" data-track="program_register_click" data-program={p.slug} data-sport={p.sport} data-location={p.location} data-placement="next_event">
+                  Register<span class="sr-only"> for {p.title} (opens registration site)</span>
+                </a>
+                <a href={`/programs/${p.slug}/`} class="btn btn-secondary">Details</a>
+              </div>
             </div>
           </li>
         ))}
       </ol>
+      <p class="ne-empty" data-ne-empty hidden>Nothing coming up for this age. <a href="/programs/" data-ne-empty-link>All programs</a></p>
+      <a href="/programs/" class="btn btn-secondary ne-all">All {currentPrograms.length} programs<Icon name="ArrowRight" size={16} /></a>
     </div>
   </section>
 )}
 
 <script>
-  // Re-pick on the visitor's Detroit date: drop anything already started; the first four by date show, except that
-  // up to two featured ones not among them take the last places (same rule as the build). The first shown is big.
-  // If nothing is left, the section hides.
-  const SHOW = 4;
+  // Re-pick on the visitor's Detroit date (and the chosen age, if any): drop anything already started; the first five
+  // by date show, except that up to two featured ones not among them take the last places (same rule as the build).
+  // The first shown is big. With no age chosen and nothing left, the section hides; with an age chosen and nothing
+  // for it, the empty line shows with a link to the programs page for that age.
+  const SHOW = 5;
   document.querySelectorAll<HTMLElement>('[data-next-event]').forEach((root) => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
     const all = [...root.querySelectorAll<HTMLElement>('li.ne')];
-    const live = all.filter((li) => (li.dataset.start ?? '') >= today);
-    const first = live.slice(0, SHOW);
-    const extra = live.filter((li) => li.dataset.featured && !first.includes(li)).slice(0, 2);
-    const show = [...live.slice(0, SHOW - extra.length), ...extra];
-    all.forEach((li) => { li.hidden = !show.includes(li); li.classList.remove('is-big', 'is-row'); });
-    show.forEach((li, i) => li.classList.add(i === 0 ? 'is-big' : 'is-row'));
-    root.hidden = show.length === 0;
+    const chips = [...root.querySelectorAll<HTMLAnchorElement>('.ne-ages a[data-age]')];
+    const empty = root.querySelector<HTMLElement>('[data-ne-empty]');
+    const emptyLink = root.querySelector<HTMLAnchorElement>('[data-ne-empty-link]');
+    const render = (age: string | null) => {
+      const live = all.filter((li) => (li.dataset.start ?? '') >= today && (!age || (li.dataset.ages ?? '').split(' ').includes(age)));
+      const first = live.slice(0, SHOW);
+      const extra = live.filter((li) => li.dataset.featured && !first.includes(li)).slice(0, 2);
+      const show = [...live.slice(0, SHOW - extra.length), ...extra];
+      all.forEach((li) => { li.hidden = !show.includes(li); li.classList.remove('is-big', 'is-row'); });
+      show.forEach((li, i) => li.classList.add(i === 0 ? 'is-big' : 'is-row'));
+      chips.forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.age === age)));
+      if (empty) empty.hidden = !(age && show.length === 0);
+      if (emptyLink) emptyLink.href = age ? `/programs/?age=${encodeURIComponent(age)}` : '/programs/';
+      if (!age) root.hidden = show.length === 0;
+    };
+    let current: string | null = null;
+    chips.forEach((c) => {
+      c.setAttribute('role', 'button');
+      c.addEventListener('click', (e) => {
+        e.preventDefault();
+        current = current === c.dataset.age ? null : (c.dataset.age ?? null);
+        render(current);
+      });
+    });
+    render(null);
   });
 </script>
 
 <style>
   .next-event[hidden] { display: none; }
+  .ne-ages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -12px 0 20px; }
+  .ne-ages span { margin-right: 6px; }
+  .ne-ages a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: var(--r-full); border: 1px solid var(--line-strong); color: var(--fg); text-decoration: none; font-size: var(--t-14); font-weight: 500; transition: all var(--d-micro) var(--ease); }
+  .ne-ages a:hover, .ne-ages a[aria-pressed='true'] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  @media (max-width: 599px) {
+    .ne-ages { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: calc(-1 * var(--gutter-r)); padding-right: var(--gutter-r); }
+    .ne-ages::-webkit-scrollbar { display: none; }
+    .ne-ages span { display: none; }
+    .ne-ages a { flex-shrink: 0; }
+  }
+
   .ne-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
   .ne[hidden] { display: none; }
-  .ne { display: grid; gap: 8px; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--r-12); background: var(--surface); }
+  .ne { display: grid; border: 1px solid var(--line); border-radius: var(--r-12); background: var(--surface); overflow: hidden; }
+  .ne-body { display: grid; gap: 8px; padding: 18px 20px; min-width: 0; align-content: start; }
   .ne-date { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--t-13); color: var(--accent-text); letter-spacing: .04em; }
   .ne-title { margin: 0; font-size: var(--t-18); }
   .ne-title a { color: var(--fg); text-decoration: none; }
@@ -96,21 +152,43 @@ const bigSlug = items.find((x) => shown.has(x.p.slug))?.p.slug;
   .ne-fee { color: var(--fg); font-weight: 600; }
   .ne-blurb { margin: 0; color: var(--fg-2); max-width: 62ch; }
   .ne-short { display: none; }
+  .ne-pic, .ne-thumb { position: relative; overflow: hidden; background: #0d0d0f; }
+  .ne-pic :global(img), .ne-thumb :global(img) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .ne-ph { display: grid; place-items: center; color: rgba(255, 255, 255, .7); }
 
-  /* Big: the next one, a full card. */
-  .ne.is-big { padding: 28px; gap: 12px; border-color: var(--accent); background-image: radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%); }
+  /* Big: the next one, a full card. Photo on top on the phone, beside the text from 720 px. No photo: the dark
+     branded card with no image. */
+  .ne.is-big { border-color: var(--accent); }
+  .ne.is-big .ne-thumb { display: none; }
+  .ne.is-big .ne-pic { aspect-ratio: 16 / 9; }
+  .ne.is-big .ne-body { padding: 24px; gap: 12px; }
+  .ne.is-big.no-pic .ne-body { padding: 28px; background-image: radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%); }
   .ne.is-big .ne-title { font-family: var(--font-display); font-style: italic; font-weight: 600; text-transform: uppercase; font-size: clamp(var(--t-32), 5vw, var(--t-52)); line-height: .95; }
+  @media (min-width: 720px) {
+    .ne.is-big.has-pic { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+    .ne.is-big .ne-pic { aspect-ratio: auto; min-height: 320px; }
+    .ne.is-big .ne-body { padding: 32px; align-content: center; }
+  }
 
-  /* Rows: the following ones, one line each. */
-  .ne.is-row { grid-template-columns: 80px minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; padding: 14px 18px; }
+  /* Rows: the following ones, a small thumbnail and one line each. */
+  .ne.is-row { grid-template-columns: 80px minmax(0, 1fr); }
+  .ne.is-row .ne-pic { display: none; }
+  .ne.is-row .ne-thumb { aspect-ratio: 1 / 1; width: 80px; align-self: stretch; height: 100%; min-height: 80px; }
+  .ne.is-row .ne-body { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; padding: 12px 16px; }
   .ne.is-row .ne-full, .ne.is-row .ne-blurb, .ne.is-row .ne-when, .ne.is-row .ne-fee, .ne.is-row .btn-primary { display: none; }
   .ne.is-row .ne-short { display: inline; }
-  .ne.is-row .ne-date { grid-row: span 2; }
+  .ne.is-row .ne-date, .ne.is-row .ne-title, .ne.is-row .ne-meta { grid-column: 1; }
   .ne.is-row .ne-title { font-size: var(--t-16); }
-  .ne.is-row .ne-actions { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
+  .ne.is-row .ne-actions { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
   .ne.is-row .ne-actions .btn { padding-block: 6px; }
   @media (max-width: 639px) {
     .ne.is-row { grid-template-columns: 64px minmax(0, 1fr); }
+    .ne.is-row .ne-thumb { width: 64px; min-height: 64px; }
+    .ne.is-row .ne-body { grid-template-columns: minmax(0, 1fr); }
     .ne.is-row .ne-actions { display: none; }
   }
+
+  .ne-empty { margin: 16px 0 0; color: var(--fg-2); }
+  .ne-all { margin-top: 24px; }
+  @media (max-width: 599px) { .ne-all { width: 100%; justify-content: center; } }
 </style>

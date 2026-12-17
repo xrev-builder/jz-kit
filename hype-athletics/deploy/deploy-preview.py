@@ -212,7 +212,7 @@ def upload_worker():
             '-F', f'site.js=@{spath};filename=site.js;type=application/javascript+module')
 
 
-BUILD_TESTS = ['tests/build-join-links.test.mjs', 'tests/build-share.test.mjs']
+BUILD_TESTS = ['tests/build-join-links.test.mjs', 'tests/build-share.test.mjs', 'tests/build-home.test.mjs']
 
 
 def check_build(mode):
