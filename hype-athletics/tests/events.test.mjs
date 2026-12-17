@@ -340,6 +340,21 @@ test('fee text: a drop-in amount in a flagged note takes "+ transaction fee"; ot
   assert.equal(feeLine('$175', '$25 sibling discount', true), '$175 + transaction fee at checkout · $25 sibling discount', 'only drop-in amounts');
 });
 
+// The home block rebuilds a row's price from feeParts with the row's own note when only the flag flips (CTO,
+// 2026-12-17), so no piece that depends on the flag can be left behind.
+test('fee text: a flag flip on the same price leaves no fee words anywhere, drop-in included; and back again', () => {
+  const NOTE = '12 sessions · $40 drop-in';
+  const off = feeParts('$250', NOTE, false);
+  assert.ok(![off.amount, off.words, off.rest].join(' ').includes('transaction fee'), 'flag off: no words in any piece');
+  assert.equal(off.rest, NOTE, 'flag off: the note exactly as kept by hand');
+  const on = feeParts('$250', NOTE, true);
+  assert.equal(on.words, TX_FEE_WORDS);
+  assert.equal(on.rest, '12 sessions · $40 drop-in + transaction fee');
+  // Front desk, flipped on and off: the right words or none.
+  assert.equal(feeParts('$80', '/month · uniform extra', true, true).words, TX_FEE_WORDS_ONLINE);
+  assert.equal(feeParts('$80', '/month · uniform extra', false, true).words, '');
+});
+
 test('meta description: whole pieces only, fee line first, at most 160 characters', () => {
   const head = 'Saad Soccer Train & Play Mondays at HYPE Athletics Dearborn Heights.';
   const fee = '$250 + transaction fee at checkout · 12 sessions · $40 drop-in + transaction fee';

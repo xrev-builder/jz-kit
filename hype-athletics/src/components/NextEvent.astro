@@ -99,7 +99,8 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
               data-slug={p.slug} data-sport={p.sport} data-loc={p.location} data-range={range ? range.join('-') : ''}
               data-pics={pics.join(' ')} data-pics-big={bigPics.join(' ')} data-pic={key ?? ''} hidden={!buildPic.has(p.slug)}
               data-la-id={autoEvents ? (laIdFor(p, p.location) ?? undefined) : undefined} data-fee={autoEvents ? (p.fee ?? '') : undefined}
-              data-tx={autoEvents ? (p.txFee ? '1' : '') : undefined} data-desk={autoEvents && p.frontDesk ? '1' : undefined}>
+              data-tx={autoEvents ? (p.txFee ? '1' : '') : undefined} data-desk={autoEvents && p.frontDesk ? '1' : undefined}
+              data-note={autoEvents && p.feeNote ? p.feeNote : undefined}>
               <div class="ne-media" data-ne-media>
                 {ph ? (
                   <>
@@ -159,7 +160,7 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
   // exact host.
   import { assign, candidates, bigCandidates } from '../lib/program-photos.mjs';
   import { checkEvents, laLink, mergeEvents } from '../lib/events-shape.mjs';
-  import { TX_FEE_WORDS, txWords } from '../lib/fee-text.mjs';
+  import { TX_FEE_WORDS, txWords, feeParts } from '../lib/fee-text.mjs';
   const SHOW = 5;
   document.querySelectorAll<HTMLElement>('[data-next-event]').forEach((root) => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
@@ -289,9 +290,18 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
         const li = all[index];
         const words = txWords(li.dataset.desk === '1');
         if (fee && fee === (li.dataset.fee || null)) {
-          // Same price, only the transaction-fee note changes: add or drop the words, keep the rest of the line.
-          li.querySelectorAll('.ne-tx').forEach((x) => x.remove());
-          if (tx) li.querySelectorAll<HTMLElement>('.ne-datefee, .ne-fee').forEach((s) => s.insertBefore(el('span', 'ne-tx', ` ${words}`), s.querySelector('.ne-feenote')));
+          // Same price, only the transaction-fee flag changes: rebuild both price spans from feeParts with the row's own
+          // fee note (data-note), so every piece that depends on the flag follows it, the drop-in words included
+          // (CTO, 2026-12-17). Nothing is kept from the old spans.
+          const f = feeParts(fee, li.dataset.note, tx, li.dataset.desk === '1');
+          li.querySelectorAll('.ne-datefee, .ne-fee').forEach((x) => x.remove());
+          if (f) {
+            const d = priceSpan('ne-datefee', f.amount, f.tx, f.words);
+            const m = priceSpan('ne-fee', f.amount, f.tx, f.words);
+            if (f.rest) m.append(el('span', 'ne-feenote', ` · ${f.rest}`));
+            li.querySelector('.ne-date')?.append(d);
+            li.querySelector('.ne-meta')?.append(m);
+          }
         } else {
           li.querySelectorAll('.ne-datefee, .ne-fee').forEach((x) => x.remove());   // the hand-typed price and its note go
           if (fee) {

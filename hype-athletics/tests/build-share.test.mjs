@@ -325,6 +325,29 @@ test('meta description on every program page: whole pieces only, fee line whole 
   assert.ok(n > 20, `only ${n} program pages checked`);
 });
 
+// Preview home rows carry what the browser needs to rebuild a price when only the flag flips (CTO, 2026-12-17): the
+// hand-kept fee, flag, front-desk mark and fee note, exactly as programs.ts has them. Live rows carry none of these.
+test('home rows: preview rows carry data-fee, data-tx, data-desk and data-note from programs.ts; live rows none', { skip }, async () => {
+  const programs = await loadPrograms();
+  const home = readFileSync(join(DIST, 'index.html'), 'utf8');
+  const rows = [...home.matchAll(/<li\b[^>]*data-slug="([^"]+)"[^>]*>/g)];
+  assert.ok(rows.length > 0, 'no home rows');
+  // An attribute's value; '' when written with no value; undefined when absent.
+  const attr = (tag, k) => { const m = tag.match(new RegExp(`\\s${k}(?:="([^"]*)")?(?=[\\s/>])`)); return m ? unesc(m[1] ?? '') : undefined; };
+  for (const [tag, slug] of rows) {
+    const p = programs.find((x) => x.slug === slug);
+    if (!p) continue;
+    if (MODE === 'preview') {
+      assert.equal(attr(tag, 'data-fee'), p.fee ?? '', `${slug}: data-fee`);
+      assert.equal(attr(tag, 'data-tx'), p.txFee ? '1' : '', `${slug}: data-tx`);
+      assert.equal(attr(tag, 'data-desk'), p.frontDesk ? '1' : undefined, `${slug}: data-desk`);
+      assert.equal(attr(tag, 'data-note'), p.feeNote || undefined, `${slug}: data-note`);
+    } else {
+      for (const k of ['data-fee', 'data-tx', 'data-desk', 'data-note']) assert.equal(attr(tag, k), undefined, `${slug}: live row has ${k}`);
+    }
+  }
+});
+
 // Registration-off programs keep their LeagueApps id as data (CTO, 2026-12-17): on preview builds the home block's known
 // list has it, so the reader never adds the program back as a bare row; on live builds it appears nowhere.
 test('registration-off programs: each has a laId and no link; preview known list carries it; live pages never do', { skip }, async () => {
