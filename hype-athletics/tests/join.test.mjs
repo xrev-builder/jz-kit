@@ -2209,6 +2209,50 @@ test('pay in full is off online (JOIN_PIF_ENABLED): not offered, and the server 
   assert.equal(pifRenewalMonthly(w, w[0]), w[1].dues.find((d) => d.amount > 0).amount);
 });
 
+test('lockers (CTO and Jamal, 2026-12-17, no lockers available): a locker line due today above $0 or unreadable takes the plan off before any POST; $0.00 is left alone', async () => {
+  const { lockerOff } = await import('../server/abc.js');
+  // The saved ABC plans: the $0.00 "Lockers Paid In Full" lines pass; Wayne's PIF, whose line has no amount, is off.
+  const { readFileSync } = await import('node:fs');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  const withLine = Object.entries(saved).filter(([, raw]) => (raw.downPayments || []).some((d) => /locker/i.test(d.name || '')));
+  assert.ok(withLine.length >= 3, 'the saved plans carry locker lines');
+  for (const [k, raw] of withLine) {
+    const p = normalizePlan(raw);
+    const zero = p.dueToday.lines.some((l) => /locker/i.test(l.name) && l.total === 0);
+    assert.equal(lockerOff(p).length === 0, zero, k);
+  }
+  assert.deepEqual(lockerOff(normalizePlan(saved['9553 Wayne Only Individual - PIF'])), [{ name: 'Lockers Paid In Full', reason: 'locker_line' }]);
+  // A plan without any locker line is untouched.
+  assert.deepEqual(lockerOff(normalizePlan(SAMPLE.detail[MTM_ID])), []);
+  // Above $0, the server: pay in full switched ON, the plan is left out of /plans (named in feeOff) and the sale is
+  // refused before anything reaches ABC.
+  const PIF_ID = 'ea7670c254c646068e9b641c197f3cc0';
+  const raw = SAMPLE.detail[PIF_ID];
+  const locker = { ...raw, downPaymentTotalAmount: '549.00', downPayments: [...raw.downPayments, { name: 'Lockers Paid In Full', total: '$60.00' }] };
+  assert.equal(lockerOff(normalizePlan(locker))[0].reason, 'locker_line');
+  assert.equal(feeOff(normalizePlan(locker)).some((x) => x.reason === 'locker_line'), true);
+  const lockerRoutes = () => [
+    [/challenges\.cloudflare\.com/, { success: true }],
+    [/api\.resend\.com/, { id: 'email' }],
+    [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail[MTM_ID], planValidation: 5 } }],
+    [/\/clubs\/plans\/ea76/, { paymentPlan: { ...locker, planValidation: 5 } }],
+    [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: MTM_ID }, { planId: PIF_ID }] }],
+    [/\/clubs$/, { status: { message: 'success' }, club: {} }],
+    [/\/members\/agreements$/, OK],
+  ];
+  const ON = () => ({ ...READY(), JOIN_PIF_ENABLED: 'true' });
+  mockAbc(lockerRoutes());
+  const listed = await (await handleJoin(req('/api/join/plans?club=9554'), ON(), 'plans')).json();
+  assert.equal(listed.plans.some((p) => p.planId === PIF_ID), false, 'a plan charging for a locker is listed');
+  assert.equal(listed.feeOff.some((x) => x.planId === PIF_ID), true, 'named, so it cannot vanish silently');
+  mockAbc(lockerRoutes());
+  const sale = { ...SALE(), planId: PIF_ID, shownSummary: planSummary(normalizePlan(locker)) };
+  const r = await handleJoin(req('/api/join/agreement', sale), ON(), 'agreement');
+  assert.equal(r.status, 409);
+  assert.notEqual((await r.json()).state, 'created');
+  assert.equal(abcPosts().length, 0);
+});
+
 test('meta-test route removed (CTO, after the one test send): no synthetic Purchase can be sent, whatever the env or key', async () => {
   const KEY = 'aaaaaaaaaaaaaaaa0123456789abcdef0123456789abcdef0123456789abcdef';
   const ENV = { ...LIVE, PREVIEW_ENV: 'true', META_TEST_EVENT_CODE: 'TEST54916', META_TEST_KEY: KEY, META_PIXEL_ID: '123456789012', META_CAPI_TOKEN: 'tok', META_CAPI_ENABLED: 'false', JOIN_DB: new FakeD1() };
@@ -2361,6 +2405,17 @@ async function checkoutCards(plansReply) {
   return out;
 }
 const countingDb = (db) => { let n = 0; const prepare = db.prepare.bind(db); db.prepare = (sql) => { n++; return prepare(sql); }; return { db, reads: () => n }; };
+
+test('prices: an empty answer (no saved list yet, as after a cache-version bump) is edge-cached 30 seconds, not 300 (CTO)', async () => {
+  const puts = [];
+  globalThis.caches = { default: { match: async () => undefined, put: async (k, res) => { puts.push(res.headers.get('cache-control')); } } };
+  try {
+    const r = await handleJoin(req('/api/join/prices?club=9554'), READY(), 'prices');   // live, empty database
+    assert.deepEqual((await r.json()).prices, []);
+    assert.match(r.headers.get('cache-control'), /max-age=30$/);
+    assert.deepEqual(puts, ['public, max-age=30']);
+  } finally { delete globalThis.caches; }
+});
 
 test('prices: the picker quotes the same text the checkout card shows, for every kind (sample plans)', async () => {
   const { checkPrices } = await import('../src/lib/join-flow.mjs');

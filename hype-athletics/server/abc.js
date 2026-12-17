@@ -159,8 +159,15 @@ export function kindOff(p) {
   return ok.includes(p.term) ? [] : [{ kind, abcTerm: String(p.term || '') }];
 }
 
-// The fee names that take a plan off online ([] when none).
-export const feeOff = (p) => ((p && p.fees) || []).filter((f) => f.off).map((f) => ({ name: f.name, reason: f.off }));
+// A due-today locker line (ABC names it "Lockers Paid In Full" on pay-in-full plans) that is above $0 or has no readable
+// amount takes the plan off online (CTO, 2026-12-17; Jamal, the same day: "No lockers available"). A line that reads
+// exactly $0.00 charges nothing and is left alone. Applied wherever feeOff is: /plans, /prices and the sale check.
+export const lockerOff = (p) => ((p && p.dueToday && Array.isArray(p.dueToday.lines)) ? p.dueToday.lines : [])
+  .filter((l) => /locker/i.test(String((l && l.name) || '')) && !(Number.isInteger(l.total) && l.total === 0))
+  .map((l) => ({ name: String(l.name).slice(0, 80), reason: 'locker_line' }));
+
+// The fee names that take a plan off online ([] when none), and any locker line that charges or can't be read.
+export const feeOff = (p) => [...((p && p.fees) || []).filter((f) => f.off).map((f) => ({ name: f.name, reason: f.off })), ...lockerOff(p)];
 
 // ABC field option codes -> our fields. ABC's code list is not published, so matching is by name (INFERRED).
 const FIELD_MAP = [

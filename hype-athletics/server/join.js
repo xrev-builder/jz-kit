@@ -296,6 +296,7 @@ function listedPlans(env, plans, { off, offFreq, offKind, offered }) {
 // (CTO, 2026-12-17). Older, or no readable save time: no price.
 const PRICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const PRICE_CACHE_SECONDS = 300;
+const PRICE_EMPTY_CACHE_SECONDS = 30;   // an answer with no prices
 const PRICE_CLUBS = ['9554', '9553'];   // HYPE's two gyms, exactly; the sandbox and anything else get 400
 
 // GET /api/join/prices?club=9554 (CTO, 2026-12-17): what the in-page join tools quote. It reads only the plan list
@@ -340,8 +341,12 @@ async function route(request, env, action, ctx) {
     const host = /^[a-z0-9.-]{1,100}(:\d{1,5})?$/.test(url.host.toLowerCase()) ? url.host.toLowerCase() : 'unknown-host';
     const key = new Request(`https://join-cache.internal/prices/${host}/${club}`);
     if (cache) { const hit = await cache.match(key); if (hit) return hit; }
-    const res = new Response(JSON.stringify(await pricesFor(env, club)), {
-      status: 200, headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${PRICE_CACHE_SECONDS}` },
+    // An empty answer (no saved list yet, e.g. right after a plan-cache version bump) is kept only briefly, so it
+    // fixes itself as soon as /join/ saves a list (CTO, 2026-12-17).
+    const body = await pricesFor(env, club);
+    const maxAge = Array.isArray(body.prices) && body.prices.length ? PRICE_CACHE_SECONDS : PRICE_EMPTY_CACHE_SECONDS;
+    const res = new Response(JSON.stringify(body), {
+      status: 200, headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${maxAge}` },
     });
     if (cache) await cache.put(key, res.clone());
     return res;
