@@ -1350,19 +1350,35 @@ test('pay in full is off online (JOIN_PIF_ENABLED): not offered, and the server 
   assert.deepEqual(offerable([mtm, pif, term], { pif: true }).map((p) => p.planId).sort(), [mtm, pif, term].map((p) => p.planId).sort());
   assert.equal(pifRenewalMonthly([pif, term], pif), null);
   assert.deepEqual(offerable([pif, term], { pif: true }).map((p) => p.planId), [term.planId]);
-  // The server: off refuses a pay-in-full sale before anything reaches ABC; the page is told it's off.
-  const sale = { ...SALE(), planId: pif.planId, shownSummary: planSummary(normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0)) };
-  mockAbc(routes(OK));
+  // The server. ABC's list here holds the pay-in-full plan AND its group's MTM (routes() lists only the MTM), so the
+  // plan is listed and its renewal price known: only the switch decides.
+  const PIF_ID = pif.planId;
+  const pifRoutes = () => [
+    [/challenges\.cloudflare\.com/, { success: true }],
+    [/api\.resend\.com/, { id: 'email' }],
+    [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail[MTM_ID], planValidation: 5 } }],
+    [/\/clubs\/plans\/ea76/, { paymentPlan: { ...SAMPLE.detail[PIF_ID], planValidation: 5 } }],
+    [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: MTM_ID }, { planId: PIF_ID }] }],
+    [/\/clubs$/, { status: { message: 'success' }, club: {} }],
+    [/\/members\/agreements$/, OK],
+  ];
+  // The list the server checks against really holds both.
+  mockAbc(pifRoutes());
+  const listed = (await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json());
+  assert.deepEqual(listed.plans.map((p) => p.planId).sort(), [MTM_ID, PIF_ID].sort());
+  assert.equal(listed.settings.pifEnabled, false);   // the page is told it's off
+  // Off: refused at the pay-in-full check (needs_staff, not plan_unavailable), before anything reaches ABC.
+  const sale = { ...SALE(), planId: PIF_ID, shownSummary: planSummary(normalizePlan(SAMPLE.detail[PIF_ID])) };
+  mockAbc(pifRoutes());
   const r = await handleJoin(req('/api/join/agreement', sale), READY(), 'agreement');
   assert.equal(r.status, 409); assert.equal((await r.json()).error, 'needs_staff');
   assert.equal(abcPosts().length, 0);
-  mockAbc(routes(OK));
-  assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json()).settings.pifEnabled, false);
-  // On: the switch no longer stops it.
-  mockAbc(routes(OK));
+  // On: past the switch and on to ABC: the sale is created.
+  mockAbc(pifRoutes());
   const on = await (await handleJoin(req('/api/join/agreement', sale), { ...READY(), JOIN_PIF_ENABLED: 'true' }, 'agreement')).json();
-  assert.notEqual(on.error, 'needs_staff');
-  mockAbc(routes(OK));
+  assert.equal(on.state, 'created', JSON.stringify(on));
+  assert.equal(abcPosts().length, 1);
+  mockAbc(pifRoutes());
   assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), { ...READY(), JOIN_PIF_ENABLED: 'true' }, 'plans')).json()).settings.pifEnabled, true);
   // Another group's MTM doesn't count.
   assert.equal(pifRenewalMonthly([{ ...mtm, name: 'Couple MTM', tab: 'couple' }, pif], pif), null);
