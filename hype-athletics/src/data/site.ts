@@ -392,11 +392,12 @@ export const spaces: Space[] = [
   { id: 'sauna', name: 'Steam rooms & saunas', location: 'dearborn-heights', photo: 'dh-sauna',
     alt: 'Wood benches and a tiled floor inside the sauna', position: 'center 65%', widths: [640, 863], icon: 'Flame',
     text: 'Steam rooms and saunas for recovery after a workout.', access: ['Members'] },
-  // dh-martial-arts-studio: a still from HYPE's own Tae Kwon Do video, no face; 1080 x 1350 portrait. Tour only, not a
-  // share image (share-photos.ts).
+  // dh-martial-arts-studio: a still from HYPE's own Tae Kwon Do video ("Taekwondo 1.mp4", 18.9 s), a student's jump
+  // kick to a pad a coach holds; 1080 x 1350 portrait. Counsel PASS 2026-12-17 for this tour slide: site only, never a
+  // share image (share-photos.ts), the instructor is never named, no retouching of lettering on clothing.
   { id: 'studio', name: 'Martial arts studio', location: 'dearborn-heights', photo: 'dh-martial-arts-studio',
-    alt: 'A Tae Kwon Do instructor in a black belt on the mats of the martial arts studio', icon: 'Swords',
-    position: 'center 30%', widths: [640, 960, 1080],
+    alt: 'A student jumps to kick a pad held by a coach in the martial arts studio', icon: 'Swords',
+    position: 'center 35%', widths: [640, 960, 1080],
     text: 'Home of Tae Kwon Do and boxing. Open to non-members for classes.', access: ['Programs', 'Open to all'] },
   // after-school-tutoring: free stock, NOT taken at HYPE (Pexels 5905959; license record in
   // research/stock-photo-after-school-tutoring-2026-12-17/). No faces. Counsel PASS 2026-12-17 with conditions: site

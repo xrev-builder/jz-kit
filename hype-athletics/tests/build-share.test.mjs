@@ -436,8 +436,8 @@ test('facility tour: the stock photo always carries "Stock photo"; studio, sauna
       if (id === 'studio') {
         studio++;
         assert.ok(/\/dh-martial-arts-studio\./.test(body), `${p}: the studio slide does not show its photo`);
-        assert.equal(alt, 'A Tae Kwon Do instructor in a black belt on the mats of the martial arts studio', `${p}: studio alt`);
-        assert.match(body, /object-position:\s*center 30%/, `${p}: studio photo position`);
+        assert.equal(alt, 'A student jumps to kick a pad held by a coach in the martial arts studio', `${p}: studio alt`);
+        assert.match(body, /object-position:\s*center 35%/, `${p}: studio photo position`);
         // The source is 1080 wide: no larger size is built.
         const ws = [...body.matchAll(/ (\d+)w\b/g)].map((m) => Number(m[1]));
         assert.ok(ws.length && Math.max(...ws) <= 1080, `${p}: studio widths ${ws}`);

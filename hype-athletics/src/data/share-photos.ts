@@ -32,7 +32,8 @@ export const SHARE_APPROVED: Record<string, string> = {
   // a readable last name plus the gym would travel with every share. On-site use only.
   // 'after-school-tutoring' (counsel, 2026-12-17): licensed stock (Pexels 5905959), NOT taken at HYPE; site only, on
   // the facility tour with a "Stock photo" label. Never in a share image. Do not add it here.
-  // 'dh-martial-arts-studio': a still from HYPE's own video; facility tour only, not ruled on for share images.
+  // 'dh-martial-arts-studio': a still from HYPE's own video; facility tour only, never a share image (counsel,
+  // 2026-12-17).
   // 'wayne-exterior': it shows the DEARBORN HEIGHTS building under a Wayne name (matched against HYPE's older file
   // HYPE-Rec.png and dh-exterior, 2026-12-17). Never use it for Wayne, anywhere.
 };
