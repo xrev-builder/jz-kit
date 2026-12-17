@@ -451,7 +451,8 @@ test('facility tour: the stock photo always carries "Stock photo"; studio, sauna
       if (id === 'courts') {
         courts++;
         assert.ok(/\/dh-courts-flags-wide\./.test(body), `${p}: the courts slide does not show the flags photo`);
-        assert.equal(alt, 'Hardwood basketball courts under a row of flags at HYPE Dearborn Heights', `${p}: courts alt`);      }
+        assert.equal(alt, 'Hardwood basketball courts under a row of flags at HYPE Dearborn Heights', `${p}: courts alt`);
+      }
     }
   }
   assert.ok(stock >= pages.length && studio === pages.length && courts === pages.length && sauna === pages.length,
