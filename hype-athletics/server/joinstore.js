@@ -322,6 +322,38 @@ export async function sendMetaPurchase(env, { eventId, value, member, memberId =
   } finally { clearTimeout(timer); }
 }
 
+// Preview only: ONE synthetic Purchase for Meta Events Manager's "Test events" tab (POST /api/join/meta-test,
+// server/join.js). Ignores META_CAPI_ENABLED (real sales stay off) but never sends without META_TEST_EVENT_CODE.
+// Synthetic data only: no request body, no member, no personal data. Returns the result and event id only; Meta's
+// reply body is never read and the token never leaves this function.
+export const META_TEST_SOURCE_URL = 'https://hypeathletics.xrev.co/join/';
+export async function sendMetaTestPurchase(env, now = new Date()) {
+  const code = String(env.META_TEST_EVENT_CODE || '').trim();
+  if (!code) return { result: 'skipped:no_test_code', eventId: '' };
+  if (!env.META_PIXEL_ID || !env.META_CAPI_TOKEN || !/^\d{5,20}$/.test(String(env.META_PIXEL_ID))) return { result: 'skipped:not_configured', eventId: '' };
+  const eventId = [...crypto.getRandomValues(new Uint8Array(10))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const body = {
+    data: [{
+      event_name: 'Purchase', event_time: Math.floor(now.getTime() / 1000), event_id: eventId,
+      action_source: 'website', event_source_url: META_TEST_SOURCE_URL,
+      user_data: { em: [await sha256('test@example.com')], country: [await sha256('us')] },   // hashed, as in real sends
+      custom_data: { value: 118, currency: 'USD' },
+    }],
+    test_event_code: code,
+    access_token: env.META_CAPI_TOKEN,   // in the body, never the URL
+  };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), META_TIMEOUT_MS);
+  try {
+    const r = await fetch(`https://graph.facebook.com/${META_API_VERSION}/${env.META_PIXEL_ID}/events`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal,
+    });
+    return { result: r.ok ? 'sent' : `rejected:${r.status}`, eventId };
+  } catch (e) {
+    return { result: e && e.name === 'AbortError' ? 'timeout' : 'failed', eventId };
+  } finally { clearTimeout(timer); }
+}
+
 export async function finishAttempt(db, tx, outcome, now = new Date()) {
   await db.prepare(
     `UPDATE join_attempts SET state = ?2, code = ?3, agreement_number = ?4, member_id = ?5, updated_at = ?6 WHERE tx = ?1`,

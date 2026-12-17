@@ -1388,6 +1388,61 @@ test('pay in full is off online (JOIN_PIF_ENABLED): not offered, and the server 
   assert.equal(pifRenewalMonthly(w, w[0]), w[1].dues.find((d) => d.amount > 0).amount);
 });
 
+test('meta-test (preview only): 404 without its env, 401 with a wrong key, synthetic body always with test_event_code, no token back, 1 per minute', async () => {
+  const TOKEN = 'tok-SECRET-should-never-leak';
+  const ENV = () => ({ PREVIEW_ENV: 'true', META_TEST_EVENT_CODE: 'TEST54916', META_TEST_KEY: 'k-123456789', META_PIXEL_ID: '123456789012', META_CAPI_TOKEN: TOKEN, META_CAPI_ENABLED: 'false', JOIN_DB: new FakeD1() });
+  const post = (env, key, body) => handleJoin(new Request('https://hype.test/api/join/meta-test', { method: 'POST',
+    headers: { 'content-type': 'application/json', ...(key == null ? {} : { 'X-Meta-Test': key }) }, body: body ? JSON.stringify(body) : undefined }), env, 'meta-test');
+  const metaCalls = () => calls.filter((c) => c.url.includes('graph.facebook.com'));
+  mockAbc([[/graph\.facebook\.com/, { status: 200, body: { events_received: 1, fbtrace_id: 'raw-meta-body' } }]]);
+  // 404 without either env var (and so never on production, which has neither), even with the right key.
+  for (const drop of ['PREVIEW_ENV', 'META_TEST_EVENT_CODE']) {
+    const env = ENV(); delete env[drop];
+    assert.equal((await post(env, 'k-123456789')).status, 404, drop);
+  }
+  assert.equal((await post({ ...ENV(), PREVIEW_ENV: 'false' }, 'k-123456789')).status, 404);
+  assert.equal((await post({ ...ENV(), META_TEST_EVENT_CODE: '  ' }, 'k-123456789')).status, 404);
+  // 401: wrong key, no key, or no META_TEST_KEY secret set.
+  assert.equal((await post(ENV(), 'wrong')).status, 401);
+  assert.equal((await post(ENV(), null)).status, 401);
+  assert.equal((await post({ ...ENV(), META_TEST_KEY: '' }, '')).status, 401);
+  assert.equal(metaCalls().length, 0);
+  // Right key: one synthetic Purchase, with the test code, whatever is posted (the body is never read).
+  const env = ENV();
+  const r = await post(env, 'k-123456789', { member: { email: 'real.person@gmail.com' }, value: 9999 });
+  assert.equal(r.status, 200);
+  const text = await r.text(); const out = JSON.parse(text);
+  assert.deepEqual(Object.keys(out).sort(), ['eventId', 'result']);
+  assert.equal(out.result, 'sent'); assert.match(out.eventId, /^[0-9a-f]{20}$/);
+  assert.ok(!text.includes(TOKEN) && !text.includes('raw-meta-body'));
+  assert.equal(metaCalls().length, 1);
+  const sent = JSON.parse(metaCalls()[0].body);
+  assert.equal(sent.test_event_code, 'TEST54916');
+  assert.ok(!metaCalls()[0].url.includes(TOKEN), 'token never in the URL');
+  const ev = sent.data[0];
+  assert.equal(ev.event_name, 'Purchase'); assert.equal(ev.event_id, out.eventId);
+  assert.equal(ev.action_source, 'website'); assert.equal(ev.event_source_url, 'https://hypeathletics.xrev.co/join/');
+  assert.deepEqual(ev.custom_data, { value: 118, currency: 'USD' });
+  assert.deepEqual(Object.keys(ev.user_data).sort(), ['country', 'em']);
+  const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  assert.deepEqual(ev.user_data.em, [await sha('test@example.com')]);
+  assert.deepEqual(ev.user_data.country, [await sha('us')]);
+  assert.ok(!JSON.stringify(sent).includes('real.person') && !JSON.stringify(sent).includes('9999'), 'nothing from the request');
+  // 1 per minute: the second call in the same minute is refused, and nothing more is sent.
+  assert.equal((await post(env, 'k-123456789')).status, 429);
+  assert.equal(metaCalls().length, 1);
+  // Meta refuses: "rejected:NNN" only, never Meta's body or the token.
+  mockAbc([[/graph\.facebook\.com/, { status: 400, body: { error: { message: 'raw-meta-error', fbtrace_id: 'x' } } }]]);
+  const bad = await (await post(ENV(), 'k-123456789')).text();
+  assert.equal(JSON.parse(bad).result, 'rejected:400');
+  assert.ok(!bad.includes('raw-meta-error') && !bad.includes(TOKEN));
+  // No test code means no send, even called directly.
+  const { sendMetaTestPurchase } = await import('../server/joinstore.js');
+  const before = metaCalls().length;
+  assert.equal((await sendMetaTestPurchase({ ...ENV(), META_TEST_EVENT_CODE: '' })).result, 'skipped:no_test_code');
+  assert.equal(metaCalls().length, before);
+});
+
 test('next payments in date order (counsel C1): the yearly fee first when its January 1 comes before the first monthly due date', async () => {
   const { nextPaymentLine, thenRows, nextPayments, shownFees, plusRow } = await import('../src/lib/join-flow.mjs');
   const plan = (firstDue) => ({ dueToday: { total: 11800, lines: [] }, dues: [{ amount: 6900, firstDue }],

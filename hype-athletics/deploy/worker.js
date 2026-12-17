@@ -34,7 +34,7 @@ export default {
     if (dp) return handleDayPass(request, env, dp[1]);
 
     // Online sign-up (server/join.js). Sample plans until ABC keys are set; every write switch is off.
-    const jn = url.pathname.match(/^\/api\/join\/(plans|terms|paypage|agreement|prospect)\/?$/);
+    const jn = url.pathname.match(/^\/api\/join\/(plans|terms|paypage|agreement|prospect|meta-test)\/?$/);   // meta-test: preview only (server/join.js)
     if (jn) return handleJoin(request, env, jn[1], ctx);   // ctx.waitUntil: the ABC note runs after the reply
 
     // Lead forms (server/lead.js). On the preview every alert goes only to LEAD_ALERT_TO; with no key it answers 503.
