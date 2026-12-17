@@ -2337,7 +2337,9 @@ test('join page: step 1 runs on join-flow.mjs; details form stays POST; /join/ s
 // The checkout's plan card, worked out exactly as src/pages/join.astro renderPlans/offerCard do.
 async function checkoutCards(plansReply) {
   const { offerable, offerFor, cardPrice, groupKey } = await import('../src/lib/join-flow.mjs');
-  const offerIds = new Set((plansReply.promo ? plansReply.promo.offers : []).map((o) => o.planId).filter(Boolean));
+  // As join.astro: the offer counts only when active (an inactive promo is { active: false }, with no offers).
+  const promo = plansReply.promo && plansReply.promo.active ? plansReply.promo : null;
+  const offerIds = new Set((promo ? promo.offers : []).map((o) => o.planId).filter(Boolean));
   const plans = offerable(plansReply.plans.filter((p) => !offerIds.has(p.planId)), { pif: Boolean(plansReply.settings && plansReply.settings.pifEnabled === true) });
   const out = {};
   for (const [who, partner, key] of [['me', false, 'me'], ['couple', false, 'couple'], ['family', false, 'family'], ['senior', false, 'senior'], ['senior', true, 'senior2']]) {
@@ -2365,7 +2367,7 @@ test('prices: the picker quotes the same text the checkout card shows, for every
   assert.equal(calls.length, 0);
 });
 
-test('prices: live reads only the plan list the checkout saved in D1, never ABC; none saved or older than 2 days: no prices', async () => {
+test('prices: live reads only the plan list the checkout saved in D1, never ABC; none saved, older than 24 hours or no readable save time: no prices', async () => {
   mockAbc(routes(OK));
   const env = READY();
   // Nothing saved yet: no prices, and no ABC call.
@@ -2380,12 +2382,17 @@ test('prices: live reads only the plan list the checkout saved in D1, never ABC;
   assert.ok(warm.prices.length > 0);
   const card = await checkoutCards(plans);
   for (const row of warm.prices) assert.equal(row.price, card[row.key].price, row.key);
-  // 47 hours old: still quoted. Past 2 days: nothing (never ABC, never a typed-in number).
+  // 23 hours old: still quoted. Past 24 hours, or no readable save time: nothing (never ABC, never a typed-in number).
   const row = env.JOIN_DB.planCache.get(planCacheKey('9554'));
-  row.saved_at = new Date(Date.now() - 47 * 60 * 60 * 1000).toISOString();
-  assert.ok((await (await handleJoin(req('/api/join/prices?club=9554'), env, 'prices')).json()).prices.length > 0);
-  row.saved_at = new Date(Date.now() - 49 * 60 * 60 * 1000).toISOString();
-  assert.deepEqual((await (await handleJoin(req('/api/join/prices?club=9554'), env, 'prices')).json()).prices, []);
+  const quoted = async () => (await (await handleJoin(req('/api/join/prices?club=9554'), env, 'prices')).json()).prices.length > 0;
+  row.saved_at = new Date(Date.now() - 23 * 60 * 60 * 1000).toISOString();
+  assert.equal(await quoted(), true);
+  row.saved_at = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+  assert.equal(await quoted(), false);
+  for (const bad of ['', 'not a date', null, undefined]) { row.saved_at = bad; assert.equal(await quoted(), false, String(bad)); }
+  row.saved_at = new Date(Date.now() + 60 * 60 * 1000).toISOString();   // a save time in the future is not trusted either
+  assert.equal(await quoted(), false);
+  row.saved_at = new Date(Date.now() - 23 * 60 * 60 * 1000).toISOString();
   assert.equal(calls.length, gets);
   // A page view writes nothing: no counter bumped, no plan cache written.
   const before = JSON.stringify([...env.JOIN_DB.counters]); const saved = row.saved_at;
@@ -2417,8 +2424,19 @@ test('prices: exactly club 9554 or 9553, GET only; the sandbox, names and anythi
 
 test('prices: a reply of the wrong shape shows no price at all (checkPrices)', async () => {
   const { checkPrices, money } = await import('../src/lib/join-flow.mjs');
-  const ok = { key: 'me', cents: 2500, price: '$25', per: '/month', term: '12 months' };
-  assert.deepEqual(checkPrices({ club: '9553', prices: [ok] }), { me: { price: '$25', per: '/month', term: '12 months' } });
+  const ok = { key: 'me', cents: 2500, price: '$25', per: '/month', term: '12 months', enroll: 4900, yearly: 4000, extra: 0 };
+  const T = 'Full terms on the next screen, before you pay.';
+  assert.deepEqual(checkPrices({ club: '9553', prices: [ok] }), { me: { price: '$25', per: '/month', term: '12 months', fees: `+ $49 enrollment fee and $40 yearly fee. ${T}`, covers: '' } });
+  // Fees: no yearly fee names only enrollment; any doubtful amount gives counsel's no-amount sentence, never a guess.
+  const fees = (e, y) => checkPrices({ prices: [{ ...ok, enroll: e, yearly: y }] }).me.fees;
+  assert.equal(fees(2500, 0), `+ $25 enrollment fee. ${T}`);
+  for (const [e, y] of [[null, 4000], [4900, null], [0, 4000], [4900.5, 4000], ['4900', 4000], [4900, -1], [4900, 10000000], [undefined, undefined]])
+    assert.equal(fees(e, y), `Plus an enrollment fee and a yearly fee. ${T}`, `${e} ${y}`);
+  // Family: who it covers from ABC's count, or nothing.
+  const fam = (x) => checkPrices({ prices: [{ ...ok, key: 'family', extra: x }] }).family.covers;
+  assert.equal(fam(5), 'You and up to 5 more (6 people)');
+  for (const x of [null, 0, -1, 2.5, '5', 99]) assert.equal(fam(x), '', String(x));
+  assert.equal(checkPrices({ prices: [{ ...ok, key: 'couple', extra: 1 }] }).couple.covers, '');
   assert.deepEqual(checkPrices({ club: '9553', prices: [] }), {});
   const bad = [
     null, 'x', [], { prices: 'x' }, { club: '9553', prices: [ok], extra: 1 },
@@ -2430,6 +2448,25 @@ test('prices: a reply of the wrong shape shows no price at all (checkPrices)', a
   ];
   for (const b of bad) assert.equal(checkPrices(b), null, JSON.stringify(b));
   assert.equal(money(2500), '$25');
+});
+
+test('prices: the fees and Family count come from the same ABC plan as the price (feeParts, per plan, never typed)', async () => {
+  const { feeParts, priceRows } = await import('../src/lib/join-flow.mjs');
+  const base = { name: 'Family - 12 Months Term', tab: 'family', termMonths: 12, additionalMembers: 5,
+    dueToday: { total: 15800, lines: [{ name: 'Enrollment Fee', total: 4900 }, { name: 'First Month Dues', total: 10900 }] },
+    dues: [{ amount: 10900, recurring: true }], fees: [{ name: 'Annual maintenance fee', amount: 4000, rule: 'jan1', dayLabel: 'January 1' }] };
+  assert.deepEqual(feeParts(base), { enroll: 4900, yearly: 4000 });
+  const senior = { ...base, dueToday: { total: 4500, lines: [{ name: 'Enrollment Fee', total: 2500 }, { name: 'First Month Dues', total: 2000 }] } };
+  assert.equal(feeParts(senior).enroll, 2500);
+  assert.deepEqual(feeParts({ ...base, fees: [] }), { enroll: 4900, yearly: 0 });                       // no yearly fee
+  assert.deepEqual(feeParts({ ...base, dueToday: { total: 10900, lines: [{ name: 'First Month Dues', total: 10900 }] } }).enroll, null);
+  assert.equal(feeParts({ ...base, fees: [{ name: 'Annual maintenance fee', amount: null, rule: 'jan1' }] }).yearly, null);
+  // Pay in full with the yearly fee already in today's payment: that line is the yearly fee.
+  const pif = { ...base, dueToday: { total: 140000, lines: [{ name: 'Enrollment Fee', total: 4900 }, { name: 'PIF Annual Fee', total: 4000 }] }, fees: [] };
+  assert.deepEqual(feeParts(pif), { enroll: 4900, yearly: 4000 });
+  // priceRows carries them, with ABC's additionalMembers.
+  const rows = priceRows([{ ...base, fields: { unknownRequired: [] }, renewal: { amount: 10900 } }]);
+  assert.deepEqual(rows.map((r) => [r.key, r.enroll, r.yearly, r.extra]), [['family', 4900, 4000, 5]]);
 });
 
 test('prices: firstDues is the recurring monthly schedule, not the down payment, and the card and picker share it', async () => {

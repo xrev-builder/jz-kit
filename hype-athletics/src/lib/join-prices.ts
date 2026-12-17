@@ -4,7 +4,8 @@
 import { checkPrices } from './join-flow.mjs';
 
 export type GymId = 'dearborn-heights' | 'wayne';
-export type PriceRow = { price: string; per: string; term: string };
+// fees: counsel's sentence naming this plan's fees; covers: the Family line, '' when ABC gives no count.
+export type PriceRow = { price: string; per: string; term: string; fees: string; covers: string };
 export const CLUB_NUMBER: Record<GymId, string> = { 'dearborn-heights': '9554', wayne: '9553' };
 
 const memo = new Map<GymId, Promise<Record<string, PriceRow> | null>>();

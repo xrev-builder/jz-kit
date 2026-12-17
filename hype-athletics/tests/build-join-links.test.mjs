@@ -4,7 +4,8 @@
 // Without HYPE_BUILD (plain `npm test`) these tests are skipped, because dist/ may be stale or missing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
 const MODE = process.env.HYPE_BUILD;               // 'preview' | 'live' | undefined
@@ -83,6 +84,9 @@ test('preview build: no typed-in membership price anywhere while the checkout is
   const llms = readFileSync(join(DIST, 'llms.txt'), 'utf8');
   const memb = llms.split('## Membership')[1].split('\n## ')[0];
   assert.ok(!/\$\d/.test(memb), 'llms.txt membership section has a typed price');
+  // Counsel: the join line points at the page that exists on this build (the test site), never hypeathletics.org/join/.
+  assert.ok(!llms.includes('hypeathletics.org/join/'), 'llms.txt points at the live /join/, which is not live yet');
+  assert.match(memb, /https:\/\/[a-z.-]+\/join\/\?club=wayne/);
 });
 
 test('live build: the typed price tables are unchanged (checkout off)', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
@@ -90,6 +94,38 @@ test('live build: the typed price tables are unchanged (checkout off)', { skip: 
   const wayne = all.find((p) => p.f === join(DIST, 'wayne/index.html')).html;
   assert.ok(wayne.includes('$25/mo') && wayne.includes('Bank draft (EFT)'));
   assert.ok(!all.some(({ html }) => html.includes('data-abc-p')), 'no ABC price tools on the live build');
+});
+
+// CTO, 2026-12-17: the live build may carry the join tools' unused CSS and script files, but no live page may use them.
+test('live build: no page references the ABC price tools, by script name or by the picker\'s scoped style id', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
+  const all = pages();
+  for (const { f, html } of all) {
+    for (const name of ['AbcPlanPicker', 'AbcPriceFill', 'join-prices']) assert.ok(!html.includes(name), `${f} references ${name}`);
+  }
+  // The picker's scoped id, read from the built CSS: the rule for its fee line (.fees) exists only in AbcPlanPicker.
+  const astroDir = join(DIST, '_astro');
+  const css = readdirSync(astroDir).filter((n) => n.endsWith('.css')).map((n) => readFileSync(join(astroDir, n), 'utf8')).join('\n');
+  const cids = new Set([...css.matchAll(/\.fees\[data-astro-cid-([a-z0-9]+)\]/g)].map((m) => m[1]));
+  for (const cid of cids) for (const { f, html } of all) assert.ok(!html.includes(`data-astro-cid-${cid}`), `${f} uses the picker's styles (${cid})`);
+});
+
+// CTO (c): every live page equals the last release apart from asset hashes. The stored manifest is
+// tests/fixtures/live-pages.json (page -> sha256 of its HTML with /_astro/ file hashes taken out). Write it from a
+// release build with HYPE_WRITE_LIVE_MANIFEST=1; with no manifest stored the test is skipped, never passed silently.
+const MANIFEST = new URL('./fixtures/live-pages.json', import.meta.url);
+// "/_astro/index.Ce-d6Jwn.css" -> "/_astro/index.css"; "/_astro/join.astro_astro_type_script_index_0_lang.dIownYf4.js"
+// -> "/_astro/join.astro_astro_type_script_index_0_lang.js": the last dotted segment before the extension is the hash.
+const normalize = (html) => html.replace(/(\/_astro\/[^"'\s)<>]*?)\.[A-Za-z0-9_-]+\.(css|js|mjs|jpe?g|png|webp|avif|svg|woff2?)\b/g, '$1.$2');
+const pageHashes = () => Object.fromEntries(pages().map(({ f, html }) => [f.slice(DIST.length + 1), createHash('sha256').update(normalize(html)).digest('hex')]).sort(([a], [b]) => (a < b ? -1 : 1)));
+test('live build: every page matches the stored last-release manifest, apart from asset hashes', {
+  skip: skip || (MODE !== 'live' && 'live only') || (!process.env.HYPE_WRITE_LIVE_MANIFEST && !existsSync(MANIFEST) && 'no tests/fixtures/live-pages.json stored yet'),
+}, () => {
+  const now = pageHashes();
+  if (process.env.HYPE_WRITE_LIVE_MANIFEST) { writeFileSync(MANIFEST, JSON.stringify(now, null, 1) + '\n'); return; }
+  const was = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+  assert.deepEqual(Object.keys(now), Object.keys(was), 'live page list changed');
+  const changed = Object.keys(now).filter((k) => now[k] !== was[k]);
+  assert.deepEqual(changed, [], `live pages changed: ${changed.join(', ')}`);
 });
 
 test('live build with the checkout off: join buttons keep their old targets (live site unchanged)', { skip: skip || (MODE !== 'live' && 'live only') }, () => {

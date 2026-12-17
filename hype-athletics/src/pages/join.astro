@@ -236,7 +236,7 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice } from '../lib/join-flow.mjs';
+    firstDues, cardPrice, familyCovers } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -405,7 +405,8 @@ const clubs = clubIds.map((id) => {
     const age = p && p.minAge ? `Ages ${p.minAge} and over. Bring a photo ID to your first visit.` : '';
     if (key === 'senior') return age;
     if (key === 'senior2') return p && p.minAge ? `Both of you ages ${p.minAge} and over. Bring a photo ID to your first visit.` : '';
-    return ({ couple: 'You and your partner.', family: 'Covers your household.' } as Json)[key] || '';
+    // Family: no line here (General Counsel, 2026-12-17); the card's "You and up to N more (N+1 people)" says it.
+    return ({ couple: 'You and your partner.' } as Json)[key] || '';
   }
   const cardTitle = (p: Json) => p.offerName ? headline(p) : PAY_WORD[payOf(p)];
   // Jamal, 2026-12-16: show the pay-in-full discount, and what month to month costs extra next to the 12-month
@@ -731,9 +732,9 @@ const clubs = clubIds.map((id) => {
     $('[data-summary-due]').textContent = `${money(due.total)} due today`;
     $('[data-mbar-due]').textContent = money(due.total);
     // A short receipt: what today's amount is made of, then the next dated payments. No number twice.
-    const extra = p.additionalMembers || 0; const people = 1 + extra;
+    const extra = p.additionalMembers || 0;
     const family = whoOf(p) === 'family';
-    const covers = extra > 0 ? (family ? `You and up to ${extra} more (${people} people)` : `You and ${extra === 1 ? 'one more person' : `${extra} more people`}`) : '';
+    const covers = extra > 0 ? (family ? familyCovers(extra) : `You and ${extra === 1 ? 'one more person' : `${extra} more people`}`) : '';
     const pm = !d && Number(p.termMonths) > 1 ? perMonthOfTotal(p) : null;
     const n = nextPayments(p);
     const later = [

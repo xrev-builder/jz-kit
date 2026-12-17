@@ -178,11 +178,13 @@ export async function readPlanCache(db, club, now = new Date(), { anyAge = false
   if (!row || (!anyAge && now.getTime() - Date.parse(row.saved_at) > PLAN_CACHE_MS)) return null;
   try { return JSON.parse(row.data); } catch { return null; }
 }
-// The saved plan list only if it is at most maxAgeMs old (the in-page join tools' prices; server/join.js /prices).
+// The saved plan list only if it is no older than maxAgeMs (the in-page join tools' prices; server/join.js /prices).
+// Fail-closed (CTO): a missing or unreadable save time, or one more than 5 minutes in the future, means no list.
 export async function readPlanCacheMaxAge(db, club, maxAgeMs, now = new Date()) {
   const row = await db.prepare('SELECT saved_at, data FROM join_plan_cache WHERE club = ?1').bind(planCacheKey(club)).first();
-  const saved = row ? Date.parse(row.saved_at) : NaN;
-  if (!Number.isFinite(saved) || now.getTime() - saved > maxAgeMs) return null;
+  const saved = row && typeof row.saved_at === 'string' ? Date.parse(row.saved_at) : NaN;
+  const age = now.getTime() - saved;
+  if (!Number.isFinite(saved) || age > maxAgeMs || age < -5 * 60 * 1000) return null;
   try { return JSON.parse(row.data); } catch { return null; }
 }
 // A counter's value without changing it (0 when missing).

@@ -14,7 +14,10 @@ export const GET: APIRoute = () => {
   for (const h of hours) L.push(`- ${h.days}: ${h.time}`);
   L.push('', joinCheckoutShown ? '## Membership (an enrollment fee applies when joining)' : '## Membership (monthly price by bank draft; credit card autopay costs more on most plans; an enrollment fee applies when joining)',`${dayPassEnabled ? 'Free day pass for first-time visitors (verify phone and email): https://hypeathletics.org/day-pass/. ' : ''}Dearborn Heights plans include ${membership.includedBy['dearborn-heights'].join(', ').toLowerCase()}. Join: https://hypeathletics.org/membership/`);
   // Checkout shown: no typed-in prices (counsel's launch condition); the plans and ABC's prices are on /join/.
-  if (joinCheckoutShown) for (const m of membership.locations) L.push(`- ${locations[m.id].name} (${m.access}): individual, couple, family and senior plans; current prices and online joining at https://hypeathletics.org/join/?club=${m.id}`);
+  // Counsel: the line points only where /join/ really is. The test site's own address on a preview build; on a live
+  // build this branch runs only once joinOnlineEnabled is on, i.e. when hypeathletics.org/join/ is live.
+  const joinOrigin = import.meta.env.PUBLIC_PREVIEW ? (import.meta.env.PUBLIC_PREVIEW_ORIGIN || 'https://hypeathletics.xrev.co') : 'https://hypeathletics.org';
+  if (joinCheckoutShown) for (const m of membership.locations) L.push(`- ${locations[m.id].name} (${m.access}): individual, couple, family and senior plans; current prices and online joining at ${joinOrigin}/join/?club=${m.id}`);
   else for (const m of membership.locations) L.push(`- ${locations[m.id].name} (${m.access}):` + m.tiers.map((t) => `${t.name} ${t.eft == null ? 'call for price' : `$${t.eft}`}`).join(', '));
   L.push(`- Insurance and employer fitness programs accepted: ${membership.insurance.join(', ')}. Coverage finder and eligibility help: https://hypeathletics.org/insurance/`);
   L.push('', '## Programs currently listed', 'Register online via the program page or at the front desk. Full list: https://hypeathletics.org/programs/');

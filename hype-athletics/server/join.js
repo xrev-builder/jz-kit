@@ -292,13 +292,14 @@ function listedPlans(env, plans, { off, offFreq, offKind, offered }) {
   return plans.filter((p) => !offIds.has(p.planId) && !kindSwitchedOff(p, kindSwitches(env)) && (!isPromoPlan(p) || offered.has(p.planId)));
 }
 
-// How old a saved plan list may be and still give prices on the in-page join tools (2 days). Older: no price.
-const PRICE_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
+// How old a saved plan list may be and still give prices on the in-page join tools: 24 hours, preview and live
+// (CTO, 2026-12-17). Older, or no readable save time: no price.
+const PRICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const PRICE_CACHE_SECONDS = 300;
 const PRICE_CLUBS = ['9554', '9553'];   // HYPE's two gyms, exactly; the sandbox and anything else get 400
 
 // GET /api/join/prices?club=9554 (CTO, 2026-12-17): what the in-page join tools quote. It reads only the plan list
-// the checkout already saved in D1 and NEVER calls ABC; no saved list (or one older than 2 days) means no prices,
+// the checkout already saved in D1 and NEVER calls ABC; no saved list (or one older than 24 hours) means no prices,
 // and the page shows none. Not counted per visitor: a page view writes nothing.
 async function pricesFor(env, club, now = new Date()) {
   const info = CLUBS[club];

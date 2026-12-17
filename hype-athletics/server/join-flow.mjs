@@ -1,3 +1,6 @@
+// STANDING RULE (CTO, 2026-12-17): this file ships to the browser and its bundle is public at its URL on the live site,
+// even while the checkout is off. It must never hold keys, secrets or internal-only data.
+//
 // Step 1 of /join/ (the simpler flow Jamal chose, 2026-12-16): gym, then who it is for, then ONE plan card.
 // Shared by src/pages/join.astro and tests/join.test.mjs so the rules are tested exactly as the page runs them.
 // Plans come only from the server's list (ALLOWED_PLANS, prices from ABC). This file only groups and picks them.
@@ -288,6 +291,33 @@ export function cardPrice(p) {
 // The term, only when the plan has one ("12 months"); month to month and the rest say nothing here.
 export const termText = (p) => (payOf(p) === 'term' ? monthsText(Number(p.termMonths) || 12) : '');
 
+// The fees named next to an in-page price (General Counsel, 2026-12-17), from the same ABC plan the price comes from.
+// enroll: today's "Enrollment Fee" line in cents, or null when the plan has none we can read. yearly: the yearly fee
+// the checkout names (shownFees, or the yearly line already in today's payment), 0 when the plan has none, or null
+// when it can't be read.
+const ENROLL_LINE = /enrol+ment/i;
+export function feeParts(p) {
+  const e = ((p && p.dueToday && p.dueToday.lines) || []).find((l) => ENROLL_LINE.test(String(l.name || '')));
+  const enroll = e && Number.isInteger(e.total) && e.total > 0 ? e.total : null;
+  let yearly;
+  const inToday = todayFeeLine(p);
+  if (inToday) yearly = Number.isInteger(inToday.total) ? inToday.total : null;
+  else {
+    const f = shownFees(p).find((x) => x && x.amount !== 0);
+    yearly = !f ? 0 : (Number.isInteger(f.amount) && f.amount > 0 ? f.amount : null);
+  }
+  return { enroll, yearly };
+}
+// Counsel's sentence. Both known: name both. No yearly fee: only the enrollment fee. Any doubt: no amounts.
+export function feeSentence(enroll, yearly) {
+  const tail = 'Full terms on the next screen, before you pay.';
+  if (Number.isInteger(enroll) && enroll > 0 && yearly === 0) return `+ ${money(enroll)} enrollment fee. ${tail}`;
+  if (Number.isInteger(enroll) && enroll > 0 && Number.isInteger(yearly) && yearly > 0) return `+ ${money(enroll)} enrollment fee and ${money(yearly)} yearly fee. ${tail}`;
+  return `Plus an enrollment fee and a yearly fee. ${tail}`;
+}
+// Who a plan covers, as the checkout's summary says it (join.astro): Family "You and up to N more (N+1 people)".
+export const familyCovers = (extra) => (Number.isInteger(extra) && extra > 0 ? `You and up to ${extra} more (${extra + 1} people)` : '');
+
 // What the in-page join tools quote (GET /api/join/prices): for each "who" group, the card the checkout would open
 // with (offerFor, 12 months first) among the plans it can sell (offerable). Nothing else: the checkout shows the rest.
 export const PRICE_KEYS = ['me', 'couple', 'family', 'senior', 'senior2'];
@@ -299,7 +329,9 @@ export function priceRows(plans, opts = {}) {
     if (!main) continue;
     const cp = cardPrice(main);
     if (!Number.isInteger(cp.cents) || cp.cents <= 0) continue;   // no usable price: the row is left out
-    rows.push({ key, cents: cp.cents, price: cp.text, per: cp.per, term: termText(main) });
+    const fp = feeParts(main);
+    const extra = Number.isInteger(main.additionalMembers) && main.additionalMembers >= 0 ? main.additionalMembers : null;
+    rows.push({ key, cents: cp.cents, price: cp.text, per: cp.per, term: termText(main), enroll: fp.enroll, yearly: fp.yearly, extra });
   }
   return rows;
 }
@@ -313,11 +345,15 @@ export function checkPrices(d) {
   const out = {};
   for (const r of d.prices) {
     if (!r || typeof r !== 'object' || !PRICE_KEYS.includes(r.key) || out[r.key]) return null;
-    if (Object.keys(r).some((k) => !['key', 'cents', 'price', 'per', 'term'].includes(k))) return null;
+    if (Object.keys(r).some((k) => !['key', 'cents', 'price', 'per', 'term', 'enroll', 'yearly', 'extra'].includes(k))) return null;
     if (!cents(r.cents, 100, 100000) || r.price !== money(r.cents)) return null;
     if (!['/month', 'for one month', 'once'].includes(r.per)) return null;
     if (!(r.term === '' || /^\d{1,2} months?$/.test(r.term))) return null;
-    out[r.key] = { price: r.price, per: r.per, term: r.term };
+    // Fees and people: a value that isn't clean is dropped (the no-amount sentence, the plain "Family"), not trusted.
+    const enroll = cents(r.enroll, 100, 100000) ? r.enroll : null;
+    const yearly = r.yearly === 0 || cents(r.yearly, 100, 100000) ? r.yearly : null;
+    const extra = Number.isInteger(r.extra) && r.extra >= 0 && r.extra <= 20 ? r.extra : null;
+    out[r.key] = { price: r.price, per: r.per, term: r.term, fees: feeSentence(enroll, yearly), covers: r.key === 'family' ? familyCovers(extra) : '' };
   }
   return out;
 }

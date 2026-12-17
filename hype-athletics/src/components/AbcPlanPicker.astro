@@ -3,21 +3,23 @@
 // first step (gym, then who it is for) and quotes only ABC's prices, read in the browser from /api/join/prices
 // (src/lib/join-prices.ts, every reply checked). No price from ABC: no price shown, never one typed into
 // src/data/site.ts (General Counsel's launch condition). Join opens /join/ with the gym and who already chosen.
-// General Counsel: the row notes, the term line ("12 months", as the checkout card says it) and the fee line are new copy.
+// General Counsel passed this copy with edits, 2026-12-17: the fee line names this plan's ABC fees (feeSentence) and
+// the Family row says who it covers from ABC's additionalMembers (familyCovers), both in join-flow.mjs.
 import Icon from './Icon.astro';
 import { membership, locations, joinHref, dayPassEnabled } from '../data/site';
 const locs = membership.locations.map((m) => ({ id: m.id as 'dearborn-heights' | 'wayne', name: locations[m.id].name, access: m.access }));
 const WHO_ROWS: [string, string, string][] = [
   ['me', 'Just me', 'One adult'],
   ['couple', 'Couple', 'Two adults'],
-  ['family', 'Family', 'Your whole household'],
+  ['family', 'Family', ''],   // the note comes from ABC's plan (counsel): "You and up to N more (N+1 people)", or none
   ['senior', 'Senior 59+', 'One adult, 59+'],
   ['senior2', 'Senior couple', 'Two adults, 59+'],
 ];
-const FEE_LINE = 'Fees and the full terms are shown on the next screen, before you pay.';
+// Counsel's no-amount fee sentence, shown until (or unless) ABC's plan names the amounts (feeSentence, join-flow.mjs).
+const FEE_LINE = 'Plus an enrollment fee and a yearly fee. Full terms on the next screen, before you pay.';
 const d0 = locs[0];
 ---
-<div class="picker" data-abc-picker>
+<div class="picker" data-abc-picker data-fee-line={FEE_LINE}>
   <form class="steps" onsubmit="return false">
     <fieldset>
       <legend><span class="n mono">01</span>Choose your home center</legend>
@@ -36,7 +38,7 @@ const d0 = locs[0];
         {WHO_ROWS.map(([k, label, note], i) => (
           <label data-who-row={k} hidden={k === 'senior2'}>
             <input type="radio" name="who" value={k} checked={i === 0} data-label={label} />
-            <span><b>{label}</b><small>{note}</small><em class="mono" data-price-for={k}></em></span>
+            <span><b>{label}</b><small data-note-for={k}>{note}</small><em class="mono" data-price-for={k}></em></span>
           </label>
         ))}
       </div>
@@ -47,6 +49,7 @@ const d0 = locs[0];
     <p class="eyebrow plain" data-sum-label>{d0.name} · {WHO_ROWS[0][1]}</p>
     <p class="price" data-sum-price hidden><span class="amt" data-sum-amt></span><span class="per" data-sum-per></span></p>
     <p class="term small muted" data-sum-term hidden></p>
+    <p class="fees small" data-sum-fees>{FEE_LINE}</p>
     <ul class="checks small">
       <li><Icon name="Check" size={14} /><span data-sum-access>{d0.access}</span></li>
       {locs.flatMap((l) => (membership.includedBy[l.id] ?? []).map((i) => <li data-perk-loc={l.id} hidden={l.id !== d0.id}><Icon name="Check" size={14} />{i}</li>))}
@@ -57,7 +60,6 @@ const d0 = locs[0];
     {dayPassEnabled
       ? <a href="/day-pass/" class="btn btn-secondary btn-lg cta2" data-track="daypass_click" data-placement="plan_picker">Try it first: free day pass</a>
       : <a href="/facilities/" class="btn btn-secondary btn-lg cta2" data-track="tour_click" data-placement="plan_picker">See it first: book a tour</a>}
-    <p class="fine small muted">{FEE_LINE}</p>
   </aside>
 </div>
 
@@ -79,6 +81,8 @@ const d0 = locs[0];
         // Known prices: exactly the kinds this gym sells online. Unknown: the four main kinds, no Senior couple row.
         row.hidden = prices ? !prices[k] : k === 'senior2';
         row.querySelector<HTMLElement>('[data-price-for]')!.textContent = prices && prices[k] ? prices[k].price : '';
+        // Family: who it covers, from this gym's ABC plan (counsel); no count from ABC, no line.
+        if (k === 'family') row.querySelector<HTMLElement>('[data-note-for]')!.textContent = prices && prices[k] ? prices[k].covers : '';
       });
       let whoIn = val('who');
       if (whoIn.closest<HTMLElement>('[data-who-row]')!.hidden) {
@@ -91,6 +95,8 @@ const d0 = locs[0];
       root.querySelector('[data-sum-per]')!.textContent = row ? row.per : '';
       sumTerm.hidden = !(row && row.term);
       sumTerm.textContent = row && row.term ? row.term : '';
+      // This plan's fees, in counsel's words (no amounts unless ABC's plan gives them cleanly).
+      root.querySelector('[data-sum-fees]')!.textContent = row ? row.fees : root.dataset.feeLine || '';
       root.querySelector('[data-sum-label]')!.textContent = `${locIn.dataset.name} · ${whoIn.dataset.label}`;
       root.querySelector('[data-sum-access]')!.textContent = locIn.dataset.access || '';
       root.querySelectorAll<HTMLElement>('[data-perk-loc]').forEach((el) => { el.hidden = el.dataset.perkLoc !== gym; });
@@ -147,7 +153,8 @@ const d0 = locs[0];
   .price { display: flex; align-items: flex-start; margin: 12px 0 8px; font-family: var(--font-display); font-style: italic; font-weight: 600; line-height: .85; }
   .amt { font-size: clamp(var(--t-64, 4rem), 10vw, 7rem); font-variant-numeric: tabular-nums; }
   .per { font-family: var(--font-body); font-style: normal; font-weight: 500; font-size: var(--t-16); color: var(--fg-3); align-self: flex-end; margin: 0 0 10px 8px; }
-  .term { margin: 0 0 16px; }
+  .term { margin: 0 0 8px; }
+  .fees { margin: 0 0 16px; color: var(--fg-2); }
   .cta { width: 100%; margin-top: 28px; }
   .cta2 { width: 100%; margin-top: 12px; }
   .fine { margin-top: 14px; }
