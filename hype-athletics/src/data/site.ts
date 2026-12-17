@@ -399,10 +399,11 @@ export const spaces: Space[] = [
     text: 'A full line of selectorized strength machines for every muscle group.', access: ['Members'] },
   { id: 'womens-gym', name: 'Women-only gym', location: 'dearborn-heights', icon: 'Users',
     text: 'A private gym and group fitness classes for women only.', access: ['Members'] },
-  // dh-sauna: Jamal's own photo of the sauna, cropped above a lens flare and color-corrected (prep file
-  // dh-sauna-plain-retouch.jpg; counsel PASS 2026-12-17, no label). 1512 x 1356. Not a share image (not ruled on).
+  // dh-sauna: Jamal's own photo of the sauna, AI-enhanced by him; counsel allowed it on his confirmation that the room
+  // looks like this (2026-12-17). No label. 863 x 1152 portrait, so widths stop at the source. Not a share image (not
+  // ruled on).
   { id: 'sauna', name: 'Steam rooms & saunas', location: 'dearborn-heights', photo: 'dh-sauna',
-    alt: 'Wood benches and a tiled floor inside the sauna', position: 'center 60%', icon: 'Flame',
+    alt: 'Wood benches and a tiled floor inside the sauna', position: 'center 65%', widths: [640, 863], icon: 'Flame',
     text: 'Steam rooms and saunas for recovery after a workout.', access: ['Members'] },
   // dh-martial-arts-studio: a still from HYPE's own Tae Kwon Do video, no face; 1080 x 1350 portrait. Tour only, not a
   // share image (share-photos.ts).
