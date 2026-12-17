@@ -1517,10 +1517,17 @@ test('one month: the switch lifts only its own lock; the fee, frequency, kind an
   assert.notEqual((await handleJoin(req('/api/join/paypage', { club: '9554', planId: ONE_ID }), env, 'paypage')).status, 409);
   // A renamed fee, or ABC marking it open: still off with the switch on.
   for (const detail of [{ ...ONE, clubFees: [{ ...ONE.clubFees[0], feeName: 'Enhancement Fee' }] }, { ...ONE, agreementTerm: 'Open' }]) {
+    // A fresh plan cache for each changed detail (the env above already saved the good plan for 6 hours).
+    const e2 = { ...env, JOIN_DB: new FakeD1() };
+    assert.equal(sellablePlan([normalizePlan(detail)], ONE_ID, '9554', '2026-12-16', undefined, { oneMonth: true }), null);
     mockAbc(ONE_ROUTES(detail));
-    assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json()).plans.some((p) => p.planId === ONE_ID), false);
+    const d = await (await handleJoin(req('/api/join/plans?club=9554'), e2, 'plans')).json();
+    assert.equal(d.plans.some((p) => p.planId === ONE_ID), false);
+    assert.equal([...d.feeOff, ...d.kindOff].some((x) => x.planId === ONE_ID), true);   // named, so it can't vanish silently
     mockAbc(ONE_ROUTES(detail));
-    assert.equal((await handleJoin(req('/api/join/agreement', { ...ONE_SALE(), shownSummary: planSummary(normalizePlan(detail)) }), env, 'agreement')).status, 409);
+    const r = await handleJoin(req('/api/join/agreement', { ...ONE_SALE(), shownSummary: planSummary(normalizePlan(detail)) }), e2, 'agreement');
+    assert.deepEqual([r.status, (await r.json()).error], [409, 'plan_unavailable']);
+    assert.equal(abcPosts().length, 0);
   }
   // ABC requiring a salesperson the site can't fill: its own 409 needs_staff, switch or not.
   const sp = { ...ONE, fieldOption: [{ fieldOptionCode: 'firstName', state: 'required' }, { fieldOptionCode: 'salesPersonId', state: 'required' }] };
@@ -2070,9 +2077,15 @@ test('pay in full (counsel round 2): no fee override, "Includes your $40 yearly 
   assert.match(src, /`\$\{money\(l\.total\)\} \$\{plainLine\(l\.name, p\)\}`/);
   assert.match(src, /parts\.join\(', '\)/);
   assert.ok(!src.includes('First monthly payment on'));
-  // Consent label: R5 (pay in full) withdrawn in counsel round 3; every plan uses R6, fixed in the HTML, never swapped.
-  assert.ok(!src.includes('including the payment of'));
-  assert.ok(!/data-agree-text\]'\)\.textContent/.test(src));
+  // Consent label: R5 (pay in full) withdrawn in counsel round 3; every plan uses R6, fixed in the HTML. The one
+  // exception (counsel, 2026-12-17): a One Month pass swaps in its own label from server/join-flow.mjs, and back to
+  // the HTML label (AGREE_DEFAULT, read from that HTML) for anything else. That is the only assignment to the label.
+  assert.ok(!src.includes('including the payment of'));   // the pass wording lives in join-flow.mjs, not the page
+  const labelSets = src.match(/data-agree-text\]'\)\.textContent\s*=[^;]*;/g) || [];
+  assert.deepEqual(labelSets, ["data-agree-text]').textContent = om ? om.label : AGREE_DEFAULT;"]);
+  assert.match(src, /const om = oneMonthTerms\(p\);\s*\n\s*\$\('\[data-agree-text\]'\)\.textContent = om \? om\.label : AGREE_DEFAULT;/);
+  assert.match(src, /const AGREE_DEFAULT = root\.querySelector\('\[data-agree-text\]'\)\?\.textContent \|\| '';/);
+  assert.ok(!/data-agree-text\]'\)\.(innerHTML|innerText)|data-agree-text[^\n]*\.append/.test(src));
   assert.ok(src.includes('<span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span>'));
   // A pay-in-full plan carrying a second yearly fee (in today's payment AND as a club fee): no saving claimed.
   const { payCompare } = await import('../src/lib/join-flow.mjs');
