@@ -292,28 +292,39 @@ export function cardPrice(p) {
 export const termText = (p) => (payOf(p) === 'term' ? monthsText(Number(p.termMonths) || 12) : '');
 
 // The fees named next to an in-page price (General Counsel, 2026-12-17), from the same ABC plan the price comes from.
-// enroll: today's "Enrollment Fee" line in cents, or null when the plan has none we can read. yearly: the yearly fee
-// the checkout names (shownFees, or the yearly line already in today's payment), 0 when the plan has none, or null
-// when it can't be read.
+// Each fee is cents when known, 0 when the plan is known to have none, or null when it can't be read (CTO).
+// enroll: today's "Enrollment Fee" line (0: today's lines are readable and have no such line, or it is $0).
+// yearly: the yearly fee the checkout names (shownFees, or the yearly line already in today's payment for pay in full).
 const ENROLL_LINE = /enrol+ment/i;
 export function feeParts(p) {
-  const e = ((p && p.dueToday && p.dueToday.lines) || []).find((l) => ENROLL_LINE.test(String(l.name || '')));
-  const enroll = e && Number.isInteger(e.total) && e.total > 0 ? e.total : null;
+  const lines = p && p.dueToday && Array.isArray(p.dueToday.lines) ? p.dueToday.lines : null;
+  const e = lines ? lines.find((l) => l && ENROLL_LINE.test(String(l.name || ''))) : undefined;
+  const enroll = !lines ? null : !e ? 0 : (Number.isInteger(e.total) && e.total >= 0 ? e.total : null);
   let yearly;
   const inToday = todayFeeLine(p);
   if (inToday) yearly = Number.isInteger(inToday.total) ? inToday.total : null;
+  else if (!p || !Array.isArray(p.fees)) yearly = null;   // no fee list to read: unknown, not "none"
   else {
     const f = shownFees(p).find((x) => x && x.amount !== 0);
     yearly = !f ? 0 : (Number.isInteger(f.amount) && f.amount > 0 ? f.amount : null);
   }
   return { enroll, yearly };
 }
-// Counsel's sentence. Both known: name both. No yearly fee: only the enrollment fee. Any doubt: no amounts.
+// Counsel's sentence (CTO, 2026-12-17): it names only fees the plan is not known to lack. All amounts known: name
+// them. Any fee unreadable: no amounts, naming each fee not known to be absent. Neither fee: no fee words at all.
+// Each argument: cents > 0, 0 (none) or anything else (unreadable).
 export function feeSentence(enroll, yearly) {
   const tail = 'Full terms on the next screen, before you pay.';
-  if (Number.isInteger(enroll) && enroll > 0 && yearly === 0) return `+ ${money(enroll)} enrollment fee. ${tail}`;
-  if (Number.isInteger(enroll) && enroll > 0 && Number.isInteger(yearly) && yearly > 0) return `+ ${money(enroll)} enrollment fee and ${money(yearly)} yearly fee. ${tail}`;
-  return `Plus an enrollment fee and a yearly fee. ${tail}`;
+  const st = (v) => (v === 0 ? 'none' : Number.isInteger(v) && v > 0 ? 'amt' : 'unknown');
+  const e = st(enroll); const y = st(yearly);
+  if (e === 'unknown' || y === 'unknown') {
+    if (e !== 'none' && y !== 'none') return `Plus an enrollment fee and a yearly fee. ${tail}`;
+    return e !== 'none' ? `Plus an enrollment fee. ${tail}` : `Plus a yearly fee. ${tail}`;
+  }
+  if (e === 'amt' && y === 'amt') return `+ ${money(enroll)} enrollment fee and ${money(yearly)} yearly fee. ${tail}`;
+  if (e === 'amt') return `+ ${money(enroll)} enrollment fee. ${tail}`;
+  if (y === 'amt') return `+ ${money(yearly)} yearly fee. ${tail}`;
+  return tail;
 }
 // Who a plan covers, as the checkout's summary says it (join.astro): Family "You and up to N more (N+1 people)".
 export const familyCovers = (extra) => (Number.isInteger(extra) && extra > 0 ? `You and up to ${extra} more (${extra + 1} people)` : '');
@@ -350,7 +361,7 @@ export function checkPrices(d) {
     if (!['/month', 'for one month', 'once'].includes(r.per)) return null;
     if (!(r.term === '' || /^\d{1,2} months?$/.test(r.term))) return null;
     // Fees and people: a value that isn't clean is dropped (the no-amount sentence, the plain "Family"), not trusted.
-    const enroll = cents(r.enroll, 100, 100000) ? r.enroll : null;
+    const enroll = r.enroll === 0 || cents(r.enroll, 100, 100000) ? r.enroll : null;
     const yearly = r.yearly === 0 || cents(r.yearly, 100, 100000) ? r.yearly : null;
     const extra = Number.isInteger(r.extra) && r.extra >= 0 && r.extra <= 20 ? r.extra : null;
     out[r.key] = { price: r.price, per: r.per, term: r.term, fees: feeSentence(enroll, yearly), covers: r.key === 'family' ? familyCovers(extra) : '' };

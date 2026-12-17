@@ -218,8 +218,15 @@ BUILD_TESTS = ['tests/build-join-links.test.mjs', 'tests/build-share.test.mjs']
 def check_build(mode):
     """Run the built-site tests on dist/ and refuse to go on if any fails (CTO). mode is 'preview' or 'live'.
     The live deploy path (Cloudflare Pages, not this script) must run the same: npm run build, then
-    HYPE_BUILD=live node --test tests/build-join-links.test.mjs tests/build-share.test.mjs, before upload."""
+    HYPE_BUILD=live node --test tests/build-join-links.test.mjs tests/build-share.test.mjs, before upload, with
+    HYPE_WRITE_LIVE_MANIFEST unset and tests/fixtures/live-pages.json present."""
     print(f'Checking the built site ({mode})…')
+    # The manifest test can't be bypassed here (CTO): its write mode writes and passes, so it is refused, and a live
+    # check needs the stored manifest (tests/fixtures/live-pages.json; the test itself also fails without it).
+    if os.environ.get('HYPE_WRITE_LIVE_MANIFEST'):
+        raise SystemExit('HYPE_WRITE_LIVE_MANIFEST is set: that mode rewrites the manifest instead of checking. Unset it; nothing was uploaded.')
+    if mode == 'live' and not os.path.exists(os.path.join(ROOT, 'tests', 'fixtures', 'live-pages.json')):
+        raise SystemExit('tests/fixtures/live-pages.json is missing: the live pages cannot be checked. Nothing was uploaded.')
     env = dict(os.environ, HYPE_BUILD=mode, HYPE_DIST=DIST)
     r = subprocess.run(['node', '--test', *BUILD_TESTS], cwd=ROOT, env=env)
     if r.returncode != 0:

@@ -310,8 +310,10 @@ async function pricesFor(env, club, now = new Date()) {
     try { data = await readPlanCacheMaxAge(env.JOIN_DB, club, PRICE_MAX_AGE_MS, now); } catch { data = null; }
   }
   if (!data || data.error || !Array.isArray(data.plans)) return { club, prices: [] };
-  // The fields the server adds on every read (as loadPlans does for /plans), so "can /join/ sell it" is decided the same.
-  data = { ...data, plans: data.plans.map((p) => withServerFields(p, env, club)) };
+  // A saved list can be up to 24 hours old, older than a deploy that changed the rules (CTO): this gym's list is
+  // applied again, so a plan taken off ALLOWED_PLANS is never quoted from an older save. Then the fields the server
+  // adds on every read (as loadPlans does for /plans), so "can /join/ sell it" is decided the same.
+  data = { ...data, plans: data.plans.filter((p) => p && (clubAllows(club, p) || isPromoPlan(p))).map((p) => withServerFields(p, env, club)) };
   const offOf = (fn, k) => data.plans.map((p) => ({ planId: p.planId, [k]: fn(p) })).filter((x) => x[k].length);
   const promo = promoState(data.plans, club, todayFor(env));
   const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
@@ -328,9 +330,11 @@ async function route(request, env, action, ctx) {
     const raw = url.searchParams.getAll('club');
     if (raw.length !== 1 || !PRICE_CLUBS.includes(raw[0])) return json(400, { error: 'club' });
     const club = raw[0];
-    // One edge-cache entry per gym, whatever else is in the address, so query junk can't fill the cache.
+    // One edge-cache entry per site and gym, whatever else is in the address, so query junk can't fill the cache and
+    // a test-site answer can never be served on the live site (CTO): the host is part of the key.
     const cache = typeof caches !== 'undefined' ? caches.default : null;
-    const key = new Request(`https://join-cache.internal/prices-${club}`);
+    const host = /^[a-z0-9.-]{1,100}(:\d{1,5})?$/.test(url.host.toLowerCase()) ? url.host.toLowerCase() : 'unknown-host';
+    const key = new Request(`https://join-cache.internal/prices/${host}/${club}`);
     if (cache) { const hit = await cache.match(key); if (hit) return hit; }
     const res = new Response(JSON.stringify(await pricesFor(env, club)), {
       status: 200, headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${PRICE_CACHE_SECONDS}` },

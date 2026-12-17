@@ -111,7 +111,7 @@ test('live build: no page references the ABC price tools, by script name or by t
 
 // CTO (c): every live page equals the last release apart from asset hashes. The stored manifest is
 // tests/fixtures/live-pages.json (page -> sha256 of its HTML with /_astro/ file hashes taken out). Write it from a
-// release build with HYPE_WRITE_LIVE_MANIFEST=1; with no manifest stored the test is skipped, never passed silently.
+// release build with HYPE_WRITE_LIVE_MANIFEST=1; with no manifest stored the test fails.
 // Stored copy: the live build of c4f5756 (91 pages, written 2026-12-17). Whenever a release INTENDS to change live
 // pages, rewrite it on purpose from that release's live build (HYPE_WRITE_LIVE_MANIFEST=1) and commit it with the
 // release; otherwise this test fails on the intended change.
@@ -120,11 +120,12 @@ const MANIFEST = new URL('./fixtures/live-pages.json', import.meta.url);
 // -> "/_astro/join.astro_astro_type_script_index_0_lang.js": the last dotted segment before the extension is the hash.
 const normalize = (html) => html.replace(/(\/_astro\/[^"'\s)<>]*?)\.[A-Za-z0-9_-]+\.(css|js|mjs|jpe?g|png|webp|avif|svg|woff2?)\b/g, '$1.$2');
 const pageHashes = () => Object.fromEntries(pages().map(({ f, html }) => [f.slice(DIST.length + 1), createHash('sha256').update(normalize(html)).digest('hex')]).sort(([a], [b]) => (a < b ? -1 : 1)));
-test('live build: every page matches the stored last-release manifest, apart from asset hashes', {
-  skip: skip || (MODE !== 'live' && 'live only') || (!process.env.HYPE_WRITE_LIVE_MANIFEST && !existsSync(MANIFEST) && 'no tests/fixtures/live-pages.json stored yet'),
-}, () => {
+// Unskippable on a live check (CTO): no stored manifest is a failure, not a skip. The deploy check also refuses to run
+// with HYPE_WRITE_LIVE_MANIFEST set (deploy/deploy-preview.py check_build).
+test('live build: every page matches the stored last-release manifest, apart from asset hashes', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
   const now = pageHashes();
   if (process.env.HYPE_WRITE_LIVE_MANIFEST) { writeFileSync(MANIFEST, JSON.stringify(now, null, 1) + '\n'); return; }
+  assert.ok(existsSync(MANIFEST), 'tests/fixtures/live-pages.json is missing: the live pages cannot be checked');
   const was = JSON.parse(readFileSync(MANIFEST, 'utf8'));
   assert.deepEqual(Object.keys(now), Object.keys(was), 'live page list changed');
   const changed = Object.keys(now).filter((k) => now[k] !== was[k]);

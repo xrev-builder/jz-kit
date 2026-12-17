@@ -2419,7 +2419,7 @@ test('prices: exactly club 9554 or 9553, GET only; the sandbox, names and anythi
     await handleJoin(req('/api/join/prices?club=9554&x=1'), env, 'prices');
     await handleJoin(req('/api/join/prices?club=9554&y=2'), env, 'prices');
   } finally { delete globalThis.caches; }
-  assert.deepEqual([...new Set(puts)], ['https://join-cache.internal/prices-9554']);
+  assert.deepEqual([...new Set(puts)], ['https://join-cache.internal/prices/hype.test/9554']);
 });
 
 test('prices: a reply of the wrong shape shows no price at all (checkPrices)', async () => {
@@ -2427,11 +2427,15 @@ test('prices: a reply of the wrong shape shows no price at all (checkPrices)', a
   const ok = { key: 'me', cents: 2500, price: '$25', per: '/month', term: '12 months', enroll: 4900, yearly: 4000, extra: 0 };
   const T = 'Full terms on the next screen, before you pay.';
   assert.deepEqual(checkPrices({ club: '9553', prices: [ok] }), { me: { price: '$25', per: '/month', term: '12 months', fees: `+ $49 enrollment fee and $40 yearly fee. ${T}`, covers: '' } });
-  // Fees: no yearly fee names only enrollment; any doubtful amount gives counsel's no-amount sentence, never a guess.
+  // Fees through the page's check: a doubtful amount is "unreadable" (no amounts), never a guess and never "none".
   const fees = (e, y) => checkPrices({ prices: [{ ...ok, enroll: e, yearly: y }] }).me.fees;
   assert.equal(fees(2500, 0), `+ $25 enrollment fee. ${T}`);
-  for (const [e, y] of [[null, 4000], [4900, null], [0, 4000], [4900.5, 4000], ['4900', 4000], [4900, -1], [4900, 10000000], [undefined, undefined]])
+  assert.equal(fees(0, 4000), `+ $40 yearly fee. ${T}`);
+  assert.equal(fees(0, 0), T);
+  for (const [e, y] of [[null, 4000], [4900, null], [4900.5, 4000], ['4900', 4000], [4900, -1], [4900, 10000000], [undefined, undefined], [-1, 4000]])
     assert.equal(fees(e, y), `Plus an enrollment fee and a yearly fee. ${T}`, `${e} ${y}`);
+  assert.equal(fees(null, 0), `Plus an enrollment fee. ${T}`);
+  assert.equal(fees(0, 'x'), `Plus a yearly fee. ${T}`);
   // Family: who it covers from ABC's count, or nothing.
   const fam = (x) => checkPrices({ prices: [{ ...ok, key: 'family', extra: x }] }).family.covers;
   assert.equal(fam(5), 'You and up to 5 more (6 people)');
@@ -2459,14 +2463,62 @@ test('prices: the fees and Family count come from the same ABC plan as the price
   const senior = { ...base, dueToday: { total: 4500, lines: [{ name: 'Enrollment Fee', total: 2500 }, { name: 'First Month Dues', total: 2000 }] } };
   assert.equal(feeParts(senior).enroll, 2500);
   assert.deepEqual(feeParts({ ...base, fees: [] }), { enroll: 4900, yearly: 0 });                       // no yearly fee
-  assert.deepEqual(feeParts({ ...base, dueToday: { total: 10900, lines: [{ name: 'First Month Dues', total: 10900 }] } }).enroll, null);
+  assert.equal(feeParts({ ...base, fees: [{ name: 'Annual maintenance fee', amount: 0 }] }).yearly, 0); // a $0 fee is none
+  // No enrollment line in readable lines: none (0). Lines missing or the amount unreadable: unknown (null).
+  assert.equal(feeParts({ ...base, dueToday: { total: 10900, lines: [{ name: 'First Month Dues', total: 10900 }] } }).enroll, 0);
+  assert.equal(feeParts({ ...base, dueToday: { total: 10900, lines: [{ name: 'Enrollment Fee', total: 0 }] } }).enroll, 0);
+  assert.equal(feeParts({ ...base, dueToday: { total: 10900 } }).enroll, null);
+  assert.equal(feeParts({ ...base, dueToday: { total: 10900, lines: [{ name: 'Enrollment Fee', total: null }] } }).enroll, null);
   assert.equal(feeParts({ ...base, fees: [{ name: 'Annual maintenance fee', amount: null, rule: 'jan1' }] }).yearly, null);
+  assert.equal(feeParts({ ...base, fees: undefined }).yearly, null);
   // Pay in full with the yearly fee already in today's payment: that line is the yearly fee.
   const pif = { ...base, dueToday: { total: 140000, lines: [{ name: 'Enrollment Fee', total: 4900 }, { name: 'PIF Annual Fee', total: 4000 }] }, fees: [] };
   assert.deepEqual(feeParts(pif), { enroll: 4900, yearly: 4000 });
   // priceRows carries them, with ABC's additionalMembers.
   const rows = priceRows([{ ...base, fields: { unknownRequired: [] }, renewal: { amount: 10900 } }]);
   assert.deepEqual(rows.map((r) => [r.key, r.enroll, r.yearly, r.extra]), [['family', 4900, 4000, 5]]);
+});
+
+test('prices: every fee sentence the picker can show names only fees the plan is not known to lack (CTO, for counsel)', async () => {
+  const { feeSentence } = await import('../src/lib/join-flow.mjs');
+  const T = 'Full terms on the next screen, before you pay.';
+  // [enroll, yearly] in cents; 0 = the plan has none; null = can't be read.
+  const cases = [
+    [[4900, 4000], `+ $49 enrollment fee and $40 yearly fee. ${T}`],
+    [[4900, 0], `+ $49 enrollment fee. ${T}`],
+    [[0, 4000], `+ $40 yearly fee. ${T}`],
+    [[0, 0], T],
+    [[null, null], `Plus an enrollment fee and a yearly fee. ${T}`],
+    [[null, 4000], `Plus an enrollment fee and a yearly fee. ${T}`],
+    [[4900, null], `Plus an enrollment fee and a yearly fee. ${T}`],
+    [[null, 0], `Plus an enrollment fee. ${T}`],
+    [[0, null], `Plus a yearly fee. ${T}`],
+    [[4950, 4000], `+ $49.50 enrollment fee and $40 yearly fee. ${T}`],
+  ];
+  for (const [[e, y], want] of cases) assert.equal(feeSentence(e, y), want, `${e} ${y}`);
+});
+
+test('prices: a saved list older than a rules change never quotes a plan the current rules do not allow (CTO)', async () => {
+  mockAbc(routes(OK));
+  const env = READY();
+  await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');
+  const prices = async () => (await (await handleJoin(req('/api/join/prices?club=9554'), env, 'prices')).json()).prices;
+  assert.ok((await prices()).length > 0);
+  // The same saved list, but every plan id is one ALLOWED_PLANS doesn't list (as if a deploy took them off).
+  const row = env.JOIN_DB.planCache.get(planCacheKey('9554'));
+  const saved = JSON.parse(row.data);
+  row.data = JSON.stringify({ ...saved, plans: saved.plans.map((p, i) => ({ ...p, planId: String(i).padStart(32, 'f') })) });
+  assert.deepEqual(await prices(), []);
+});
+
+test('prices: the edge-cache key carries the host, so a test-site answer is never served on the live site (CTO)', async () => {
+  const env = { JOIN_ENABLED: 'true' }; const puts = [];
+  globalThis.caches = { default: { match: async () => undefined, put: async (k) => { puts.push(k.url); } } };
+  try {
+    await handleJoin(new Request('https://hypeathletics.xrev.co/api/join/prices?club=9553'), env, 'prices');
+    await handleJoin(new Request('https://hypeathletics.org/api/join/prices?club=9553'), env, 'prices');
+  } finally { delete globalThis.caches; }
+  assert.deepEqual(puts, ['https://join-cache.internal/prices/hypeathletics.xrev.co/9553', 'https://join-cache.internal/prices/hypeathletics.org/9553']);
 });
 
 test('prices: firstDues is the recurring monthly schedule, not the down payment, and the card and picker share it', async () => {
