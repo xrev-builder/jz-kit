@@ -272,6 +272,29 @@ def check_build(mode):
         raise SystemExit('Built-site tests failed: nothing was uploaded.')
 
 
+def check_new_worker(base, tries=6, wait=10):
+    """Prove the Worker just uploaded is the one answering (CTO, 2026-12-17): its /api/join/plans reply carries the
+    priceOff field, which only the price-guard build (a9ea098 on) sends. One GET per try, about a minute in all, no
+    key sent. It reads the plan list as any visitor would: the saved copy, refreshed from ABC only when /plans itself
+    would. Exits non-zero if the field never shows. Reports the field's presence only, never the plans."""
+    import time, urllib.request
+    url = f'{base}/api/join/plans?club=9554'
+    last = ''
+    for i in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={'user-agent': 'hype-preview-deploy-check', 'cache-control': 'no-cache'})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                body = json.loads(r.read().decode('utf-8'))
+            if isinstance(body, dict) and 'priceOff' in body:
+                print(f'  new Worker answering ({url}, try {i + 1})')
+                return
+            last = 'reply without priceOff'
+        except Exception as e:   # an HTTP error (502 if ABC and the saved list are both unreadable) or the network
+            last = type(e).__name__
+        time.sleep(wait)
+    raise SystemExit(f'The upload went through, but {url} never answered with priceOff ({last}): the new Worker is not proven to be live. Check by hand.')
+
+
 def main():
     if not os.path.exists(os.path.join(DIST, 'index.html')):
         raise SystemExit('dist/ is empty. Run: PUBLIC_PREVIEW=1 npm run build')
@@ -293,6 +316,8 @@ def main():
         api('PUT', f'{API}/workers/domains', '-H', 'content-type: application/json', '--data',
             json.dumps({'environment': 'production', 'hostname': HOSTNAME, 'service': SCRIPT, 'zone_id': ZONE}))
         print(f'Custom domain: https://{HOSTNAME}/')
+    print('Checking the new Worker answers…')
+    check_new_worker(f'https://{HOSTNAME}' if '--skip-domain' not in sys.argv else f'https://{SCRIPT}.{sub}.workers.dev')
 
 
 if __name__ == '__main__':
