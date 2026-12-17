@@ -6,6 +6,7 @@
 // research/abc-api-spec-2026-12-15/. "INFERRED" marks a reading ABC has not confirmed.
 
 import { abcField, payOf } from './join-flow.mjs';   // ABC's text formats and the plan kind, shared with the page
+import { MEMBERSHIP_TIERS } from '../src/data/membership-tiers.mjs';   // the site's typed prices, for the price guard
 
 export const BASE = 'https://api.abcfinancial.com/rest';
 export const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -707,9 +708,9 @@ export const ALLOWED_PLANS = {
     ea7670c254c646068e9b641c197f3cc0: { tab: 'single' },   // Individual 1 Year PIF
     '47ef7942120d4c12812bfcfdcb4afb63': { tab: 'single' },  // Veteran Individual - 12 Months Term
     '70175f9996d440ef96e903305cc96e16': { tab: 'single' },  // Individual - One Month
-    acaeec54d3f5499e94a9fcc34f45cbc6: { tab: 'couple' },   // Individual +1 - 12 Month Term
-    a72f7d392e0a43fd804ad7dd49b76b53: { tab: 'couple' },   // Individual +1 MTM
-    '3eda6abe0f4c4b20b252079abf52cada': { tab: 'couple' },  // Individual +1 - Paid In Full
+    // Individual +1 (12 Month Term acaeec54..., MTM a72f7d39..., Paid In Full 3eda6abe...): taken off this list
+    // (CTO, 2026-12-17). Jamal's decision, 2026-12-16, chose "Show only Couple": Me + 1 is never offered online, and
+    // the site prints no price for it, so the price guard (EXPECTED below) could not check it.
     '4b6afc41172043bba62f3908097a35ca': { tab: 'senior', minAge: SENIOR_MIN_AGE },   // Senior - 12 Months Term
     '29181d62d3da4e20bd8c3ca1b9f12dc6': { tab: 'senior', minAge: SENIOR_MIN_AGE },   // Senior MTM
     '510e63b5c47d4d31b992ed3bb484a437': { tab: 'senior', minAge: SENIOR_MIN_AGE },   // Senior - Paid In Full
@@ -746,6 +747,95 @@ export const ALLOWED_PLANS = {
     '5a89d5418be04ad48f747e39494be8da': { tab: 'single', sandbox: true, pay: 'mtm' },
   },
 };
+// PRICE GUARD (CTO, 2026-12-17, after HYPE's 12-month Individual plan read $0.10 in ABC): a regular plan is offered
+// online only while ABC's dues equal the price the site prints for it. ONE table, keyed by club and plan id; every
+// ALLOWED_PLANS id outside the sandbox has an entry (tested), so a new plan can never go unguarded.
+//   tier:    the typed monthly price is the site's own, read from src/data/membership-tiers.mjs (one copy).
+//   monthly: a guard-only price in cents, used for checking only and shown nowhere.
+//   none:    the site prints no monthly price for this plan (pay in full, one month), so it is never offered online
+//            through the guard, whatever its own switch says.
+// Exact match, not a tolerance: the typed price is what counsel and Jamal approved. New Year plans skip the typed
+// check (their price is the offer card's) and keep the $5 floor; the sandbox club skips both (test site only).
+//
+// Pay in full (6 ids) and One Month (1 id): FAIL CLOSED (CTO, 2026-12-17). With JOIN_PIF_ENABLED or
+// JOIN_ONE_MONTH_ENABLED on, they are still not offered and are refused before any POST. Turning either on needs:
+//   1. an expected due-today amount per plan, confirmed by Jamal or HYPE (as with Veteran), checked here;
+//   2. the pay-in-full lockers rule (a plan whose "Lockers Paid In Full" line is above $0 or unreadable is hidden,
+//      or HYPE removes the line in ABC);
+//   3. counsel's holds lifted;
+//   then a code change here, not only a variable.
+const NO_TYPED_PRICE = 'no price printed on the site';
+export const EXPECTED = {
+  '9554': {
+    d088fd4dbd01421ab41bedb627535d01: { tier: 'Individual' },      // Individual MTM
+    '52148a47fd584eebb15e7406b05cacd5': { tier: 'Individual' },     // individual - 12 Month Term
+    ea7670c254c646068e9b641c197f3cc0: { none: NO_TYPED_PRICE },    // Individual 1 Year PIF
+    // Veteran: guard-only (CTO, 2026-12-17). ABC read 2026-12-16, before the 12-17 test change; confirm with HYPE.
+    '47ef7942120d4c12812bfcfdcb4afb63': { monthly: 3200 },          // Veteran Individual - 12 Months Term
+    '70175f9996d440ef96e903305cc96e16': { none: NO_TYPED_PRICE },  // Individual - One Month
+    '4b6afc41172043bba62f3908097a35ca': { tier: 'Senior (59+)' },   // Senior - 12 Months Term
+    '29181d62d3da4e20bd8c3ca1b9f12dc6': { tier: 'Senior (59+)' },   // Senior MTM
+    '510e63b5c47d4d31b992ed3bb484a437': { none: NO_TYPED_PRICE },  // Senior - Paid In Full
+    f3cbe1005c3c405eb6b2f0794b501e29: { tier: 'Senior Couple' },   // Senior Couple - 12 Months Term
+    '67b9788f0dc844bc92d2ec3aba3feea4': { tier: 'Senior Couple' },  // Senior Couple MTM
+    '7fefbf1a84f64bcabb6454b939f865d5': { none: NO_TYPED_PRICE },  // Senior Couple - Paid In Full
+    '29174b883efe4ceb8a7e1c5a10f37c18': { tier: 'Adult Couple' },   // Couple - 12 Months Term
+    d8351cb661544f1d828c695b55cc5ab9: { tier: 'Adult Couple' },    // Couple MTM
+    '0c15892cb5754468abb81c794eef58d4': { none: NO_TYPED_PRICE },  // Couple - Paid In Full
+    '5be264942bb1471c8dbb35f548b82790': { tier: 'Family' },         // Family - 12 Months Term
+    '92aa717568f0424cb62070335daf0a14': { tier: 'Family' },         // Family MTM
+    '83d30f303d4e48979f7416035c95b87a': { none: NO_TYPED_PRICE },  // Family - Paid In Full
+  },
+  '9553': {
+    '93e8f8d6052c42bc9c45f8cd637407df': { tier: 'Individual' },     // Wayne Only Individual - 12 Month Term
+    dbfe1592a94946ac9d1409cc9528ee27: { tier: 'Individual' },      // Wayne Only Individual - MTM
+    d678bbe4525c438d84f1841fd2b48f1c: { none: NO_TYPED_PRICE },    // Wayne Only Individual - PIF
+    af7ef0b9a58e4b748e3ca99a5c948207: { tier: 'Adult Couple' },    // Wayne Only Couple - 12 Months Term
+    '94dc5725d95247d091682782050089f1': { tier: 'Family' },         // Wayne Only Family - 12 Months Term
+    c39dee8a27a3438abee810b7b06bf67a: { tier: 'Senior (59+)' },    // Wayne Only Senior - 12 Months Term
+  },
+};
+export const PRICE_FLOOR_CENTS = 500;   // under $5 a month: never offered online (CTO)
+// ABC's name for the first month's dues inside today's payment, on both gyms' MTM and 12-month plans (research reads
+// 2026-12-16). When a plan has this line it must equal the typed price too; the dues schedules are checked either way.
+export const FIRST_MONTH_LINE = /^first month( dues)?$/i;
+
+// The typed monthly price for a plan, in cents, or null when the site prints none.
+export function expectedCents(club, planId) {
+  const e = (EXPECTED[club] || {})[planId];
+  if (!e || e.none) return null;
+  if (Number.isInteger(e.monthly)) return e.monthly;
+  const gym = CLUBS[club] && CLUBS[club].id;
+  const t = (MEMBERSHIP_TIERS[gym] || []).find((x) => x.name === e.tier);
+  return t && Number.isInteger(t.eft) ? t.eft * 100 : null;
+}
+
+// Why a plan's prices keep it off online ([] when they pass). Reads the parsed plan only (normalizePlan).
+export function priceOff(p, club, promo = NEW_YEAR_2027) {
+  if (!p) return [{ reason: 'no_plan' }];
+  if (CLUBS[club] && CLUBS[club].sandbox) return [];
+  const dues = (p.dues || []).map((d) => d.amount);
+  const floor = dues.some((a) => !Number.isInteger(a) || a < PRICE_FLOOR_CENTS) ? [{ reason: 'floor' }] : [];
+  if (isPromoPlan(p, promo)) return floor;
+  const want = expectedCents(club, p.planId);
+  if (want === null) return [{ reason: (EXPECTED[club] || {})[p.planId] ? 'no_typed_price' : 'no_expected' }];
+  const out = [];
+  if (!dues.length) out.push({ reason: 'no_dues' });
+  if (dues.some((a) => a !== want)) out.push({ reason: 'monthly' });
+  const first = ((p.dueToday && p.dueToday.lines) || []).filter((l) => FIRST_MONTH_LINE.test(String((l && l.name) || '').trim()));
+  if (first.some((l) => l.total !== want)) out.push({ reason: 'first_month' });
+  return [...out, ...floor];
+}
+
+// The log entry for a plan off on price: ids and numbers only (cents), never personal data.
+export function priceOffLog(p, club) {
+  const first = ((p && p.dueToday && p.dueToday.lines) || []).find((l) => FIRST_MONTH_LINE.test(String((l && l.name) || '').trim()));
+  return {
+    planId: String((p && p.planId) || ''), reasons: priceOff(p, club).map((x) => x.reason),
+    abc: { first: first ? first.total : null, monthly: ((p && p.dues) || []).map((d) => d.amount) }, typed: expectedCents(club, p && p.planId),
+  };
+}
+
 // The sandbox club is open only on the test site: its own switch and the preview flag (both "true"; the live site has
 // neither) AND a request to the test site's own host (CTO lock: a stray setting on live still can't open it).
 export const PREVIEW_HOST = /^(hypeathletics\.xrev\.co|hype-athletics-preview\.[a-z0-9-]+\.workers\.dev)$/i;
@@ -843,6 +933,7 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, 
   if (feeOff(p).length) return null;   // a fee name or date not on counsel's list: off until reviewed
   if (freqOff(p).length) return null;  // billed anything but Monthly: off at every club
   if (kindOff(p).length) return null;  // the name's kind disagrees with ABC's open-or-fixed term
+  if (priceOff(p, club, promo).length) return null;   // ABC's dues differ from the site's typed price, or under $5
   // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
   // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
   if (!isPromoPlan(p, promo)) return clubAllows(club, p) ? p : null;

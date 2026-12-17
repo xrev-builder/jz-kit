@@ -32,6 +32,7 @@ import {
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
+  priceOff, priceOffLog,
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
@@ -287,8 +288,8 @@ export async function handleJoin(request, env, action, ctx) {
 
 // The plans the checkout lists: none whose fee, billing frequency or kind is off, none switched off, and New Year
 // plans only while their offer runs. One copy, used by /plans and /prices, so a page can't quote a plan /join/ hides.
-function listedPlans(env, plans, { off, offFreq, offKind, offered }) {
-  const offIds = new Set([...off, ...offFreq, ...offKind].map((x) => x.planId));
+function listedPlans(env, plans, { off, offFreq, offKind, offPrice = [], offered }) {
+  const offIds = new Set([...off, ...offFreq, ...offKind, ...offPrice].map((x) => x.planId));
   return plans.filter((p) => !offIds.has(p.planId) && !kindSwitchedOff(p, kindSwitches(env)) && (!isPromoPlan(p) || offered.has(p.planId)));
 }
 
@@ -318,7 +319,7 @@ async function pricesFor(env, club, now = new Date()) {
   const offOf = (fn, k) => data.plans.map((p) => ({ planId: p.planId, [k]: fn(p) })).filter((x) => x[k].length);
   const promo = promoState(data.plans, club, todayFor(env));
   const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
-  const plans = listedPlans(env, data.plans, { off: offOf(feeOff, 'fees'), offFreq: offOf(freqOff, 'freq'), offKind: offOf(kindOff, 'kind'), offered })
+  const plans = listedPlans(env, data.plans, { off: offOf(feeOff, 'fees'), offFreq: offOf(freqOff, 'freq'), offKind: offOf(kindOff, 'kind'), offPrice: offOf((p) => priceOff(p, club), 'price'), offered })
     .filter((p) => !offered.has(p.planId));   // the regular card, as /join/ shows it under any offer card
   // A due-today line name not on the known list (KNOWN_TODAY_LINES) is logged for review, server side only: the
   // reply never carries it, and that plan's enrollment fee is shown without an amount (counsel).
@@ -375,10 +376,14 @@ async function route(request, env, action, ctx) {
     // Plan kind from the name must agree with ABC's open-or-fixed term (counsel, 2026-12-16 23:17): named in kindOff, logged.
     const offKind = data.plans.map((p) => ({ planId: p.planId, name: p.name, kind: kindOff(p) })).filter((x) => x.kind.length);
     if (offKind.length) { try { console.log('join-kind-off', JSON.stringify({ club, off: offKind })); } catch { /* logging only */ } }
+    // Price guard (CTO, 2026-12-17): ABC's dues must equal the site's typed price (server/abc.js EXPECTED), and never
+    // under $5 a month. Left out, named in priceOff (ids and reasons), and logged with the numbers (cents, no person).
+    const offPrice = data.plans.map((p) => priceOffLog(p, club)).filter((x) => x.reasons.length);
+    if (offPrice.length) { try { console.log('join-price-off', JSON.stringify({ club, off: offPrice })); } catch { /* logging only */ } }
     // noCard: a sandbox plan that bills nothing goes from details straight to the sale, with no card step.
-    const plans = listedPlans(env, data.plans, { off, offFreq, offKind, offered }).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
+    const plans = listedPlans(env, data.plans, { off, offFreq, offKind, offPrice, offered }).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
-    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), agreementUrl: agreementUrl(env), pifEnabled: pifEnabled(env) }, plans, promo, feeOff: off, freqOff: offFreq, kindOff: offKind });
+    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), agreementUrl: agreementUrl(env), pifEnabled: pifEnabled(env) }, plans, promo, feeOff: off, freqOff: offFreq, kindOff: offKind, priceOff: offPrice.map((x) => ({ planId: x.planId, reasons: x.reasons })) });
   }
 
   // GET /api/join/terms?club=9554&plan=<planId>: the agreement terms exactly as ABC returns them.
@@ -440,16 +445,25 @@ async function route(request, env, action, ctx) {
     // Only a plan in the club's current online list, and a New Year plan only inside its dates.
     const list = await loadPlans(env, club);
     if (list.error) return json(502, { error: list.error });
+    // Pay in full: only with JOIN_PIF_ENABLED on, and with the group's month-to-month renewal price known. Otherwise
+    // it isn't offered on the page, and isn't sold either. Checked before the list check so the switch refuses for its
+    // own reason; with the switch on, the price guard below still refuses it (CTO, 2026-12-17: fail closed).
+    const inList = list.plans.find((x) => x.planId === planId);
+    if (inList && payOf(inList) === 'pif' && (!pifEnabled(env) || pifRenewalMonthly(list.plans, inList) == null)) return json(409, { error: 'needs_staff' });
     const listed = sellablePlan(list.plans, planId, club, todayFor(env), undefined, kindSwitches(env));
     if (!listed) return json(409, { error: 'plan_unavailable' });
-    // Pay in full: only with JOIN_PIF_ENABLED on, and with the group's month-to-month renewal price known. Otherwise
-    // it isn't offered on the page, and isn't sold either.
-    if (payOf(listed) === 'pif' && (!pifEnabled(env) || pifRenewalMonthly(list.plans, listed) == null)) return json(409, { error: 'needs_staff' });
 
     // Fresh plan and hash right before the sign-up (never cached, never taken from the browser).
     const raw = await planDetail(env, club, planId);
     const plan = withServerFields(normalizePlan(raw), env, club);
     if (!plan || raw.planValidation === undefined || raw.planValidation === null) return json(502, { error: 'abc_unavailable' });
+    // Price guard on the fresh read (CTO, 2026-12-17): if ABC's dues no longer equal the site's typed price (or are under
+    // $5), the plan is no longer offered online. plan_unavailable WITHOUT the plan, so a changed price is never put in
+    // front of the person as "the new numbers"; nothing is created and nothing is charged.
+    if (priceOff(plan, club).length) {
+      try { console.log('join-price-off', JSON.stringify({ club, off: [priceOffLog(plan, club)], at: 'sale' })); } catch { /* logging only */ }
+      return json(409, { error: 'plan_unavailable' });
+    }
     if (plan.fields.unknownRequired.length || plan.secondaryFields.unknownRequired.length) return json(409, { error: 'needs_staff' });
     // The page only offers plans whose end-of-term terms are known (src/lib/join-flow.mjs termEndKnown); the server
     // refuses the others too, so a hand-made request can't buy one.

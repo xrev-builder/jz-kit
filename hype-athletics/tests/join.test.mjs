@@ -8,6 +8,7 @@ import {
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
   onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff, freqOff, kindOff,
+  kindSwitchedOff, priceOff, priceOffLog, expectedCents, EXPECTED, PRICE_FLOOR_CENTS, CLUBS,
 } from '../server/abc.js';
 import { abcField, payOf, termEndKnown } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale } from '../server/join.js';
@@ -90,7 +91,8 @@ test('emergency contact goes to ABC when given, and is checked', () => {
 
 test('each gym sells only the plan ids on its own list', () => {
   const shared = { planId: '52148a47fd584eebb15e7406b05cacd5', name: 'individual - 12 Month Term', term: 'Installment' };   // DH online single
-  const wOnly = { planId: 'af7ef0b9a58e4b748e3ca99a5c948207', name: 'Wayne Only Couple - 12 Months Term', term: 'Installment' };
+  // dues: Wayne's typed Couple price ($45), which the price guard requires (CTO, 2026-12-17).
+  const wOnly = { planId: 'af7ef0b9a58e4b748e3ca99a5c948207', name: 'Wayne Only Couple - 12 Months Term', term: 'Installment', dues: [{ amount: 4500 }] };
   const wFamMtm = { planId: '20fbbad02ae748d7ad732e73c8f9e058', name: 'Family MTM' };   // $1,090 setup error
   const promo = { planId: '051ac7060ba9489b86813d991822f8b6', name: 'New Years Couple 20.26' };
   const dhSenior = { planId: '4b6afc41172043bba62f3908097a35ca', name: 'Senior - 12 Months Term' };
@@ -497,7 +499,9 @@ test('plans: sample data without keys, Wayne open, no hash in the answer', async
   const r = await handleJoin(req('/api/join/plans?club=dearborn-heights'), { JOIN_ENABLED: 'true' }, 'plans');
   const d = await r.json();
   assert.equal(d.sample, true);
-  assert.equal(d.plans.length, 3);
+  // The sample's 3 plans: MTM and 12-month at the typed $40; pay in full is held by the price guard (no price on the site).
+  assert.deepEqual(d.plans.map((p) => p.planId).sort(), ['d088fd4dbd01421ab41bedb627535d01', '52148a47fd584eebb15e7406b05cacd5'].sort());
+  assert.deepEqual(d.priceOff, [{ planId: 'ea7670c254c646068e9b641c197f3cc0', reasons: ['no_typed_price'] }]);
   assert.equal(JSON.stringify(d).includes('planValidation'), false);
   const w = await (await handleJoin(req('/api/join/plans?club=9553'), { JOIN_ENABLED: 'true' }, 'plans')).json();
   assert.equal(w.blocked, undefined);       // Wayne open, but it sells only its own "Wayne Only" plans
@@ -1509,7 +1513,9 @@ test('one month: off by default on all three routes (hidden, 409 on the card ste
   const one = normalizePlan(ONE);
   assert.deepEqual([feeOff(one), freqOff(one), kindOff(one), one.fields.unknownRequired], [[], [], [], []]);   // nothing else holds it back
   assert.equal(sellablePlan([one], ONE_ID, '9554', '2026-12-16'), null);
-  assert.equal(sellablePlan([one], ONE_ID, '9554', '2026-12-16', undefined, { oneMonth: true }).planId, ONE_ID);
+  // Off for the switch's own reason (the price guard also holds it; the switch is checked first).
+  assert.equal(kindSwitchedOff(one), true);
+  assert.equal(kindSwitchedOff(one, { oneMonth: true }), false);
   mockAbc(ONE_ROUTES());
   const d = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
   assert.equal(d.plans.some((p) => p.planId === ONE_ID), false);
@@ -1522,12 +1528,21 @@ test('one month: off by default on all three routes (hidden, 409 on the card ste
   assert.equal(abcPosts().length, 0);
 });
 
-test('one month: the switch lifts only its own lock; the fee, frequency, kind and salesperson checks still apply', async () => {
+test('one month: the switch lifts only its own lock; the price guard (fail closed), fee, frequency and kind checks still apply', async () => {
   const env = { ...READY(), JOIN_ONE_MONTH_ENABLED: 'true', ABC_PPS_ID: 'pps' };
+  // Switch on: past the switch, then refused by the price check (the site prints no price for One Month).
+  assert.equal(sellablePlan([normalizePlan(ONE)], ONE_ID, '9554', '2026-12-16', undefined, { oneMonth: true }), null);
+  assert.deepEqual(priceOff(normalizePlan(ONE), '9554').map((x) => x.reason), ['no_typed_price']);
   mockAbc(ONE_ROUTES());
-  assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json()).plans.some((p) => p.planId === ONE_ID), true);
+  const listed = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+  assert.equal(listed.plans.some((p) => p.planId === ONE_ID), false);
+  assert.equal(listed.priceOff.some((x) => x.planId === ONE_ID), true);   // named, so it can't vanish silently
   mockAbc(ONE_ROUTES());
-  assert.notEqual((await handleJoin(req('/api/join/paypage', { club: '9554', planId: ONE_ID }), env, 'paypage')).status, 409);
+  assert.equal((await handleJoin(req('/api/join/paypage', { club: '9554', planId: ONE_ID }), env, 'paypage')).status, 409);
+  mockAbc(ONE_ROUTES());
+  const sold = await handleJoin(req('/api/join/agreement', ONE_SALE()), env, 'agreement');
+  assert.deepEqual([sold.status, (await sold.json()).error], [409, 'plan_unavailable']);
+  assert.equal(abcPosts().length, 0);
   // A renamed fee, or ABC marking it open: still off with the switch on.
   for (const detail of [{ ...ONE, clubFees: [{ ...ONE.clubFees[0], feeName: 'Enhancement Fee' }] }, { ...ONE, agreementTerm: 'Open' }]) {
     // A fresh plan cache for each changed detail (the env above already saved the good plan for 6 hours).
@@ -1926,7 +1941,9 @@ test('join flow: Me + 1 is never offered (no chip, never a card or another way t
       for (const p of [main, ...others.map((o) => o.plan)].filter(Boolean)) assert.ok(!/\+\s*1/.test(p.name), `${club} ${who} ${pay}: ${p.name}`);
     }
   }
-  assert.equal(flowPlans('9554').filter((p) => whoOf(p) === 'plus1').length, 3);   // the 3 ids stay in ALLOWED_PLANS
+  // The 3 Individual +1 ids left ALLOWED_PLANS (CTO, 2026-12-17; Jamal chose "Show only Couple", 2026-12-16).
+  assert.equal(flowPlans('9554').filter((p) => whoOf(p) === 'plus1').length, 0);
+  for (const id of ['acaeec54d3f5499e94a9fcc34f45cbc6', 'a72f7d392e0a43fd804ad7dd49b76b53', '3eda6abe0f4c4b20b252079abf52cada']) assert.equal(allowedEntry('9554', id), null, id);
 });
 
 test('join flow: chips per gym; the Senior partner switch shows only where both senior groups are sold', async () => {
@@ -2163,7 +2180,7 @@ test('counsel final wording: cancel line on every plan; yearly fee each January 
   assert.equal(pifEndLine([pif], pif), '');
 });
 
-test('pay in full is off online (JOIN_PIF_ENABLED): not offered, and the server refuses it; on, it renews at the group\'s MTM price', async () => {
+test('pay in full is off online (JOIN_PIF_ENABLED): off, refused for the switch; on, the price guard still refuses it before any POST', async () => {
   const { pifRenewalMonthly, offerable } = await import('../src/lib/join-flow.mjs');
   const mtm = { ...normalizePlan(SAMPLE.detail[MTM_ID]), tab: 'single' };
   const pif = { ...normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0), tab: 'single' };
@@ -2188,24 +2205,28 @@ test('pay in full is off online (JOIN_PIF_ENABLED): not offered, and the server 
     [/\/clubs$/, { status: { message: 'success' }, club: {} }],
     [/\/members\/agreements$/, OK],
   ];
-  // The list the server checks against really holds both.
+  // Price guard (CTO, 2026-12-17, fail closed): the site prints no price for pay in full, so the server leaves it out
+  // of /plans with or without the switch, and names it in priceOff.
   mockAbc(pifRoutes());
   const listed = (await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json());
-  assert.deepEqual(listed.plans.map((p) => p.planId).sort(), [MTM_ID, PIF_ID].sort());
+  assert.deepEqual(listed.plans.map((p) => p.planId), [MTM_ID]);
+  assert.deepEqual(listed.priceOff, [{ planId: PIF_ID, reasons: ['no_typed_price'] }]);
   assert.equal(listed.settings.pifEnabled, false);   // the page is told it's off
-  // Off: refused at the pay-in-full check (needs_staff, not plan_unavailable), before anything reaches ABC.
+  // Off: refused for the switch's own reason (needs_staff), before anything reaches ABC.
   const sale = { ...SALE(), planId: PIF_ID, shownSummary: planSummary(normalizePlan(SAMPLE.detail[PIF_ID])) };
   mockAbc(pifRoutes());
   const r = await handleJoin(req('/api/join/agreement', sale), READY(), 'agreement');
   assert.equal(r.status, 409); assert.equal((await r.json()).error, 'needs_staff');
   assert.equal(abcPosts().length, 0);
-  // On: past the switch and on to ABC: the sale is created.
+  // On: past the switch, then refused by the price check (plan_unavailable), with 0 POSTs.
   mockAbc(pifRoutes());
-  const on = await (await handleJoin(req('/api/join/agreement', sale), { ...READY(), JOIN_PIF_ENABLED: 'true' }, 'agreement')).json();
-  assert.equal(on.state, 'created', JSON.stringify(on));
-  assert.equal(abcPosts().length, 1);
+  const onR = await handleJoin(req('/api/join/agreement', sale), { ...READY(), JOIN_PIF_ENABLED: 'true' }, 'agreement');
+  assert.deepEqual([onR.status, (await onR.json()).error], [409, 'plan_unavailable']);
+  assert.equal(abcPosts().length, 0);
   mockAbc(pifRoutes());
-  assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), { ...READY(), JOIN_PIF_ENABLED: 'true' }, 'plans')).json()).settings.pifEnabled, true);
+  const onList = await (await handleJoin(req('/api/join/plans?club=9554'), { ...READY(), JOIN_PIF_ENABLED: 'true' }, 'plans')).json();
+  assert.equal(onList.settings.pifEnabled, true);
+  assert.equal(onList.plans.some((p) => p.planId === PIF_ID), false);
   // Another group's MTM doesn't count.
   assert.equal(pifRenewalMonthly([{ ...mtm, name: 'Couple MTM', tab: 'couple' }, pif], pif), null);
   // Saved ABC plans: Wayne Just me PIF renews at Wayne's Individual MTM price.
@@ -2653,4 +2674,147 @@ test('?who preselection (CTO): only WHO keys are taken, unknown values ignored, 
   for (const bad of ['', 'who=', 'who=senior2', 'who=veteran', 'who=plus1', 'who=COUPLE', 'who=couple%3Cscript%3E', 'who=__proto__', 'who=constructor'])
     assert.equal(q(bad), null, bad);
   assert.equal(whoFromQuery(null), null);
+});
+
+// ---------------------------------------------------------------- Price guard (CTO, 2026-12-17)
+// After HYPE's 12-month Individual plan (52148a47) read $0.10 in ABC: a regular plan is offered online only while
+// ABC's dues equal the site's typed price. The sample data stays at the typed prices; the $0.10 plan is built here.
+
+const TERM_ID = '52148a47fd584eebb15e7406b05cacd5';
+const VET_ID = '47ef7942120d4c12812bfcfdcb4afb63';
+// A plan's ABC detail with its monthly dues and its first-month line set to `amount` (ABC's text, e.g. '0.10').
+const priced = (raw, amount, extra = {}) => ({ ...raw, ...extra,
+  downPayments: raw.downPayments.map((d) => (/^first month/i.test(d.name) ? { ...d, total: amount } : d)),
+  schedules: raw.schedules.map((s) => (s.profitCenter === 'Dues' ? { ...s, scheduleAmount: amount } : s)) });
+const TERM_RAW = SAMPLE.detail[TERM_ID];
+const VET_RAW = priced(TERM_RAW, '32.00', { planId: VET_ID, planName: 'Veteran Individual - 12 Months Term' });
+const guardRoutes = (termRaw) => [
+  [/challenges\.cloudflare\.com/, { success: true }],
+  [/api\.resend\.com/, { id: 'email' }],
+  [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail[MTM_ID], planValidation: 5 } }],
+  [/\/clubs\/plans\/5214/, { paymentPlan: { ...termRaw, planValidation: 5 } }],
+  [/\/clubs\/plans\/47ef/, { paymentPlan: { ...VET_RAW, planValidation: 5 } }],
+  [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: MTM_ID }, { planId: TERM_ID }, { planId: VET_ID }] }],
+  [/\/clubs$/, { status: { message: 'success' }, club: {} }],
+  [/\/members\/agreements$/, OK],
+];
+
+test('price guard: every ALLOWED_PLANS id outside the sandbox has an EXPECTED entry, and EXPECTED names nothing off the list', () => {
+  for (const club of Object.keys(ALLOWED_PLANS)) {
+    if (CLUBS[club].sandbox) continue;
+    for (const id of Object.keys(ALLOWED_PLANS[club])) assert.ok(EXPECTED[club] && EXPECTED[club][id], `${club} ${id} has no expected price`);
+    for (const id of Object.keys(EXPECTED[club])) assert.ok(allowedEntry(club, id), `${club} ${id} is guarded but not on the list`);
+  }
+  assert.equal(EXPECTED['9003'], undefined);   // the sandbox skips the typed check
+});
+
+test('price guard: every pay-in-full and One Month id in ALLOWED_PLANS has a fail-closed EXPECTED entry (6 pay in full, 1 One Month)', () => {
+  const kinds = { pif: [], onemonth: [] };
+  for (const club of ['9554', '9553']) for (const p of flowPlans(club)) {
+    const k = payOf(p);
+    if (k in kinds) {
+      kinds[k].push(p.planId);
+      assert.equal(typeof EXPECTED[club][p.planId].none, 'string', `${club} ${p.name}`);
+      assert.equal(expectedCents(club, p.planId), null);
+    }
+  }
+  assert.equal(kinds.pif.length, 6);
+  assert.equal(kinds.onemonth.length, 1);
+});
+
+test('price guard: tier plans read the site\'s one typed copy (Couple is Adult Couple); Veteran is guard-only at $32', async () => {
+  const { MEMBERSHIP_TIERS } = await import('../src/data/membership-tiers.mjs');
+  const eft = (gym, name) => MEMBERSHIP_TIERS[gym].find((t) => t.name === name).eft * 100;
+  assert.equal(expectedCents('9554', TERM_ID), eft('dearborn-heights', 'Individual'));
+  assert.equal(expectedCents('9554', MTM_ID), eft('dearborn-heights', 'Individual'));
+  assert.equal(expectedCents('9554', '29174b883efe4ceb8a7e1c5a10f37c18'), eft('dearborn-heights', 'Adult Couple'));
+  assert.equal(expectedCents('9554', 'd8351cb661544f1d828c695b55cc5ab9'), eft('dearborn-heights', 'Adult Couple'));
+  assert.equal(expectedCents('9553', 'af7ef0b9a58e4b748e3ca99a5c948207'), eft('wayne', 'Adult Couple'));
+  assert.equal(expectedCents('9553', 'c39dee8a27a3438abee810b7b06bf67a'), eft('wayne', 'Senior (59+)'));
+  assert.equal(expectedCents('9554', VET_ID), 3200);
+  assert.equal(MEMBERSHIP_TIERS['dearborn-heights'].some((t) => /veteran/i.test(t.name)), false);   // not in the public table
+  // Every tier named in EXPECTED exists in the typed table at that gym, with a price.
+  for (const club of ['9554', '9553']) for (const [id, e] of Object.entries(EXPECTED[club])) if (e.tier) assert.ok(Number.isInteger(expectedCents(club, id)), `${club} ${id}`);
+});
+
+test('price guard: exact match only; a different monthly or first-month amount, or no dues, is off', () => {
+  assert.deepEqual(priceOff(TERM12, '9554'), []);
+  assert.deepEqual(priceOff(MTM, '9554'), []);
+  assert.deepEqual(priceOff(normalizePlan(priced(TERM_RAW, '0.10')), '9554').map((x) => x.reason), ['monthly', 'first_month', 'floor']);
+  assert.deepEqual(priceOff(normalizePlan(priced(TERM_RAW, '41.00')), '9554').map((x) => x.reason), ['monthly', 'first_month']);
+  // Dues right, the first month's line wrong: off.
+  const firstOnly = { ...TERM_RAW, downPayments: TERM_RAW.downPayments.map((d) => (d.name === 'First month' ? { ...d, total: '0.10' } : d)) };
+  assert.deepEqual(priceOff(normalizePlan(firstOnly), '9554').map((x) => x.reason), ['first_month']);
+  // ABC's real line name on both gyms' MTM and 12-month plans is "First Month Dues".
+  const abcName = { ...TERM_RAW, downPayments: [{ name: 'Enrollment Fee', total: '49.00' }, { name: 'First Month Dues', total: '0.10' }] };
+  assert.deepEqual(priceOff(normalizePlan(abcName), '9554').map((x) => x.reason), ['first_month']);
+  assert.deepEqual(priceOff(normalizePlan({ ...TERM_RAW, schedules: [] }), '9554').map((x) => x.reason), ['no_dues']);
+  // An id with no entry is off, and the log carries ids and numbers only.
+  assert.deepEqual(priceOff({ ...TERM12, planId: 'c'.repeat(32) }, '9554').map((x) => x.reason), ['no_expected']);
+  const log = priceOffLog(normalizePlan(priced(TERM_RAW, '0.10')), '9554');
+  assert.deepEqual(log, { planId: TERM_ID, reasons: ['monthly', 'first_month', 'floor'], abc: { first: 10, monthly: [10] }, typed: 4000 });
+});
+
+test('price guard: New Year plans skip the typed check but keep the $5 floor; the sandbox skips both', () => {
+  const ny = (amount) => normalizePlan({ ...SAMPLE.detail[MTM_ID], planId: 'a'.repeat(32), planName: 'New Year Individual', agreementTerm: 'Installment', termInMonths: 12,
+    schedules: [{ profitCenter: 'Dues', scheduleAmount: amount, recurring: true, addon: false }] });
+  assert.deepEqual(priceOff(ny('27.00'), '9554'), []);
+  assert.deepEqual(priceOff(ny('5.00'), '9554'), []);
+  assert.equal(PRICE_FLOOR_CENTS, 500);
+  assert.deepEqual(priceOff(ny('4.99'), '9554').map((x) => x.reason), ['floor']);
+  assert.equal(sellablePlan([MTM, ny('4.99')], 'a'.repeat(32), '9554', '2027-01-05', ON), null);
+  // Sandbox: no typed price, $120 dues, still no price reason (club 9003 is test-site only: see the sandbox tests
+  // "club 9003 exists only on the test site's host" and "the live Pages function refuses 9003").
+  assert.deepEqual(priceOff(normalizePlan(NADIA), '9003'), []);
+});
+
+test('price guard: with 52148a47 at $0.10 in ABC, /plans and /prices drop it, the pay page and the sale refuse it with 0 POSTs; MTM and Veteran stay', async () => {
+  const cheap = priced(TERM_RAW, '0.10');
+  const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));
+  let d;
+  try {
+    mockAbc(guardRoutes(cheap));
+    d = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
+  } finally { console.log = orig; }
+  assert.deepEqual(d.plans.map((p) => p.planId).sort(), [MTM_ID, VET_ID].sort());
+  assert.deepEqual(d.priceOff, [{ planId: TERM_ID, reasons: ['monthly', 'first_month', 'floor'] }]);
+  const line = logs.find((l) => l.startsWith('join-price-off'));
+  assert.ok(line, 'logged');
+  assert.match(line, /"typed":4000/); assert.match(line, /"first":10/);
+  assert.doesNotMatch(line, /@|Test|Person|3135550100/);   // no person in the log
+  // /prices reads the same guard.
+  const env = READY();
+  mockAbc(guardRoutes(cheap));
+  await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');
+  mockAbc(guardRoutes(cheap));
+  const prices = await (await handleJoin(req('/api/join/prices?club=9554'), env, 'prices')).json();
+  assert.ok(Array.isArray(prices.prices));
+  assert.equal(prices.prices.some((x) => x.cents < PRICE_FLOOR_CENTS || /0\.10/.test(x.price)), false);   // the $0.10 plan is never quoted
+  mockAbc(guardRoutes(cheap));
+  assert.equal((await handleJoin(req('/api/join/paypage', { club: '9554', planId: TERM_ID }), { ...READY(), ABC_PPS_ID: 'pps' }, 'paypage')).status, 409);
+  mockAbc(guardRoutes(cheap));
+  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), planId: TERM_ID, shownSummary: planSummary(normalizePlan(cheap)) }), READY(), 'agreement');
+  assert.deepEqual([r.status, (await r.json()).error], [409, 'plan_unavailable']);
+  assert.equal(abcPosts().length, 0);
+  // At the typed $40 the same plan is listed again.
+  mockAbc(guardRoutes(TERM_RAW));
+  const ok = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
+  assert.deepEqual(ok.plans.map((p) => p.planId).sort(), [MTM_ID, TERM_ID, VET_ID].sort());
+  assert.deepEqual(ok.priceOff, []);
+});
+
+test('price guard, layer 2: shown $89 today and $40 a month, a fresh ABC read of $0.10 gives plan_unavailable with no plan in the reply, 0 POSTs', async () => {
+  const env = READY();
+  // The saved list (6 hours) holds the $40 plan, as the page showed it.
+  mockAbc(guardRoutes(TERM_RAW));
+  const listed = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+  assert.ok(listed.plans.some((p) => p.planId === TERM_ID));
+  assert.deepEqual([TERM12.dueToday.total, TERM12.dues[0].amount], [8900, 4000]);
+  // Then ABC changes the price; the sale's fresh read sees $0.10.
+  mockAbc(guardRoutes(priced(TERM_RAW, '0.10')));
+  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), planId: TERM_ID, shownSummary: planSummary(TERM12) }), env, 'agreement');
+  const body = await r.json();
+  assert.deepEqual([r.status, body.error], [409, 'plan_unavailable']);
+  assert.equal('plan' in body, false);   // the changed price is never put in front of the person
+  assert.equal(abcPosts().length, 0);
 });

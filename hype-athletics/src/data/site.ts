@@ -3,6 +3,8 @@
 // Lines marked VERIFY came from older posts or look inconsistent on the old site;
 // confirm them with staff before launch.
 
+import { MEMBERSHIP_TIERS } from './membership-tiers.mjs';
+
 export const org = {
   name: 'HYPE Athletics',
   expansion: 'Helping Youth Progress & Excel',
@@ -203,28 +205,13 @@ export const membership = {
     {
       id: 'dearborn-heights' as LocationId,
       access: 'Access to both HYPE facilities',
-      tiers: [
-        { name: 'Individual', eft: 40, card: 43 },
-        { name: 'Adult Couple', eft: 69, card: 72 },
-        { name: 'Family', eft: 109, card: 112 },
-        { name: 'Senior (59+)', eft: 29, card: 32 },
-        { name: 'Senior Couple', eft: 46, card: 49 },
-      ],
+      // Prices: src/data/membership-tiers.mjs (one copy, also read by the checkout's price guard in server/abc.js).
+      tiers: MEMBERSHIP_TIERS['dearborn-heights'] as { name: string; eft: number | null; card: number | null }[],
     },
     {
       id: 'wayne' as LocationId,
       access: 'Access to the Wayne facility',
-      // Wayne's regular price is Wayne's own ABC "Wayne Only" plans (Jamal's later decision, 2026-12-16, replacing the
-      // earlier "Individual $40 only" note). Bank-draft prices as ABC lists them (/api/join/plans?club=9553, read
-      // 2026-12-17): Individual $25, Couple $45, Family $79, Senior $20 a month, 12 months. Senior Couple: no Wayne plan
-      // in the checkout, so "Call" (null). Card price: HYPE's own site shows $3 more (28/48/82/23) (VERIFY in ABC).
-      tiers: [
-        { name: 'Individual', eft: 25, card: 28 },
-        { name: 'Adult Couple', eft: 45, card: 48 },
-        { name: 'Family', eft: 79, card: 82 },
-        { name: 'Senior (59+)', eft: 20, card: 23 },
-        { name: 'Senior Couple', eft: null, card: null },
-      ] as { name: string; eft: number | null; card: number | null }[],
+      tiers: MEMBERSHIP_TIERS.wayne as { name: string; eft: number | null; card: number | null }[],
     },
   ],
   // Perks by center. VERIFY every line with HYPE's membership lead (questions sheet, prep/33).
