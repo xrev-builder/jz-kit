@@ -96,6 +96,18 @@ test('already complete and broken when asked for: marked failed at once', async 
   assert.ok(img.cls.has('img-failed') && isHeld(s));
 });
 
+test('Safari: decode() rejects although the photo loaded: treated as ready, not failed', async () => {
+  const t = tourPhotos();
+  const { s, img } = slide();
+  t.load(s);
+  const wait = t.ready(s);
+  // The load finishes, but decode() rejects anyway.
+  img.complete = true; img.naturalWidth = 1400; img.settle(false);
+  await wait;
+  assert.ok(!img.cls.has('img-failed'), 'a loaded photo was marked failed');
+  assert.ok(isLoading(s), 'a loaded photo had its sources held');
+});
+
 test('a cancel alone (target clicked past, not reloaded) is not a failure', async () => {
   const t = tourPhotos();
   const { s, img } = slide();

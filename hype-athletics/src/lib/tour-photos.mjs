@@ -65,7 +65,8 @@ export function tourPhotos() {
       return Promise.resolve();
     }
     const g = gen(slide);
-    return img.decode().catch(() => { if (gen(slide) === g) fail(slide); });
+    // Safari can reject decode() for an image that did load (CTO, 2026-12-17): that counts as ready, not failed.
+    return img.decode().catch(() => { if (gen(slide) === g && !(img.complete && img.naturalWidth > 0)) fail(slide); });
   };
 
   // The slide built with its photo (not held) can fail before any script call: watch it from the start.
