@@ -1046,14 +1046,14 @@ const clubs = clubIds.map((id) => {
         ($(`[data-plan][value="${CSS.escape(res.plan.planId)}"]`) as HTMLInputElement | null)?.click();
         show('plan');
         // Not always the price: ABC's dates roll over at midnight too (audit low item 8), so the wording stays general.
-        err('plan', 'This plan was updated since you started. Please check the details and total again. You have not been charged.');
+        err('plan', 'This plan was updated since you started. Please check the details and total again. Your sign-up didn’t go through.');
         return;
       }
       if (res.state === 'plan_changed') {
         // ABC's own "terms updated" reply (API-MEM-DT-0020): nothing was created. Fresh list, choose again.
         st.submitting = false; $('[data-paybox]').classList.remove('busy');
         show('plan'); pickClub(st.club);
-        err('plan', 'This plan was updated since you started. Please check the details and total again. You have not been charged.');
+        err('plan', 'This plan was updated since you started. Please check the details and total again. Your sign-up didn’t go through.');
         return;
       }
       if (res.error === 'plan_unavailable') {
@@ -1076,13 +1076,13 @@ const clubs = clubIds.map((id) => {
           if (i) { markField(i, FIELD_MSG[n] || 'Check this field.'); first = first || i; }
         }
         first?.focus();
-        err('details', 'Please check the highlighted details and continue. You have not been charged.');
+        err('details', 'Please check the highlighted details and continue. Your sign-up didn’t go through.');
         return;
       }
       if (res.state === 'error' && res.fix === 'payment') {
         st.submitting = false; $('[data-paybox]').classList.remove('busy');
         await preparePay('today');
-        err('pay', 'Those card or bank details couldn’t be used. Please enter them again, or use another card. You have not been charged.');
+        err('pay', 'Those card or bank details couldn’t be used. Please enter them again, or use another card. Your sign-up didn’t go through.');
         return;
       }
       if (res.error === 'not_enabled') res.state = 'off';

@@ -190,12 +190,13 @@ export function payCompare(plans, key) {
 // a letter; the street is letters and numbers with spaces, "/" and "#"; the city is letters and numbers with spaces
 // and hyphens. One copy for the server (validateMember) and the page (field checks), so ABC never refuses details
 // after the card step (CTO, 2026-12-16). Harmless marks are fixed for the person rather than refused: accents
-// dropped (José -> Jose), curly apostrophes straightened, periods and commas removed from street and city
+// dropped (José -> Jose), curly apostrophes straightened, periods and commas removed from names, street and city
+// ("El-Sayed Jr." -> "El-Sayed Jr"),
 // ("123 Main St." -> "123 Main St", "St. Clair Shores" -> "St Clair Shores"), extra spaces collapsed.
 const fold = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[‘’ʼ]/g, "'");
 const squash = (s) => s.replace(/\s+/g, ' ').trim();
 export const ABC_FORMATS = {
-  name: { clean: (s) => squash(fold(s)), ok: (v) => /^[A-Za-z][A-Za-z '-]*$/.test(v) },
+  name: { clean: (s) => squash(fold(s).replace(/[.,]/g, ' ')), ok: (v) => /^[A-Za-z][A-Za-z '-]*$/.test(v) },   // "Jr." -> "Jr"
   street: { clean: (s) => squash(fold(s).replace(/[.,]/g, ' ')), ok: (v) => /^[A-Za-z0-9][A-Za-z0-9 /#]*$/.test(v) },
   city: { clean: (s) => squash(fold(s).replace(/[.,]/g, ' ')), ok: (v) => /^[A-Za-z0-9][A-Za-z0-9 -]*$/.test(v) },
 };

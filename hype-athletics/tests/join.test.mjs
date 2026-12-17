@@ -226,6 +226,8 @@ test('ABC formats: names, street and city match what ABC accepts; harmless marks
   assert.deepEqual(ok('firstName', 'José'), { value: 'Jose', ok: true });
   assert.deepEqual(ok('lastName', 'O’Brien'), { value: "O'Brien", ok: true });
   assert.equal(ok('lastName', 'Smith-Jones').ok, true);
+  assert.deepEqual(ok('lastName', 'El-Sayed Jr.'), { value: 'El-Sayed Jr', ok: true });   // periods dropped, not refused
+  for (const n of ['Al-Hassan', "O'Neil", 'O’Neil', 'Abu Bakr']) assert.equal(ok('lastName', n).ok, true, n);
   assert.equal(ok('firstName', '3rd').ok, false);            // must begin with a letter
   assert.equal(ok('firstName', 'Ann!').ok, false);
   assert.equal(ok('lastName', 'Lee <b>').ok, false);
