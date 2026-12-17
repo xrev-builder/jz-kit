@@ -1662,12 +1662,17 @@ test('fee rule: only the exact ABC names pass; a trailing space, a shortened nam
   assert.deepEqual([feeOff(none), none.fees], [[], []]);
 });
 
-test('fee rule: every saved real ABC plan passes, so no plan drops off the page', async () => {
+test('fee rule: every saved real ABC plan passes, so no plan drops off the page, except Wayne PIF on its unreadable locker line', async () => {
   const { readFileSync } = await import('node:fs');
   const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
   const plans = Object.values(saved).map(normalizePlan).filter(Boolean);
   assert.ok(plans.length > 0);
-  for (const p of plans) assert.deepEqual(feeOff(p), [], p.name);
+  // The one exception is the lockers rule (its own test, "lockers (CTO and Jamal …)"): Wayne Only Individual - PIF
+  // carries a "Lockers Paid In Full" line with no amount, so it is off. No fee name or date takes any plan off.
+  for (const p of plans) {
+    const expected = p.name === 'Wayne Only Individual - PIF' ? [{ name: 'Lockers Paid In Full', reason: 'locker_line' }] : [];
+    assert.deepEqual(feeOff(p), expected, p.name);
+  }
 });
 
 test('fee rule: a renamed fee in ABC hides the plan, is named in feeOff, and the sale is refused with no ABC write', async () => {
@@ -2419,18 +2424,24 @@ test('prices: an empty answer (no saved list yet, as after a cache-version bump)
 
 test('prices: the picker quotes the same text the checkout card shows, for every kind (sample plans)', async () => {
   const { checkPrices } = await import('../src/lib/join-flow.mjs');
+  let quoted = 0;
   for (const club of ['9554', '9553']) {
     const env = { JOIN_ENABLED: 'true' };
     const plans = await (await handleJoin(req(`/api/join/plans?club=${club}`), env, 'plans')).json();
     const r = await handleJoin(req(`/api/join/prices?club=${club}`), env, 'prices');
     assert.equal(r.status, 200);
-    assert.match(r.headers.get('cache-control'), /max-age=300/);
-    const shown = checkPrices(await r.json());
+    const body = await r.json();
+    // The sample plans are Dearborn Heights plans, so Wayne's answer is empty: an empty answer is cached 30 seconds,
+    // one with prices 300 (CTO, fa59c23).
+    assert.match(r.headers.get('cache-control'), body.prices.length ? /max-age=300$/ : /max-age=30$/, club);
+    quoted += body.prices.length;
+    const shown = checkPrices(body);
     assert.ok(shown, club);
     const card = await checkoutCards(plans);
     assert.deepEqual(Object.keys(shown).sort(), Object.keys(card).sort(), club);
     for (const k of Object.keys(card)) assert.deepEqual({ price: shown[k].price, per: shown[k].per }, card[k], `${club} ${k}`);
   }
+  assert.ok(quoted > 0, 'the sample plans quote no price for either gym: this test would compare nothing');
   assert.equal(calls.length, 0);
 });
 
