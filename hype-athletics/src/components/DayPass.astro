@@ -1,10 +1,11 @@
 ---
 // Free day pass: details → verify phone + email codes → pass. Backend: server/daypass.js.
 import Icon from './Icon.astro';
+import { joinHref } from '../data/site';
 interface Props { id?: string }
 const { id = 'daypass' } = Astro.props;
 ---
-<div class="dp" id={id} data-daypass>
+<div class="dp" id={id} data-daypass data-join-href={joinHref()}>
   <!-- Step 1 -->
   <form class="step" data-step="1" method="post" novalidate>
     <div class="hp" aria-hidden="true"><label>Company<input name="company" tabindex="-1" autocomplete="off" /></label></div>
@@ -84,7 +85,7 @@ const { id = 'daypass' } = Astro.props;
       <p class="t-note">Show this pass and a photo ID at the front desk. You’ll sign a quick waiver before your workout. We’ve also sent it to your phone and email.</p>
     </div>
     <div class="after">
-      <a href="/membership/#plans" class="btn btn-secondary" data-track="join_click" data-placement="daypass_done">See membership plans</a>
+      <a href={joinHref()} class="btn btn-secondary" data-track="join_click" data-placement="daypass_done">See membership plans</a>
       <a href="/facilities/" class="btn btn-ghost">Preview the facility<Icon name="ArrowRight" size={16} /></a>
     </div>
   </div>
@@ -177,7 +178,7 @@ const { id = 'daypass' } = Astro.props;
         } else if (status === 422 && data.fields) {
           for (const [k, v] of Object.entries(data.fields)) { const el = root.querySelector(`[data-ferr="${k}"]`); if (el) el.textContent = v as string; }
         } else if (status === 409) {
-          setErr(s1, 'You’ve already used a free day pass. Ready to make it official? <a href="/membership/#plans">See membership plans</a>.', true);
+          setErr(s1, 'You’ve already used a free day pass. Ready to make it official? <a href="' + (root.dataset.joinHref || '/membership/#plans') + '">See membership plans</a>.', true);
           track('daypass_repeat');
         } else if (status === 429) {
           setErr(s1, 'Too many requests. Please wait a bit and try again.');

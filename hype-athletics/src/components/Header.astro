@@ -1,6 +1,6 @@
 ---
 import { nav } from '../data/nav';
-import { portals, dayPassEnabled } from '../data/site';
+import { portals, dayPassEnabled, joinHref } from '../data/site';
 import Logo from './Logo.astro';
 import Icon from './Icon.astro';
 const path = Astro.url.pathname;
@@ -63,7 +63,7 @@ const logins = [
         </div>
       </div>
       {dayPassEnabled && <a href="/day-pass/" class="btn btn-secondary btn-sm daypass" data-track="daypass_click" data-placement="header">Free day pass</a>}
-      <a href="/membership/#plans" class="btn btn-primary btn-sm join" data-track="join_click" data-placement="header">Join now</a>
+      <a href={joinHref()} class="btn btn-primary btn-sm join" data-track="join_click" data-placement="header">Join now</a>
       <button class="icon-btn menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-nav" data-mobile-btn>
         <span class="sr-only">Menu</span>
         <span class="i-open"><Icon name="Menu" size={22} /></span>
@@ -95,7 +95,7 @@ const logins = [
       </ul>
       <div class="m-cta">
         {dayPassEnabled && <a href="/day-pass/" class="btn btn-secondary btn-lg" data-track="daypass_click" data-placement="mobile_menu">Free day pass</a>}
-        <a href="/membership/#plans" class="btn btn-primary btn-lg" data-track="join_click" data-placement="mobile_menu">Join now</a>
+        <a href={joinHref()} class="btn btn-primary btn-lg" data-track="join_click" data-placement="mobile_menu">Join now</a>
       </div>
       <div class="m-portals">
         <p class="eyebrow plain">Member portals</p>

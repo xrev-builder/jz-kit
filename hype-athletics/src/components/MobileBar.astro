@@ -1,7 +1,7 @@
 ---
 // Persistent membership CTA on phones (P0). Hidden on desktop, where the header carries "Join now".
 interface Props { from: number; variant?: 'join' | 'rental' }
-import { dayPassEnabled } from '../data/site';
+import { dayPassEnabled, joinHref } from '../data/site';
 const { from, variant = 'join' } = Astro.props;
 ---
 <div class="mbar" data-mbar>
@@ -16,7 +16,7 @@ const { from, variant = 'join' } = Astro.props;
       {dayPassEnabled
         ? <a href="/day-pass/" class="btn btn-secondary btn-sm grow" data-track="daypass_click" data-placement="mobile_bar">Free day pass</a>
         : <a href="/facilities/" class="btn btn-secondary btn-sm grow" data-track="tour_click" data-placement="mobile_bar">Take a tour</a>}
-      <a href="/membership/#plans" class="btn btn-primary btn-sm grow" data-track="join_click" data-placement="mobile_bar">Join now</a>
+      <a href={joinHref()} class="btn btn-primary btn-sm grow" data-track="join_click" data-placement="mobile_bar">Join now</a>
     </>
   )}
 </div>

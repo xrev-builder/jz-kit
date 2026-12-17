@@ -3,7 +3,7 @@ import Base from '../../layouts/Base.astro';
 import Photo from '../../components/Photo.astro';
 import Icon from '../../components/Icon.astro';
 import ProgramCard from '../../components/ProgramCard.astro';
-import { locations, sportById } from '../../data/site';
+import { locations, sportById, joinHref } from '../../data/site';
 import { currentPrograms, status, type Program } from '../../data/programs';
 
 export function getStaticPaths() {
@@ -92,7 +92,7 @@ const ld = p.start ? {
         <p class="eyebrow">Make it a family thing</p>
         <p class="h4">Parents train while kids play.</p>
         <p class="small muted">A HYPE membership gives parents the gym and group classes while the kids are at practice.</p>
-        <a href="/membership/#plans" class="link-arrow" data-track="join_click" data-placement="program_detail">See membership plans<Icon name="ArrowRight" size={14} /></a>
+        <a href={joinHref()} class="link-arrow" data-track="join_click" data-placement="program_detail">See membership plans<Icon name="ArrowRight" size={14} /></a>
       </div>
     </div>
   </section>

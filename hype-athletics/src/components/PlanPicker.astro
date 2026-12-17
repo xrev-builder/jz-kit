@@ -1,7 +1,10 @@
 ---
 import Icon from './Icon.astro';
-import { membership, locations, joinUrl, dayPassEnabled } from '../data/site';
-const locs = membership.locations.map((m) => ({ id: m.id as 'dearborn-heights' | 'wayne', name: locations[m.id].name, access: m.access, tiers: m.tiers, join: joinUrl[m.id as 'dearborn-heights' | 'wayne'] }));
+import { membership, locations, joinHref, joinCheckoutShown, dayPassEnabled } from '../data/site';
+// The join button: /join/ with this gym chosen while the online checkout is shown, otherwise ABC's sign-up page in a
+// new tab as before (joinHref in src/data/site.ts decides).
+const locs = membership.locations.map((m) => ({ id: m.id as 'dearborn-heights' | 'wayne', name: locations[m.id].name, access: m.access, tiers: m.tiers, join: joinHref(m.id as 'dearborn-heights' | 'wayne') }));
+const away = joinCheckoutShown ? {} : { rel: 'noopener', target: '_blank' };
 const planNames = locs[0].tiers.map((t) => t.name);
 const blurbs: Record<string, string> = {
   'Individual': 'One adult',
@@ -56,13 +59,13 @@ const d0 = locs[0];
       <li><Icon name="Check" size={14} /><span data-sum-access>{d0.access}</span></li>
       {locs.flatMap((l) => (membership.includedBy[l.id] ?? []).map((i) => <li data-perk-loc={l.id} hidden={l.id !== d0.id}><Icon name="Check" size={14} />{i}</li>))}
     </ul>
-    <a href={d0.join} class="btn btn-primary btn-lg cta" rel="noopener" target="_blank" data-join data-track="join_click" data-placement="plan_picker" data-plan="Individual" data-location={d0.id} data-pay="eft">
-      Join online<Icon name="ArrowUpRight" size={18} />
+    <a href={d0.join} class="btn btn-primary btn-lg cta" {...away} data-join data-track="join_click" data-placement="plan_picker" data-plan="Individual" data-location={d0.id} data-pay="eft">
+      Join online<Icon name={joinCheckoutShown ? 'ArrowRight' : 'ArrowUpRight'} size={18} />
     </a>
     {dayPassEnabled
       ? <a href="/day-pass/" class="btn btn-secondary btn-lg cta2" data-track="daypass_click" data-placement="plan_picker">Try it first: free day pass</a>
       : <a href="/facilities/" class="btn btn-secondary btn-lg cta2" data-track="tour_click" data-placement="plan_picker">See it first: book a tour</a>}
-    <p class="fine small muted">Price shown is per month. An enrollment fee applies when you join. You’ll finish joining on our secure member portal.</p>
+    <p class="fine small muted">Price shown is per month. An enrollment fee applies when you join.{!joinCheckoutShown && ' You’ll finish joining on our secure member portal.'}</p>
   </aside>
 </div>
 

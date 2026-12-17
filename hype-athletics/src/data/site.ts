@@ -430,3 +430,14 @@ export const joinUrl: Record<'dearborn-heights' | 'wayne', string> = {
   'dearborn-heights': 'https://signup.myiclubonline.com/iclub/signup/home.htm#plans?clubNumber=9554',
   wayne: 'https://signup.myiclubonline.com/iclub/signup/home.htm#plans?clubNumber=9553',
 };
+
+// WHERE "JOIN" GOES (one place for every join button). While the online checkout is shown (joinOnlineEnabled, or any
+// preview build, where /join/ is always up) every join button opens /join/ in the same tab, with the gym already chosen
+// when the button knows it (/join/ reads ?club=dearborn-heights or ?club=wayne and accepts only those two real gyms).
+// While it isn't shown (the live site today) every button keeps its old target: the membership plans, or ABC's own
+// sign-up page for a gym. The member login (portals.membershipLogin) is not a join link.
+export const joinCheckoutShown = joinOnlineEnabled || Boolean(import.meta.env.PUBLIC_PREVIEW);
+export function joinHref(gym?: 'dearborn-heights' | 'wayne'): string {
+  if (joinCheckoutShown) return gym ? `/join/?club=${gym}` : '/join/';
+  return gym ? joinUrl[gym] : '/membership/#plans';
+}

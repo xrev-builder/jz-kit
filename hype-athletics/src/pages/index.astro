@@ -5,7 +5,7 @@ import Icon from '../components/Icon.astro';
 import ProgramCard from '../components/ProgramCard.astro';
 import PlanPicker from '../components/PlanPicker.astro';
 import FacilityTour from '../components/FacilityTour.astro';
-import { org, membership, locations, dayPassEnabled } from '../data/site';
+import { org, membership, locations, dayPassEnabled, joinHref, joinCheckoutShown } from '../data/site';
 import { currentPrograms, ageBuckets } from '../data/programs';
 
 const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')?.eft ?? Infinity));
@@ -63,7 +63,7 @@ const ld = {
           </>
         ) : (
           <>
-            <a href="#plans" class="btn btn-primary btn-lg" data-track="join_click" data-placement="hero">Join online today<Icon name="ArrowRight" size={18} /></a>
+            <a href={joinCheckoutShown ? joinHref() : '#plans'} class="btn btn-primary btn-lg" data-track="join_click" data-placement="hero">Join online today<Icon name="ArrowRight" size={18} /></a>
             <a href="/facilities/" class="btn btn-secondary btn-lg" data-track="tour_click" data-placement="hero">Take a tour</a>
           </>
         )}
@@ -191,11 +191,11 @@ const ld = {
         {dayPassEnabled ? (
           <>
             <a href="/day-pass/" class="btn btn-primary btn-lg" data-track="daypass_click" data-placement="footer_cta">Get a free day pass</a>
-            <a href="/membership/#plans" class="btn btn-secondary btn-lg" data-track="join_click" data-placement="footer_cta">Join now</a>
+            <a href={joinHref()} class="btn btn-secondary btn-lg" data-track="join_click" data-placement="footer_cta">Join now</a>
           </>
         ) : (
           <>
-            <a href="/membership/#plans" class="btn btn-primary btn-lg" data-track="join_click" data-placement="footer_cta">Join online today</a>
+            <a href={joinHref()} class="btn btn-primary btn-lg" data-track="join_click" data-placement="footer_cta">Join online today</a>
             <a href="/facilities/" class="btn btn-secondary btn-lg" data-track="tour_click" data-placement="footer_cta">Take a tour</a>
           </>
         )}

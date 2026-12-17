@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import FacilityTour from '../components/FacilityTour.astro';
 import LeadForm from '../components/LeadForm.astro';
-import { spaces, locations, dayPassEnabled } from '../data/site';
+import { spaces, locations, dayPassEnabled, joinHref } from '../data/site';
 const counts = { courts: 8 };
 const ld = Object.values(locations).map((l) => ({
   '@context': 'https://schema.org', '@type': 'SportsActivityLocation', name: l.fullName, url: `https://hypeathletics.org/${l.id}/`,
@@ -30,7 +30,7 @@ const ld = Object.values(locations).map((l) => ({
         <p class="muted">We’ll show you around and answer every question.{dayPassEnabled && ' Or grab a free day pass and try it yourself.'}</p>
         <div class="btn-row">{dayPassEnabled
           ? <a href="/day-pass/" class="btn btn-primary btn-lg" data-track="daypass_click" data-placement="facilities">Get a free day pass</a>
-          : <a href="/membership/#plans" class="btn btn-primary btn-lg" data-track="join_click" data-placement="facilities">See plans and join</a>}<a href="/rentals/" class="btn btn-ghost">Rent a space<Icon name="ArrowRight" size={16} /></a></div>
+          : <a href={joinHref()} class="btn btn-primary btn-lg" data-track="join_click" data-placement="facilities">See plans and join</a>}<a href="/rentals/" class="btn btn-ghost">Rent a space<Icon name="ArrowRight" size={16} /></a></div>
       </div>
       <div class="card form-card"><LeadForm kind="tour" id="fac-tour" /></div>
     </div>

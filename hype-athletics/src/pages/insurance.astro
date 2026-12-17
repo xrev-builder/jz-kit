@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import BrandLogo from '../components/BrandLogo.astro';
-import { membership, locations, dayPassEnabled } from '../data/site';
+import { membership, locations, dayPassEnabled, joinHref } from '../data/site';
 import { insurancePrograms, picks, pickGroups } from '../data/insurance';
 
 const centers = (['dearborn-heights', 'wayne'] as const).map((id) => locations[id]);
@@ -111,7 +111,7 @@ const ld = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: f
         <p class="eyebrow">Not covered?</p>
         <h2 class="display h3">Senior plans, 59+</h2>
         <ul class="prices">{seniors.map((s) => <li><span>{s.name}</span>{s.price == null ? <b class="mono">Call</b> : <b class="mono">${s.price}<small>/mo</small></b>}</li>)}</ul>
-        <div class="links"><a href="/membership/#plans" class="link-arrow">All plans<Icon name="ArrowRight" size={14} /></a>{dayPassEnabled && <a href="/day-pass/" class="link-arrow" data-track="daypass_click" data-placement="insurance">Free day pass<Icon name="ArrowRight" size={14} /></a>}</div>
+        <div class="links"><a href={joinHref()} class="link-arrow">All plans<Icon name="ArrowRight" size={14} /></a>{dayPassEnabled && <a href="/day-pass/" class="link-arrow" data-track="daypass_click" data-placement="insurance">Free day pass<Icon name="ArrowRight" size={14} /></a>}</div>
       </div>
       <div>
         <p class="eyebrow">Questions</p>
