@@ -26,7 +26,6 @@ const clubs = clubIds.map((id) => {
       <header class="join-head">
         <h1 class="display h2">Join HYPE</h1>
         <p class="sr-only" data-step-label>Step 1 of 3 · Membership</p>
-        {preview && <p class="preview-note mono" role="note">Preview build. Nothing here charges a card or reaches ABC as a sale.</p>}
       </header>
 
       <div id="join" class="join-grid" data-preview={preview ? '1' : ''} data-turnstile={turnstileKey} data-clubs={JSON.stringify(clubs)}>
@@ -41,12 +40,16 @@ const clubs = clubIds.map((id) => {
             <h2 id="h-plan" class="sr-only" tabindex="-1">Step 1 of 3: Choose your gym and plan</h2>
             <div class="group">
               <p class="h4" id="q-gym">Which gym?</p>
-              <div class="seg" role="radiogroup" aria-labelledby="q-gym" data-seg="gym">
-                <span class="seg-pill" aria-hidden="true" hidden></span>
+              <!-- Two separate cards, each its own tap target (Jamal, 2026-12-16: they must read as distinct buttons on a phone). -->
+              <div class="gyms" role="radiogroup" aria-labelledby="q-gym" data-gyms>
                 {clubs.map((c) => (
-                  <button type="button" role="radio" aria-checked="false" data-club={c.number}><b>{c.name}</b><span class="street">{c.street}</span></button>
+                  <button type="button" class="gym" role="radio" aria-checked="false" data-club={c.number}>
+                    <span class="gym-mark" aria-hidden="true"></span>
+                    <span class="gym-text"><b>{c.name}</b><span class="street">{c.street}</span></span>
+                  </button>
                 ))}
               </div>
+              <p class="err gym-err" data-gym-err role="alert" hidden>Pick a gym.</p>
             </div>
 
             <div class="group" data-plan-group hidden>
@@ -308,16 +311,16 @@ const clubs = clubIds.map((id) => {
     pill.style.transition = reduceMotion() ? 'none' : '';
     pill.style.width = `${on.offsetWidth}px`; pill.style.transform = `translateX(${on.offsetLeft - 4}px)`;
   }
-  const gymSeg = $('[data-seg="gym"]'); const partnerSeg = $('[data-seg="partner"]');
-  addEventListener('resize', () => { placePill(gymSeg); if (!partnerSeg.hidden) placePill(partnerSeg); });
-  gymSeg.addEventListener('click', (e) => {
+  const gymCards = $('[data-gyms]'); const partnerSeg = $('[data-seg="partner"]');
+  addEventListener('resize', () => { if (!partnerSeg.hidden) placePill(partnerSeg); });
+  gymCards.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-club]');
     if (b && b.dataset.club !== st.club) pickClub(b.dataset.club!);
   });
   async function pickClub(n: string) {
     st.club = n; st.plan = null; st.addons.clear(); st.pay = 'term'; st.open = false; setCall(); err('plan', '');
     $$('[data-club]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.club === n)));
-    placePill(gymSeg);
+    $('[data-gym-err]').hidden = true;
     track('club_select', { location: clubInfo().id });
     const group = $('[data-plan-group]'); const firstTime = group.hidden;
     group.hidden = false;
@@ -650,7 +653,13 @@ const clubs = clubIds.map((id) => {
     }));
   }
   $('[data-primary="plan"]').addEventListener('click', () => {
-    if (!st.club) { err('plan', 'Choose your gym first.'); return; }
+    // No gym yet: stay on step 1, say so under the gym cards, and bring them into view.
+    if (!st.club) {
+      const g = $('[data-gym-err]'); g.hidden = false;
+      $('[data-gyms]').scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' });
+      ($('[data-club]') as HTMLElement).focus({ preventScroll: true });
+      return;
+    }
     // The card on screen is the choice: pick it if nothing is picked yet.
     const shown = $('[data-main]', $('[data-plans]'));
     if (!st.plan && shown) pickPlan(shown.dataset.main!);
@@ -1079,9 +1088,7 @@ const clubs = clubIds.map((id) => {
       check: ['We’re confirming your sign-up', 'This took longer than usual, so our staff will confirm it and contact you. Please don’t sign up again; you won’t be charged twice.'],
       prospect: ['You’re on your way', `We saved your details. The HYPE ${c.name} front desk will contact you to finish payment.`],
       error: ['We couldn’t finish online', 'Please call the front desk and we’ll sign you up.'],
-      off: preview
-        ? ['Payment form worked', 'Preview: ABC’s payment form returned a transaction id. Creating the membership is switched off until Jamal’s go, so nothing was charged.']
-        : ['Online sign-up isn’t open yet', 'Nothing was charged. Please call the front desk and we’ll sign you up.'],
+      off: ['Online sign-up isn’t open yet', 'Nothing was charged. Please call the front desk and we’ll sign you up.'],
     };
     const [title, text] = T[state] || T.error;
     $('[data-result-title]').textContent = title;
@@ -1124,7 +1131,7 @@ const clubs = clubIds.map((id) => {
   .join-page .join-wrap { max-width: 1080px; }
   .join-page .join-head { display: grid; gap: 10px; margin-bottom: 28px; max-width: 640px; }
   .join-page .join-head > * { margin: 0; }
-  .join-page .preview-note, .join-page .sample-note { font-size: var(--t-12); color: var(--fg-3); border-left: 3px solid var(--accent); padding: 6px 10px; background: var(--surface); margin: 0; }
+  .join-page .sample-note { font-size: var(--t-12); color: var(--fg-3); border-left: 3px solid var(--accent); padding: 6px 10px; background: var(--surface); margin: 0; }
   .join-page .small { font-size: var(--t-13); }
   .join-page .progress { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; list-style: none; padding: 0; margin: 2px 0 0; max-width: 320px; }
   .join-page .progress[hidden] { display: none; }
@@ -1341,6 +1348,20 @@ const clubs = clubIds.map((id) => {
   .join-page .cmp.save { color: var(--ok, #1a7f37); }
   .join-page .cmp.warn { color: var(--warn, #9a6700); }
   .join-page .cmp.tip { color: var(--fg); }
+  /* Gym cards: two distinct tap targets at every width (stacked on phones, side by side from 560px). */
+  .join-page .gyms { display: grid; grid-template-columns: 1fr; gap: 12px; max-width: 600px; }
+  @media (min-width: 560px) { .join-page .gyms { grid-template-columns: 1fr 1fr; } }
+  .join-page .gym { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 14px 16px; border: 1.5px solid var(--line-strong); border-radius: var(--r-12); background: var(--surface); color: var(--fg); text-align: left; cursor: pointer; font: inherit; font-size: 16px; transition: border-color var(--d-micro) var(--ease), box-shadow var(--d-micro) var(--ease); }
+  .join-page .gym:hover { border-color: var(--fg-3); }
+  .join-page .gym:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 2px; }
+  .join-page .gym-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--fg-3); background: var(--bg); }
+  .join-page .gym-text { display: grid; gap: 2px; }
+  .join-page .gym .street { font-size: 13px; color: var(--fg-3); }
+  .join-page .gym[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .join-page .gym[aria-checked="true"] .gym-mark { border-color: var(--accent); background: var(--accent); }
+  .join-page .gym[aria-checked="true"] .gym-mark::after { content: ''; width: 6px; height: 11px; border: solid #fff; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
+  .join-page .err.gym-err { margin-top: 8px; }
+  @media (prefers-reduced-motion: reduce) { .join-page .gym { transition: none; } }
   .join-page .seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 14px; background: var(--surface-2); max-width: 600px; }
   .join-page .seg[hidden], .join-page .seg-pill[hidden] { display: none; }
   .join-page .seg button { position: relative; z-index: 1; display: grid; gap: 2px; padding: 12px; border: 0; background: none; color: var(--fg-2); text-align: center; cursor: pointer; border-radius: 10px; min-height: 60px; font: inherit; font-size: 16px; }

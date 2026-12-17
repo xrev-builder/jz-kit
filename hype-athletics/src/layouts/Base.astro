@@ -77,12 +77,6 @@ const ld = [orgLd, ...(crumbLd ? [crumbLd] : []), ...(jsonLd ? (Array.isArray(js
   </head>
   <body>
     <a href="#main" class="skip">Skip to content</a>
-    {preview && (
-      <div class="preview-bar" role="note">
-        <span><b>Preview</b> of the new HYPE Athletics website. Not live yet.</span>
-        <a href="https://hypeathletics.org/" rel="noopener">Current site</a>
-      </div>
-    )}
     <Header />
     <main id="main">
       <slot />
@@ -91,9 +85,3 @@ const ld = [orgLd, ...(crumbLd ? [crumbLd] : []), ...(jsonLd ? (Array.isArray(js
     {bar !== 'none' && <MobileBar from={from} variant={bar} />}
   </body>
 </html>
-
-<style is:global>
-  .preview-bar { display: flex; justify-content: center; align-items: center; gap: 12px; flex-wrap: wrap;
-    padding: 8px 16px; background: var(--accent); color: #fff; font-size: var(--t-13); text-align: center; }
-  .preview-bar a { color: #fff; text-decoration: underline; text-underline-offset: 2px; }
-</style>

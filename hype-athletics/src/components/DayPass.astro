@@ -83,7 +83,7 @@ const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
         <div><dt>Day</dt><dd data-pass-date></dd></div>
         <div><dt>Where</dt><dd data-pass-loc></dd></div>
       </dl>
-      <p class="t-note">Show this pass and a photo ID at the front desk. You’ll sign a quick waiver before your workout. {preview ? 'In the live site it’s also texted and emailed to you.' : 'We’ve also sent it to your phone and email.'}</p>
+      <p class="t-note">Show this pass and a photo ID at the front desk. You’ll sign a quick waiver before your workout.{preview ? '' : ' We’ve also sent it to your phone and email.'}</p>
     </div>
     <div class="after">
       <a href="/membership/#plans" class="btn btn-secondary" data-track="join_click" data-placement="daypass_done">See membership plans</a>
