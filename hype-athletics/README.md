@@ -57,6 +57,10 @@ python3 deploy/deploy-preview.py
 4. Add the custom domain `hypeathletics.org`. DNS is NOT on Cloudflare yet: as of 2026-12-15 the nameservers are GoDaddy (ns05/ns06.domaincontrol.com), and the Google Workspace email records live there. The hosting decision (move DNS to Cloudflare, or keep it at GoDaddy) is still open.
 5. Optional: a daily deploy hook so finished programs drop off and "Starts …" labels stay current
 
+Every live release (CTO, 2026-12-17), before upload:
+- Run the built-site tests on the live build: `npm run build`, then `HYPE_BUILD=live node --test tests/build-join-links.test.mjs tests/build-share.test.mjs`, with `HYPE_WRITE_LIVE_MANIFEST` unset. They must pass.
+- `tests/fixtures/live-pages.json` is the record of every live page as last released. When a release means to change live pages, rewrite it on purpose from that release's live build (`HYPE_WRITE_LIVE_MANIFEST=1` on the same test command) and commit it with the release. Otherwise the manifest test fails on the intended change, as it should on an unintended one.
+
 The production build (no `PUBLIC_PREVIEW`) is indexable and runs the form function in `functions/api/lead.js`.
 
 ## Free day pass (`/day-pass/`)

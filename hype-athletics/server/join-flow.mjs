@@ -295,11 +295,17 @@ export const termText = (p) => (payOf(p) === 'term' ? monthsText(Number(p.termMo
 // Each fee is cents when known, 0 when the plan is known to have none, or null when it can't be read (CTO).
 // enroll: today's "Enrollment Fee" line (0: today's lines are readable and have no such line, or it is $0).
 // yearly: the yearly fee the checkout names (shownFees, or the yearly line already in today's payment for pay in full).
+// "No enrollment fee" is decided only from a known list (General Counsel and CTO, 2026-12-17): every other due-today
+// line must be one of these exact names (as ABC sends them today, tests/fixtures). Any other name makes enroll
+// unreadable (null), never 0, and is reported in `unknown` for the server log (never sent to the page).
 const ENROLL_LINE = /enrol+ment/i;
+export const KNOWN_TODAY_LINES = Object.freeze(['First Month Dues', 'Paid In Full Dues', 'PIF Annual Fee', 'Lockers Paid In Full']);
 export function feeParts(p) {
   const lines = p && p.dueToday && Array.isArray(p.dueToday.lines) ? p.dueToday.lines : null;
-  const e = lines ? lines.find((l) => l && ENROLL_LINE.test(String(l.name || ''))) : undefined;
-  const enroll = !lines ? null : !e ? 0 : (Number.isInteger(e.total) && e.total >= 0 ? e.total : null);
+  const name = (l) => String((l && l.name) || '');
+  const unknown = lines ? lines.filter((l) => !ENROLL_LINE.test(name(l)) && !KNOWN_TODAY_LINES.includes(name(l))).map(name) : [];
+  const e = lines ? lines.find((l) => ENROLL_LINE.test(name(l))) : undefined;
+  const enroll = !lines || unknown.length ? null : !e ? 0 : (Number.isInteger(e.total) && e.total >= 0 ? e.total : null);
   let yearly;
   const inToday = todayFeeLine(p);
   if (inToday) yearly = Number.isInteger(inToday.total) ? inToday.total : null;
@@ -308,7 +314,7 @@ export function feeParts(p) {
     const f = shownFees(p).find((x) => x && x.amount !== 0);
     yearly = !f ? 0 : (Number.isInteger(f.amount) && f.amount > 0 ? f.amount : null);
   }
-  return { enroll, yearly };
+  return { enroll, yearly, unknown };
 }
 // Counsel's sentence (CTO, 2026-12-17): it names only fees the plan is not known to lack. All amounts known: name
 // them. Any fee unreadable: no amounts, naming each fee not known to be absent. Neither fee: no fee words at all.

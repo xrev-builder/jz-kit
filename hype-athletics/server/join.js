@@ -33,7 +33,7 @@ import {
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
 } from './abc.js';
-import { termEndKnown, payOf, pifRenewalMonthly, priceRows } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
+import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
@@ -319,6 +319,10 @@ async function pricesFor(env, club, now = new Date()) {
   const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
   const plans = listedPlans(env, data.plans, { off: offOf(feeOff, 'fees'), offFreq: offOf(freqOff, 'freq'), offKind: offOf(kindOff, 'kind'), offered })
     .filter((p) => !offered.has(p.planId));   // the regular card, as /join/ shows it under any offer card
+  // A due-today line name not on the known list (KNOWN_TODAY_LINES) is logged for review, server side only: the
+  // reply never carries it, and that plan's enrollment fee is shown without an amount (counsel).
+  const unknownLines = [...new Set(plans.flatMap((p) => feeParts(p).unknown))].map((n) => n.slice(0, 80));
+  if (unknownLines.length) { try { console.log('join-today-line-unknown', JSON.stringify({ club, names: unknownLines })); } catch { /* logging only */ } }
   return { club, prices: priceRows(plans, { pif: pifEnabled(env) }) };
 }
 

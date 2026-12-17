@@ -2459,10 +2459,10 @@ test('prices: the fees and Family count come from the same ABC plan as the price
   const base = { name: 'Family - 12 Months Term', tab: 'family', termMonths: 12, additionalMembers: 5,
     dueToday: { total: 15800, lines: [{ name: 'Enrollment Fee', total: 4900 }, { name: 'First Month Dues', total: 10900 }] },
     dues: [{ amount: 10900, recurring: true }], fees: [{ name: 'Annual maintenance fee', amount: 4000, rule: 'jan1', dayLabel: 'January 1' }] };
-  assert.deepEqual(feeParts(base), { enroll: 4900, yearly: 4000 });
+  assert.deepEqual(feeParts(base), { enroll: 4900, yearly: 4000, unknown: [] });
   const senior = { ...base, dueToday: { total: 4500, lines: [{ name: 'Enrollment Fee', total: 2500 }, { name: 'First Month Dues', total: 2000 }] } };
   assert.equal(feeParts(senior).enroll, 2500);
-  assert.deepEqual(feeParts({ ...base, fees: [] }), { enroll: 4900, yearly: 0 });                       // no yearly fee
+  assert.deepEqual(feeParts({ ...base, fees: [] }), { enroll: 4900, yearly: 0, unknown: [] });                     // no yearly fee
   assert.equal(feeParts({ ...base, fees: [{ name: 'Annual maintenance fee', amount: 0 }] }).yearly, 0); // a $0 fee is none
   // No enrollment line in readable lines: none (0). Lines missing or the amount unreadable: unknown (null).
   assert.equal(feeParts({ ...base, dueToday: { total: 10900, lines: [{ name: 'First Month Dues', total: 10900 }] } }).enroll, 0);
@@ -2473,10 +2473,41 @@ test('prices: the fees and Family count come from the same ABC plan as the price
   assert.equal(feeParts({ ...base, fees: undefined }).yearly, null);
   // Pay in full with the yearly fee already in today's payment: that line is the yearly fee.
   const pif = { ...base, dueToday: { total: 140000, lines: [{ name: 'Enrollment Fee', total: 4900 }, { name: 'PIF Annual Fee', total: 4000 }] }, fees: [] };
-  assert.deepEqual(feeParts(pif), { enroll: 4900, yearly: 4000 });
-  // priceRows carries them, with ABC's additionalMembers.
+  assert.deepEqual(feeParts(pif), { enroll: 4900, yearly: 4000, unknown: [] });
+  // priceRows carries them, with ABC's additionalMembers, and never the unknown-name list.
   const rows = priceRows([{ ...base, fields: { unknownRequired: [] }, renewal: { amount: 10900 } }]);
   assert.deepEqual(rows.map((r) => [r.key, r.enroll, r.yearly, r.extra]), [['family', 4900, 4000, 5]]);
+  assert.equal('unknown' in rows[0], false);
+});
+
+test('prices: "no enrollment fee" only from known due-today line names; an unknown name means no amount (counsel, CTO)', async () => {
+  const { feeParts, feeSentence, checkPrices, priceRows } = await import('../src/lib/join-flow.mjs');
+  const T = 'Full terms on the next screen, before you pay.';
+  const plan = (lines, fees = [{ name: 'Annual maintenance fee', amount: 4000, rule: 'jan1', dayLabel: 'January 1' }]) => ({ name: 'Individual - 12 Months Term', tab: 'single', termMonths: 12,
+    dueToday: { total: lines.reduce((s, l) => s + l.total, 0), lines }, dues: [{ amount: 4000, recurring: true }], fees, fields: { unknownRequired: [] }, renewal: { amount: 4000 } });
+  // Today's line names, as ABC sends them (tests/fixtures): amounts named, sentence (a).
+  for (const lines of [
+    [{ name: 'Enrollment Fee', total: 4900 }, { name: 'First Month Dues', total: 4000 }],
+    [{ name: 'Enrollment Fee', total: 4900 }, { name: 'Paid In Full Dues', total: 48000 }, { name: 'PIF Annual Fee', total: 4000 }, { name: 'Lockers Paid In Full', total: 6000 }],
+  ]) {
+    const f = feeParts(plan(lines));
+    assert.deepEqual([f.enroll, f.unknown], [4900, []]);
+    assert.equal(feeSentence(f.enroll, f.yearly), `+ $49 enrollment fee and $40 yearly fee. ${T}`);
+  }
+  // Known lines only and no enrollment line: none (0).
+  assert.equal(feeParts(plan([{ name: 'First Month Dues', total: 4000 }])).enroll, 0);
+  // An unknown line name, with no enrollment line: unreadable, never "none"; the fallback sentence (e) or (f).
+  const odd = feeParts(plan([{ name: 'Startup Fee', total: 2500 }, { name: 'First Month Dues', total: 4000 }]));
+  assert.deepEqual([odd.enroll, odd.unknown], [null, ['Startup Fee']]);
+  assert.equal(feeSentence(odd.enroll, odd.yearly), `Plus an enrollment fee and a yearly fee. ${T}`);
+  const oddNoYearly = feeParts(plan([{ name: 'Startup Fee', total: 2500 }, { name: 'First Month Dues', total: 4000 }], []));
+  assert.equal(feeSentence(oddNoYearly.enroll, oddNoYearly.yearly), `Plus an enrollment fee. ${T}`);
+  // A near-miss of a known name is unknown too (exact list).
+  assert.deepEqual(feeParts(plan([{ name: 'first month dues', total: 4000 }])).unknown, ['first month dues']);
+  // Through the reply and the page check: the name never appears, the sentence has no amount.
+  const rows = priceRows([plan([{ name: 'Startup Fee', total: 2500 }, { name: 'First Month Dues', total: 4000 }])]);
+  assert.equal(JSON.stringify(rows).includes('Startup'), false);
+  assert.equal(checkPrices({ prices: rows }).me.fees, `Plus an enrollment fee and a yearly fee. ${T}`);
 });
 
 test('prices: every fee sentence the picker can show names only fees the plan is not known to lack (CTO, for counsel)', async () => {
