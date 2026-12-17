@@ -31,7 +31,7 @@ import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
-  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff,
+  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
@@ -209,6 +209,10 @@ export const agreementUrl = (env) => { const u = String((env && env.JOIN_AGREEME
 export const launchTermsReady = (env) => Boolean(agreementUrl(env));
 // Pay in full online: off unless JOIN_PIF_ENABLED is "true".
 export const pifEnabled = (env) => Boolean(env && env.JOIN_PIF_ENABLED === 'true');
+// One Month plans (General Counsel, 2026-12-17): off online until counsel passes their key terms. Off unless
+// JOIN_ONE_MONTH_ENABLED is "true" (set nowhere): hidden from the plans reply, 409 on the card step and the sale.
+export const oneMonthEnabled = (env) => Boolean(env && env.JOIN_ONE_MONTH_ENABLED === 'true');
+const kindSwitches = (env) => ({ oneMonth: oneMonthEnabled(env) });   // passed to sellablePlan and kindSwitchedOff
 
 // What is missing before real agreements may run. Empty: ready.
 export function agreementBlockers(env) {
@@ -306,7 +310,7 @@ async function route(request, env, action, ctx) {
     if (offKind.length) { try { console.log('join-kind-off', JSON.stringify({ club, off: offKind })); } catch { /* logging only */ } }
     const offIds = new Set([...off, ...offFreq, ...offKind].map((x) => x.planId));
     // noCard: a sandbox plan that bills nothing goes from details straight to the sale, with no card step.
-    const plans = data.plans.filter((p) => !offIds.has(p.planId) && (!isPromoPlan(p) || offered.has(p.planId))).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
+    const plans = data.plans.filter((p) => !offIds.has(p.planId) && !kindSwitchedOff(p, kindSwitches(env)) && (!isPromoPlan(p) || offered.has(p.planId))).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
     return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), agreementUrl: agreementUrl(env), pifEnabled: pifEnabled(env) }, plans, promo, feeOff: off, freqOff: offFreq, kindOff: offKind });
   }
@@ -345,7 +349,7 @@ async function route(request, env, action, ctx) {
       if (!/^[0-9a-f]{32}$/i.test(pid)) return json(400, { error: 'plan' });
       let list = null;
       try { list = await loadPlans(env, club); } catch { list = null; }
-      if (list && !list.error && Array.isArray(list.plans) && !sellablePlan(list.plans, pid, club, todayFor(env))) return json(409, { error: 'plan_unavailable' });
+      if (list && !list.error && Array.isArray(list.plans) && !sellablePlan(list.plans, pid, club, todayFor(env), undefined, kindSwitches(env))) return json(409, { error: 'plan_unavailable' });
     }
     const u = payPageUrl(env.ABC_PPS_ID, body.accountTypes);
     return u ? json(200, { url: u }) : json(502, { error: 'paypage_unavailable' });
@@ -370,7 +374,7 @@ async function route(request, env, action, ctx) {
     // Only a plan in the club's current online list, and a New Year plan only inside its dates.
     const list = await loadPlans(env, club);
     if (list.error) return json(502, { error: list.error });
-    const listed = sellablePlan(list.plans, planId, club, todayFor(env));
+    const listed = sellablePlan(list.plans, planId, club, todayFor(env), undefined, kindSwitches(env));
     if (!listed) return json(409, { error: 'plan_unavailable' });
     // Pay in full: only with JOIN_PIF_ENABLED on, and with the group's month-to-month renewal price known. Otherwise
     // it isn't offered on the page, and isn't sold either.

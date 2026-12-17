@@ -822,9 +822,15 @@ export const isInsurancePlan = (club, plan) => Boolean((allowedEntry(club, plan 
 // there, but no Google Ads audience or remarketing list may ever be built from those visits or filter choices.
 export const clubAllows = (club, p) => Boolean(p && allowedEntry(club, p.planId));
 
-export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027) {
+// Plan kinds kept off online by their own switch (General Counsel, 2026-12-17): One Month, until counsel passes its key
+// terms. opts.oneMonth comes from JOIN_ONE_MONTH_ENABLED (server/join.js oneMonthEnabled), off everywhere. The switch
+// only lifts this one lock: the fee, frequency and kind rules and the salesperson check still apply.
+export const kindSwitchedOff = (p, opts = {}) => payOf(p) === 'onemonth' && !(opts && opts.oneMonth === true);
+
+export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, opts = {}) {
   const p = plans.find((x) => x.planId === planId);
   if (!p) return null;
+  if (kindSwitchedOff(p, opts)) return null;   // One Month off unless switched on
   if (feeOff(p).length) return null;   // a fee name or date not on counsel's list: off until reviewed
   if (freqOff(p).length) return null;  // billed anything but Monthly: off at every club
   if (kindOff(p).length) return null;  // the name's kind disagrees with ABC's open-or-fixed term

@@ -1462,6 +1462,74 @@ test('plan kind: a disagreeing plan is hidden, named in kindOff, and refused wit
   assert.equal(abcPosts().length, 0);
 });
 
+test('sandbox stage 2 (CTO): with the sandbox on and the key, the open plan is listed (not in kindOff) and its sale reaches the POST', async () => {
+  // The override must be applied before the kind rule; if it ran after, the kind rule would lock stage 2 out here.
+  mockAbc(STAGE2_ROUTES({ ...OK, result: { agreementNumber: '9', memberId: 'e'.repeat(32) } }));
+  const env = SBX_ON();
+  const d = await (await handleJoin(sreq('/api/join/plans?club=9003'), env, 'plans')).json();
+  assert.ok(d.plans.some((p) => p.planId === NADIA_ID));
+  assert.equal(d.kindOff.some((x) => x.planId === NADIA_ID), false);
+  const listed = d.plans.find((p) => p.planId === NADIA_ID);
+  mockAbc(STAGE2_ROUTES({ ...OK, result: { agreementNumber: '9', memberId: 'e'.repeat(32) } }));
+  const pp = await handleJoin(sreq('/api/join/paypage', { club: '9003', planId: NADIA_ID }), { ...env, ABC_PPS_ID: 'pps' }, 'paypage');
+  assert.notEqual(pp.status, 409);
+  const sale = { club: '9003', planId: NADIA_ID, shownSummary: listed.summary, member: { ...MEMBER, birthday: '1990-04-02' },
+    payment: { transactionId: TX, paymentType: 'Credit Card' }, turnstile: 't' };
+  const r = await handleJoin(sreq('/api/join/agreement', sale), env, 'agreement');
+  assert.equal((await r.json()).state, 'created');
+  assert.equal(abcPosts().length, 1);
+});
+
+// ---------------------------------------------------------------- One Month switch (General Counsel, 2026-12-17)
+
+const ONE_ID = '70175f9996d440ef96e903305cc96e16';
+// "Individual - One Month" as ABC's saved data shows it: Cash, 1 month, $60 today, renewal None, the $40 fee.
+const ONE = { planName: 'Individual - One Month', planId: ONE_ID, membershipType: 'Individual', agreementTerm: 'Cash', termInMonths: 1,
+  expirationDate: '01/16/2027', onlineSignupAllowedPaymentMethods: 'ALL', totalContractValue: '$100.00', downPaymentTotalAmount: '$60.00',
+  downPayments: [{ name: 'Paid In Full Dues', total: '$60.00' }], schedules: [], renewalInformation: { term: 'None', renewalFrequency: 'Monthly' },
+  clubFees: [{ feeDueDate: '01/01/2027', feeName: 'Enhancement Fee - January 1', feeAmount: '$40.00', feeApply: true, feeRecurring: true }],
+  agreementTerms: '', planValidation: 5 };
+const ONE_ROUTES = (detail = ONE) => [[/\/clubs\/plans\/70175f/, { paymentPlan: detail }], ...routes(OK)];
+const ONE_SALE = () => ({ ...SALE(), planId: ONE_ID, shownSummary: planSummary(normalizePlan(ONE)) });
+
+test('one month: off by default on all three routes (hidden, 409 on the card step and the sale, no POST), even with nothing else missing', async () => {
+  const one = normalizePlan(ONE);
+  assert.deepEqual([feeOff(one), freqOff(one), kindOff(one), one.fields.unknownRequired], [[], [], [], []]);   // nothing else holds it back
+  assert.equal(sellablePlan([one], ONE_ID, '9554', '2026-12-16'), null);
+  assert.equal(sellablePlan([one], ONE_ID, '9554', '2026-12-16', undefined, { oneMonth: true }).planId, ONE_ID);
+  mockAbc(ONE_ROUTES());
+  const d = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
+  assert.equal(d.plans.some((p) => p.planId === ONE_ID), false);
+  assert.equal(d.plans.some((p) => p.planId === MTM_ID), true);   // the other plans are unaffected
+  mockAbc(ONE_ROUTES());
+  assert.equal((await handleJoin(req('/api/join/paypage', { club: '9554', planId: ONE_ID }), { ...READY(), ABC_PPS_ID: 'pps' }, 'paypage')).status, 409);
+  mockAbc(ONE_ROUTES());
+  const r = await handleJoin(req('/api/join/agreement', ONE_SALE()), READY(), 'agreement');
+  assert.deepEqual([r.status, (await r.json()).error], [409, 'plan_unavailable']);
+  assert.equal(abcPosts().length, 0);
+});
+
+test('one month: the switch lifts only its own lock; the fee, frequency, kind and salesperson checks still apply', async () => {
+  const env = { ...READY(), JOIN_ONE_MONTH_ENABLED: 'true', ABC_PPS_ID: 'pps' };
+  mockAbc(ONE_ROUTES());
+  assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json()).plans.some((p) => p.planId === ONE_ID), true);
+  mockAbc(ONE_ROUTES());
+  assert.notEqual((await handleJoin(req('/api/join/paypage', { club: '9554', planId: ONE_ID }), env, 'paypage')).status, 409);
+  // A renamed fee, or ABC marking it open: still off with the switch on.
+  for (const detail of [{ ...ONE, clubFees: [{ ...ONE.clubFees[0], feeName: 'Enhancement Fee' }] }, { ...ONE, agreementTerm: 'Open' }]) {
+    mockAbc(ONE_ROUTES(detail));
+    assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json()).plans.some((p) => p.planId === ONE_ID), false);
+    mockAbc(ONE_ROUTES(detail));
+    assert.equal((await handleJoin(req('/api/join/agreement', { ...ONE_SALE(), shownSummary: planSummary(normalizePlan(detail)) }), env, 'agreement')).status, 409);
+  }
+  // ABC requiring a salesperson the site can't fill: its own 409 needs_staff, switch or not.
+  const sp = { ...ONE, fieldOption: [{ fieldOptionCode: 'firstName', state: 'required' }, { fieldOptionCode: 'salesPersonId', state: 'required' }] };
+  mockAbc(ONE_ROUTES(sp));
+  const r = await handleJoin(req('/api/join/agreement', { ...ONE_SALE(), shownSummary: planSummary(normalizePlan(sp)) }), env, 'agreement');
+  assert.deepEqual([r.status, (await r.json()).error], [409, 'needs_staff']);
+  assert.equal(abcPosts().length, 0);
+});
+
 // ---------------------------------------------------------------- Monthly only (CTO and General Counsel, 2026-12-17)
 
 const DAY = new Date('2026-12-16T17:00:00Z');
