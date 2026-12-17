@@ -410,3 +410,41 @@ test('Fundamental Basketball Clinic: registration closed, so no Register for it 
   const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
   assert.ok(!/"offers"/.test(ld), 'its JSON-LD carries an offer');
 });
+
+// Facility tour photos (counsel PASS 2026-12-17). The tour is on the home, facilities and membership pages.
+test('facility tour: the stock photo always carries "Stock photo"; studio and courts photos as passed by counsel', { skip }, () => {
+  const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
+  assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
+  let stock = 0, studio = 0, courts = 0;
+  for (const p of pages) {
+    const html = readFileSync(join(DIST, p), 'utf8');
+    const slides = [...html.matchAll(/<figure[^>]*data-slide="([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/figure>/g)];
+    assert.ok(slides.length >= 10, `${p}: only ${slides.length} tour slides`);
+    for (const [, id, body] of slides) {
+      const note = (body.match(/<span[^>]*data-photonote[^>]*>([^<]*)<\/span>/) || [])[1];
+      const alt = unesc((body.match(/<img [^>]*alt="([^"]*)"/) || [])[1] ?? '');
+      // Every slide showing the stock photo shows the caption; no other slide does.
+      if (/\/after-school-tutoring\./.test(body)) {
+        stock++;
+        assert.equal(note, 'Stock photo', `${p} ${id}: the stock photo has no "Stock photo" caption`);
+        assert.equal(alt, 'Children writing in notebooks at a table', `${p} ${id}: alt`);
+      } else assert.equal(note, undefined, `${p} ${id}: a "${note}" caption on a photo that is not stock`);
+      if (id === 'kids') assert.ok(/\/after-school-tutoring\./.test(body), `${p}: the kids slide does not show the tutoring photo`);
+      if (id === 'studio') {
+        studio++;
+        assert.ok(/\/dh-martial-arts-studio\./.test(body), `${p}: the studio slide does not show its photo`);
+        assert.equal(alt, 'A Tae Kwon Do instructor in a black belt on the mats of the martial arts studio', `${p}: studio alt`);
+        assert.match(body, /object-position:\s*center 30%/, `${p}: studio photo position`);
+        // The source is 1080 wide: no larger size is built.
+        const ws = [...body.matchAll(/ (\d+)w\b/g)].map((m) => Number(m[1]));
+        assert.ok(ws.length && Math.max(...ws) <= 1080, `${p}: studio widths ${ws}`);
+      }
+      if (id === 'courts') {
+        courts++;
+        assert.ok(/\/dh-courts-flags-wide\./.test(body), `${p}: the courts slide does not show the flags photo`);
+        assert.equal(alt, 'Hardwood basketball courts under a row of flags at HYPE Dearborn Heights', `${p}: courts alt`);
+      }
+    }
+  }
+  assert.ok(stock >= pages.length && studio === pages.length && courts === pages.length, `stock ${stock}, studio ${studio}, courts ${courts}`);
+});

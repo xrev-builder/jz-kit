@@ -51,6 +51,17 @@ test('on-site only: the photos counsel ruled on are never in a share image, and 
   for (const k of [...only, 'wayne-exterior', 'safe']) assert.ok(!share.has(k), `${k} is on SHARE_APPROVED: it would reach share images`);
 });
 
+test('the after-school tutoring stock photo can never be a share picture or a home photo (counsel 2026-12-17)', () => {
+  const share = shareKeys();
+  assert.ok(share.size > 15, 'could not read SHARE_APPROVED');
+  // sharePhoto() uses a page's own photo only when it is on SHARE_APPROVED; off it, the page gets the fallback.
+  assert.ok(!share.has('after-school-tutoring'), 'after-school-tutoring is on SHARE_APPROVED');
+  assert.ok(!onSiteOnly().includes('after-school-tutoring'), 'after-school-tutoring is on ON_SITE_ONLY');
+  assert.ok(!PHOTOS.some((p) => p.key === 'after-school-tutoring'), 'after-school-tutoring is in the home photo table');
+  for (const sport of ['basketball', 'family-events', 'martial-arts']) for (const range of [[8, 13], [18, 99], null])
+    assert.ok(!candidates(prog({ sport, range }), approvedKeys()).includes('after-school-tutoring'));
+});
+
 test('pickleball (it shows padel) is never placed; wayne-exterior (the Dearborn Heights building) never either', () => {
   const ok = approvedKeys();
   for (const sport of ['pickleball', 'basketball', 'family-events']) for (const location of ['dearborn-heights', 'wayne'])

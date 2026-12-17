@@ -185,7 +185,7 @@ test('share images: no share image is made from an on-site-only or held photo; t
   assert.ok(fallback && only.length >= 8, 'could not read the share lists');
   for (const [p, { key }] of Object.entries(rec.pages)) {
     assert.ok(!only.includes(key), `${p}: share image made from on-site-only photo ${key}`);
-    assert.ok(!['wayne-exterior', 'safe'].includes(key), `${p}: share image made from ${key}`);
+    assert.ok(!['wayne-exterior', 'safe', 'after-school-tutoring'].includes(key), `${p}: share image made from ${key}`);
   }
   // The sport pages whose own photo is on-site only: the fallback. (Their program pages use the sport's photo as the
   // page photo, so the loop above, which finds no on-site-only key on any page, covers every program page too.)

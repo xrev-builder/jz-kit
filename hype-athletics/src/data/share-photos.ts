@@ -8,6 +8,8 @@ const RELEASED = 'people photo, covered by HYPE\'s photo releases, Jamal 2026-12
 export const SHARE_APPROVED: Record<string, string> = {
   // Facilities, or people too distant or turned away to recognize (checked by eye).
   'dh-courts': 'facility', 'dh-courts-wide': 'facility', 'dh-courts-flags': 'facility (two distant figures on the balcony)',
+  // dh-courts-flags-wide: HYPE photographer file A4107358, sponsor-banner strip cropped off (counsel PASS 2026-12-17).
+  'dh-courts-flags-wide': 'facility (two very small distant figures on the far balcony)',
   'dh-new-courts': 'facility', 'dh-turf': 'facility', 'dh-soccer-field': 'facility', 'dh-weight-room': 'facility',
   'dh-fitness': 'facility', 'dh-exterior': 'facility',
   'wayne-courts': 'facility', 'wayne-turf': 'facility', 'wayne-track': 'facility', 'wayne-gym': 'facility',
@@ -28,6 +30,9 @@ export const SHARE_APPROVED: Record<string, string> = {
   // they are. Do not re-add them here.
   // 'team-huddle' (counsel, 2026-12-17): likely minors with last names readable on their jerseys; a child's face plus
   // a readable last name plus the gym would travel with every share. On-site use only.
+  // 'after-school-tutoring' (counsel, 2026-12-17): licensed stock (Pexels 5905959), NOT taken at HYPE; site only, on
+  // the facility tour with a "Stock photo" label. Never in a share image. Do not add it here.
+  // 'dh-martial-arts-studio': a still from HYPE's own video; facility tour only, not ruled on for share images.
   // 'wayne-exterior': it shows the DEARBORN HEIGHTS building under a Wayne name (matched against HYPE's older file
   // HYPE-Rec.png and dh-exterior, 2026-12-17). Never use it for Wayne, anywhere.
 };

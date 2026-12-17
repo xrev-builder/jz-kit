@@ -375,12 +375,19 @@ export const summerDiscovery = {
 
 // ---------------------------------------------------------------- Facility tour
 // Spaces without a photo show a "photo coming soon" panel. Add photos to src/assets/photos and set `photo`.
+// position: the photo's object-position (default center). The stage is 4:5 on phones and 16:10 from 640 px up, so a
+// portrait photo needs it to keep its subject in the 16:10 crop.
+// widths: the image widths to build (default 640, 960, 1400). Give a smaller list when the source is narrower than
+// 1400 px, so the largest size is the source itself and nothing is upscaled.
+// photoNote: a small label shown on the photo (top left), only when set. Every stock photo sets 'Stock photo'
+// (General Counsel, 2026-12-17).
 export type Space = {
   id: string; name: string; location: LocationId; photo?: string; alt?: string; icon: string;
+  position?: string; widths?: number[]; photoNote?: string;
   stat?: string; text: string; access: ('Members' | 'Programs' | 'Rentable' | 'Open to all')[];
 };
 export const spaces: Space[] = [
-  { id: 'courts', name: 'Basketball courts', location: 'dearborn-heights', photo: 'dh-new-courts', alt: 'Hardwood courts with the HYPE logo at center court', icon: 'Trophy', stat: '8 courts',
+  { id: 'courts', name: 'Basketball courts', location: 'dearborn-heights', photo: 'dh-courts-flags-wide', alt: 'Hardwood basketball courts under a row of flags at HYPE Dearborn Heights', icon: 'Trophy', stat: '8 courts',
     text: 'Eight hardwood courts and an indoor track above them. Home to our leagues, camps, tournaments and open gym.', access: ['Members', 'Programs', 'Rentable'] },
   { id: 'turf', name: 'Indoor turf', location: 'dearborn-heights', photo: 'dh-soccer-field', alt: 'The indoor turf soccer field', icon: 'Goal', stat: 'Full field',
     text: 'A fully finished indoor soccer complex for clinics, futsal, game days and year-round training.', access: ['Programs', 'Rentable'] },
@@ -394,9 +401,18 @@ export const spaces: Space[] = [
     text: 'A private gym and group fitness classes for women only.', access: ['Members'] },
   { id: 'sauna', name: 'Steam rooms & saunas', location: 'dearborn-heights', icon: 'Flame',
     text: 'Steam rooms and saunas for recovery after a workout.', access: ['Members'] },
-  { id: 'studio', name: 'Martial arts studio', location: 'dearborn-heights', icon: 'Swords',
+  // dh-martial-arts-studio: a still from HYPE's own Tae Kwon Do video, no face; 1080 x 1350 portrait. Tour only, not a
+  // share image (share-photos.ts).
+  { id: 'studio', name: 'Martial arts studio', location: 'dearborn-heights', photo: 'dh-martial-arts-studio',
+    alt: 'A Tae Kwon Do instructor in a black belt on the mats of the martial arts studio', icon: 'Swords',
+    position: 'center 30%', widths: [640, 960, 1080],
     text: 'Home of Tae Kwon Do and boxing. Open to non-members for classes.', access: ['Programs', 'Open to all'] },
-  { id: 'kids', name: 'Child care & after-school tutoring', location: 'dearborn-heights', icon: 'Baby',
+  // after-school-tutoring: free stock, NOT taken at HYPE (Pexels 5905959; license record in
+  // research/stock-photo-after-school-tutoring-2026-12-17/). No faces. Counsel PASS 2026-12-17 with conditions: site
+  // only, never a share image; the "Stock photo" label on the slide; the alt says nothing about HYPE.
+  // The studio slide never names the instructor (counsel, same day).
+  { id: 'kids', name: 'Child care & after-school tutoring', location: 'dearborn-heights', photo: 'after-school-tutoring',
+    alt: 'Children writing in notebooks at a table', photoNote: 'Stock photo', icon: 'Baby',
     text: 'Child care for young children while you work out, plus after-school tutoring for kids on your membership.', access: ['Members'] },
   { id: 'cafe', name: 'Café', location: 'dearborn-heights', photo: 'meals', alt: 'Fresh prepared meals from the café', icon: 'Coffee',
     text: 'Food and snacks for players, families and members, right inside the center.', access: ['Open to all'] },
