@@ -156,7 +156,7 @@ def upload_worker():
             # Which employee gets online sales is HYPE's choice (Ali), not ours.
             {'type': 'plain_text', 'name': 'JOIN_SALESPERSON_MAP', 'text': ''},
             # Launch guard (General Counsel): no online sale until both are set. Empty until HYPE supplies them.
-            {'type': 'plain_text', 'name': 'JOIN_CANCEL_EMAIL', 'text': ''},
+            {'type': 'plain_text', 'name': 'JOIN_PIF_ENABLED', 'text': ''},   # pay in full off until a test join in ABC
             {'type': 'plain_text', 'name': 'JOIN_AGREEMENT_URL', 'text': ''},
             # Preview only: show verification codes on screen until SMS/email providers are configured.
             {'type': 'plain_text', 'name': 'DAYPASS_DEMO', 'text': 'true'},

@@ -359,7 +359,7 @@ class FakeD1 {
 // Everything real agreements need, with the switch on.
 // JOIN_MIN_AGE '16' here is only a test value; the real number is Jamal's to set.
 const READY = () => ({ ...LIVE, ABC_AGREEMENTS_ENABLED: 'true', JOIN_DB: new FakeD1(), TURNSTILE_SECRET: 's', JOIN_ALERT_TO: 'staff@example.com', RESEND_API_KEY: 'r', JOIN_MIN_AGE: '16',
-  JOIN_CANCEL_EMAIL: 'cancel@example.com', JOIN_AGREEMENT_URL: 'https://example.com/agreement' });
+  JOIN_AGREEMENT_URL: 'https://example.com/agreement' });
 const MTM_ID = 'd088fd4dbd01421ab41bedb627535d01';
 // ABC plan list + detail, Turnstile and Resend. `agreement` is the reply to POST /members/agreements.
 const routes = (agreement, hash = 5) => [
@@ -1245,29 +1245,27 @@ test('online salesperson: unset hides the paid-in-full plans that need one; set 
   assert.equal(body.salesPersonId, GUID);
 });
 
-test('pay in full (counsel round 2): no June 1 override, "Includes your $40 yearly fee." with no next date; plain line names with amounts; own consent label', async () => {
+test('pay in full (counsel round 2): no fee override, "Includes your $40 yearly fee." with no next date; plain line names with amounts; own consent label', async () => {
   const { readFileSync } = await import('node:fs');
   const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
-  // ABC's PIF ANNUAL FEE is left as ABC sends it (no flyer override); the 12-month plan keeps June 1 (test site).
+  // ABC's PIF ANNUAL FEE is left as ABC sends it (no rename); the 12-month plan's yearly fee is due January 1 (ABC's date).
   const pifFee = normalizePlan(saved['9554 Couple - Paid In Full']).fees.find((f) => f.amount > 0);
   assert.equal(pifFee.name, 'PIF ANNUAL FEE');
   assert.equal(pifFee.abcName, undefined);
-  assert.equal(normalizePlan(saved['9554 Couple - 12 Months Term']).fees.find((f) => f.amount > 0).due, 'Due June 1');
+  assert.equal(normalizePlan(saved['9554 Couple - 12 Months Term']).fees.find((f) => f.amount > 0).due, 'Due January 1');
   const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.match(src, /`Includes your \$\{money\(todayFeeLine\(p\)\.total\)\} yearly fee\.`/);
   assert.ok(!/next due \$\{day\}/.test(src), 'no next-fee date for pay in full');
   // Behavior, from the shared module the page imports: pay in full with the fee in today's payment shows no fee lines;
-  // other plans show ABC's fee, the yearly one dated by join month.
+  // other plans show ABC's fee, the yearly one due January 1.
   const { shownFees, feeInToday } = await import('../src/lib/join-flow.mjs');
   const wayPif = normalizePlan(saved['9553 Wayne Only Individual - PIF']);
   assert.equal(feeInToday(wayPif), true);
-  assert.deepEqual(shownFees(wayPif, new Date('2026-12-16T17:00:00Z')), []);
-  assert.deepEqual(shownFees(wayPif, new Date('2027-06-10T17:00:00Z')), []);
+  assert.deepEqual(shownFees(wayPif), []);
   const term = normalizePlan(saved['9554 Couple - 12 Months Term']);
   assert.equal(feeInToday(term), false);
-  const dec = shownFees(term, new Date('2026-12-16T17:00:00Z')).filter((f) => f.amount > 0);
-  assert.equal(dec.length, 1); assert.equal(dec[0].amount, 4000); assert.equal(dec[0].due, 'Due June 1');
-  assert.equal(shownFees(term, new Date('2027-06-10T17:00:00Z')).find((f) => f.amount > 0).due, 'Due January 1');
+  const fees = shownFees(term).filter((f) => f.amount > 0);
+  assert.equal(fees.length, 1); assert.equal(fees[0].amount, 4000); assert.equal(fees[0].due, 'Due January 1');
   // A fee that isn't the yearly fee keeps ABC's own date.
   assert.deepEqual(shownFees({ dueToday: { lines: [] }, fees: [{ name: 'Key card', amount: 500, due: '01/20/2027' }] }), [{ name: 'Key card', amount: 500, due: '01/20/2027' }]);
   assert.match(src, /return `for \$\{months\(Number\(p\.termMonths\) \|\| 12\)\}`;/);
@@ -1289,42 +1287,83 @@ test('pay in full (counsel round 2): no June 1 override, "Includes your $40 year
   assert.equal(payCompare([T, { ...P, fees: [] , totalContractValue: 48900 }], 'me').pif, 8000);   // one fee each: like for like
 });
 
-test('launch guard (counsel round 3): no sale until HYPE\'s cancel email AND the agreement link are both set', async () => {
-  for (const drop of [['JOIN_CANCEL_EMAIL', 'JOIN_AGREEMENT_URL'], ['JOIN_CANCEL_EMAIL'], ['JOIN_AGREEMENT_URL']]) {
-    mockAbc(routes(OK));
-    const env = READY(); for (const k of drop) delete env[k];
-    const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
-    assert.equal(r.status, 409, drop.join('+'));
-    assert.equal((await r.json()).error, 'needs_staff');
-    assert.equal(abcPosts().length, 0);
-  }
+test('launch guard (counsel final): no sale until the online agreement link is set; no cancel-email setting', async () => {
+  const { launchTermsReady } = await import('../server/join.js');
+  const env = READY(); delete env.JOIN_AGREEMENT_URL;
+  assert.equal(launchTermsReady(env), false);
+  assert.equal(launchTermsReady(READY()), true);
+  mockAbc(routes(OK));
+  const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).error, 'needs_staff');
+  assert.equal(abcPosts().length, 0);
   // Bad values count as unset.
-  for (const bad of [{ JOIN_CANCEL_EMAIL: 'not an email' }, { JOIN_AGREEMENT_URL: 'http://example.com/agreement' }, { JOIN_AGREEMENT_URL: 'javascript:alert(1)' }]) {
+  for (const bad of ['http://example.com/agreement', 'javascript:alert(1)', 'not a link']) {
     mockAbc(routes(OK));
-    assert.equal((await handleJoin(req('/api/join/agreement', SALE()), { ...READY(), ...bad }, 'agreement')).status, 409, JSON.stringify(bad));
+    assert.equal((await handleJoin(req('/api/join/agreement', SALE()), { ...READY(), JOIN_AGREEMENT_URL: bad }, 'agreement')).status, 409, bad);
   }
-  // Both set: the sale goes ahead (READY has both).
+  // Set (READY has it): the sale goes ahead, with no cancel email anywhere.
   mockAbc(routes(OK));
   assert.equal((await (await handleJoin(req('/api/join/agreement', SALE()), READY(), 'agreement')).json()).state, 'created');
-  // The page gets them through the plans settings, empty when unset.
+  // The page gets the link through the plans settings, empty when unset; no cancelEmail setting.
   mockAbc(routes(OK));
   const s = (await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json()).settings;
-  assert.equal(s.cancelEmail, 'cancel@example.com'); assert.equal(s.agreementUrl, 'https://example.com/agreement');
+  assert.equal(s.agreementUrl, 'https://example.com/agreement'); assert.equal('cancelEmail' in s, false);
   mockAbc(routes(OK));
-  const env = READY(); delete env.JOIN_CANCEL_EMAIL; delete env.JOIN_AGREEMENT_URL;
-  const s2 = (await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json()).settings;
-  assert.equal(s2.cancelEmail, ''); assert.equal(s2.agreementUrl, '');
+  assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json()).settings.agreementUrl, '');
 });
 
-test('pay in full renews at the group\'s month-to-month price; without one it is neither offered nor sold', async () => {
+test('counsel final wording: cancel line on every plan; yearly fee each January 1; 3-day and 50% lines; pay in full renewal', async () => {
+  const { CANCEL_LINE, THREE_DAY_LINE, feeShort, shownFees, earlyEndLine, pifEndLine, money } = await import('../src/lib/join-flow.mjs');
+  assert.equal(CANCEL_LINE, 'To cancel, give 30 days’ written notice to the club, or fill out the cancellation form at the front desk.');
+  assert.equal(THREE_DAY_LINE, 'You can cancel within 3 business days of signing for a full refund.');
+  assert.equal(money(4000), '$40'); assert.equal(money(4050), '$40.50'); assert.equal(money(null), '');
+  const { readFileSync } = await import('node:fs');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  // 12-month and month to month: ABC's $40, due January 1, in counsel's words.
+  for (const k of ['9554 Couple - 12 Months Term']) {
+    const p = normalizePlan(saved[k]);
+    assert.equal(feeShort(p), '$40 yearly fee each January 1, while you’re a member', k);
+    assert.equal(shownFees(p).find((f) => f.amount > 0).due, 'Due January 1', k);
+  }
+  // The 50% line: 12-month plans billed monthly only.
+  const term = { ...normalizePlan(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']), tab: 'single' };
+  const mtm = { ...normalizePlan(SAMPLE.detail[MTM_ID]), tab: 'single' };
+  const pif = { ...normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0), tab: 'single' };
+  assert.equal(earlyEndLine(term), 'Ending the 12 months early costs 50% of your remaining dues.');
+  assert.equal(earlyEndLine(mtm), ''); assert.equal(earlyEndLine(pif), '');
+  // Pay in full's renewal line (shown only when pay in full is switched on).
+  assert.equal(pifEndLine([mtm, pif], pif), 'After 12 months, it continues month to month at $40 a month on the same card, until you cancel. No refund after the 3-day cancel period.');
+  assert.equal(pifEndLine([pif], pif), '');
+});
+
+test('pay in full is off online (JOIN_PIF_ENABLED): not offered, and the server refuses it; on, it renews at the group\'s MTM price', async () => {
   const { pifRenewalMonthly, offerable } = await import('../src/lib/join-flow.mjs');
   const mtm = { ...normalizePlan(SAMPLE.detail[MTM_ID]), tab: 'single' };
   const pif = { ...normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0), tab: 'single' };
   const term = { ...normalizePlan(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']), tab: 'single' };
+  // Off (the default): never offered, even with its month-to-month price known.
+  assert.deepEqual(offerable([mtm, pif, term]).map((p) => p.planId).sort(), [mtm, term].map((p) => p.planId).sort());
+  assert.deepEqual(offerable([mtm, pif, term], { pif: 'true' }).map((p) => p.planId).sort(), [mtm, term].map((p) => p.planId).sort());
+  // On: offered only with its group's month-to-month price.
   assert.equal(pifRenewalMonthly([mtm, pif, term], pif), 4000);   // DH Just me MTM: $40
-  assert.deepEqual(offerable([mtm, pif, term]).map((p) => p.planId).sort(), [mtm, pif, term].map((p) => p.planId).sort());
+  assert.deepEqual(offerable([mtm, pif, term], { pif: true }).map((p) => p.planId).sort(), [mtm, pif, term].map((p) => p.planId).sort());
   assert.equal(pifRenewalMonthly([pif, term], pif), null);
-  assert.deepEqual(offerable([pif, term]).map((p) => p.planId), [term.planId]);
+  assert.deepEqual(offerable([pif, term], { pif: true }).map((p) => p.planId), [term.planId]);
+  // The server: off refuses a pay-in-full sale before anything reaches ABC; the page is told it's off.
+  const sale = { ...SALE(), planId: pif.planId, shownSummary: planSummary(normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0)) };
+  mockAbc(routes(OK));
+  const r = await handleJoin(req('/api/join/agreement', sale), READY(), 'agreement');
+  assert.equal(r.status, 409); assert.equal((await r.json()).error, 'needs_staff');
+  assert.equal(abcPosts().length, 0);
+  mockAbc(routes(OK));
+  assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json()).settings.pifEnabled, false);
+  // On: the switch no longer stops it.
+  mockAbc(routes(OK));
+  const on = await (await handleJoin(req('/api/join/agreement', sale), { ...READY(), JOIN_PIF_ENABLED: 'true' }, 'agreement')).json();
+  assert.notEqual(on.error, 'needs_staff');
+  mockAbc(routes(OK));
+  assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), { ...READY(), JOIN_PIF_ENABLED: 'true' }, 'plans')).json()).settings.pifEnabled, true);
   // Another group's MTM doesn't count.
   assert.equal(pifRenewalMonthly([{ ...mtm, name: 'Couple MTM', tab: 'couple' }, pif], pif), null);
   // Saved ABC plans: Wayne Just me PIF renews at Wayne's Individual MTM price.
@@ -1334,21 +1373,15 @@ test('pay in full renews at the group\'s month-to-month price; without one it is
   assert.equal(pifRenewalMonthly(w, w[0]), w[1].dues.find((d) => d.amount > 0).amount);
 });
 
-test('yearly fee date follows the join month (Detroit): Dec to Apr joins pay each June 1, May to Nov each January 1', async () => {
-  const { yearlyFeeDay, detroitMonth } = await import('../src/lib/join-flow.mjs');
-  const at = (iso) => yearlyFeeDay(new Date(iso));
-  for (const d of ['2026-12-16T17:00:00Z', '2027-01-15T17:00:00Z', '2027-04-30T17:00:00Z']) assert.equal(at(d), 'June 1', d);
-  for (const d of ['2027-05-01T17:00:00Z', '2027-08-10T17:00:00Z', '2027-11-30T17:00:00Z']) assert.equal(at(d), 'January 1', d);
-  // Edges in Detroit time: 11:30 pm Apr 30 in Detroit is already May 1 in UTC, and still counts as April.
-  assert.equal(detroitMonth(new Date('2027-05-01T03:30:00Z')), 4);
-  assert.equal(at('2027-05-01T03:30:00Z'), 'June 1');
-  assert.equal(at('2027-12-01T05:30:00Z'), 'June 1');      // Dec 1, 12:30 am Detroit
-  assert.equal(at('2027-12-01T04:30:00Z'), 'January 1');   // still Nov 30, 11:30 pm Detroit
-  // The page takes its fee lines from this module's shownFees (card, key terms, summary and panel all use it).
+test('yearly fee date is ABC\'s January 1 whatever the join month (no join-month switch, no June 1)', async () => {
+  const mod = await import('../src/lib/join-flow.mjs');
+  assert.equal(mod.YEARLY_FEE_DAY, 'January 1');
+  assert.equal(mod.yearlyFeeDay, undefined);
   const { readFileSync } = await import('node:fs');
-  const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
-  assert.match(src, /YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees\b[^}]*\} from '\.\.\/lib\/join-flow\.mjs'/);
-  assert.ok(!/const shownFees\b/.test(src), 'no second copy on the page');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  const term = normalizePlan(saved['9554 Couple - 12 Months Term']);
+  assert.equal(term.fees.find((f) => f.amount > 0).due, 'Due January 1');   // server/abc.js, before the page touches it
+  assert.equal(mod.shownFees(term).find((f) => f.amount > 0).due, 'Due January 1');
 });
 
 test('the checkbox gates payment: main button and sticky bar both go through the same submit check (R7)', async () => {
@@ -1402,19 +1435,11 @@ test('join page copy (prep/64): ID name line, trust line, key terms, steps named
   assert.match(src, /Next you’ll pay on HYPE’s payment page, run by ABC Financial\. You’ll review and confirm your payment there before you’re charged\./);
   assert.ok(!/secure ABC/.test(src));
   // General Counsel, 2026-12-16: the consent label word for word, never pre-ticked; "until you cancel" on ongoing
-  // charges; the yearly fee "while you're a member"; pay in full ends unless renewed; the cancel slot reads only HYPE's text.
+  // charges. (The fee and cancel wording is tested through join-flow.mjs, in 'counsel final wording' below.)
   assert.ok(src.includes('<input type="checkbox" data-agree /> <span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span>'));
   assert.match(src, /a month until you cancel\./);
   assert.match(src, /a month, until you cancel\./);
-  assert.match(src, /while you’re a member/);
-  // Counsel round 3: pay in full continues month to month; 3-day cancel for everyone; 50% early-end cost on 12-month
-  // plans; the cancel line only with HYPE's cancel email (server setting, empty now).
   assert.ok(!src.includes('unless you renew'));
-  assert.ok(src.includes('`After ${months(mo)}, it continues month to month at ${money(m)} a month on the same card, until you cancel. No refund after the 3-day cancel period.`'));
-  assert.ok(src.includes("'You can cancel within 3 business days of signing for a full refund.'"));
-  assert.ok(src.includes("key === 'term' && d ? `Ending the ${months(Number(p.termMonths) || 12)} early costs 50% of your remaining dues.` : ''"));
-  assert.ok(src.includes('`To cancel, email ${e} or fill out the form at the front desk. Cancelling takes 30 days’ notice.`'));
-  assert.match(src, /return e \? `To cancel/);
   assert.match(src, /Due today: \$\{money\(p\.dueToday\.total\)\}/);
   assert.match(src, /Next payment: \$\{money\(d\.amount\)\} on \$\{next\}, then every month\./);
   assert.match(src, /Next: your info/);

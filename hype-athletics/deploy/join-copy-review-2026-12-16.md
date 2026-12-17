@@ -20,6 +20,14 @@
   - each of ABC's totals adds up from its own lines: due today, plus every counted monthly payment, plus fees.
   - Example, DH Couple: $118 + 11 × $69 + $40 = $917, against $739 + $40 = $779. Both include the $49 enrollment fee and the $40 fee, so the saving is $138.
 
+## Round 6: counsel final wording, as built. Replaces earlier rounds where they differ.
+- Yearly fee, 12-month and month-to-month plans: "$40 yearly fee each January 1, while you’re a member." Always January 1 (ABC's date; ABC is the source of truth for fees and dates). The join-month rule and June 1 are gone.
+- Cancel line, every plan, in the key terms and on the welcome page, always shown: "To cancel, give 30 days’ written notice to the club, or fill out the cancellation form at the front desk." No email route; JOIN_CANCEL_EMAIL is removed.
+- Launch guard: the sign-up step answers 409 needs_staff until JOIN_AGREEMENT_URL (https) is set. HYPE's attorney is writing the online agreement. The cancel-email requirement is gone.
+- Pay in full is hidden online, and the server refuses it, until a test join in ABC shows whether a second $40 is charged. One switch turns it back on: JOIN_PIF_ENABLED="true" (off now). Its wording from Round 5 is unchanged for when it returns.
+- Unchanged: the 3-day cancel line, the 50% early-end line on 12-month plans, the consent checkbox (R6), and R3 to R7.
+- Not changed, for Jamal: the New Year offer's fine print (server/abc.js, off) still quotes the flyer: "All memberships carry a $40 annual maintenance fee, due June 1."
+
 ## Round 5: counsel round 3, as built. Replaces earlier rounds where they differ.
 - Pay in full, on the card and in the key terms: "After 12 months, it continues month to month at $[X] a month on the same card, until you cancel. No refund after the 3-day cancel period."
   - $[X] is ABC's month-to-month monthly price for the same group (DH Just me: $40).

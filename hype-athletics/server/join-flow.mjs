@@ -58,25 +58,53 @@ export function pifRenewalMonthly(plans, p) {
   const mtm = (plans || []).find((x) => whoOf(x) === key && payOf(x) === 'mtm' && monthlyOf(x) > 0);
   return mtm ? monthlyOf(mtm) : null;
 }
-// Which plans may be shown: joinable, and pay in full only with its month-to-month price known.
-export const offerable = (plans) => (plans || []).filter((p) => joinable(p) && (payOf(p) !== 'pif' || pifRenewalMonthly(plans, p) != null));
+// Which plans may be shown: joinable, and pay in full only when switched on (JOIN_PIF_ENABLED, off: hidden until a
+// test join in ABC shows whether a second $40 yearly fee is charged; General Counsel final, 2026-12-16) and with its
+// month-to-month price known.
+export const offerable = (plans, opts = {}) => (plans || []).filter((p) => joinable(p)
+  && (payOf(p) !== 'pif' || (opts.pif === true && pifRenewalMonthly(plans, p) != null)));
 
-// The yearly fee date by join month, from HYPE's agreement (research/hype-abc-agreement-2023-12-26/KEY-CLAUSES.md,
-// 2026-12-16): joins December through April pay each June 1; joins May through November pay each January 1.
-// The month is the join day in Detroit.
-export function detroitMonth(now = new Date()) {
-  return Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', month: 'numeric' }).format(now));
+// Money in plain words: 4000 -> "$40", 4050 -> "$40.50". Cents in, text out.
+export const money = (c) => (c == null ? '' : '$' + (c % 100 === 0 ? (c / 100).toLocaleString('en-US')
+  : (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })));
+
+// How to cancel, word for word (General Counsel final, 2026-12-16; HYPE's agreement: 30 days' written notice or the
+// form at a HYPE center; no email route). Shown on every plan, in the key terms and on the welcome page.
+export const CANCEL_LINE = 'To cancel, give 30 days’ written notice to the club, or fill out the cancellation form at the front desk.';
+// Counsel round 3 key terms: the 3-day cancel right on every plan; the early-end cost on 12-month plans billed monthly;
+// pay in full's month-to-month renewal at the group's MTM price.
+export const THREE_DAY_LINE = 'You can cancel within 3 business days of signing for a full refund.';
+const monthsText = (n) => `${n} ${n === 1 ? 'month' : 'months'}`;
+export const earlyEndLine = (p) => (payOf(p) === 'term' && monthlyOf(p)
+  ? `Ending the ${monthsText(Number(p.termMonths) || 12)} early costs 50% of your remaining dues.` : '');
+export function pifEndLine(plans, p) {
+  const m = pifRenewalMonthly(plans, p); if (m == null) return '';
+  return `After ${monthsText(Number(p.termMonths) || 12)}, it continues month to month at ${money(m)} a month on the same card, until you cancel. No refund after the 3-day cancel period.`;
 }
-export const yearlyFeeDay = (now = new Date()) => { const m = detroitMonth(now); return m >= 5 && m <= 11 ? 'January 1' : 'June 1'; };
+
+// The yearly fee date: always January 1. ABC is the source of truth for fees and dates (Jamal, 2026-12-16), and ABC's
+// online plans carry the "Enhancement Fee - January 1". (Replaces the join-month rule and the flyer's June 1.)
+export const YEARLY_FEE_DAY = 'January 1';
 
 // The fees the page shows. Pay in full with a yearly-fee line already in today's payment: none (the page says only
-// "Includes your $40 yearly fee." until HYPE confirms what ABC charges; counsel, 2026-12-16). Otherwise ABC's fees,
-// with the yearly fee (server/abc.js FEE_FLYER, marked by abcName) dated by join month.
+// "Includes your $40 yearly fee."; counsel, 2026-12-16). Otherwise ABC's fees, the yearly fee (server/abc.js
+// FEE_FLYER, marked by abcName) due January 1.
 export const YEARLY_FEE_LINE = /annual fee|maintenance|enhancement/i;
 export const todayFeeLine = (p) => ((p && p.dueToday && p.dueToday.lines) || []).find((l) => (l.total || 0) > 0 && YEARLY_FEE_LINE.test(String(l.name || '')));
 export const feeInToday = (p) => Boolean(todayFeeLine(p));
-export const shownFees = (p, now = new Date()) => (feeInToday(p) ? []
-  : ((p && p.fees) || []).map((f) => (f.abcName ? { ...f, due: `Due ${yearlyFeeDay(now)}` } : f)));
+export const shownFees = (p) => (feeInToday(p) ? []
+  : ((p && p.fees) || []).map((f) => (f.abcName ? { ...f, due: `Due ${YEARLY_FEE_DAY}` } : f)));
+
+// The fee in plain words, for the card and the key terms: "$40 yearly fee each January 1, while you’re a member"
+// (General Counsel final wording). A fee that isn't the yearly fee keeps ABC's name and date.
+export function feeShort(p) {
+  const f = shownFees(p).find((x) => (x.amount || 0) > 0); if (!f) return '';
+  const yearly = /maintenance|annual|yearly/i.test(f.name) || f.recurring;
+  const day = f.due ? String(f.due).replace(/^Due\s+/i, '') : '';
+  if (yearly && day && !/^\d/.test(day)) return `${money(f.amount)} yearly fee each ${day}, while you’re a member`;
+  if (yearly) return `${money(f.amount)} yearly fee, while you’re a member`;   // never a raw ABC date
+  return `${money(f.amount)} ${String(f.name).toLowerCase()}${f.due ? ` ${String(f.due).replace(/^Due\b/, 'due')}` : ''}`;
+}
 
 // The monthly dues amount (cents) of a plan, or null for a one-payment plan.
 export const monthlyOf = (p) => { const d = ((p && p.dues) || []).find((x) => (x.amount || 0) > 0); return d ? d.amount : null; };

@@ -232,7 +232,8 @@ const clubs = clubIds.map((id) => {
 
 <script>
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
-    YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, pifRenewalMonthly, offerable } from '../lib/join-flow.mjs';
+    YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
+    THREE_DAY_LINE, earlyEndLine, pifEndLine } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -244,7 +245,7 @@ const clubs = clubIds.map((id) => {
   // Join events go to GA4 and the dataLayer only, never to Meta (CTO: no Meta event on /join/ reads form fields).
   const track = (n: string, p: Json = {}) => (window as any).hypeTrack?.(n, { ...p, page: location.pathname }, { meta: false });
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-  const money = (c: number | null | undefined) => c == null ? '' : '$' + (c % 100 === 0 ? (c / 100).toLocaleString('en-US') : (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  // money comes from server/join-flow.mjs (one copy, tested there).
 
   const st: Json = { club: null, data: null, plan: null, addons: new Set<string>(), member: null, submitting: false, done: false, termsOk: false, step: 'plan', detailsStarted: false, draftChoice: 'card', firstPay: null,
     who: 'me', partner: false, pay: 'term', open: false };
@@ -389,22 +390,11 @@ const clubs = clubIds.map((id) => {
   const perMonthOfTotal = (p: Json) => (p.totalContractValue && p.termMonths ? Math.round(p.totalContractValue / Number(p.termMonths)) : null);
   // ABC dates come as MM/DD/YYYY: "Jan 15".
   const fmtAbcDate = (s: string) => { const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || '')); return m ? new Date(+m[3], +m[1] - 1, +m[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
-  // The yearly fee in plain words. 12-month and month to month: "$40 yearly fee each June 1 while you're a member"
-  // (June 1 is the flyer's date via server/abc.js FEE_FLYER; test site only until ABC and the page match).
+  // The yearly fee in plain words. 12-month and month to month: "$40 yearly fee each January 1, while you're a member"
+  // (feeShort, server/join-flow.mjs; ABC's date, General Counsel final wording, 2026-12-16).
   // Pay in full, where today's payment already has a yearly-fee line: only "Includes your $40 yearly fee." with no
-  // next-fee date, and ABC's separate PIF ANNUAL FEE entry (dated the next day) is not shown, until HYPE confirms what
-  // ABC really charges (General Counsel R1/R2, 2026-12-16).
-  // YEARLY_FEE_LINE, todayFeeLine, feeInToday and shownFees come from server/join-flow.mjs (tested there): the yearly
-  // fee is dated by join month (yearlyFeeDay), and pay in full with the fee in today's payment shows no fee lines.
+  // next-fee date (General Counsel R1/R2, 2026-12-16). Pay in full is off online for now (JOIN_PIF_ENABLED).
   const feeIncluded = (p: Json) => (feeInToday(p) ? `Includes your ${money(todayFeeLine(p).total)} yearly fee.` : '');
-  function feeShort(p: Json) {
-    const f = shownFees(p).find((x: Json) => (x.amount || 0) > 0); if (!f) return '';
-    const yearly = /maintenance|annual|yearly/i.test(f.name) || f.recurring;
-    const day = f.due ? String(f.due).replace(/^Due\s+/i, '') : '';
-    if (yearly && day && !/^\d/.test(day)) return `${money(f.amount)} yearly fee each ${day} while you’re a member`;
-    if (yearly) return `${money(f.amount)} yearly fee while you’re a member`;   // never a raw ABC date
-    return `${money(f.amount)} ${String(f.name).toLowerCase()}${f.due ? ` ${String(f.due).replace(/^Due\b/, 'due')}` : ''}`;
-  }
   // ABC's down-payment line names in plain words (no "PIF"): "enrollment fee", "first month", "for 12 months", "yearly fee".
   function plainLine(name: string, p: Json) {
     const n = String(name || '').trim();
@@ -425,18 +415,10 @@ const clubs = clubIds.map((id) => {
     const key = payOf(p); const mo = Number(p.termMonths) || 12; const r = p.renewal && Number(p.renewal.amount) > 0 ? p.renewal.amount : 0;
     if (key === 'term' && r) return `After ${months(mo)}, it goes month to month at ${money(r)} a month until you cancel.`;
     if (key === 'mtm') return 'Billed month to month until you cancel.';
-    if (key === 'pif') {
-      const m = pifRenewalMonthly(st.groupPlans || [], p);
-      return m ? `After ${months(mo)}, it continues month to month at ${money(m)} a month on the same card, until you cancel. No refund after the 3-day cancel period.` : '';
-    }
+    if (key === 'pif') return pifEndLine(st.groupPlans || [], p);
     return '';
   }
-  // How to cancel (General Counsel round 3), shown only once HYPE's cancel email is set (server JOIN_CANCEL_EMAIL,
-  // sent in the plans settings). Empty now, so nothing renders; the server refuses sales until it's set.
-  const cancelLine = () => {
-    const e = String((st.data && st.data.settings && st.data.settings.cancelEmail) || '').trim();
-    return e ? `To cancel, email ${e} or fill out the form at the front desk. Cancelling takes 30 days’ notice.` : '';
-  };
+  // How to cancel: HYPE's own terms, always shown (CANCEL_LINE, server/join-flow.mjs; General Counsel final).
   const agreementLink = () => String((st.data && st.data.settings && st.data.settings.agreementUrl) || '').trim();
   // Plain schedule for the chosen way to pay (prep/64 item 4): Today, Then, the yearly fee. Every number is ABC's.
   function scheduleLines(p: Json) {
@@ -489,8 +471,9 @@ const clubs = clubIds.map((id) => {
     const offerIds = new Set((st.promo ? st.promo.offers : []).map((o: Json) => o.planId).filter(Boolean));
     // Only plans /join/ can complete: one that needs a field the form can't collect (e.g. ABC's salesPersonId on
     // some paid-in-full plans) is not offered, so the card shown is always a valid pick and Continue always works.
-    // (offerable: joinable, and pay in full only with its month-to-month renewal price known; join-flow.mjs.)
-    const plans = offerable(data.plans.filter((p: Json) => !offerIds.has(p.planId)));
+    // (offerable: joinable, and pay in full only when the server switches it on (JOIN_PIF_ENABLED, off now) and its
+    // month-to-month renewal price is known; join-flow.mjs.)
+    const plans = offerable(data.plans.filter((p: Json) => !offerIds.has(p.planId)), { pif: Boolean(data.settings && data.settings.pifEnabled === true) });
     renderWho(plans);
     const key = groupKey(st.who, st.partner);
     const promo = st.who === 'me' ? st.promo : null;
@@ -568,9 +551,9 @@ const clubs = clubIds.map((id) => {
       key === 'term' && r ? `Month to month after that, at ${money(r)} a month, until you cancel.` : '',
       key === 'pif' ? endOfTerm(p) : '',
       ...chosen.map((a: Json) => `${a.description || a.name}: ${money(a.amount)} ${addonWhen(a)}${addonWhen(a) === 'a month' ? ' until you cancel' : ''}, billed separately.`),
-      key === 'term' && d ? `Ending the ${months(Number(p.termMonths) || 12)} early costs 50% of your remaining dues.` : '',   // counsel round 3, 12-month plans
-      'You can cancel within 3 business days of signing for a full refund.',   // counsel round 3, every plan
-      cancelLine(),   // only once HYPE's cancel email is set
+      earlyEndLine(p),   // counsel round 3, 12-month plans
+      THREE_DAY_LINE,    // counsel round 3, every plan
+      CANCEL_LINE,   // every plan, always
     ].filter(Boolean);
     const link = agreementLink();
     box.innerHTML = items.length ? `<p class="label">Key terms</p><ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`
@@ -1117,7 +1100,7 @@ const clubs = clubIds.map((id) => {
     $('[data-visit-where]').textContent = `HYPE ${c.name}, ${c.street}, ${c.city}`;
     $('[data-visit-hours]').textContent = (c.hours || []).map((h: Json) => `${h.days}: ${h.time}`).join(' · ');
     $('[data-visit-phone]').innerHTML = `Front desk: <a href="tel:${esc(c.phoneHref)}">${esc(c.phone)}</a>`;
-    $('[data-visit-cancel]').textContent = cancelLine(); $('[data-visit-cancel]').hidden = !cancelLine();   // once HYPE's cancel email is set
+    $('[data-visit-cancel]').textContent = CANCEL_LINE; $('[data-visit-cancel]').hidden = false;
     ($('[data-visit-map]') as HTMLAnchorElement).href = c.mapsUrl;
     if (state === 'created') saleEvent(res.report || {});   // one success event per sale: purchase (CTO removed join_complete)
     show('done');
