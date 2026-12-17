@@ -451,10 +451,7 @@ test('facility tour: the stock photo always carries "Stock photo"; studio, sauna
       if (id === 'courts') {
         courts++;
         assert.ok(/\/dh-courts-flags-wide\./.test(body), `${p}: the courts slide does not show the flags photo`);
-        assert.equal(alt, 'Hardwood basketball courts under a row of flags at HYPE Dearborn Heights', `${p}: courts alt`);
-        // A 2:1 photo cropped into the 4:5 phone stage is 250vw wide, and 1.25 times the 16:10 stage above that.
-        assert.match(body, /sizes="\(min-width: 1100px\) 1075px, \(min-width: 640px\) 125vw, 250vw"/, `${p}: courts sizes`);
-      }
+        assert.equal(alt, 'Hardwood basketball courts under a row of flags at HYPE Dearborn Heights', `${p}: courts alt`);      }
     }
   }
   assert.ok(stock >= pages.length && studio === pages.length && courts === pages.length && sauna === pages.length,

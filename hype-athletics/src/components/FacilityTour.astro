@@ -1,19 +1,13 @@
 ---
 import Photo from './Photo.astro';
 import Icon from './Icon.astro';
-import { photo } from '../lib/photos';
 import { spaces, locations, type LocationId } from '../data/site';
 interface Props { only?: LocationId[]; id?: string; deepLink?: boolean }
 const { only = ['dearborn-heights', 'wayne', 'belle-isle'], id = 'tour', deepLink = false } = Astro.props;
 const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: spaces.filter((s) => s.location === loc) }));
-// The stage crops each photo to cover it (4:5 under 640 px, 16:10 from 640 px up; 860 px wide from 1100 px). A photo
-// wider than the stage is shown wider than the stage, so `sizes` asks for that wider size (a 2:1 photo in the 4:5
-// stage is 250vw wide). Photo.astro never builds a size wider than the source, so nothing is upscaled.
-const sizesFor = (key: string) => {
-  const { width, height } = photo(key);
-  const k = (box: number) => Math.max(1, (width / height) / box);
-  return `(min-width: 1100px) ${Math.ceil(860 * k(16 / 10))}px, (min-width: 640px) ${Math.ceil(100 * k(16 / 10))}vw, ${Math.ceil(100 * k(4 / 5))}vw`;
-};
+// sizes stays the plain stage width for now: every slide loads with the page, so asking for the cropped width (see
+// commit f8c4983, the aspect-ratio sizes helper) went over the image-weight limit. It comes back together with
+// loading only the active slide and its neighbours.
 ---
 <div class="tour" id={id} data-tour data-deeplink={deepLink ? '1' : ''}>
   {groups.length > 1 && (
@@ -27,7 +21,7 @@ const sizesFor = (key: string) => {
         {g.items.map((s, i) => (
           <figure class:list={['slide', { on: i === 0 }]} data-slide={s.id} aria-hidden={i === 0 ? 'false' : 'true'}>
             {s.photo ? (
-              <Photo src={s.photo} alt={s.alt ?? s.name} sizes={sizesFor(s.photo)} widths={s.widths ?? [640, 960, 1400]} position={s.position} eager={gi === 0 && i === 0} />
+              <Photo src={s.photo} alt={s.alt ?? s.name} sizes="(min-width: 1100px) 860px, 100vw" widths={s.widths ?? [640, 960, 1400]} position={s.position} eager={gi === 0 && i === 0} />
             ) : (
               <div class="nophoto"><Icon name={s.icon as any} size={56} /><span class="mono small">Photo coming soon</span></div>
             )}
@@ -114,7 +108,7 @@ const sizesFor = (key: string) => {
   @media (max-width: 599px) { .tabs button { padding: 0 14px !important; font-size: var(--t-13) !important; white-space: nowrap; } .tabs button .mono { display: none; } }
   /* Under 360 px: tighter tabs, so all three location tabs on /facilities/ fit a 320 px screen without scrolling.
      (After the 599 px rule, so it wins.) */
-  @media (max-width: 359px) { .tabs { gap: 4px; } .tabs button { padding: 0 10px !important; } }
+  @media (max-width: 359px) { .tabs { gap: 3px; } .tabs button { padding: 0 9px !important; } }
   .tabs button {
     display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 18px; border-radius: var(--r-full);
     border: 1px solid var(--line-strong); background: transparent; color: var(--fg-2); font-weight: 500; font-size: var(--t-14); cursor: pointer;
