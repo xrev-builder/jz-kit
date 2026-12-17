@@ -235,11 +235,13 @@ const clubs = clubIds.map((id) => {
 <script>
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
-    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding } from '../lib/join-flow.mjs';
+    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
   const CLUBS: Json[] = JSON.parse(root.dataset.clubs || '[]');
+  // The standard consent label, as written in the HTML above (General Counsel); a One Month pass swaps in its own.
+  const AGREE_DEFAULT = root.querySelector('[data-agree-text]')?.textContent || '';
   // ABC's sandbox club, test site only: a preview build reached by the unlinked /join/?club=9003. Never listed. The
   // server answers for it only with JOIN_SANDBOX on (server/abc.js sandboxOn); otherwise plans don't load.
   const qsClub = new URLSearchParams(location.search).get('club');
@@ -441,6 +443,7 @@ const clubs = clubIds.map((id) => {
   // What you pay and when, as a short timeline (Jamal, 2026-12-16: fewer words and numbers). Every number is ABC's.
   // Rows: [when, what, small print]. The yearly fee comes first when it falls before the first monthly payment.
   function payRows(p: Json) {
+    const om = oneMonthTerms(p); if (om) return om.rows;   // One Month pass: counsel's rows only (server/join-flow.mjs)
     const d = firstDues(p); const n = nextPayments(p);
     const rows: string[][] = [['Today', money(p.dueToday.total), '']];
     if (n) {
@@ -471,7 +474,8 @@ const clubs = clubIds.map((id) => {
       ${main.offerLabel ? `<span class="offer-tag mono">${esc(main.offerLabel)}</span>` : ''}
       <div class="pick-top">
         <p class="pick-name" id="q-pay">${esc(whoLabel())}</p>
-        <p class="price">${d ? `<b>${money(d.amount)}</b><span>/month</span>` : `<b>${money(main.dueToday.total)}</b><span>once</span>`}</p>
+        <p class="price">${d ? `<b>${money(d.amount)}</b><span>/month</span>` : oneMonthTerms(main) ? `<b>${money(main.dueToday.total)}</b><span>for one month</span>` : `<b>${money(main.dueToday.total)}</b><span>once</span>`}</p>
+        ${oneMonthTerms(main) && oneMonthTerms(main)!.feeLine ? `<p class="small">${esc(oneMonthTerms(main)!.feeLine)}</p>` : ''}
       </div>
       ${all.length > 1 ? `<div class="seg pay-seg" role="radiogroup" aria-label="How long">${'<span class="seg-pill" aria-hidden="true"></span>'}${all.map(opt).join('')}</div>`
         : `<p class="pay-one">${esc(PAY_WORD[payOf(main)])}</p>`}
@@ -561,6 +565,17 @@ const clubs = clubIds.map((id) => {
   // Step 2's key terms, in plain view above the unticked box (prep/64 item 10). ABC's numbers only.
   function renderKeyTerms() {
     const p = st.plan; const box = $('[data-keyterms]'); if (!p) { box.innerHTML = ''; return; }
+    // The consent label: counsel's One Month wording for a pass, the standard label (as written in the HTML) otherwise.
+    const om = oneMonthTerms(p);
+    $('[data-agree-text]').textContent = om ? om.label : AGREE_DEFAULT;
+    if (om) {
+      const link1 = agreementLink();
+      box.innerHTML = `<p class="label">Key terms</p>
+        <dl class="kt">${om.rows.map(([a, b, c]) => `<div><dt>${esc(a)}</dt><dd class="amt">${esc(b)}</dd><dd class="what">${esc(c)}</dd></div>`).join('')}</dl>
+        <ul>${om.bullets.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`
+        + (link1 ? `<p class="small"><a href="${esc(link1)}" target="_blank" rel="noopener">Read the full membership agreement</a></p>` : '');
+      return;
+    }
     const d = firstDues(p); const key = payOf(p);
     const fee = feeShort(p);
     const chosen = p.addons.filter((a: Json) => st.addons.has(a.name) && !a.held);
@@ -635,7 +650,9 @@ const clubs = clubIds.map((id) => {
   }
   function planCard(p: Json) {
     const d = firstDues(p);
-    const price = d ? `<b>${money(d.amount)}</b><span class="per">/mo</span>` : `<b>${money(p.dueToday.total)}</b><span class="per">once</span>`;
+    const om = oneMonthTerms(p);
+    const price = d ? `<b>${money(d.amount)}</b><span class="per">/mo</span>` : om ? `<b>${money(p.dueToday.total)}</b><span class="per">for one month</span>${om.feeLine ? `<span class="per">${esc(om.feeLine)}</span>` : ''}`
+      : `<b>${money(p.dueToday.total)}</b><span class="per">once</span>`;
     return `<label class="plan">
       <input type="radio" name="plan" value="${esc(p.planId)}" data-plan />
       <span class="plan-body">
@@ -723,7 +740,9 @@ const clubs = clubIds.map((id) => {
       n && n.fee ? line(esc(n.fee.on), `${money(n.fee.amount)} yearly fee`) : '',
       n ? line(esc(n.firstDue), `${money(n.monthly)} a month`) : d ? line('Then', `${money(d.amount)} a month`) : '',
       ...chosen.map((a: Json) => line(esc(a.description || a.name), `${money(a.amount)} ${addonWhen(a)}`)),
-      ...(n && n.fee ? [] : shownFees(p).map((f: Json) => line(esc(f.name), `${money(f.amount)}${f.due ? `<span class="muted small">${esc(f.due)}</span>` : ''}`))),
+      // A One Month pass shows the fee only as counsel's dated row inside the pass, never as a yearly "Due January 1".
+      ...(oneMonthTerms(p) ? oneMonthTerms(p)!.rows.slice(1).map(([a, b, c]) => line(esc(a), `${esc(b)} ${esc(c)}`))
+        : n && n.fee ? [] : shownFees(p).map((f: Json) => line(esc(f.name), `${money(f.amount)}${f.due ? `<span class="muted small">${esc(f.due)}</span>` : ''}`))),
       pm ? line('Works out to', `${money(pm)}/mo<span class="muted small">over ${months(Number(p.termMonths))}, fees included</span>`) : '',
     ].filter(Boolean).join('');
     $('[data-summary]').innerHTML = `
@@ -1204,7 +1223,9 @@ const clubs = clubIds.map((id) => {
     $('[data-visit-where]').textContent = `HYPE ${c.name}, ${c.street}, ${c.city}`;
     $('[data-visit-hours]').textContent = (c.hours || []).map((h: Json) => `${h.days}: ${h.time}`).join(' · ');
     $('[data-visit-phone]').innerHTML = `Front desk: <a href="tel:${esc(c.phoneHref)}">${esc(c.phone)}</a>`;
-    $('[data-visit-cancel]').textContent = CANCEL_LINE; $('[data-visit-cancel]').hidden = false;
+    // A One Month pass has nothing to cancel (General Counsel): no 30-day cancel line on its welcome page.
+    const passOm = st.plan ? oneMonthTerms(st.plan) : null;
+    $('[data-visit-cancel]').textContent = passOm ? '' : CANCEL_LINE; $('[data-visit-cancel]').hidden = Boolean(passOm);
     ($('[data-visit-map]') as HTMLAnchorElement).href = c.mapsUrl;
     if (state === 'created') saleEvent(res.report || {});   // one success event per sale: purchase (CTO removed join_complete)
     show('done');

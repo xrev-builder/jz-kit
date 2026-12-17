@@ -1530,6 +1530,38 @@ test('one month: the switch lifts only its own lock; the fee, frequency, kind an
   assert.equal(abcPosts().length, 0);
 });
 
+test('one month wording (counsel): rows, end date, 3-day line, label; the fee row only inside the pass; no cancel wording', async () => {
+  const { oneMonthTerms, offerable, CANCEL_LINE, THREE_DAY_LINE } = await import('../src/lib/join-flow.mjs');
+  const one = normalizePlan(ONE);
+  const dec = new Date('2026-12-16T17:00:00Z');
+  const t = oneMonthTerms(one, dec);
+  assert.deepEqual(t.rows, [['Today', '$60', 'one month of membership'], ['Jan 1', '$40', 'yearly fee']]);
+  assert.deepEqual(t.bullets, ['Your membership ends on January 16, 2027. It does not renew, and nothing is charged after that.', THREE_DAY_LINE]);
+  assert.equal(t.label, 'I am 18 or older and agree to the key terms above and the membership agreement, including the payment of $60 today and the $40 yearly fee on Jan 1.');
+  assert.deepEqual([t.price, t.feeLine], ['$60 for one month', '+ $40 yearly fee Jan 1']);
+  // No fee on the plan: no fee row, no bracketed words.
+  const noFee = oneMonthTerms(normalizePlan({ ...ONE, clubFees: [] }), dec);
+  assert.deepEqual(noFee.rows, [['Today', '$60', 'one month of membership']]);
+  assert.equal(noFee.label, 'I am 18 or older and agree to the key terms above and the membership agreement, including the payment of $60 today.');
+  assert.equal(noFee.feeLine, '');
+  // The fee date after the pass ends (a July buyer): nothing about the fee (unruled; TODO for counsel).
+  const july = oneMonthTerms(normalizePlan({ ...ONE, expirationDate: '08/10/2027' }), new Date('2027-07-10T16:00:00Z'));
+  assert.deepEqual([july.rows.length, july.feeLine, /yearly fee/.test(july.label)], [1, '', false]);
+  // Never the cancel line, "until you cancel" or the yearly "while you're a member" wording.
+  for (const x of [t, noFee, july]) {
+    const all = JSON.stringify(x);
+    assert.equal(all.includes(CANCEL_LINE), false);
+    assert.equal(/until you cancel|while you’re a member|each January 1/.test(all), false);
+  }
+  // Every other kind keeps the standard label (null here; the page then uses the HTML label, pinned elsewhere).
+  for (const p of [MTM, TERM12, PIF, normalizePlan(NADIA)]) assert.equal(oneMonthTerms(p, dec), null, p.name);
+  // No end date from ABC: no wording, and the plan is not offered.
+  const noEnd = { ...one, expirationDate: '' };
+  assert.equal(oneMonthTerms(noEnd, dec), null);
+  assert.deepEqual(offerable([noEnd]).length, 0);
+  assert.deepEqual(offerable([one]).map((p) => p.planId), [ONE_ID]);
+});
+
 // ---------------------------------------------------------------- Monthly only (CTO and General Counsel, 2026-12-17)
 
 const DAY = new Date('2026-12-16T17:00:00Z');

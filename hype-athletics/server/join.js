@@ -211,6 +211,9 @@ export const launchTermsReady = (env) => Boolean(agreementUrl(env));
 export const pifEnabled = (env) => Boolean(env && env.JOIN_PIF_ENABLED === 'true');
 // One Month plans (General Counsel, 2026-12-17): off online until counsel passes their key terms. Off unless
 // JOIN_ONE_MONTH_ENABLED is "true" (set nowhere): hidden from the plans reply, 409 on the card step and the sale.
+// HOLD (General Counsel, 2026-12-17): nobody turns this on until (1) ABC is shown not to bill the recurring $40 yearly
+// fee after the pass expires (the key terms say "nothing is charged after that"), (2) HYPE says whether a one-month
+// buyer should owe the $40 at all, (3) counsel passes the rendered page, and (4) Jamal says go.
 export const oneMonthEnabled = (env) => Boolean(env && env.JOIN_ONE_MONTH_ENABLED === 'true');
 const kindSwitches = (env) => ({ oneMonth: oneMonthEnabled(env) });   // passed to sellablePlan and kindSwitchedOff
 

@@ -64,7 +64,8 @@ export function pifRenewalMonthly(plans, p) {
 // test join in ABC shows whether a second $40 yearly fee is charged; General Counsel final, 2026-12-16) and with its
 // month-to-month price known.
 export const offerable = (plans, opts = {}) => (plans || []).filter((p) => joinable(p)
-  && (payOf(p) !== 'pif' || (opts.pif === true && pifRenewalMonthly(plans, p) != null)));
+  && (payOf(p) !== 'pif' || (opts.pif === true && pifRenewalMonthly(plans, p) != null))
+  && (payOf(p) !== 'onemonth' || oneMonthTerms(p) !== null));   // a pass needs ABC's end date for its key terms
 
 // Money in plain words: 4000 -> "$40", 4050 -> "$40.50". Cents in, text out.
 export const money = (c) => (c == null ? '' : '$' + (c % 100 === 0 ? (c / 100).toLocaleString('en-US')
@@ -134,6 +135,37 @@ export function nextPayments(p, now = new Date()) {
   return { monthly: d.amount, firstDue: shortDate(first),
     fee: fee && ymdKey(feeDay) < ymdKey(first) ? { amount: fee.amount, on: shortDate(feeDay), day: fee.dayLabel } : null };
 }
+// One Month pass (General Counsel, 2026-12-17), shown only with JOIN_ONE_MONTH_ENABLED, which stays off until ABC is
+// shown not to bill the recurring $40 after the pass expires, HYPE says whether a one-month buyer owes the $40 at all,
+// counsel passes the rendered page and Jamal says go. Counsel's words. The pass ends on ABC's expirationDate; the
+// yearly fee row appears only when the fee's next date falls inside the pass. Never "until you cancel", never the
+// 30-day cancel line, never "each January 1, while you're a member" (the pass ends first). No expiration date from
+// ABC: null, and the plan is not offered (offerable).
+const LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const ONE_MONTH_END_LINE = (end) => `Your membership ends on ${end}. It does not renew, and nothing is charged after that.`;
+export function oneMonthTerms(p, now = new Date()) {
+  if (!p || payOf(p) !== 'onemonth') return null;
+  const end = abcYMD(p.expirationDate); if (!end) return null;
+  const today = (p.dueToday && p.dueToday.total) || 0;
+  const fee = shownFees(p).find((f) => f.rule === 'jan1' && f.month && f.day && (f.amount || 0) > 0);
+  let feeRow = null;
+  if (fee) {
+    const t = detroitToday(now);
+    const y = (fee.month * 100 + fee.day) > (t.m * 100 + t.d) ? t.y : t.y + 1;
+    const on = { y, m: fee.month, d: fee.day };
+    // TODO(General Counsel): a fee date AFTER the pass ends (e.g. a July buyer) is unruled; nothing is printed about
+    // the fee in that case rather than a guess.
+    if (ymdKey(on) <= ymdKey(end)) feeRow = { on: shortDate(on), amount: fee.amount };
+  }
+  return {
+    rows: [['Today', money(today), 'one month of membership'], ...(feeRow ? [[feeRow.on, money(feeRow.amount), 'yearly fee']] : [])],
+    bullets: [ONE_MONTH_END_LINE(`${LONG_MONTHS[end.m - 1]} ${end.d}, ${end.y}`), THREE_DAY_LINE],
+    label: `I am 18 or older and agree to the key terms above and the membership agreement, including the payment of ${money(today)} today${feeRow ? ` and the ${money(feeRow.amount)} yearly fee on ${feeRow.on}` : ''}.`,
+    price: `${money(today)} for one month`,
+    feeLine: feeRow ? `+ ${money(feeRow.amount)} yearly fee ${feeRow.on}` : '',
+  };
+}
+
 // Key terms: "Next payments: $40 yearly fee on Jan 1, then $69 on Jan 16 and every month after." or
 // "Next payment: $69 on Jan 16, then every month."
 export function nextPaymentLine(p, now = new Date()) {
