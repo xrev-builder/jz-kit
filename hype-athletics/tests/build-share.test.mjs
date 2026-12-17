@@ -229,8 +229,11 @@ async function loadPrograms() {
   try { return (await vite.ssrLoadModule('/src/data/programs.ts')).programs; } finally { await vite.close(); }
 }
 test('transaction fee: flagged prices carry counsel\'s words on the page, cards and home row; no unflagged or Wayne price does', { skip }, async () => {
-  const { feeParts } = await import('../src/lib/fee-text.mjs');
+  const { feeParts, feeLine, TX_FEE_WORDS_ONLINE } = await import('../src/lib/fee-text.mjs');
   const programs = await loadPrograms();
+  const desk = programs.filter((p) => p.frontDesk && p.txFee).map((p) => p.slug).sort();
+  assert.deepEqual(desk, ['tae-kwon-do-adults', 'tae-kwon-do-youth-mwf', 'tae-kwon-do-youth-tue-thu', 'youth-boxing'],
+    'counsel named the three Tae Kwon Do listings and Youth Boxing for the online-checkout words');
   const built = programs.filter((p) => existsSync(join(DIST, 'programs', p.slug, 'index.html')));
   assert.ok(built.some((p) => p.txFee) && built.some((p) => p.location === 'wayne' && p.fee), 'sanity: flagged and Wayne priced programs are built');
   assert.ok(!programs.some((p) => p.location === 'wayne' && p.txFee), 'a Wayne program is flagged (none of the 7 Wayne listings showed the marker)');
@@ -245,10 +248,16 @@ test('transaction fee: flagged prices carry counsel\'s words on the page, cards 
     const own = text(html.split('You might also like')[0]);
     const card = cardOf(p.slug);
     const row = rowOf(p.slug);
-    const f = feeParts(p.fee, p.feeNote, p.txFee);
+    const f = feeParts(p.fee, p.feeNote, p.txFee, p.frontDesk);
     if (f && f.tx) {
-      const want = `${f.amount} ${WORDS}`;
+      const words = p.frontDesk ? TX_FEE_WORDS_ONLINE : WORDS;
+      const other = p.frontDesk ? WORDS : TX_FEE_WORDS_ONLINE;
+      const want = `${f.amount} ${words}`;
       assert.ok(own.includes(want), `${p.slug}: its page does not show "${want}"`);
+      // The whole fee row, drop-in words included ("$40 drop-in + transaction fee").
+      assert.ok(own.includes(feeLine(p.fee, p.feeNote, p.txFee, p.frontDesk)), `${p.slug}: its fee row is not the full fee line`);
+      if (/\$\d[\d,.]* drop-in/.test(p.feeNote ?? '')) assert.match(own, /\$\d[\d,.]* drop-in \+ transaction fee/, `${p.slug}: drop-in without the words`);
+      for (const h of [own, card ?? '', row ?? '']) assert.ok(!text(h).includes(other), `${p.slug}: shows "${other}"`);
       assert.ok(card && text(card).includes(want), `${p.slug}: its card does not show "${want}"`);
       if (row) { rows++; assert.ok(text(row).includes(want), `${p.slug}: its home row does not show "${want}"`); }
       // JSON-LD: the price stays the plain number.
@@ -267,9 +276,64 @@ test('transaction fee: flagged prices carry counsel\'s words on the page, cards 
   const llms = join(DIST, 'llms.txt');
   if (existsSync(llms)) {
     for (const line of readFileSync(llms, 'utf8').split('\n').filter((l) => l.includes(', Wayne)'))) assert.ok(!line.includes('transaction fee'), 'llms.txt: a Wayne price has the words');
-    assert.ok(readFileSync(llms, 'utf8').includes(WORDS), 'llms.txt: no flagged price has the words');
+    const lt = readFileSync(llms, 'utf8');
+    assert.ok(lt.includes(WORDS), 'llms.txt: no flagged price has the words');
+    // Every built flagged program's full fee line is in llms.txt, with the wording for its kind.
+    for (const p of built.filter((p) => p.txFee && p.fee)) assert.ok(lt.includes(feeLine(p.fee, p.feeNote, p.txFee, p.frontDesk)), `llms.txt: ${p.slug} fee line`);
   }
   assert.ok(rows > 0, 'no flagged program in the home rows to check');
+});
+
+// Meta descriptions (counsel C-a, 2026-12-17): never cut inside a piece. The description is the title sentence, then
+// whole facts (fee line first) and whole blurb sentences; if it shows a "$", the program's full fee line is there.
+test('meta description on every program page: whole pieces only, fee line whole or absent, at most 160', { skip }, async () => {
+  const { feeLine } = await import('../src/lib/fee-text.mjs');
+  const { locations } = await (async () => {
+    const { createServer } = await import('vite');
+    const vite = await createServer({ logLevel: 'silent', server: { middlewareMode: true }, appType: 'custom' });
+    try { return await vite.ssrLoadModule('/src/data/site.ts'); } finally { await vite.close(); }
+  })();
+  const programs = await loadPrograms();
+  let n = 0;
+  for (const p of programs) {
+    const f = join(DIST, 'programs', p.slug, 'index.html');
+    if (!existsSync(f)) continue;
+    n++;
+    const d = meta(readFileSync(f, 'utf8'), 'description');
+    assert.ok(d && d.length <= 160, `${p.slug}: description missing or over 160 (${d?.length})`);
+    const head = `${p.title} at HYPE Athletics ${locations[p.location].name}.`;
+    assert.ok(d.startsWith(head), `${p.slug}: description does not start with its title sentence`);
+    const fee = feeLine(p.fee, p.feeNote, p.txFee, p.frontDesk);
+    const facts = [fee, p.ages, p.days, p.time, p.dates].filter(Boolean);
+    const after = d.slice(head.length);
+    const kept = facts.filter((x) => after.includes(x));
+    const list = kept.length ? ` ${kept.join(' · ')}.` : '';
+    assert.ok(after.startsWith(list), `${p.slug}: the facts are not whole pieces: "${d}"`);
+    // What follows is whole blurb sentences: the blurb starts with it, and it ends a sentence or the blurb.
+    const tail = after.slice(list.length).trim();
+    if (tail) {
+      assert.ok(p.blurb && p.blurb.startsWith(tail), `${p.slug}: text after the facts is not the blurb's start: "${tail}"`);
+      assert.ok(tail === p.blurb.trim() || /[.!?]$/.test(tail), `${p.slug}: the blurb is cut mid-sentence: "${tail}"`);
+    }
+    if (d.includes('$')) assert.ok(fee && d.includes(fee), `${p.slug}: shows a price but not its full fee line: "${d}"`);
+    if (fee) assert.ok(d.includes(fee), `${p.slug}: its fee line did not fit first: "${d}"`);
+  }
+  assert.ok(n > 20, `only ${n} program pages checked`);
+});
+
+// "Schedule and fee as listed on" shows the read that set them (counsel C-d, 2026-12-17).
+test('program pages: "as listed on" is Dec 17, 2026 for every program read that day, Nov 18, 2026 for the rest', { skip }, async () => {
+  const programs = await loadPrograms();
+  let n = 0;
+  for (const p of programs) {
+    const f = join(DIST, 'programs', p.slug, 'index.html');
+    if (!existsSync(f)) continue;
+    n++;
+    const want = p.readOn === '2026-12-17' ? 'Dec 17, 2026' : 'Nov 18, 2026';
+    assert.ok(text(readFileSync(f, 'utf8')).includes(`Schedule and fee as listed on ${want}.`), `${p.slug}: not "as listed on ${want}"`);
+    if (p.url && /\.leagueapps\.com\//.test(p.url)) assert.equal(p.readOn, '2026-12-17', `${p.slug}: a LeagueApps program not marked read on Dec 17`);
+  }
+  assert.ok(n > 20);
 });
 
 // Fundamental Basketball Clinic: LeagueApps shows registration closed (page 5184588, 2026-12-17). Counsel: while closed,

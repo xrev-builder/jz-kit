@@ -2,7 +2,7 @@
 import Icon from './Icon.astro';
 import { locations, sportById } from '../data/site';
 import { status, bucketsFor, type Program } from '../data/programs';
-import { feeParts, TX_FEE_WORDS } from '../lib/fee-text.mjs';
+import { feeParts } from '../lib/fee-text.mjs';
 interface Props { p: Program; showSport?: boolean; showLoc?: boolean }
 const { p, showSport = true, showLoc = true } = Astro.props;
 const loc = locations[p.location];
@@ -11,7 +11,7 @@ const st = status(p);
 const when = [p.days, p.time].filter(Boolean).join(' · ');
 // The price: amount (with a "/month" unit), the transaction-fee words beside it when flagged (never hidden, on any
 // screen), then the rest of the note (hidden on phones, as before). src/lib/fee-text.mjs.
-const fee = feeParts(p.fee, p.feeNote, p.txFee);
+const fee = feeParts(p.fee, p.feeNote, p.txFee, p.frontDesk);
 const text = `${p.title} ${sport.name} ${loc.name} ${p.ages ?? ''} ${p.days ?? ''}`.toLowerCase();
 ---
 <article class="pc" data-sport={p.sport} data-loc={p.location} data-ages={bucketsFor(p).join(' ')} data-text={text}>
@@ -31,7 +31,7 @@ const text = `${p.title} ${sport.name} ${loc.name} ${p.ages ?? ''} ${p.days ?? '
   </ul>
   <div class="foot">
     <p class="fee">
-      {fee ? <><b class="mono">{fee.amount}</b>{fee.tx && <span class="tx">{' ' + TX_FEE_WORDS}</span>}{fee.rest && <span class="muted">{' · ' + fee.rest}</span>}</> : <span class="ask">Call for pricing</span>}
+      {fee ? <><b class="mono">{fee.amount}</b>{fee.words && <span class="tx">{' ' + fee.words}</span>}{fee.rest && <span class="muted">{' · ' + fee.rest}</span>}</> : <span class="ask">Call for pricing</span>}
     </p>
     {p.url ? (
       <a href={p.url} class="btn btn-primary btn-sm reg" rel="noopener" target="_blank" data-track="program_register_click" data-program={p.slug} data-sport={p.sport} data-location={p.location} data-placement="card">

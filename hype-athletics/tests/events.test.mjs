@@ -7,7 +7,8 @@ import {
   TIMEOUT_MS, STALE_MS, EVENTS_CRON, LA_API,
 } from '../server/events.js';
 import { SITES, laLink, checkEvents, checkItem, MAX_ITEMS, laIdOf, mergeEvents, priceMismatches } from '../server/events-shape.mjs';
-import { TX_FEE_WORDS, feeLine, feeParts } from '../src/lib/fee-text.mjs';
+import { TX_FEE_WORDS, TX_FEE_WORDS_ONLINE, feeLine, feeParts } from '../src/lib/fee-text.mjs';
+import { metaDescription, META_MAX } from '../src/lib/program-meta.mjs';
 
 const NOW = new Date('2026-12-17T15:00:00Z');     // 10 AM in Detroit
 const DAY = 24 * 3600 * 1000;
@@ -279,11 +280,49 @@ test('fee text: counsel\'s exact words beside the amount, a "/month" unit kept w
   assert.equal(feeLine('$125'), '$125', 'no flag, no note');
   assert.equal(feeLine('$80', '/month · uniform extra', true), '$80/month + transaction fee at checkout · uniform extra');
   assert.equal(feeLine('$80', '/month', true), '$80/month + transaction fee at checkout');
-  assert.equal(feeLine('$250', '12 sessions · $40 drop-in', true), '$250 + transaction fee at checkout · 12 sessions · $40 drop-in');
   assert.equal(feeLine('$175', '$25 sibling discount', false), '$175 · $25 sibling discount');
   assert.equal(feeLine(undefined, '/month', true), null);
   assert.equal(feeLine('$80', '/month', 'yes'), '$80/month', 'only a real true sets the note');
-  assert.deepEqual(feeParts('$80', '/month · uniform extra', true), { amount: '$80/month', tx: true, rest: 'uniform extra' });
+  assert.deepEqual(feeParts('$80', '/month · uniform extra', true),
+    { amount: '$80/month', tx: true, words: '+ transaction fee at checkout', rest: 'uniform extra' });
+  assert.deepEqual(feeParts('$80', '/month', false), { amount: '$80/month', tx: false, words: '', rest: '' });
+});
+
+test('fee text: front-desk programs say "at online checkout"; the flag still decides whether any words show', () => {
+  assert.equal(TX_FEE_WORDS_ONLINE, '+ transaction fee at online checkout');
+  assert.equal(feeLine('$80', '/month · uniform extra', true, true), '$80/month + transaction fee at online checkout · uniform extra');
+  assert.equal(feeLine('$95', '/month', true, true), '$95/month + transaction fee at online checkout');
+  assert.equal(feeLine('$95', '/month', false, true), '$95/month', 'front desk without the flag: no words');
+  assert.equal(feeLine('$100', undefined, true, false), '$100 + transaction fee at checkout');
+  assert.equal(feeLine('$100', undefined, true, 'yes'), '$100 + transaction fee at checkout', 'only a real true is front desk');
+});
+
+test('fee text: a drop-in amount in a flagged note takes "+ transaction fee"; other note parts never do', () => {
+  assert.equal(feeLine('$250', '12 sessions · $40 drop-in', true),
+    '$250 + transaction fee at checkout · 12 sessions · $40 drop-in + transaction fee');
+  assert.equal(feeLine('$250', 'winter pass · $40 drop-in', true),
+    '$250 + transaction fee at checkout · winter pass · $40 drop-in + transaction fee');
+  assert.equal(feeLine('$250', '12 sessions · $40 drop-in', false), '$250 · 12 sessions · $40 drop-in', 'no flag: drop-in unchanged');
+  assert.equal(feeLine('$360', 'package · first session free', true), '$360 + transaction fee at checkout · package · first session free');
+  assert.equal(feeLine('$175', '$25 sibling discount', true), '$175 + transaction fee at checkout · $25 sibling discount', 'only drop-in amounts');
+});
+
+test('meta description: whole pieces only, fee line first, at most 160 characters', () => {
+  const head = 'Saad Soccer Train & Play Mondays at HYPE Athletics Dearborn Heights.';
+  const fee = '$250 + transaction fee at checkout · 12 sessions · $40 drop-in + transaction fee';
+  const facts = [fee, 'Ages 4–7 · 8–12', 'Mondays', '5–6 PM (4–7) · 6–7 PM (8–12)', 'Nov 30, 2026 – Mar 1, 2027'];
+  const d = metaDescription(head, facts, 'Elite soccer training. 12 training sessions.');
+  assert.ok(d.length <= META_MAX, d);
+  assert.ok(d.startsWith(`${head} ${fee}`), 'the fee line comes whole and first');
+  // Every fact is in whole or not at all, in order; a fact that does not fit is skipped, a later short one may still fit.
+  const kept = facts.filter((f) => d.slice(head.length).includes(f));
+  assert.ok(d.startsWith(`${head} ${kept.join(' · ')}.`), d);
+  assert.ok(!d.includes('Nov 30, 2026 – Mar') || d.includes('Nov 30, 2026 – Mar 1, 2027'));
+  // The blurb goes in a whole sentence at a time, never cut.
+  assert.equal(metaDescription('A.', ['$1'], 'One two. Three four.', 15), 'A. $1. One two.');
+  assert.equal(metaDescription('A.', ['$1'], 'Ages 1.5 and up. Next.', 30), 'A. $1. Ages 1.5 and up. Next.');
+  assert.equal(metaDescription('A.', ['a long fact that will not fit', 'b'], undefined, 10), 'A. b.');
+  assert.equal(metaDescription('A.', [null, '', undefined], ''), 'A.');
 });
 
 test('reader transaction-fee flag: read only as a real boolean beside a price; checked; never text from the source', () => {

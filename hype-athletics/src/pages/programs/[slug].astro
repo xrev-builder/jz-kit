@@ -4,8 +4,9 @@ import Photo from '../../components/Photo.astro';
 import Icon from '../../components/Icon.astro';
 import ProgramCard from '../../components/ProgramCard.astro';
 import { locations, sportById, joinHref } from '../../data/site';
-import { currentPrograms, status, type Program } from '../../data/programs';
+import { currentPrograms, status, programReadOn, type Program } from '../../data/programs';
 import { feeLine } from '../../lib/fee-text.mjs';
+import { metaDescription } from '../../lib/program-meta.mjs';
 
 export function getStaticPaths() {
   return currentPrograms.map((p) => ({ params: { slug: p.slug }, props: { p } }));
@@ -21,16 +22,21 @@ const sharesName = currentPrograms.some((x) => x.slug !== p.slug && x.title === 
 const tag = sharesName ? [p.ages, p.days].filter(Boolean).join(', ') : '';
 const seoTitle = `${p.title}${tag ? ` (${tag})` : ''} · ${loc.name}`;
 const tbd = 'Call for details';
+// src/lib/fee-text.mjs: with the transaction-fee words if flagged (online-checkout wording for front-desk programs).
+const fee = feeLine(p.fee, p.feeNote, p.txFee, p.frontDesk);
 const facts = [
   ['Who', p.ages ?? tbd],
   ['Days', p.days ?? (p.ongoing ? 'Ask the front desk' : tbd)],
   ['Time', p.time ?? tbd],
   ['Dates', p.dates ?? (p.ongoing ? 'Ongoing · join anytime' : tbd)],
   ['Where', `HYPE ${loc.name}, ${loc.street}`],
-  ['Fee', feeLine(p.fee, p.feeNote, p.txFee) ?? tbd],   // src/lib/fee-text.mjs: with the transaction-fee words if flagged
+  ['Fee', fee ?? tbd],
 ];
 const name = `${p.title}${p.ages ? ` (${p.ages})` : ''}`;
-const desc = `${p.title} at HYPE Athletics ${loc.name}. ${[p.ages, p.days, p.time, p.dates, feeLine(p.fee, p.feeNote, p.txFee)].filter(Boolean).join(' · ')}.${p.blurb ? ` ${p.blurb}` : ''}`.slice(0, 160);
+// Fee line first, whole pieces only, never cut inside a price, date or the fee words (src/lib/program-meta.mjs).
+const desc = metaDescription(`${p.title} at HYPE Athletics ${loc.name}.`, [fee, p.ages, p.days, p.time, p.dates], p.blurb);
+// The date of the read that set the schedule and fee shown (counsel C-d, 2026-12-17; programs.ts `readOn`).
+const readOn = new Date(`${programReadOn(p)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 // The program's own photo (with its alt) if it has one, else its sport's photo (decorative). Same for the share image.
 const pagePhoto = p.photo ?? sport.photo;
 const pageAlt = p.photo ? (p.photoAlt ?? '') : '';
@@ -81,7 +87,7 @@ const ld = p.start ? {
       <dl class="board">
         {facts.map(([k, v]) => <div><dt>{k}</dt><dd class={v === tbd ? 'tbd' : undefined}>{v}</dd></div>)}
       </dl>
-      <p class="small muted note">Schedule and fee as listed on Nov 18, 2026.{p.url ? ' The registration page has the latest details.' : p.registerOff ? '' : ` Call ${loc.phone} to confirm before you come.`}</p>
+      <p class="small muted note">Schedule and fee as listed on {readOn}.{p.url ? ' The registration page has the latest details.' : p.registerOff ? '' : ` Call ${loc.phone} to confirm before you come.`}</p>
       {p.todo?.length ? <p class="small muted note">For the details not listed here, call <a href={`tel:${loc.phoneHref}`}>{loc.phone}</a> and we’ll help.</p> : null}
     </div>
   </section>

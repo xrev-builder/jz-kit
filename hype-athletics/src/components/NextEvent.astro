@@ -18,7 +18,7 @@ import { ON_SITE_APPROVED } from '../data/share-photos';
 import { candidates, bigCandidates, assign, photoByKey } from '../lib/program-photos.mjs';
 import { BUILD_DAY } from '../lib/build-date.mjs';
 import { laIdOf } from '../lib/events-shape.mjs';
-import { feeParts, TX_FEE_WORDS } from '../lib/fee-text.mjs';
+import { feeParts } from '../lib/fee-text.mjs';
 
 const SHOW = 5, KEEP = 24;
 const approved = ON_SITE_APPROVED;
@@ -90,14 +90,14 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
         {items.map(({ p, loc, sport, range, pics, bigPics, ages, sportWord, short, when }) => {
           const key = buildPic.get(p.slug) ?? null;
           const ph = key ? photoByKey[key] : null;
-          const fee = feeParts(p.fee, p.feeNote, p.txFee);   // src/lib/fee-text.mjs
+          const fee = feeParts(p.fee, p.feeNote, p.txFee, p.frontDesk);   // src/lib/fee-text.mjs
           return (
             <li class:list={['ne', p.slug === bigSlug ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
               data-start={p.start} data-featured={p.featured ? '1' : undefined} data-ages={ages}
               data-slug={p.slug} data-sport={p.sport} data-loc={p.location} data-range={range ? range.join('-') : ''}
               data-pics={pics.join(' ')} data-pics-big={bigPics.join(' ')} data-pic={key ?? ''} hidden={!buildPic.has(p.slug)}
               data-la-id={autoEvents ? (laIdOf(p.url, p.location) ?? undefined) : undefined} data-fee={autoEvents ? (p.fee ?? '') : undefined}
-              data-tx={autoEvents ? (p.txFee ? '1' : '') : undefined}>
+              data-tx={autoEvents ? (p.txFee ? '1' : '') : undefined} data-desk={autoEvents && p.frontDesk ? '1' : undefined}>
               <div class="ne-media" data-ne-media>
                 {ph ? (
                   <>
@@ -109,14 +109,14 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
                 )}
               </div>
               <div class="ne-body">
-                <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span>{fee && <span class="ne-datefee">{fee.amount}{fee.tx && <span class="ne-tx">{' ' + TX_FEE_WORDS}</span>}</span>}</p>
+                <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span>{fee && <span class="ne-datefee">{fee.amount}{fee.words && <span class="ne-tx">{' ' + fee.words}</span>}</span>}</p>
                 <h3 class="ne-title"><a href={`/programs/${p.slug}/`}>{p.title}</a></h3>
                 <p class="ne-meta small">
                   {sportWord && <span class="ne-sport">{sportWord}</span>}
                   {p.ages && <span class="ne-agetext">{p.ages}</span>}
                   <span class="ne-loc">{loc.short}</span>
                   {when && <span class="ne-when">{when}</span>}
-                  {fee && <span class="ne-fee">{fee.amount}{fee.tx && <span class="ne-tx">{' ' + TX_FEE_WORDS}</span>}{fee.rest && <span class="ne-feenote">{' · ' + fee.rest}</span>}</span>}
+                  {fee && <span class="ne-fee">{fee.amount}{fee.words && <span class="ne-tx">{' ' + fee.words}</span>}{fee.rest && <span class="ne-feenote">{' · ' + fee.rest}</span>}</span>}
                 </p>
                 {p.blurb && <p class="ne-blurb">{p.blurb}</p>}
                 <div class="ne-actions">
@@ -157,7 +157,7 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
   // exact host.
   import { assign, candidates, bigCandidates } from '../lib/program-photos.mjs';
   import { checkEvents, laLink, mergeEvents } from '../lib/events-shape.mjs';
-  import { TX_FEE_WORDS } from '../lib/fee-text.mjs';
+  import { TX_FEE_WORDS, txWords } from '../lib/fee-text.mjs';
   const SHOW = 5;
   document.querySelectorAll<HTMLElement>('[data-next-event]').forEach((root) => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
@@ -232,10 +232,11 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
         return e;
       };
       // A price span: the amount, then the page's own transaction-fee words when the flag is set (counsel, 2026-12-17;
-      // src/lib/fee-text.mjs). The words never come from LeagueApps.
-      const priceSpan = (cls: string, fee: string, tx: boolean) => {
+      // src/lib/fee-text.mjs). The words never come from LeagueApps. Reader rows carry no front-desk mark, so they use
+      // the plain words; hand-kept rows pick by their own mark (data-desk).
+      const priceSpan = (cls: string, fee: string, tx: boolean, words: string = TX_FEE_WORDS) => {
         const s = el('span', cls, fee);
-        if (tx) s.append(el('span', 'ne-tx', ` ${TX_FEE_WORDS}`));
+        if (tx) s.append(el('span', 'ne-tx', ` ${words}`));
         return s;
       };
       const build = (it: { id: string; kind: string; title: string; start: string; fee: string | null; txFee?: boolean }, gym: string) => {
@@ -284,15 +285,16 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
       const plan = mergeEvents(hand, known, byGym);
       for (const { index, fee, tx } of plan.price) {
         const li = all[index];
+        const words = txWords(li.dataset.desk === '1');
         if (fee && fee === (li.dataset.fee || null)) {
           // Same price, only the transaction-fee note changes: add or drop the words, keep the rest of the line.
           li.querySelectorAll('.ne-tx').forEach((x) => x.remove());
-          if (tx) li.querySelectorAll<HTMLElement>('.ne-datefee, .ne-fee').forEach((s) => s.insertBefore(el('span', 'ne-tx', ` ${TX_FEE_WORDS}`), s.querySelector('.ne-feenote')));
+          if (tx) li.querySelectorAll<HTMLElement>('.ne-datefee, .ne-fee').forEach((s) => s.insertBefore(el('span', 'ne-tx', ` ${words}`), s.querySelector('.ne-feenote')));
         } else {
           li.querySelectorAll('.ne-datefee, .ne-fee').forEach((x) => x.remove());   // the hand-typed price and its note go
           if (fee) {
-            li.querySelector('.ne-date')?.append(priceSpan('ne-datefee', fee, tx));
-            li.querySelector('.ne-meta')?.append(priceSpan('ne-fee', fee, tx));
+            li.querySelector('.ne-date')?.append(priceSpan('ne-datefee', fee, tx, words));
+            li.querySelector('.ne-meta')?.append(priceSpan('ne-fee', fee, tx, words));
           }
         }
         li.dataset.fee = fee ?? '';
