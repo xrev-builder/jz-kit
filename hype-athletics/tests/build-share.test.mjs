@@ -520,3 +520,20 @@ test('facility tour: one slide per tour has real image sources at build; the res
     assert.equal(live, 1, `${p}: ${live} tour slides load with the page, not 1`);
   }
 });
+
+// A failed or held tour photo is never shown as a broken image (CTO, 2026-12-17): the built CSS hides a tour slide's
+// img while it has no src, and when the script marks it img-failed. Read from the built stylesheets and any inline
+// style on the tour pages.
+test('facility tour: the built CSS hides a held (no src) or failed (img-failed) slide photo', { skip }, () => {
+  const astroDir = join(DIST, '_astro');
+  const pages = ['index.html', 'facilities/index.html'].filter((p) => existsSync(join(DIST, p)));
+  const css = [
+    ...readdirSync(astroDir).filter((n) => n.endsWith('.css')).map((n) => readFileSync(join(astroDir, n), 'utf8')),
+    ...pages.flatMap((p) => [...readFileSync(join(DIST, p), 'utf8').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1])),
+  ].join('\n');
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].split(',').map((s) => s.trim()), body: m[2] }));
+  const hides = (want) => rules.some((r) => /visibility:\s*hidden/.test(r.body)
+    && r.sel.some((s) => /^\.slide(?:\[data-astro-cid-[\w-]+\]|\.astro-[\w-]+|:where\(\.astro-[\w-]+\))* img/.test(s) && want.test(s)));
+  assert.ok(hides(/img\.img-failed$/), 'no rule hides a tour slide img with class img-failed');
+  assert.ok(hides(/img:not\(\[src\]\)$/), 'no rule hides a tour slide img without src');
+});

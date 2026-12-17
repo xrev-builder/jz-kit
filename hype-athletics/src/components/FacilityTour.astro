@@ -73,14 +73,13 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
       delete el.dataset.srcset; delete el.dataset.sizes; delete el.dataset.src;
     });
     const img = slide?.querySelector('img');
+    if (img && held.length) img.classList.remove('img-failed');
     if (img && img.loading === 'lazy') img.loading = 'eager';
     return held.length > 0;
   };
-  // The reverse, for a slide clicked past before its photo arrived: hold the sources again, which stops the download.
-  const unload = (slide?: HTMLElement) => {
-    const img = slide?.querySelector('img');
-    if (!img || img.complete) return;
-    slide!.querySelectorAll<HTMLElement>('source, img').forEach((el) => {
+  // Hold a slide's sources again (data-*): the next load() starts over.
+  const hold = (slide: HTMLElement) => {
+    slide.querySelectorAll<HTMLElement>('source, img').forEach((el) => {
       const s = el.getAttribute('srcset'), z = el.getAttribute('sizes');
       if (s === null) return;
       el.dataset.srcset = s; if (z !== null) el.dataset.sizes = z;
@@ -88,13 +87,37 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
       if (el instanceof HTMLImageElement) { el.dataset.src = el.getAttribute('src') ?? ''; el.removeAttribute('src'); }
     });
   };
-  // Resolves once the slide's photo is decoded (or failed to load, or the slide has no photo). No time limit: the
-  // slide is never shown before its photo is ready.
+  // For a slide clicked past before its photo arrived: hold the sources again, which stops the download.
+  const unload = (slide?: HTMLElement) => {
+    const img = slide?.querySelector('img');
+    if (img && !img.complete) hold(slide!);
+  };
+  // A photo that failed to load: hidden (img-failed), so the slide shows the stage background under its caption and
+  // never a broken image; its sources are held again so the next visit to the slide tries again.
+  const fail = (slide: HTMLElement) => {
+    const img = slide.querySelector('img');
+    if (!img || !img.getAttribute('src')) return;
+    img.classList.add('img-failed');
+    hold(slide);
+  };
+  // Resolves once the slide's photo is decoded, or failed to load (then marked by fail()), or the slide has no photo.
+  // No time limit: the slide is never shown before its photo is ready.
   const ready = (slide?: HTMLElement) => {
     const img = slide?.querySelector('img');
-    if (!img || (img.complete && img.naturalWidth > 0)) return Promise.resolve();
-    return img.decode().catch(() => {});
+    if (!img) return Promise.resolve();
+    if (img.complete && img.getAttribute('src')) {
+      if (img.naturalWidth === 0) fail(slide!);
+      return Promise.resolve();
+    }
+    return img.decode().catch(() => { if (img.getAttribute('src')) fail(slide!); });
   };
+  // The slide built with its photo (not held) can fail too, before any script call: catch that as well.
+  document.querySelectorAll<HTMLElement>('[data-tour] [data-slide]').forEach((slide) => {
+    const img = slide.querySelector('img');
+    if (!img || !img.getAttribute('src')) return;
+    if (img.complete && img.naturalWidth === 0) fail(slide);
+    else img.addEventListener('error', () => fail(slide), { once: true });
+  });
   document.querySelectorAll<HTMLElement>('[data-tour]').forEach((tour) => {
     const panels = [...tour.querySelectorAll<HTMLElement>('[data-panel]')];
     const tabs = [...tour.querySelectorAll<HTMLButtonElement>('[data-tab]')];
@@ -206,8 +229,9 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
   .stage:focus-visible { outline-offset: 4px; }
   .slide { position: absolute; inset: 0; margin: 0; opacity: 0; transition: opacity var(--d-enter) var(--ease); pointer-events: none; }
   .slide.on { opacity: 1; pointer-events: auto; }
-  /* A held photo (no src yet) never shows a broken image or its alt text; the stage background shows instead. */
-  .slide :global(img:not([src])) { visibility: hidden; }
+  /* A held photo (no src yet) or one that failed to load (img-failed, set by the script) never shows a broken image or
+     its alt text; the stage background shows under the caption instead. */
+  .slide :global(img:not([src])), .slide :global(img.img-failed) { visibility: hidden; }
   .slide :global(img) { transform: scale(1.04); transition: transform 6s var(--ease-out); }
   .slide.on :global(img) { transform: scale(1); }
   .slide::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(0 0 0 / 0) 35%, rgb(0 0 0 / .85) 100%); }
