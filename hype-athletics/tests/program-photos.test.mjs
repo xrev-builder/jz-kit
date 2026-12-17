@@ -19,15 +19,23 @@ const onSiteOnly = () => {
 const approvedKeys = () => new Set([...shareKeys(), ...onSiteOnly()]);
 const prog = (o) => ({ slug: 'x', sport: 'basketball', location: 'dearborn-heights', range: [8, 13], ...o });
 
+test('a program\'s own photo goes only beside the programs it names, and first for them', () => {
+  const dd = { slug: 'daddy-daughter-whisking-up-memories-2027', sport: 'family-events', location: 'dearborn-heights', range: null };
+  assert.equal(candidates(dd)[0], 'daddy-daughter-dance');
+  assert.ok(!candidates({ ...dd, slug: 'some-other-family-event' }).includes('daddy-daughter-dance'));
+  assert.ok(!candidates({ ...dd, sport: 'basketball', slug: 'little-shooters' }).includes('daddy-daughter-dance'));
+});
+
 test('table: every row is well formed, on the approved list, not held, and has real alt text', () => {
   const ok = approvedKeys();
   const keys = new Set();
   for (const p of PHOTOS) {
     assert.ok(!keys.has(p.key), `duplicate row ${p.key}`); keys.add(p.key);
-    assert.ok(['people', 'facility'].includes(p.kind), p.key);
+    assert.ok(['people', 'facility', 'program'].includes(p.kind), p.key);
     if (p.kind === 'people') assert.ok(['youth', 'adult'].includes(p.ages), `${p.key}: people photo needs an age group`);
-    else assert.equal(p.ages, null, `${p.key}: facility photo has no age group`);
-    if (p.kind === 'facility') assert.equal(p.team, null, p.key);
+    else assert.equal(p.ages, null, `${p.key}: facility or program photo has no age group`);
+    if (p.kind !== 'people') assert.equal(p.team, null, p.key);
+    if (p.kind === 'program') assert.ok(Array.isArray(p.programs) && p.programs.length > 0, `${p.key}: a program photo names its programs`);
     assert.ok(ok.has(p.key), `${p.key} is not on the on-site list`);
     assert.ok(!HELD.includes(p.key), `${p.key} is held`);
     assert.ok(p.alt.length >= 15 && !/program|camp|league|class|session/i.test(p.alt), `${p.key}: alt "${p.alt}"`);

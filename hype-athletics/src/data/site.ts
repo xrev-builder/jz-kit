@@ -143,7 +143,7 @@ export const sports: Sport[] = [
     intro: 'Young, old, in shape or out of shape, with no experience or as a competitive athlete: start whenever you are ready.' },
   { id: 'football', name: 'Football', nav: 'Football', group: 'sports', photo: 'football',
     headline: 'Football fundamentals and leadership',
-    intro: 'Athletes learn position-specific skills, game strategy and proper technique in a safe, structured and competitive environment.' },
+    intro: 'When it runs, football training at HYPE covers position-specific skills, game strategy and technique in a safe, structured setting.' },
   { id: 'pickleball', name: 'Pickleball', nav: 'Pickleball', group: 'sports', photo: 'pickleball',
     headline: 'Pickleball for all ages',
     intro: 'One of the fastest-growing sports, in a fun and social setting. Learn the rules, fundamentals and strategy through drills and match play.' },
@@ -159,8 +159,8 @@ export const sports: Sport[] = [
   { id: 'basketball-training', name: 'Basketball Training', nav: 'Basketball Training', group: 'training', photo: 'team-elite', extra: 'skillz',
     headline: 'Small-group basketball training',
     intro: 'Skill development with professional trainers, grouped by age and level, from 3rd grade through high school.' },
-  // Events for families that aren't a sport (first: the Daddy & Daughter cooking class, Jan 2027). No event photos
-  // exist, so the photo is the Dearborn Heights building itself, never a stock or unrelated picture.
+  // Events for families that aren't a sport (first: the Daddy Daughter Dance, Jan 2027). The sport's photo is the
+  // Dearborn Heights building itself; one event may carry its own counsel-passed photo (programs.ts `photo`).
   // Headline and intro: General Counsel passed them, 2026-12-17.
   { id: 'family-events', name: 'Family Events', nav: 'Family Events', group: 'community', photo: 'dh-exterior',
     headline: 'Family events at HYPE',

@@ -81,6 +81,14 @@ export const PHOTOS = [
     alt: 'The Wayne fitness floor under the HYPE Athletics sign' },
   { key: 'belle-isle', kind: 'facility', ages: null, team: null, gym: 'belle-isle', sports: null,
     alt: 'The Athletic Field sign and ball diamonds on Belle Isle' },
+  // One program's own photo (kind 'program'): placed only beside the programs it names, and first for them.
+  // daddy-daughter-dance: licensed stock, NOT taken at HYPE. Pexels photo 9814362 by Veta Mellis,
+  // https://www.pexels.com/photo/a-man-and-a-young-girl-near-the-glass-window-9814362/, under the Pexels license (free
+  // use; license text and screenshots in research/stock-photo-daddy-daughter-dance-2026-12-17/). Silhouettes, no
+  // recognizable face. Counsel PASS 2026-12-17 on the site and in share images; alt is counsel's, exactly.
+  { key: 'daddy-daughter-dance', kind: 'program', ages: null, team: null, gym: null, sports: ['family-events'],
+    programs: ['daddy-daughter-whisking-up-memories-2027'],
+    alt: 'Silhouettes of a man and a girl in a dress dancing by a window' },
 ];
 
 // Photo keys that must never be placed in the section (see the list above), even if a row is added for one by
@@ -106,6 +114,7 @@ export function allowed(photo, prog) {
   if (!photo || !prog || HELD.includes(photo.key)) return false;
   if (photo.gym && photo.gym !== prog.location) return false;
   if (photo.sports && !photo.sports.includes(prog.sport)) return false;
+  if (photo.kind === 'program') return Array.isArray(photo.programs) && photo.programs.includes(prog.slug);
   if (photo.kind === 'facility') return true;
   if (photo.kind !== 'people') return false;
   if (!photo.ages || ageGroup(prog.range) !== photo.ages) return false;
@@ -113,11 +122,11 @@ export function allowed(photo, prog) {
   return true;
 }
 
-// The photos a program may use, best first: people photos for its sport, then facility photos for its sport, then
-// its gym's general facility photos. `approved` (ON_SITE_APPROVED) drops anything not on that list.
+// The photos a program may use, best first: its own photo (kind 'program'), then people photos for its sport, then
+// facility photos for its sport, then its gym's general facility photos. `approved` (ON_SITE_APPROVED) drops anything not on that list.
 export function candidates(prog, approved) {
   const ok = PHOTOS.filter((p) => allowed(p, prog) && (!approved || approved.has(p.key)));
-  const rank = (p) => (p.kind === 'people' ? 0 : p.sports ? 1 : 2);
+  const rank = (p) => (p.kind === 'program' ? -1 : p.kind === 'people' ? 0 : p.sports ? 1 : 2);
   return ok.map((p, i) => [rank(p), i, p.key]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
 }
 

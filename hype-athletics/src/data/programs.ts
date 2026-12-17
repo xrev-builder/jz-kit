@@ -17,7 +17,9 @@ export type Program = {
   ongoing?: boolean;       // monthly / rolling enrollment
   fee?: string;            // "$100"
   feeNote?: string;        // "/month", "per player", ...
-  blurb: string;
+  blurb?: string;          // left out when there is no checked description (nothing is printed in its place)
+  photo?: string;          // the program's own photo key (src/assets/photos), over its sport's photo; also its share
+  photoAlt?: string;       // image (if on SHARE_APPROVED). Its alt text, exactly as counsel passed it.
   url?: string;            // registration link
   spots?: number;          // spots left when scraped
   frontDesk?: boolean;     // register in person
@@ -181,16 +183,17 @@ export const programs: Program[] = [
   // All of Fearless Training (Wayne) removed (HYPE staff via Jamal, 2026-12-17).
 
   // ---------------------------------------------------------------- Family events
-  // From HYPE's LeagueApps page, read 17 Dec 2026 (staff asked for it on the site, Dec 15). Title without the emoji and
-  // all caps; date, time, place and link exactly as published. Not published there: ages, spots, a photo.
-  // The blurb is LeagueApps' own wording, trimmed (General Counsel passed it, 2026-12-17).
-  // No fee on purpose: LeagueApps showed "Camper Fees: FREE" on 2026-12-17, but Jamal says the program is not free
-  // ("Daddy daughter is not a free program"; "Only ever get pricing from the league app"). No price is shown until
-  // LeagueApps carries the real one or he gives it.
-  { slug: 'daddy-daughter-whisking-up-memories-2027', title: 'Daddy & Daughter: Whisking Up Memories!', sport: 'family-events', location: 'dearborn-heights',
+  // Daddy Daughter Dance. Staff asked for it on the site (Dec 15); date, time, place and link as published on HYPE's
+  // LeagueApps page, read 17 Dec 2026. Not published there: ages, spots.
+  // LeagueApps' listing still calls it a cooking class ("Whisking Up Memories") with "Camper Fees: FREE". Jamal says it
+  // is a dance and not free (2026-12-17: "It's a daddy daughter DANCE"; "Daddy daughter is not a free program"; "Only
+  // ever get pricing from the league app"). HYPE is to fix the listing. Until then: his title, no description (no
+  // cooking, kitchen or menu anywhere), and no price until LeagueApps carries the real one. The slug stays as it was.
+  // Photo: licensed stock, not taken at HYPE (see daddy-daughter-dance in src/lib/program-photos.mjs).
+  { slug: 'daddy-daughter-whisking-up-memories-2027', title: 'Daddy Daughter Dance', sport: 'family-events', location: 'dearborn-heights',
     ages: 'Dads and daughters', days: 'Monday', time: '5:00–7:00 PM', dates: 'Jan 11, 2027', start: '2027-01-11', end: '2027-01-11',
     url: `${DH}/camps/5259743--daddy--daughter-whisking-up-memorie`,
-    blurb: 'A cooking class for dads and daughters: a special evening of fun, creativity and quality time in the kitchen. Kitchen pro or beginner, it’s all about working together. On the menu: chicken, rice and veggie bowls.',
+    photo: 'daddy-daughter-dance', photoAlt: 'Silhouettes of a man and a girl in a dress dancing by a window',
     todo: ['ages', 'spots', 'fee'], featured: true },
 ];
 

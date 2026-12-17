@@ -3,12 +3,15 @@ import Logo from './Logo.astro';
 import Icon from './Icon.astro';
 import { org, locations, hours, portals, dayPassEnabled } from '../data/site';
 import { BUILD_YEAR } from '../lib/build-date.mjs';
+import { isEmptySportLink } from '../data/open-sports';
 const year = BUILD_YEAR;   // the build's day (HYPE_BUILD_DATE if set), so a fixed-date build is repeatable
-const cols = [
+const colsAll = [
   { title: 'Join', links: [['Membership & prices', '/membership/'], ...(dayPassEnabled ? [['Free day pass', '/day-pass/']] : []), ['Facility tour', '/facilities/'], ['Insurance memberships', '/insurance/'], ['Personal training', '/personal-group-fitness/']] },
   { title: 'Play', links: [['All programs', '/programs/'], ['Basketball', '/basketball/'], ['Soccer', '/soccer/'], ['Adult leagues', '/adult-leagues/'], ['Summer Discovery', '/summer-discovery/']] },
   { title: 'HYPE', links: [['Rentals', '/rentals/'], ['Events', '/events/'], ['Our story', '/about-us/'], ['Community services', '/social-services/'], ['Donate', '/donate/'], ['Careers', '/careers/']] },
 ];
+// A sport with nothing open is left out (src/data/open-sports.ts; General Counsel, 2026-12-17).
+const cols = colsAll.map((c) => ({ ...c, links: c.links.filter(([, href]) => !isEmptySportLink(href)) }));
 ---
 <footer class="site-footer">
   <div class="wrap">

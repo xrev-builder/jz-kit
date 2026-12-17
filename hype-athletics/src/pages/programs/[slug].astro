@@ -29,24 +29,28 @@ const facts = [
   ['Fee', p.fee ? `${p.fee}${p.feeNote ? (p.feeNote.startsWith('/') ? p.feeNote : ` · ${p.feeNote}`) : ''}` : tbd],
 ];
 const name = `${p.title}${p.ages ? ` (${p.ages})` : ''}`;
-const desc = `${p.title} at HYPE Athletics ${loc.name}. ${[p.ages, p.days, p.time, p.dates, p.fee && `${p.fee}${p.feeNote ? ' ' + p.feeNote : ''}`].filter(Boolean).join(' · ')}. ${p.blurb}`.slice(0, 160);
+const desc = `${p.title} at HYPE Athletics ${loc.name}. ${[p.ages, p.days, p.time, p.dates, p.fee && `${p.fee}${p.feeNote ? ' ' + p.feeNote : ''}`].filter(Boolean).join(' · ')}.${p.blurb ? ` ${p.blurb}` : ''}`.slice(0, 160);
+// The program's own photo (with its alt) if it has one, else its sport's photo (decorative). Same for the share image.
+const pagePhoto = p.photo ?? sport.photo;
+const pageAlt = p.photo ? (p.photoAlt ?? '') : '';
 const place = { '@type': 'Place', name: loc.fullName, address: { '@type': 'PostalAddress', streetAddress: loc.street, addressLocality: loc.city, addressRegion: loc.region, postalCode: loc.zip, addressCountry: 'US' } };
 // Only an exact fee ("$58") is published as a price. "From $58" or "Call for pricing" is not.
 // Registration off (registerOff): no offer at all.
 const offer = p.registerOff ? undefined : p.fee && /^\$\d/.test(p.fee) ? { '@type': 'Offer', price: p.fee.replace(/[^\d.]/g, ''), priceCurrency: 'USD', url: `https://hypeathletics.org/programs/${p.slug}/` }
   : p.fee === 'Free' ? { '@type': 'Offer', price: '0', priceCurrency: 'USD', url: `https://hypeathletics.org/programs/${p.slug}/` } : undefined;
-// Family events (a cooking class, not a sport) are a plain Event.
+// Family events (not a sport) are a plain Event. No blurb: no description in the JSON-LD.
 const kind = sport.group === 'community' ? { '@type': 'Event' } : { '@type': 'SportsEvent', sport: sport.name };
+const about = p.blurb ? { description: p.blurb } : {};
 const ld = p.start ? {
-  '@context': 'https://schema.org', ...kind, name, description: p.blurb,
+  '@context': 'https://schema.org', ...kind, name, ...about,
   startDate: p.start, endDate: p.end ?? p.start, eventStatus: 'https://schema.org/EventScheduled',
   eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode', location: place,
   organizer: { '@id': 'https://hypeathletics.org/#org' }, ...(offer ? { offers: offer } : {}),} : {
-  '@context': 'https://schema.org', '@type': 'Service', name, description: p.blurb, serviceType: sport.name,
+  '@context': 'https://schema.org', '@type': 'Service', name, ...about, serviceType: sport.name,
   provider: { '@id': 'https://hypeathletics.org/#org' }, areaServed: place, ...(offer ? { offers: offer } : {}),
 };
 ---
-<Base title={seoTitle} description={desc} ogPhoto={sport.photo} ogGym={p.location} jsonLd={ld}
+<Base title={seoTitle} description={desc} ogPhoto={pagePhoto} ogGym={p.location} jsonLd={ld}
   crumbs={[{ name: 'Programs', href: '/programs/' }, { name: sport.name, href: `/${sport.id}/` }, { name: p.title, href: `/programs/${p.slug}/` }]}>
   <section class="hero">
     <div class="wrap grid2">
@@ -54,7 +58,7 @@ const ld = p.start ? {
         <nav class="crumbs small" aria-label="Breadcrumb"><a href="/programs/">Programs</a><span>/</span><a href={`/${sport.id}/`}>{sport.name}</a></nav>
         <p class:list={['st', st.tone]}>{st.label}</p>
         <h1 class="display h1">{p.title}</h1>
-        <p class="lede">{p.blurb}</p>
+        {p.blurb && <p class="lede">{p.blurb}</p>}
         <div class="btn-row cta">
           {p.url ? (
             <a href={p.url} class="btn btn-primary btn-lg" rel="noopener" target="_blank" data-track="program_register_click" data-program={p.slug} data-sport={p.sport} data-location={p.location} data-placement="detail">
@@ -65,7 +69,7 @@ const ld = p.start ? {
         </div>
         {p.frontDesk && <p class="small muted">You can also register in person at the HYPE {loc.name} front desk.</p>}
       </div>
-      <div class="media"><Photo src={sport.photo} alt="" eager sizes="(min-width: 960px) 520px, 100vw" widths={[480, 800, 1040]} /></div>
+      <div class="media"><Photo src={pagePhoto} alt={pageAlt} eager sizes="(min-width: 960px) 520px, 100vw" widths={[480, 800, 1040]} /></div>
     </div>
   </section>
 

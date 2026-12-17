@@ -1,10 +1,11 @@
 // Order follows the revenue model: memberships first, then programs, facilities (which sell both), rentals.
 import { dayPassEnabled } from './site';
+import { isEmptySportLink } from './open-sports';
 export type NavLink ={ label: string; href: string; desc?: string };
 export type NavGroup = { title: string; links: NavLink[] };
 export type NavItem = { label: string; href: string; groups?: NavGroup[] };
 
-export const nav: NavItem[] = [
+const navAll: NavItem[] = [
   {
     label: 'Membership',
     href: '/membership/',
@@ -102,3 +103,8 @@ export const nav: NavItem[] = [
     ],
   },
 ];
+
+// A sport with nothing open is left out of the menus (src/data/open-sports.ts; General Counsel, 2026-12-17).
+export const nav: NavItem[] = navAll.map((item) => (item.groups
+  ? { ...item, groups: item.groups.map((g) => ({ ...g, links: g.links.filter((l) => !isEmptySportLink(l.href)) })).filter((g) => g.links.length) }
+  : item));

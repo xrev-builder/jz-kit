@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import sharp from 'sharp';
 
 const MODE = process.env.HYPE_BUILD;
@@ -122,9 +122,60 @@ test('Daddy & Daughter shows no price and is never called free: program page, JS
   if (li) assert.ok(!/ne-fee|ne-datefee|>\s*Free\s*</i.test(li), 'the home section prints a price for the event');
   const llms = join(DIST, 'llms.txt');
   if (existsSync(llms)) {
-    const line = readFileSync(llms, 'utf8').split('\n').find((l) => l.includes('Daddy & Daughter')) || '';
+    const line = readFileSync(llms, 'utf8').split('\n').find((l) => l.includes('Daddy Daughter Dance')) || '';
+    assert.ok(line, 'llms.txt does not list the Daddy Daughter Dance');
     assert.ok(!/free/i.test(line), 'llms.txt calls the event free');
   }
+});
+
+// Daddy Daughter Dance (Jamal, 2026-12-17: "It's a daddy daughter DANCE"; counsel passed the photo). Its title, its own
+// licensed photo with counsel's alt, and no cooking wording anywhere it appears: its page (text, meta description,
+// JSON-LD), the home section, llms.txt.
+test('Daddy Daughter Dance: its title and photo, and no cooking class wording anywhere', { skip }, () => {
+  const page = join(DIST, 'programs', DD, 'index.html');
+  if (!existsSync(page)) return;   // the event has finished and is no longer built
+  const ALT = 'Silhouettes of a man and a girl in a dress dancing by a window';
+  const COOK = /cook|kitchen|menu|whisk|chicken|veggie/i;
+  const html = readFileSync(page, 'utf8');
+  assert.ok(/<h1[^>]*>Daddy Daughter Dance<\/h1>/.test(html), 'the page title is not "Daddy Daughter Dance"');
+  assert.ok(html.includes(`alt="${ALT}"`), 'the page photo is not the dance photo with counsel\'s alt');
+  // The page's own parts only: the related-program cards lower down are other programs.
+  const own = html.split('You might also like')[0].replace(/<(nav|header)\b[\s\S]*?<\/\1>/g, '');
+  assert.ok(!COOK.test(own.replace(/class="[^"]*"/g, '')), 'the page still has cooking class wording');
+  assert.ok(!COOK.test(meta(html, 'description') ?? ''), 'the meta description has cooking class wording');
+  const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
+  assert.ok(ld.includes('Daddy Daughter Dance') && !COOK.test(ld), 'the JSON-LD has the old name or cooking wording');
+  const home = readFileSync(join(DIST, 'index.html'), 'utf8');
+  const li = (home.match(new RegExp('<li[^>]*data-slug="' + DD + '"[\\s\\S]*?</li>')) || [])[0];
+  if (li) {
+    assert.ok(li.includes('Daddy Daughter Dance') && !COOK.test(li.replace(/class="[^"]*"/g, '')), 'the home row has the old name or cooking wording');
+    assert.ok(/data-pic="daddy-daughter-dance"/.test(li) && li.includes(`alt="${ALT}"`), 'the home row does not use the dance photo');
+  }
+  const llms = join(DIST, 'llms.txt');
+  if (existsSync(llms)) assert.ok(!readFileSync(llms, 'utf8').split('\n').some((l) => /Daddy/.test(l) && COOK.test(l)), 'llms.txt has cooking wording');
+});
+
+// Counsel's word edits and the menus (General Counsel, 2026-12-17).
+test('counsel 2026-12-17: a sport with nothing open is in no menu or sport list but its page still builds; the wording edits', { skip }, () => {
+  const all = htmlFiles(DIST).map((f) => [f, readFileSync(f, 'utf8')]);
+  // A sport page that shows "Nothing open right now" has nothing open; no menu, footer or "More at HYPE" list links it.
+  const empty = all.filter(([, h]) => h.includes('Nothing open right now')).map(([f]) => relative(DIST, f).split(sep)[0]);
+  for (const s of empty) {
+    for (const [f, html] of all) {
+      const menus = [...html.matchAll(/<(header|footer)\b[\s\S]*?<\/\1>|<ul class="others"[\s\S]*?<\/ul>/g)].map((m) => m[0]).join(' ');
+      assert.ok(!menus.includes(`href="/${s}/"`), `${relative(DIST, f)}: a menu or sport list links /${s}/, which has nothing open`);
+    }
+  }
+  // Sports with something open stay in the menu (basketball always has programs).
+  assert.ok(/<header\b[\s\S]*?href="\/basketball\/"[\s\S]*?<\/header>/.test(readFileSync(join(DIST, 'index.html'), 'utf8')), 'basketball fell out of the menu');
+  for (const [f, html] of all) assert.ok(!html.includes('Next season is coming'), relative(DIST, f) + ': the old empty-page heading');
+  const pol = readFileSync(join(DIST, 'policies-2', 'index.html'), 'utf8');
+  assert.ok(pol.includes('No phones, bags or belongings on the courts or bleachers.') && !/Keep belongings with you|locker/i.test(pol), 'the policies belongings line');
+  const foot = join(DIST, 'football', 'index.html');
+  assert.ok(existsSync(foot), '/football/ must stay reachable by its address');
+  assert.ok(readFileSync(foot, 'utf8').includes('When it runs, football training at HYPE covers position-specific skills, game strategy and technique in a safe, structured setting.'), 'the football lede');
+  const tr = readFileSync(join(DIST, 'our-trainers', 'index.html'), 'utf8');
+  assert.ok(!/trainers in Dearborn Heights and Wayne/.test(tr), 'the trainers page still names Wayne');
 });
 
 // HYPE staff's program changes (via Jamal, 2026-12-17). Premier Winter Basketball keeps its listing with no Register

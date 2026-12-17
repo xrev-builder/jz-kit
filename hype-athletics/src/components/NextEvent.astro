@@ -115,7 +115,7 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
                   {when && <span class="ne-when">{when}</span>}
                   {p.fee && <span class="ne-fee">{p.fee}<span class="ne-feenote">{p.feeNote ? ` ${p.feeNote}` : ''}</span></span>}
                 </p>
-                <p class="ne-blurb">{p.blurb}</p>
+                {p.blurb && <p class="ne-blurb">{p.blurb}</p>}
                 <div class="ne-actions">
                   <a href={p.url} class="btn btn-primary" rel="noopener" target="_blank" data-track="program_register_click" data-program={p.slug} data-sport={p.sport} data-location={p.location} data-placement="next_event">
                     Register<span class="sr-only"> for {p.title} (opens registration site)</span>

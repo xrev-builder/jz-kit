@@ -17,6 +17,10 @@ export const SHARE_APPROVED: Record<string, string> = {
   'team-aau': RELEASED, 'team-aau-2': RELEASED, 'team-elite': RELEASED, 'team-girls': RELEASED,
   'summer-camp': RELEASED,
   'dh-training': RELEASED, 'dh-gym': RELEASED, 'dh-equipment': RELEASED, 'wayne-weights': RELEASED,
+  // Licensed stock, NOT taken at HYPE: Pexels photo 9814362 by Veta Mellis, Pexels license (research/
+  // stock-photo-daddy-daughter-dance-2026-12-17/). Silhouettes, no recognizable face. Counsel PASS 2026-12-17 for the
+  // site and share images, for the Daddy Daughter Dance only.
+  'daddy-daughter-dance': 'licensed stock (Pexels 9814362, Veta Mellis), silhouettes, counsel 2026-12-17',
   // Not here, on purpose: 'safe' (source and license unknown; the S.A.F.E. page uses dh-exterior), and staff headshots.
   // Also not here (General Counsel, 2026-12-17): 'volleyball', 'martial-arts', 'boxing', 'football', 'basketball-camp',
   // 'gymnastics', 'pickleball': in HYPE's own site media library (checked 2026-12-17); not yet confirmed as HYPE's own

@@ -5,6 +5,7 @@ import ProgramCard from '../components/ProgramCard.astro';
 import Icon from '../components/Icon.astro';
 import { sports, locations, gymnastics, type Sport, type LocationId } from '../data/site';
 import { currentPrograms } from '../data/programs';
+import { openSportIds } from '../data/open-sports';
 
 export function getStaticPaths() {
   return sports.map((s) => ({ params: { sport: s.id }, props: { s } }));
@@ -13,7 +14,8 @@ const { s } = Astro.props as { s: Sport };
 const list = currentPrograms.filter((p) => p.sport === s.id).sort((a, b) => (a.start ?? '0').localeCompare(b.start ?? '0'));
 const locs = (['dearborn-heights', 'wayne'] as LocationId[]).map((id) => ({ id, items: list.filter((p) => p.location === id) })).filter((l) => l.items.length);
 const where = [...new Set(list.map((p) => locations[p.location].name))].join(' & ');
-const others = sports.filter((x) => x.id !== s.id && x.group !== 'training').slice(0, 8);
+// A sport with nothing open is left out of "More at HYPE" (src/data/open-sports.ts; General Counsel, 2026-12-17).
+const others = sports.filter((x) => x.id !== s.id && x.group !== 'training' && openSportIds.has(x.id)).slice(0, 8);
 ---
 <Base title={`${s.name}${where ? ` in ${where}` : ''}`} description={`${s.name} programs at HYPE Athletics${where ? ` in ${where}, MI` : ''}. ${s.intro}`.slice(0, 160)} ogPhoto={s.photo}
   crumbs={[{ name: 'Programs', href: '/programs/' }, { name: s.name, href: `/${s.id}/` }]}>
@@ -36,7 +38,7 @@ const others = sports.filter((x) => x.id !== s.id && x.group !== 'training').sli
         </div>
       )) : (
         <div class="zero">
-          <p class="display h3">Next season is coming</p>
+          <p class="display h3">Nothing open right now</p>
           <p class="muted">No {s.name.toLowerCase()} sessions are open right now. Follow <a href="https://www.instagram.com/hypeathletics/" rel="noopener" target="_blank">@hypeathletics</a> or call <a href="tel:+13134360043">(313) 436-0043</a> to hear first.</p>
         </div>
       )}
