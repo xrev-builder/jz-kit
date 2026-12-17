@@ -35,7 +35,7 @@ import {
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
-import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, sendMetaTestPurchase, claimMetaSend,readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
+import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend,readPlanCache, writePlanCache, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -195,28 +195,7 @@ export function agreementBlockers(env) {
 const NOTE_TIMEOUT_MS = 8000;   // the ABC note runs after the reply; the CTO's limit is 10 s
 
 // ctx: the Worker or Pages Function context, for waitUntil (work that finishes after the reply). Optional in tests.
-// POST /api/join/meta-test (preview only): one synthetic Purchase to Meta's Test events tab.
-// 404 unless PREVIEW_ENV is "true" AND META_TEST_EVENT_CODE is set (never in the production config); 401 unless the
-// X-Meta-Test header matches the META_TEST_KEY secret; 1 per minute. Reads no request body. Returns
-// { result, eventId } only, never the token or Meta's reply.
-const hashEq = async (a, b) => {
-  const h = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`hype-meta-test:${s}`)))].join(',');
-  return (await h(a)) === (await h(b));   // compare hashes, so the time taken says nothing about the key
-};
-async function metaTest(request, env) {
-  const key = String(env.META_TEST_KEY || '');
-  // A short or missing key turns the route off (CTO: the 401 path has no rate limit, so the key must be 32+ chars).
-  if (env.PREVIEW_ENV !== 'true' || !String(env.META_TEST_EVENT_CODE || '').trim() || key.length < 32) return json(404, { error: 'not_found' });
-  if (request.method !== 'POST') return json(405, { error: 'method' });
-  if (!(await hashEq(String(request.headers.get('X-Meta-Test') || ''), key))) return json(401, { error: 'unauthorized' });
-  if (!env.JOIN_DB) return json(503, { error: 'not_configured' });   // no rate limit, no send
-  if ((await bump(env.JOIN_DB, `metatest:${new Date().toISOString().slice(0, 16)}`)) > 1) return json(429, { error: 'slow_down' });
-  const { result, eventId } = await sendMetaTestPurchase(env);
-  return json(result.startsWith('skipped') ? 503 : 200, { result, eventId });
-}
-
 export async function handleJoin(request, env, action, ctx) {
-  if (action === 'meta-test') return metaTest(request, env);   // its own gate (preview only), before anything else
   if (!on(env, 'JOIN_ENABLED')) return json(404, { error: 'not_found' });
   // Live ABC or a database means IPs and sale ids get hashed: refuse without the secret salt (CTO), never unsalted.
   if ((live(env) || env.JOIN_DB) && !env.JOIN_EVENT_SALT) return json(503, { error: 'not_configured' });

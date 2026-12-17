@@ -147,11 +147,8 @@ def upload_worker():
             # Preview only: lower ABC call cap (the preview reads live ABC on a public URL). The live site keeps its own.
             {'type': 'plain_text', 'name': 'ABC_DAILY_CAP', 'text': '300'},
             # Preview only: Meta Events Manager "Test events" code for HYPE's dataset (not a secret).
-            # (Secrets set by hand, not here: JOIN_EVENT_SALT, META_PIXEL_ID, META_CAPI_TOKEN, META_TEST_KEY.)
+            # (Secrets set by hand, not here: JOIN_EVENT_SALT, META_PIXEL_ID, META_CAPI_TOKEN.)
             {'type': 'plain_text', 'name': 'META_TEST_EVENT_CODE', 'text': 'TEST54916'},
-            # Marks this Worker as the preview for POST /api/join/meta-test (one synthetic test Purchase, needs the
-            # X-Meta-Test header = META_TEST_KEY). Never in the production config.
-            {'type': 'plain_text', 'name': 'PREVIEW_ENV', 'text': 'true'},
             # Meta Conversions API switch: off until General Counsel answers (CTO, 2026-12-16). Off = skipped:disabled.
             {'type': 'plain_text', 'name': 'META_CAPI_ENABLED', 'text': 'false'},
             # ABC salesperson for online sign-ups, per gym: JSON {"9554": "<employee GUID>", "9553": "<employee GUID>"},
