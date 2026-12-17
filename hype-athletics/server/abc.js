@@ -6,7 +6,7 @@
 // research/abc-api-spec-2026-12-15/. "INFERRED" marks a reading ABC has not confirmed.
 
 import { abcField, payOf } from './join-flow.mjs';   // ABC's text formats and the plan kind, shared with the page
-import { MEMBERSHIP_TIERS } from '../src/data/membership-tiers.mjs';   // the site's typed prices, for the price guard
+import { MEMBERSHIP_TIERS } from './membership-tiers.mjs';   // the site's typed prices, for the price guard
 
 export const BASE = 'https://api.abcfinancial.com/rest';
 export const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -750,7 +750,7 @@ export const ALLOWED_PLANS = {
 // PRICE GUARD (CTO, 2026-12-17, after HYPE's 12-month Individual plan read $0.10 in ABC): a regular plan is offered
 // online only while ABC's dues equal the price the site prints for it. ONE table, keyed by club and plan id; every
 // ALLOWED_PLANS id outside the sandbox has an entry (tested), so a new plan can never go unguarded.
-//   tier:    the typed monthly price is the site's own, read from src/data/membership-tiers.mjs (one copy).
+//   tier:    the typed monthly price is the site's own, read from server/membership-tiers.mjs (one copy).
 //   monthly: a guard-only price in cents, used for checking only and shown nowhere.
 //   none:    the site prints no monthly price for this plan (pay in full, one month), so it is never offered online
 //            through the guard, whatever its own switch says.

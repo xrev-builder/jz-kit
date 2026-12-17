@@ -1,0 +1,36 @@
+// The preview Worker upload (deploy/deploy-preview.py) sends each module as a flat sibling file, named on its own
+// "-F name=@path" line. A relative import the upload can't resolve fails only at the real upload (code 10021, 2026-12-17:
+// server/abc.js imported '../src/data/membership-tiers.mjs'); node and Astro resolve it, so the builds pass. This test
+// reads the script's own list, so it never goes stale.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+
+const root = new URL('../', import.meta.url);
+const script = readFileSync(new URL('deploy/deploy-preview.py', root), 'utf8');
+const uploaded = [...script.matchAll(/'-F',\s*f?'([\w.-]+\.m?js)=@/g)].map((m) => m[1]);
+
+// Where each uploaded module comes from in the repo: server/ first, then deploy/ (worker.js). site.js is written by
+// the script itself (build_text_module) and imports nothing.
+const GENERATED = ['site.js'];
+const sourceOf = (name) => ['server/', 'deploy/'].map((d) => new URL(d + name, root)).find((u) => existsSync(u)) || null;
+
+const relativeImports = (code) => [
+  ...code.matchAll(/\bfrom\s*'([^']+)'/g), ...code.matchAll(/\bimport\s*'([^']+)'/g), ...code.matchAll(/\bimport\(\s*'([^']+)'\s*\)/g),
+  ...code.matchAll(/\bfrom\s*"([^"]+)"/g), ...code.matchAll(/\bimport\(\s*"([^"]+)"\s*\)/g),
+].map((m) => m[1]).filter((s) => s.startsWith('.'));
+
+test('worker upload: the script names the modules it sends (the list this test reads is real)', () => {
+  for (const name of ['worker.js', 'join.js', 'abc.js', 'join-flow.mjs']) assert.ok(uploaded.includes(name), name);
+});
+
+test('worker upload: every relative import in an uploaded module is a sibling the upload also sends', () => {
+  for (const name of uploaded) {
+    const src = sourceOf(name);
+    if (!src) { assert.ok(GENERATED.includes(name), `${name} is uploaded but not found in server/ or deploy/`); continue; }
+    for (const spec of relativeImports(readFileSync(src, 'utf8'))) {
+      assert.match(spec, /^\.\/[^/]+$/, `${name} imports ${spec}: the Worker gets flat sibling files only`);
+      assert.ok(uploaded.includes(spec.slice(2)), `${name} imports ${spec}, which deploy/deploy-preview.py does not upload`);
+    }
+  }
+});

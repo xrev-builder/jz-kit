@@ -205,7 +205,8 @@ export const membership = {
     {
       id: 'dearborn-heights' as LocationId,
       access: 'Access to both HYPE facilities',
-      // Prices: src/data/membership-tiers.mjs (one copy, also read by the checkout's price guard in server/abc.js).
+      // Prices: server/membership-tiers.mjs through src/data/membership-tiers.mjs (one copy, also read by the
+      // checkout's price guard in server/abc.js).
       tiers: MEMBERSHIP_TIERS['dearborn-heights'] as { name: string; eft: number | null; card: number | null }[],
     },
     {

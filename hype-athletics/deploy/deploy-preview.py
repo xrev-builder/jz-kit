@@ -238,6 +238,8 @@ def upload_worker():
             '-F', f'joinstore.js=@{os.path.join(ROOT, "server", "joinstore.js")};filename=joinstore.js;type=application/javascript+module',
             # The /join/ flow rules, shared with the page (src/lib/join-flow.mjs re-exports this file).
             '-F', f'join-flow.mjs=@{os.path.join(ROOT, "server", "join-flow.mjs")};filename=join-flow.mjs;type=application/javascript+module',
+            # The typed membership prices for the price guard (src/data/membership-tiers.mjs re-exports this file).
+            '-F', f'membership-tiers.mjs=@{os.path.join(ROOT, "server", "membership-tiers.mjs")};filename=membership-tiers.mjs;type=application/javascript+module',
             '-F', f'events.js=@{os.path.join(ROOT, "server", "events.js")};filename=events.js;type=application/javascript+module',
             '-F', f'events-shape.mjs=@{os.path.join(ROOT, "server", "events-shape.mjs")};filename=events-shape.mjs;type=application/javascript+module',
             '-F', f'site.js=@{spath};filename=site.js;type=application/javascript+module')
