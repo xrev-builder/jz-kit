@@ -46,7 +46,8 @@ async function wordmark(root) {
 
 // The display font. libvips' font loader does not read .woff, so the site's own fontsource file is unpacked into a
 // plain TrueType file (WOFF 1.0 is the same tables, each zlib-compressed) and that file is handed to sharp.
-const FONT = 'Barlow Condensed SemiBold Italic';
+// The file names its family "Barlow Condensed SemiBold" (style "Italic"); the comma tells Pango where the family ends.
+const FONT = 'Barlow Condensed SemiBold, Italic';
 export function woffToTtf(woff) {
   if (woff.toString('latin1', 0, 4) !== 'wOFF') throw new Error('og image: the display font is not a WOFF 1.0 file');
   const flavor = woff.readUInt32BE(4), n = woff.readUInt16BE(12);
