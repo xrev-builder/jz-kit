@@ -233,7 +233,7 @@ const clubs = clubIds.map((id) => {
 <script>
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
-    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPaymentLine, thenRows, nextPayments } from '../lib/join-flow.mjs';
+    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPaymentLine, thenRows, nextPayments, plusRow } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -428,7 +428,7 @@ const clubs = clubIds.map((id) => {
     if (then.length) rows.push(...then);
     else if (d) rows.push(['Then', `${money(d.amount)} a month`]);
     else if (Number(p.termMonths) > 1) rows.push(['Covers', months(Number(p.termMonths))]);
-    const fee = feeShort(p); if (fee) rows.push(['Plus', fee]);
+    const plus = plusRow(p) as [string, string] | null; if (plus) rows.push(plus);   // not when the Jan 1 row already shows it
     if (feeIncluded(p)) rows.push(['', feeIncluded(p)]);
     const after = endOfTerm(p);
     return `<dl class="sched">${rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>${after ? `<p class="after">${esc(after)}</p>` : ''}`;

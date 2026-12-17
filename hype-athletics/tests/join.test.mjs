@@ -1389,17 +1389,20 @@ test('pay in full is off online (JOIN_PIF_ENABLED): not offered, and the server 
 });
 
 test('next payments in date order (counsel C1): the yearly fee first when its January 1 comes before the first monthly due date', async () => {
-  const { nextPaymentLine, thenRows, nextPayments, shownFees } = await import('../src/lib/join-flow.mjs');
+  const { nextPaymentLine, thenRows, nextPayments, shownFees, plusRow } = await import('../src/lib/join-flow.mjs');
   const plan = (firstDue) => ({ dueToday: { total: 11800, lines: [] }, dues: [{ amount: 6900, firstDue }],
     fees: [{ name: 'Annual maintenance fee', abcName: 'Enhancement Fee - January 1', amount: 4000, due: 'Due January 1' }] });
   // Dec 16 join, first monthly payment Jan 16: the fee on Jan 1 comes first.
   const dec = new Date('2026-12-16T17:00:00Z');
   assert.equal(nextPaymentLine(plan('01/16/2027'), dec), 'Next payments: $40 yearly fee on Jan 1, then $69 on Jan 16 and every month after.');
-  assert.deepEqual(thenRows(plan('01/16/2027'), dec), [['Jan 1', '$40 yearly fee'], ['Then', '$69 a month from Jan 16']]);
-  // Nov 1 join, first due Dec 1: the monthly payment comes first; the monthly line only.
+  assert.deepEqual(thenRows(plan('01/16/2027'), dec), [['Jan 1', '$40 yearly fee, then each January 1 while you’re a member'], ['Then', '$69 a month from Jan 16']]);
+  assert.equal(plusRow(plan('01/16/2027'), dec), null);   // the $40 shows once: no Plus row
+  // Nov 1 join, first due Dec 1: the monthly payment comes first; the monthly line only, and the Plus row as before.
   const nov = new Date('2026-11-01T16:00:00Z');
   assert.equal(nextPaymentLine(plan('12/01/2026'), nov), 'Next payment: $69 on Dec 1, then every month.');
   assert.deepEqual(thenRows(plan('12/01/2026'), nov), [['Then', '$69 a month from Dec 1']]);
+  assert.deepEqual(plusRow(plan('12/01/2026'), nov), ['Plus', '$40 yearly fee each January 1, while you’re a member']);
+  assert.equal(plusRow({ ...plan('12/01/2026'), fees: [] }, nov), null);
   // A first due date of Jan 1 itself: not before, so the monthly line only.
   assert.equal(nextPayments(plan('01/01/2027'), dec).fee, null);
   // Detroit time: 8 pm Dec 31 in Detroit is already Jan 1 in UTC, and the next January 1 is still tomorrow.

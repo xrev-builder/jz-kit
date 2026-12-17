@@ -131,10 +131,17 @@ export function nextPaymentLine(p, now = new Date()) {
   return n.fee ? `Next payments: ${money(n.fee.amount)} yearly fee on ${n.fee.on}, then ${money(n.monthly)} on ${n.firstDue} and every month after.`
     : `Next payment: ${money(n.monthly)} on ${n.firstDue}, then every month.`;
 }
-// The step-1 card rows after "Today": ["Jan 1", "$40 yearly fee"] when it comes first, then ["Then", "$69 a month from Jan 16"].
+// The step-1 card rows after "Today". Fee first: ["Jan 1", "$40 yearly fee, then each January 1 while you’re a member"],
+// then ["Then", "$69 a month from Jan 16"]. Otherwise only the Then row.
 export function thenRows(p, now = new Date()) {
   const n = nextPayments(p, now); if (!n) return [];
-  return [...(n.fee ? [[n.fee.on, `${money(n.fee.amount)} yearly fee`]] : []), ['Then', `${money(n.monthly)} a month from ${n.firstDue}`]];
+  return [...(n.fee ? [[n.fee.on, `${money(n.fee.amount)} yearly fee, then each ${YEARLY_FEE_DAY} while you’re a member`]] : []),
+    ['Then', `${money(n.monthly)} a month from ${n.firstDue}`]];
+}
+// The card's "Plus" fee row: only when the yearly fee isn't already its own dated row (the $40 shows once).
+export function plusRow(p, now = new Date()) {
+  const n = nextPayments(p, now); if (n && n.fee) return null;
+  const fee = feeShort(p); return fee ? ['Plus', fee] : null;
 }
 
 // The monthly dues amount (cents) of a plan, or null for a one-payment plan.
