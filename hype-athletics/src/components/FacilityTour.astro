@@ -1,13 +1,24 @@
 ---
-import Photo from './Photo.astro';
+import TourPhoto from './TourPhoto.astro';
 import Icon from './Icon.astro';
+import { photo } from '../lib/photos';
 import { spaces, locations, type LocationId } from '../data/site';
 interface Props { only?: LocationId[]; id?: string; deepLink?: boolean }
 const { only = ['dearborn-heights', 'wayne', 'belle-isle'], id = 'tour', deepLink = false } = Astro.props;
 const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: spaces.filter((s) => s.location === loc) }));
-// sizes stays the plain stage width for now: every slide loads with the page, so asking for the cropped width (see
-// commit f8c4983, the aspect-ratio sizes helper) went over the image-weight limit. It comes back together with
-// loading only the active slide and its neighbours.
+// The stage crops each photo to cover it (4:5 under 640 px, 16:10 from 640 px up; 860 px wide from 1100 px). A photo
+// wider than the stage is shown wider than the stage, so `sizes` asks for that wider size (a 2:1 photo in the 4:5
+// stage is 250vw wide). TourPhoto never builds a size wider than the source, so nothing is upscaled.
+const sizesFor = (key: string) => {
+  const { width, height } = photo(key);
+  const k = (box: number) => Math.max(1, (width / height) / box);
+  return `(min-width: 1100px) ${Math.ceil(860 * k(16 / 10))}px, (min-width: 640px) ${Math.ceil(100 * k(16 / 10))}vw, ${Math.ceil(100 * k(4 / 5))}vw`;
+};
+// Image weight (CTO, 2026-12-17): only the first panel's first slide is built with real image sources. Every other
+// slide holds them in data attributes until the script below needs it: the first slide's two neighbours after the
+// visitor first touches the tour, any other slide when it is asked for. Panels for other locations load nothing until
+// their tab is chosen.
+const live = (gi: number, i: number) => gi === 0 && i === 0;
 ---
 <div class="tour" id={id} data-tour data-deeplink={deepLink ? '1' : ''}>
   {groups.length > 1 && (
@@ -21,7 +32,7 @@ const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: space
         {g.items.map((s, i) => (
           <figure class:list={['slide', { on: i === 0 }]} data-slide={s.id} aria-hidden={i === 0 ? 'false' : 'true'}>
             {s.photo ? (
-              <Photo src={s.photo} alt={s.alt ?? s.name} sizes="(min-width: 1100px) 860px, 100vw" widths={s.widths ?? [640, 960, 1400]} position={s.position} eager={gi === 0 && i === 0} />
+              <TourPhoto src={s.photo} alt={s.alt ?? s.name} sizes={sizesFor(s.photo)} widths={s.widths ?? [640, 960, 1400]} position={s.position} eager={gi === 0 && i === 0} defer={!live(gi, i)} />
             ) : (
               <div class="nophoto"><Icon name={s.icon as any} size={56} /><span class="mono small">Photo coming soon</span></div>
             )}
@@ -52,6 +63,38 @@ const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: space
 </div>
 
 <script>
+  // Copy a held slide's image sources back (TourPhoto defer), so the browser loads it now. True if anything changed.
+  const load = (slide?: HTMLElement) => {
+    const held = [...(slide?.querySelectorAll<HTMLElement>('[data-srcset]') ?? [])];
+    held.forEach((el) => {
+      if (el.dataset.sizes) el.setAttribute('sizes', el.dataset.sizes);
+      el.setAttribute('srcset', el.dataset.srcset!);
+      if (el instanceof HTMLImageElement && el.dataset.src) el.src = el.dataset.src;
+      delete el.dataset.srcset; delete el.dataset.sizes; delete el.dataset.src;
+    });
+    const img = slide?.querySelector('img');
+    if (img && img.loading === 'lazy') img.loading = 'eager';
+    return held.length > 0;
+  };
+  // The reverse, for a slide clicked past before its photo arrived: hold the sources again, which stops the download.
+  const unload = (slide?: HTMLElement) => {
+    const img = slide?.querySelector('img');
+    if (!img || img.complete) return;
+    slide!.querySelectorAll<HTMLElement>('source, img').forEach((el) => {
+      const s = el.getAttribute('srcset'), z = el.getAttribute('sizes');
+      if (s === null) return;
+      el.dataset.srcset = s; if (z !== null) el.dataset.sizes = z;
+      el.removeAttribute('srcset'); el.removeAttribute('sizes');
+      if (el instanceof HTMLImageElement) { el.dataset.src = el.getAttribute('src') ?? ''; el.removeAttribute('src'); }
+    });
+  };
+  // Resolves once the slide's photo is decoded (or failed to load, or the slide has no photo). No time limit: the
+  // slide is never shown before its photo is ready.
+  const ready = (slide?: HTMLElement) => {
+    const img = slide?.querySelector('img');
+    if (!img || (img.complete && img.naturalWidth > 0)) return Promise.resolve();
+    return img.decode().catch(() => {});
+  };
   document.querySelectorAll<HTMLElement>('[data-tour]').forEach((tour) => {
     const panels = [...tour.querySelectorAll<HTMLElement>('[data-panel]')];
     const tabs = [...tour.querySelectorAll<HTMLButtonElement>('[data-tab]')];
@@ -60,40 +103,79 @@ const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: space
       const slides = [...panel.querySelectorAll<HTMLElement>('[data-slide]')];
       const items = [...panel.querySelectorAll<HTMLButtonElement>('[data-go]')];
       const stage = panel.querySelector<HTMLElement>('[data-stage]')!;
-      let i = 0;
-      const show = (n: number, user = false) => {
-        i = (n + slides.length) % slides.length;
-        slides.forEach((s, k) => { s.classList.toggle('on', k === i); s.setAttribute('aria-hidden', String(k !== i)); });
-        items.forEach((b, k) => b.toggleAttribute('aria-current', k === i));
-        const list = items[i].closest('ol')!;
-        const li = items[i].parentElement!;
+      const at = (n: number) => (n + slides.length) % slides.length;
+      // i: the slide shown. want: the slide asked for last (prev and next count from it, so quick clicks while a photo
+      // loads still move one step each). seq: only the latest request is shown. pending: a slide whose download this
+      // panel started as a target and that has not been shown yet.
+      let i = 0, want = 0, seq = 0, pending = -1;
+      const neighbours = (t: number) => { load(slides[at(t + 1)]); load(slides[at(t - 1)]); };
+      // Mark a slide in the list at once, so the click is seen to register while its photo loads.
+      const mark = (t: number) => {
+        items.forEach((b, k) => b.toggleAttribute('aria-current', k === t));
+        const list = items[t].closest('ol')!;
+        const li = items[t].parentElement!;
         if (list.scrollWidth > list.clientWidth) list.scrollTo({ left: li.offsetLeft - list.offsetLeft - 22, behavior: 'smooth' });
+      };
+      // Load the target only; resolves when it is decoded. A slide clicked past before its photo came stops loading.
+      const prepare = (t: number) => {
+        if (pending >= 0 && pending !== t && pending !== i) unload(slides[pending]);
+        pending = load(slides[t]) ? t : -1;
+        return ready(slides[t]);
+      };
+      const show = (n: number, user = false) => {
+        const t = at(n);
+        want = t;
+        mark(t);
+        const my = ++seq;
+        return prepare(t).then(() => {
+          if (my !== seq) return;
+          pending = -1;
+          apply(t, user);
+          neighbours(t);
+        });
+      };
+      const apply = (t: number, user: boolean) => {
+        i = t;
+        slides.forEach((s, k) => { s.classList.toggle('on', k === i); s.setAttribute('aria-hidden', String(k !== i)); });
         if (user) {
           track('tour_view', { space: slides[i].dataset.slide, location: panel.dataset.panel });
           if (tour.dataset.deeplink) history.replaceState(null, '', `#${slides[i].dataset.slide}`);
         }
       };
-      panel.querySelector('[data-prev]')!.addEventListener('click', () => show(i - 1, true));
-      panel.querySelector('[data-next]')!.addEventListener('click', () => show(i + 1, true));
+      panel.querySelector('[data-prev]')!.addEventListener('click', () => show(want - 1, true));
+      panel.querySelector('[data-next]')!.addEventListener('click', () => show(want + 1, true));
       items.forEach((b, k) => b.addEventListener('click', () => show(k, true)));
       stage.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowRight') { e.preventDefault(); show(i + 1, true); }
-        if (e.key === 'ArrowLeft') { e.preventDefault(); show(i - 1, true); }
+        if (e.key === 'ArrowRight') { e.preventDefault(); show(want + 1, true); }
+        if (e.key === 'ArrowLeft') { e.preventDefault(); show(want - 1, true); }
       });
       let x0: number | null = null;
       stage.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') x0 = e.clientX; });
-      stage.addEventListener('pointerup', (e) => { if (x0 !== null) { const dx = e.clientX - x0; if (Math.abs(dx) > 40) show(i + (dx < 0 ? 1 : -1), true); x0 = null; } });
-      return { panel, show, ids: slides.map((s) => s.dataset.slide) };
+      stage.addEventListener('pointerup', (e) => { if (x0 !== null) { const dx = e.clientX - x0; if (Math.abs(dx) > 40) show(want + (dx < 0 ? 1 : -1), true); x0 = null; } });
+      return { panel, show, prepare: () => prepare(want), neighbours: () => neighbours(want), ids: slides.map((s) => s.dataset.slide) };
     });
+    // A tab change marks the tab at once, then swaps the panel when its current slide's photo is decoded, and only
+    // then loads that slide's neighbours.
+    let tabSeq = 0;
     const select = (loc: string) => {
       tabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === loc)));
-      panels.forEach((p) => (p.hidden = p.dataset.panel !== loc));
+      const c = ctl.find((x) => x.panel.dataset.panel === loc);
+      const my = ++tabSeq;
+      return (c ? c.prepare() : Promise.resolve()).then(() => {
+        if (my !== tabSeq) return;
+        panels.forEach((p) => (p.hidden = p.dataset.panel !== loc));
+        c?.neighbours();
+      });
     };
+    // The first slide's neighbours load on the visitor's first pointer, touch or focus on the tour (not with the page).
+    const wake = () => { ['pointerenter', 'touchstart', 'focusin'].forEach((e) => tour.removeEventListener(e, wake)); ctl.find((c) => !c.panel.hidden)?.neighbours(); };
+    ['pointerenter', 'touchstart', 'focusin'].forEach((e) => tour.addEventListener(e, wake, { passive: true }));
     tabs.forEach((t) => t.addEventListener('click', () => { select(t.dataset.tab!); track('tour_location', { location: t.dataset.tab }); }));
     if (tour.dataset.deeplink && location.hash) {
       const id = location.hash.slice(1);
       const c = ctl.find((c) => c.ids.includes(id));
-      if (c) { select(c.panel.dataset.panel!); c.show(c.ids.indexOf(id)); }
+      // Load and show the linked slide first (in its panel, still hidden if it is another location), then the panel.
+      if (c) c.show(c.ids.indexOf(id)).then(() => select(c.panel.dataset.panel!));
     }
   });
 </script>
@@ -124,6 +206,8 @@ const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: space
   .stage:focus-visible { outline-offset: 4px; }
   .slide { position: absolute; inset: 0; margin: 0; opacity: 0; transition: opacity var(--d-enter) var(--ease); pointer-events: none; }
   .slide.on { opacity: 1; pointer-events: auto; }
+  /* A held photo (no src yet) never shows a broken image or its alt text; the stage background shows instead. */
+  .slide :global(img:not([src])) { visibility: hidden; }
   .slide :global(img) { transform: scale(1.04); transition: transform 6s var(--ease-out); }
   .slide.on :global(img) { transform: scale(1); }
   .slide::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(0 0 0 / 0) 35%, rgb(0 0 0 / .85) 100%); }
