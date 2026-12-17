@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PHOTOS, HELD, TEAM_PROGRAMS, allowed, candidates, assign, ageGroup, photoByKey } from '../src/lib/program-photos.mjs';
+import { PHOTOS, HELD, TEAM_PROGRAMS, allowed, candidates, bigCandidates, assign, ageGroup, photoByKey } from '../src/lib/program-photos.mjs';
 
 // The two lists in src/data/share-photos.ts, read as data (comments stripped): SHARE_APPROVED's keys, and the
 // on-site list (those plus ON_SITE_ONLY).
@@ -34,13 +34,43 @@ test('table: every row is well formed, on the approved list, not held, and has r
   }
 });
 
-test('on-site only: the four counsel ruled on are never in a share image, and are on the on-site list', () => {
-  const four = ['volleyball', 'martial-arts', 'boxing', 'football'];
-  assert.deepEqual(onSiteOnly().sort(), [...four].sort());
+test('on-site only: the photos counsel ruled on are never in a share image, and are on the on-site list', () => {
+  const only = ['volleyball', 'martial-arts', 'boxing', 'football', 'basketball-camp', 'gymnastics', 'pickleball', 'team-huddle'];
+  assert.deepEqual(onSiteOnly().sort(), [...only].sort());
   const share = shareKeys();
   assert.ok(share.size > 15, 'could not read SHARE_APPROVED');
   // sharePhoto() picks only from SHARE_APPROVED (else the fixed fallback), so off that list means no share image.
-  for (const k of four) assert.ok(!share.has(k), `${k} is on SHARE_APPROVED: it would reach share images`);
+  for (const k of [...only, 'wayne-exterior', 'safe']) assert.ok(!share.has(k), `${k} is on SHARE_APPROVED: it would reach share images`);
+});
+
+test('pickleball (it shows padel) is never placed; wayne-exterior (the Dearborn Heights building) never either', () => {
+  const ok = approvedKeys();
+  for (const sport of ['pickleball', 'basketball', 'family-events']) for (const location of ['dearborn-heights', 'wayne'])
+    for (const range of [[8, 13], [18, 99], null]) {
+      const c = candidates(prog({ sport, location, range }), ok);
+      assert.ok(!c.includes('pickleball') && !c.includes('wayne-exterior'), `${sport} ${location}: ${c}`);
+    }
+});
+
+test('basketball-camp: rows only, beside youth basketball; the big card gets HYPE\'s own court photos', () => {
+  const ok = approvedKeys();
+  const p = prog({ sport: 'basketball', range: [8, 13] });
+  assert.equal(candidates(p, ok)[0], 'basketball-camp');
+  assert.ok(!bigCandidates(p, ok).includes('basketball-camp'));
+  assert.equal(bigCandidates(p, ok)[0], 'dh-courts');
+  assert.ok(!candidates(prog({ sport: 'basketball', range: [18, 99] }), ok).includes('basketball-camp'), 'beside an adult program');
+  assert.ok(!candidates(prog({ sport: 'basketball-training', range: [8, 13] }), ok).includes('basketball-camp'), 'other sport');
+  // Big card first, then rows: the big card never shows it, the first row does.
+  const got = assign([bigCandidates(p, ok), candidates(p, ok), candidates(p, ok)]);
+  assert.deepEqual(got, ['dh-courts', 'basketball-camp', 'dh-new-courts']);
+});
+
+test('gymnastics: youth gymnastics only; team-huddle: a named-team photo, so unplaced today', () => {
+  const ok = approvedKeys();
+  assert.equal(candidates(prog({ sport: 'gymnastics', location: 'wayne', range: [5, 12] }), ok)[0], 'gymnastics');
+  assert.ok(!candidates(prog({ sport: 'gymnastics', location: 'wayne', range: [18, 99] }), ok).includes('gymnastics'));
+  assert.equal(photoByKey['team-huddle'].team, 'HYPE Elite');
+  assert.ok(!candidates(prog({ sport: 'basketball', range: [8, 13] }), ok).includes('team-huddle'));
 });
 
 test('held photos are never placed', () => {

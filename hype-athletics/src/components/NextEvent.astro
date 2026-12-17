@@ -15,7 +15,7 @@ import Photo from './Photo.astro';
 import { locations, sportById } from '../data/site';
 import { currentPrograms, ageBuckets, bucketsFor, ageRange } from '../data/programs';
 import { ON_SITE_APPROVED } from '../data/share-photos';
-import { candidates, assign, photoByKey } from '../lib/program-photos.mjs';
+import { candidates, bigCandidates, assign, photoByKey } from '../lib/program-photos.mjs';
 
 const SHOW = 5, KEEP = 24;
 const approved = ON_SITE_APPROVED;
@@ -35,9 +35,11 @@ function pick<T extends { start: string; featured: boolean }>(list: T[]): T[] {
 const items = kept.map((p) => {
   const sport = sportById[p.sport];
   const range = ageRange(p);
-  const pics: string[] = candidates({ slug: p.slug, sport: p.sport, location: p.location, range }, approved);
+  const prog = { slug: p.slug, sport: p.sport, location: p.location, range };
+  const pics: string[] = candidates(prog, approved);
+  const bigPics: string[] = bigCandidates(prog, approved);
   return {
-    p, loc: locations[p.location], sport, range, pics, ages: bucketsFor(p).join(' '),
+    p, loc: locations[p.location], sport, range, pics, bigPics, ages: bucketsFor(p).join(' '),
     // Drop the sport word when the title already says it.
     sportWord: p.title.toLowerCase().includes(sport.name.toLowerCase()) ? '' : sport.name,
     short: new Date(p.start + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
@@ -45,7 +47,9 @@ const items = kept.map((p) => {
   };
 });
 const shownList = pick(items.map((x) => ({ start: x.p.start!, featured: !!x.p.featured, x }))).map((s) => s.x);
-const buildPic = new Map(shownList.map((x, i) => [x.p.slug, assign(shownList.map((s) => s.pics))[i]]));
+// The big card (the first shown) uses its big-card list; the rows their full lists.
+const buildPicks = assign(shownList.map((s, i) => (i === 0 ? s.bigPics : s.pics)));
+const buildPic = new Map(shownList.map((x, i) => [x.p.slug, buildPicks[i]]));
 const bigSlug = shownList[0]?.p.slug;
 const usedKeys = [...new Set(items.flatMap((x) => x.pics))];
 // Only the age chips that match at least one kept program.
@@ -67,14 +71,14 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
         </div>
       )}
       <ol class="ne-list" aria-live="polite">
-        {items.map(({ p, loc, sport, range, pics, ages, sportWord, short, when }) => {
+        {items.map(({ p, loc, sport, range, pics, bigPics, ages, sportWord, short, when }) => {
           const key = buildPic.get(p.slug) ?? null;
           const ph = key ? photoByKey[key] : null;
           return (
             <li class:list={['ne', p.slug === bigSlug ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
               data-start={p.start} data-featured={p.featured ? '1' : undefined} data-ages={ages}
               data-slug={p.slug} data-sport={p.sport} data-loc={p.location} data-range={range ? range.join('-') : ''}
-              data-pics={pics.join(' ')} data-pic={key ?? ''} hidden={!buildPic.has(p.slug)}>
+              data-pics={pics.join(' ')} data-pics-big={bigPics.join(' ')} data-pic={key ?? ''} hidden={!buildPic.has(p.slug)}>
               <div class="ne-media" data-ne-media>
                 {ph ? (
                   <>
@@ -86,12 +90,12 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
                 )}
               </div>
               <div class="ne-body">
-                <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span></p>
+                <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span>{p.fee && <span class="ne-datefee">{p.fee}</span>}</p>
                 <h3 class="ne-title"><a href={`/programs/${p.slug}/`}>{p.title}</a></h3>
                 <p class="ne-meta small">
-                  {sportWord && <span>{sportWord}</span>}
-                  {p.ages && <span>{p.ages}</span>}
-                  <span>{loc.short}</span>
+                  {sportWord && <span class="ne-sport">{sportWord}</span>}
+                  {p.ages && <span class="ne-agetext">{p.ages}</span>}
+                  <span class="ne-loc">{loc.short}</span>
                   {when && <span class="ne-when">{when}</span>}
                   {p.fee && <span class="ne-fee">{p.fee}<span class="ne-feenote">{p.feeNote ? ` ${p.feeNote}` : ''}</span></span>}
                 </p>
@@ -155,7 +159,8 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
       const show = [...live.slice(0, SHOW - extra.length), ...extra];
       all.forEach((li) => { li.hidden = !show.includes(li); li.classList.remove('is-big', 'is-row'); });
       show.forEach((li, i) => li.classList.add(i === 0 ? 'is-big' : 'is-row'));
-      const picks = assign(show.map((li) => (li.dataset.pics ?? '').split(' ').filter(Boolean)));
+      // The big card (first shown) draws from its big-card list, the rows from their full lists.
+      const picks = assign(show.map((li, i) => ((i === 0 ? li.dataset.picsBig : li.dataset.pics) ?? '').split(' ').filter(Boolean)));
       show.forEach((li, i) => setPic(li, picks[i]));
       chips.forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.age === age)));
       if (empty) empty.hidden = !(age && show.length === 0);
@@ -242,10 +247,21 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
   .ne.is-row .ne-title { font-size: var(--t-16); }
   .ne.is-row .ne-actions { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
   .ne.is-row .ne-actions .btn { padding-block: 6px; }
+  .ne-datefee { display: none; }
   @media (max-width: 639px) {
-    .ne.is-row .ne-thumb { width: 96px; }
-    .ne.is-row .ne-body { grid-template-columns: minmax(0, 1fr); padding: 10px 14px; }
+    /* Phone rows near 130 px: price on the date line (date left, price right), title one size down and two lines at
+       most, the meta on one line (ages and gym; no sport word, no price). */
+    .ne.is-row .ne-thumb { width: 96px; margin: 10px 0 10px 10px; }
+    .ne.is-row .ne-body { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 8px 12px; }
     .ne.is-row .ne-actions { display: none; }
+    .ne.is-row .ne-date { font-size: var(--t-13); }
+    .ne.is-row .ne-datefee { display: inline; margin-left: auto; color: var(--fg); font-weight: 600; }
+    .ne.is-row .ne-title { font-size: var(--t-14); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .ne.is-row .ne-meta { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-13); }
+    .ne.is-row .ne-sport, .ne.is-row .ne-fee { display: none; }
+    /* Only "Ages · Gym" shows here, so the only separator is the one between them (never a leading dot). */
+    .ne.is-row .ne-meta > span::before { content: none; }
+    .ne.is-row .ne-meta > .ne-agetext + .ne-loc::before { content: '·'; margin: 0 8px; }
   }
 
   .ne-empty { margin: 16px 0 0; color: var(--fg-2); }

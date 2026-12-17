@@ -4,9 +4,8 @@
 // Without HYPE_BUILD these tests are skipped, because dist/ may be stale or missing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
-import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { join, resolve, relative, sep } from 'node:path';
 import { photoByKey, allowed, HELD } from '../src/lib/program-photos.mjs';
 
 const MODE = process.env.HYPE_BUILD;
@@ -22,6 +21,15 @@ const onSite = () => {
   const only = [...((src.match(/ON_SITE_ONLY = \[([^\]]*)\]/) || [])[1] || '').matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1]);
   return new Set([...share, ...only]);
 };
+function htmlFiles(dir) {
+  const out = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...htmlFiles(p));
+    else if (e.name.endsWith('.html')) out.push(p);
+  }
+  return out;
+}
 const page = (p) => {
   const f = join(DIST, p);
   assert.ok(existsSync(f), `${f} is missing: build first`);
@@ -107,11 +115,21 @@ test('home: no item may ever be paired with a photo against counsel\'s rules (ag
   }
 });
 
+test('home: the big card shows only a photo allowed on the big card (never a rows-only photo)', { skip }, () => {
+  for (const li of items(section(home()))) {
+    const all = (liAttr(li, 'data-pics') || '').split(' ').filter(Boolean);
+    const big = (liAttr(li, 'data-pics-big') || '').split(' ').filter(Boolean);
+    assert.ok(big.every((k) => all.includes(k) && photoByKey[k].big !== false), `${liAttr(li, 'data-slug')}: big list ${big}`);
+    const pic = liAttr(li, 'data-pic');
+    if (/^<li class="ne is-big/.test(li) && pic) assert.ok(big.includes(pic), `big card shows ${pic}, not on its big-card list`);
+  }
+});
+
 test('home: among the items shown at build time, no photo repeats while an unused allowed one remains', { skip }, () => {
   const shown = items(section(home())).filter((li) => !isHidden(li));
   const used = new Set();
-  for (const li of shown) {
-    const pics = (liAttr(li, 'data-pics') || '').split(' ').filter(Boolean);
+  for (const [i, li] of shown.entries()) {
+    const pics = (liAttr(li, i === 0 ? 'data-pics-big' : 'data-pics') || '').split(' ').filter(Boolean);
     const pic = liAttr(li, 'data-pic');
     if (pic && used.has(pic)) assert.ok(pics.every((k) => used.has(k)), `${liAttr(li, 'data-slug')} repeats ${pic} though ${pics.filter((k) => !used.has(k))} is unused`);
     if (pic) used.add(pic);
@@ -127,13 +145,33 @@ test('home: age chips are links to the programs page filtered by age; the link t
   assert.match(sec, /All \d+ programs/);
 });
 
-test('share images: the four on-site-only photos never reach one (their sport pages use the fallback image)', { skip }, () => {
-  const ogFile = (p) => {
-    const u = (page(p).match(/<meta property="og:image" content="([^"]+)"/) || [])[1];
-    assert.ok(u, `${p}: no og:image`);
-    return createHash('sha256').update(readFileSync(join(DIST, new URL(u).pathname))).digest('hex');
-  };
-  const fallback = ogFile('faq/index.html'); // no ogPhoto: the fixed fallback
-  assert.notEqual(ogFile('soccer/index.html'), fallback, 'sanity: a page with an approved photo has its own image');
-  for (const s of ['volleyball', 'martial-arts', 'boxing', 'football']) assert.equal(ogFile(`${s}/index.html`), fallback, `${s}: share image is not the fallback`);
+// Which photo each share image was made from: recorded by integrations/og-images.mjs on every build, outside dist
+// (.astro/og-sources.json), because each share image carries its own page title and so can't be compared by bytes.
+test('share images: no share image is made from an on-site-only or held photo; the four sport pages and their program pages use the fallback', { skip }, () => {
+  const f = new URL('../.astro/og-sources.json', import.meta.url);
+  assert.ok(existsSync(f), '.astro/og-sources.json is missing: build first');
+  const rec = JSON.parse(readFileSync(f, 'utf8'));
+  assert.equal(resolve(rec.dist).replace(/\/$/, ''), resolve(DIST), 'the record is from another build folder');
+  // The record covers exactly the built pages that have a share image (so it is this build's record).
+  const withOg = htmlFiles(DIST).filter((p) => /<meta property="og:image"/.test(readFileSync(p, 'utf8'))).map((p) => relative(DIST, p).split(sep).join('/')).sort();
+  assert.deepEqual(Object.keys(rec.pages).sort(), withOg, 'the record does not match this build');
+  const src = readFileSync(new URL('../src/data/share-photos.ts', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
+  const fallback = (src.match(/SHARE_FALLBACK = '([a-z0-9-]+)'/) || [])[1];
+  const only = [...((src.match(/ON_SITE_ONLY = \[([^\]]*)\]/) || [])[1] || '').matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1]);
+  assert.ok(fallback && only.length >= 8, 'could not read the share lists');
+  for (const [p, { key }] of Object.entries(rec.pages)) {
+    assert.ok(!only.includes(key), `${p}: share image made from on-site-only photo ${key}`);
+    assert.ok(!['wayne-exterior', 'safe'].includes(key), `${p}: share image made from ${key}`);
+  }
+  // The sport pages whose own photo is on-site only: the fallback. (Their program pages use the sport's photo as the
+  // page photo, so the loop above, which finds no on-site-only key on any page, covers every program page too.)
+  const sportPages = { volleyball: 'volleyball', 'martial-arts': 'martial-arts', boxing: 'boxing', football: 'football',
+    'basketball-camp': 'basketball', gymnastics: 'gymnastics', pickleball: 'pickleball' };
+  for (const [photo, s] of Object.entries(sportPages)) {
+    assert.ok(only.includes(photo), `${photo} is not on ON_SITE_ONLY`);
+    assert.equal(rec.pages[`${s}/index.html`]?.key, fallback, `${s}/: share image is not the fallback`);
+  }
+  const progPages = withOg.filter((p) => p.startsWith('programs/') && p !== 'programs/index.html');
+  assert.ok(progPages.length >= 20, `only ${progPages.length} program pages in the record`);
+  assert.notEqual(rec.pages['soccer/index.html']?.key, fallback, 'sanity: a page with an approved photo keeps its own');
 });

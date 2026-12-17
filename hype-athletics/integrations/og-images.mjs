@@ -8,7 +8,7 @@
 // A page whose image can't be made fails the build, so a share link never points at a missing file.
 import sharp from 'sharp';
 import { readFile, writeFile, mkdir, readdir, mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { inflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -156,6 +156,9 @@ export default function ogImages() {
         await mkdir(join(out, 'og'), { recursive: true });
         const made = new Map();   // slug -> title, so two pages never fight over one file
         const sources = new Set();
+        // Which photo each page's share image was made from, for the built-site tests (tests/build-home.test.mjs):
+        // page path -> { slug, key }, the key being the photo's file name before its hash. Written outside dist.
+        const record = {};
         const pages = await htmlFiles(out);
         for (const f of pages) {
           const html = await readFile(f, 'utf8');
@@ -169,6 +172,7 @@ export default function ogImages() {
           const [tag, slug, src, rawTitle] = m;
           const title = unesc(rawTitle);
           if (!/^[a-z0-9-]+$/.test(slug)) throw new Error(`og image: bad slug "${slug}" in ${f}`);
+          record[relative(out, f).split(sep).join('/')] = { slug, key: (unesc(src).split('/').pop() || '').split('.')[0] };
           if (made.has(slug) && made.get(slug) !== title) throw new Error(`og image: two titles for /og/${slug}.jpg`);
           if (!made.has(slug)) {
             const img = await makeImage({ photoPath: join(out, unesc(src)), title, logo, fontfile });
@@ -179,6 +183,8 @@ export default function ogImages() {
           if (next.includes('name="hype-og"')) throw new Error(`og image: a second hype-og marker in ${f}`);
           await writeFile(f, next);
         }
+        await mkdir(join(root, '.astro'), { recursive: true });
+        await writeFile(join(root, '.astro', 'og-sources.json'), JSON.stringify({ dist: out, pages: record }, null, 1) + '\n');
         // The plain 1200x630 photos were only inputs: delete each one nothing in dist links (CTO). Only a plain
         // /_astro/<file>.<image type> path is ever deleted, and every text file that could link it is searched.
         const texts = await Promise.all((await filesWith(out, TEXT_EXT)).map((f) => readFile(f, 'utf8')));

@@ -10,36 +10,43 @@
 //          programs, listed in TEAM_PROGRAMS (empty until counsel or Jamal names them: so today never).
 //   gym    the gym the photo was taken in (location id), or null if it is not tied to one.
 //   sports the sports (site.ts sport ids) the photo may illustrate, or null for any (a facility's general photo).
-//   alt    what is in the photo, checked by eye; never says the people are in the program. Passed by counsel for the
-//          first twelve (2026-12-17); rows marked NEW are new copy for counsel.
-// Every key must also be on ON_SITE_APPROVED (src/data/share-photos.ts: the share list plus volleyball,
-// martial-arts, boxing and football, which counsel allows here on-site only, 2026-12-17); the page drops any that is
-// not (fail-closed).
+//   alt    what is in the photo, checked by eye; never says the people are in the program. All passed by counsel
+//          (2026-12-17).
+//   big    false: never on the big card, rows only (basketball-camp: the gym in it is not HYPE's, so the big card
+//          prefers HYPE's own court photos). Leave it out for true.
+// Every key must also be on ON_SITE_APPROVED (src/data/share-photos.ts: the share list plus ON_SITE_ONLY, the photos
+// counsel allows on the site but not in share images, 2026-12-17); the page drops any that is not (fail-closed).
+// To place or hold a photo, add or remove its row (one line each way).
 //
-// Not here, on purpose:
-//   basketball-camp: also in HYPE's media library; recorded as stock in prep/30-site-photo-needs.md (2026-12-04).
-//   pickleball, gymnastics: recorded as stock in prep/30-site-photo-needs.md (the pickleball one shows padel);
-//     source not traced. All held the same way until counsel rules.
-//   team-huddle: players' last names are readable on their jerseys (minors).
-//   dh-exterior, wayne-exterior: the two files show the same building; which gym it is needs checking.
-//   summer-camp: an outdoor camp photo with no program it clearly matches.
+// Not here, on purpose (HELD below):
+//   pickleball: it shows padel, so it fails "same sport" beside any pickleball program (counsel 2026-12-17).
+//   summer-camp: likely HYPE's own; no current program it matches.
+//   wayne-exterior: it shows the Dearborn Heights building under a Wayne name.
 export const PHOTOS = [
   // People
   { key: 'dh-training', kind: 'people', ages: 'adult', team: null, gym: 'dearborn-heights', sports: ['speed-strength'],
     alt: 'People training on cable machines at HYPE Dearborn Heights' },
   { key: 'dh-gym', kind: 'people', ages: 'adult', team: null, gym: 'dearborn-heights', sports: ['speed-strength'],
-    alt: 'A turf lane with sleds beside the strength floor at HYPE Dearborn Heights' }, // NEW
+    alt: 'A turf lane with sleds beside the strength floor at HYPE Dearborn Heights' },
   { key: 'wayne-weights', kind: 'people', ages: 'adult', team: null, gym: 'wayne', sports: ['speed-strength'],
-    alt: 'The weight room under the HYPE Athletics sign at HYPE Wayne' }, // NEW
+    alt: 'The weight room under the HYPE Athletics sign at HYPE Wayne' },
   { key: 'team-elite', kind: 'people', ages: 'youth', team: 'HYPE Elite', gym: null, sports: ['basketball', 'basketball-training'],
     alt: 'A HYPE Elite basketball team and coach in uniform' },
   { key: 'team-aau', kind: 'people', ages: 'youth', team: 'HYPE Elite', gym: null, sports: ['basketball', 'basketball-training'],
-    alt: 'A HYPE Elite youth basketball team and coaches on a court' }, // NEW
+    alt: 'A HYPE Elite youth basketball team and coaches on a court' },
   { key: 'team-aau-2', kind: 'people', ages: 'youth', team: 'HYPE Elite', gym: null, sports: ['basketball', 'basketball-training'],
-    alt: 'A HYPE Elite youth basketball team holding trophies' }, // NEW
+    alt: 'A HYPE Elite youth basketball team holding trophies' },
   { key: 'team-girls', kind: 'people', ages: 'youth', team: 'HYPE Elite', gym: null, sports: ['basketball', 'basketball-training'],
-    alt: 'A HYPE Elite girls basketball team and coach holding trophies' }, // NEW
+    alt: 'A HYPE Elite girls basketball team and coach holding trophies' },
   // People, on-site only (not in share images; see share-photos.ts)
+  // team-huddle: HYPE's file aau05, the same set as the four team photos, so treated as named team HYPE Elite
+  // (counsel 2026-12-17); unplaced while TEAM_PROGRAMS is empty.
+  { key: 'team-huddle', kind: 'people', ages: 'youth', team: 'HYPE Elite', gym: null, sports: ['basketball'],
+    alt: 'A coach talking with a basketball team on the court' },
+  { key: 'basketball-camp', kind: 'people', ages: 'youth', team: null, gym: null, sports: ['basketball'], big: false,
+    alt: 'Two kids playing basketball on an indoor court' },
+  { key: 'gymnastics', kind: 'people', ages: 'youth', team: null, gym: null, sports: ['gymnastics'],
+    alt: 'Young gymnasts sitting on a mat beside a row of hoops' },
   { key: 'volleyball', kind: 'people', ages: 'youth', team: null, gym: null, sports: ['volleyball'],
     alt: 'Volleyball players shaking hands under the net' },
   { key: 'martial-arts', kind: 'people', ages: 'youth', team: null, gym: null, sports: ['martial-arts'],
@@ -57,13 +64,15 @@ export const PHOTOS = [
     alt: 'Free weights and benches under hexagon lights in the weight room' },
   { key: 'wayne-turf', kind: 'facility', ages: null, team: null, gym: 'wayne', sports: ['speed-strength'],
     alt: 'Turf area with battle ropes' },
+  { key: 'dh-exterior', kind: 'facility', ages: null, team: null, gym: 'dearborn-heights', sports: ['family-events'],
+    alt: 'The front entrance of HYPE Dearborn Heights' },
   // Facility, general (any program at that gym)
   { key: 'dh-courts', kind: 'facility', ages: null, team: null, gym: 'dearborn-heights', sports: null,
-    alt: 'Hardwood courts with the HYPE logo under a row of flags' }, // NEW
+    alt: 'Hardwood courts with the HYPE logo under a row of flags' },
   { key: 'dh-new-courts', kind: 'facility', ages: null, team: null, gym: 'dearborn-heights', sports: null,
     alt: 'Hardwood courts with the HYPE logo at center court' },
   { key: 'dh-courts-wide', kind: 'facility', ages: null, team: null, gym: 'dearborn-heights', sports: null,
-    alt: 'A wide view of the courts at HYPE Dearborn Heights' }, // NEW
+    alt: 'A wide view of the courts at HYPE Dearborn Heights' },
   { key: 'wayne-courts', kind: 'facility', ages: null, team: null, gym: 'wayne', sports: null,
     alt: 'Courts under red roof trusses at HYPE Wayne' },
   { key: 'wayne-track', kind: 'facility', ages: null, team: null, gym: 'wayne', sports: null,
@@ -74,9 +83,9 @@ export const PHOTOS = [
     alt: 'The Athletic Field sign and ball diamonds on Belle Isle' },
 ];
 
-// Photo keys that must never be placed in the section (see the list above).
-export const HELD = ['basketball-camp', 'pickleball', 'gymnastics',
-  'team-huddle', 'dh-exterior', 'wayne-exterior', 'summer-camp'];
+// Photo keys that must never be placed in the section (see the list above), even if a row is added for one by
+// mistake. 'safe' too (source and license unknown).
+export const HELD = ['pickleball', 'summer-camp', 'wayne-exterior', 'safe'];
 
 // A named team's own programs, by program slug. Empty: nobody has named them yet, so no named-team photo is placed.
 export const TEAM_PROGRAMS = { 'HYPE Elite': [] };
@@ -112,8 +121,14 @@ export function candidates(prog, approved) {
   return ok.map((p, i) => [rank(p), i, p.key]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
 }
 
+// The same list for the big card: without rows-only photos (big: false).
+export function bigCandidates(prog, approved) {
+  return candidates(prog, approved).filter((k) => photoByKey[k].big !== false);
+}
+
 // One photo per shown item, in display order: each takes its first candidate not already used by an earlier item;
 // if all of its candidates are taken, its first candidate (a repeat); with no candidates, null (the dark card).
+// Callers pass the big card's list (bigCandidates) for the first shown item and candidates for the rows.
 export function assign(lists) {
   const used = new Set();
   return lists.map((c) => {

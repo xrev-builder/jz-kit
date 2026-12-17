@@ -150,7 +150,7 @@ export const sports: Sport[] = [
   { id: 'gymnastics', name: 'Gymnastics', nav: 'Gymnastics', group: 'sports', photo: 'gymnastics', extra: 'gymnastics',
     headline: 'Gymnastics at Western Wayne',
     intro: 'Classes for kids of all ages through our partnership with Michigan Academy of Gymnastics, building strength, flexibility, balance and confidence.' },
-  { id: 'adult-leagues', name: 'Adult Leagues', nav: 'Adult Leagues', group: 'adults', photo: 'team-huddle',
+  { id: 'adult-leagues', name: 'Adult Leagues', nav: 'Adult Leagues', group: 'adults', photo: 'dh-new-courts',
     headline: 'Adult sports leagues',
     intro: 'Organized, competitive leagues for adults of all skill levels. Stay active, compete with friends and meet new people.' },
   { id: 'speed-strength', name: 'Speed & Strength', nav: 'Speed & Strength', group: 'training', photo: 'dh-training',

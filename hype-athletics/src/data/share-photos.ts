@@ -11,23 +11,27 @@ export const SHARE_APPROVED: Record<string, string> = {
   'dh-new-courts': 'facility', 'dh-turf': 'facility', 'dh-soccer-field': 'facility', 'dh-weight-room': 'facility',
   'dh-fitness': 'facility', 'dh-exterior': 'facility',
   'wayne-courts': 'facility', 'wayne-turf': 'facility', 'wayne-track': 'facility', 'wayne-gym': 'facility',
-  'wayne-hall': 'facility', 'wayne-exterior': 'facility', 'belle-isle': 'facility',
-  gymnastics: 'legs and equipment only', pickleball: 'one player, from behind', meals: 'food only',
+  'wayne-hall': 'facility', 'belle-isle': 'facility',
+  meals: 'food only',
   // People photos used on HYPE's own pages.
-  'basketball-camp': RELEASED,   // kids dribbling
-  'team-aau': RELEASED, 'team-aau-2': RELEASED, 'team-elite': RELEASED, 'team-girls': RELEASED, 'team-huddle': RELEASED,
+  'team-aau': RELEASED, 'team-aau-2': RELEASED, 'team-elite': RELEASED, 'team-girls': RELEASED,
   'summer-camp': RELEASED,
   'dh-training': RELEASED, 'dh-gym': RELEASED, 'dh-equipment': RELEASED, 'wayne-weights': RELEASED,
   // Not here, on purpose: 'safe' (source and license unknown; the S.A.F.E. page uses dh-exterior), and staff headshots.
-  // Also not here (General Counsel, 2026-12-17): 'volleyball', 'martial-arts', 'boxing', 'football': in HYPE's own
-  // site media library (checked 2026-12-17); not yet confirmed as HYPE's own photo or stock licensed for social use;
-  // on-site use only. They go into no share image until HYPE confirms what they are. Do not re-add them here.
+  // Also not here (General Counsel, 2026-12-17): 'volleyball', 'martial-arts', 'boxing', 'football', 'basketball-camp',
+  // 'gymnastics', 'pickleball': in HYPE's own site media library (checked 2026-12-17); not yet confirmed as HYPE's own
+  // photo or stock licensed for social use; on-site use only. They go into no share image until HYPE confirms what
+  // they are. Do not re-add them here.
+  // 'team-huddle' (counsel, 2026-12-17): likely minors with last names readable on their jerseys; a child's face plus
+  // a readable last name plus the gym would travel with every share. On-site use only.
+  // 'wayne-exterior': it shows the DEARBORN HEIGHTS building under a Wayne name (matched against HYPE's older file
+  // HYPE-Rec.png and dh-exterior, 2026-12-17). Never use it for Wayne, anywhere.
 };
 
-// ON-SITE PHOTOS for the home "Next at HYPE" section (counsel, 2026-12-17): the share list plus the four above, which
+// ON-SITE PHOTOS for the home "Next at HYPE" section (counsel, 2026-12-17): the share list plus the photos above that
 // counsel allows on the site's own pages but not in share images. Fail-closed the same way: anything on neither
-// list is never shown there.
-export const ON_SITE_ONLY = ['volleyball', 'martial-arts', 'boxing', 'football'] as const;
+// list is never shown there. (Where each may sit is ruled in src/lib/program-photos.mjs.)
+export const ON_SITE_ONLY = ['volleyball', 'martial-arts', 'boxing', 'football', 'basketball-camp', 'gymnastics', 'pickleball', 'team-huddle'] as const;
 export const ON_SITE_APPROVED: ReadonlySet<string> = new Set([...Object.keys(SHARE_APPROVED), ...ON_SITE_ONLY]);
 
 // Any page photo not on the list (a new photo, a headshot) gets this one in its share image.
