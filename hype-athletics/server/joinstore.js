@@ -165,7 +165,9 @@ export const PLAN_CACHE_MS = 6 * 60 * 60 * 1000;
 // rows are parsed plans, so after a deploy an old row would serve old parsing for up to an hour; a new version is
 // a new key, so old rows are never read again. (2: ABC's homeNumber read as the second phone, 2026-12-16.
 // 3: the pay-in-full "PIF ANNUAL FEE" shown as the flyer's yearly fee, due June 1. 4: that override removed again, 2026-12-16.)
-export const PLAN_CACHE_VERSION = 5;   // 5: yearly fee due January 1 (ABC's date), 2026-12-16
+// 5: yearly fee due January 1 (ABC's date), 2026-12-16.
+// 6: fees parsed through counsel's exact-name list (rule, month, day, dayLabel, off), a92f36d, 2026-12-16.
+export const PLAN_CACHE_VERSION = 6;
 export const planCacheKey = (club) => `${club}:v${PLAN_CACHE_VERSION}`;
 // anyAge: the last saved list whatever its age, for viewing only when ABC is down or the day's cap is near (CTO).
 export async function readPlanCache(db, club, now = new Date(), { anyAge = false } = {}) {
