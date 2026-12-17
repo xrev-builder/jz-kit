@@ -52,12 +52,21 @@ const shownList = pick(items.map((x) => ({ start: x.p.start!, featured: !!x.p.fe
 const buildPicks = assign(shownList.map((s, i) => (i === 0 ? s.bigPics : s.pics)));
 const buildPic = new Map(shownList.map((x, i) => [x.p.slug, buildPicks[i]]));
 const bigSlug = shownList[0]?.p.slug;
-const usedKeys = [...new Set(items.flatMap((x) => x.pics))];
+// Test site only: the LeagueApps reader (server/events.js) may replace a gym's hand-kept programs in the browser.
+// Its items have no sport or ages, so they can use only their gym's general facility photos: those get templates
+// too. On a live build none of this is in the page (no attribute, no extra templates), so the block is as before.
+const autoEvents = Boolean(import.meta.env.PUBLIC_PREVIEW);
+const autoGyms = ['dearborn-heights', 'wayne'] as const;
+const autoKeys = autoEvents
+  ? autoGyms.flatMap((g) => candidates({ slug: '', sport: '', location: g, range: null }, approved))
+  : [];
+const usedKeys = [...new Set([...items.flatMap((x) => x.pics), ...autoKeys])];
+const locShort = autoEvents ? JSON.stringify(Object.fromEntries(autoGyms.map((g) => [g, locations[g].short]))) : undefined;
 // Only the age chips that match at least one kept program.
 const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').includes(b.id)));
 ---
 {items.length > 0 && (
-  <section class="section next-event" data-next-event aria-labelledby="next-event-h">
+  <section class="section next-event" data-next-event aria-labelledby="next-event-h" data-auto-events={autoEvents ? '1' : undefined} data-loc-short={locShort}>
     <div class="wrap">
       <div class="sec-head reveal">
         <div>
@@ -133,11 +142,15 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
   // The first shown is big. Then photos: each shown item takes its first allowed photo not used by an earlier one
   // (src/lib/program-photos.mjs assign), copied in from the section's templates. With no age chosen and nothing left,
   // the section hides; with an age chosen and nothing for it, the empty line shows.
-  import { assign } from '../lib/program-photos.mjs';
+  // Test site only (data-auto-events, set on preview builds): ask /api/events for LeagueApps' lists. Each gym whose
+  // list comes back replaces that gym's hand-kept programs; a gym that comes back null keeps them (CTO). Every value
+  // goes in with textContent; every link is rebuilt from the gym, kind and numeric id on that gym's exact host.
+  import { assign, candidates, bigCandidates } from '../lib/program-photos.mjs';
+  import { checkEvents, laLink } from '../lib/events-shape.mjs';
   const SHOW = 5;
   document.querySelectorAll<HTMLElement>('[data-next-event]').forEach((root) => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
-    const all = [...root.querySelectorAll<HTMLElement>('li.ne')];
+    let all = [...root.querySelectorAll<HTMLElement>('li.ne')];
     const chips = [...root.querySelectorAll<HTMLAnchorElement>('.ne-ages a[data-age]')];
     const empty = root.querySelector<HTMLElement>('[data-ne-empty]');
     const emptyLink = root.querySelector<HTMLAnchorElement>('[data-ne-empty-link]');
@@ -182,6 +195,82 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
       });
     });
     render(null);
+    if (root.dataset.autoEvents === '1') void loadAuto();
+
+    async function loadAuto() {
+      const ol = root.querySelector<HTMLOListElement>('ol.ne-list');
+      if (!ol) return;
+      let data: unknown = null;
+      try {
+        const signal = typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(8000) : undefined;
+        const res = await fetch('/api/events', { credentials: 'same-origin', headers: { accept: 'application/json' }, signal });
+        if (res.ok) data = await res.json();
+      } catch { data = null; }
+      const byGym = checkEvents(data);
+      let names: Record<string, string> = {};
+      try { names = JSON.parse(root.dataset.locShort || '{}'); } catch { names = {}; }
+      // The scoped-style attribute(s) the built items carry, so new items get the same styles.
+      const cid = [...(all[0]?.attributes ?? [])].map((a) => a.name).filter((n) => n.startsWith('data-astro-cid-'));
+      const withTpl = new Set([...root.querySelectorAll<HTMLTemplateElement>('template[data-ne-tpl]')].map((t) => t.dataset.neTpl).filter((k): k is string => !!k));
+      const icon = root.querySelector('.ne-date svg');
+      const el = (tag: string, cls?: string, text?: string) => {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined) e.textContent = text;
+        cid.forEach((n) => e.setAttribute(n, ''));
+        return e;
+      };
+      const build = (it: { id: string; kind: string; title: string; start: string; fee: string | null }, gym: string) => {
+        const href = laLink(gym, it.kind, it.id);
+        if (!href) return null;
+        const short = new Date(it.start + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        const prog = { slug: '', sport: '', location: gym, range: null };
+        const li = el('li', 'ne is-row no-pic');
+        li.hidden = true;
+        Object.assign(li.dataset, {
+          start: it.start, ages: '', slug: `la-${gym}-${it.id}`, sport: '', loc: gym, range: '', pic: '', auto: '1',
+          pics: candidates(prog, withTpl).join(' '), picsBig: bigCandidates(prog, withTpl).join(' '),
+        });
+        const media = el('div', 'ne-media');
+        media.dataset.neMedia = '';
+        const ph = tpl('');
+        if (ph) media.append(ph.content.cloneNode(true));
+        const date = el('p', 'ne-date');
+        if (icon) date.append(icon.cloneNode(true));
+        date.append(el('span', 'ne-full', short), el('span', 'ne-short', short));
+        if (it.fee) date.append(el('span', 'ne-datefee', it.fee));   // no price known: nothing in its place
+        const h3 = el('h3', 'ne-title');
+        const a = el('a', undefined, it.title) as HTMLAnchorElement;
+        a.href = href; a.target = '_blank'; a.rel = 'noopener';
+        h3.append(a);
+        const meta = el('p', 'ne-meta small');
+        meta.append(el('span', 'ne-loc', names[gym] ?? ''));
+        if (it.fee) meta.append(el('span', 'ne-fee', it.fee));
+        const reg = el('a', 'btn btn-primary', 'Register') as HTMLAnchorElement;
+        reg.href = href; reg.target = '_blank'; reg.rel = 'noopener';
+        Object.assign(reg.dataset, { track: 'program_register_click', program: `la-${it.id}`, location: gym, placement: 'next_event' });
+        reg.append(el('span', 'sr-only', ` for ${it.title} (opens registration site)`));
+        const actions = el('div', 'ne-actions');
+        actions.append(reg);
+        const body = el('div', 'ne-body');
+        body.append(date, h3, meta, actions);
+        li.append(media, body);
+        return li;
+      };
+      let changed = false;
+      for (const [gym, list] of Object.entries(byGym)) {
+        if (!list) continue;   // null: this gym keeps its hand-kept programs
+        all.filter((li) => li.dataset.loc === gym).forEach((li) => li.remove());
+        for (const it of list) { const li = build(it, gym); if (li) ol.append(li); }
+        changed = true;
+      }
+      if (!changed) return;
+      const title = (li: HTMLElement) => li.querySelector('.ne-title')?.textContent ?? '';
+      all = [...ol.querySelectorAll<HTMLElement>('li.ne')]
+        .sort((x, y) => (x.dataset.start ?? '').localeCompare(y.dataset.start ?? '') || title(x).localeCompare(title(y)));
+      all.forEach((li) => ol.append(li));
+      render(current);
+    }
   });
 </script>
 

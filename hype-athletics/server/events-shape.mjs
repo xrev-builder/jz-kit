@@ -1,0 +1,63 @@
+// "Next at HYPE" from LeagueApps: the shape both sides agree on (server/events.js writes it, the home page reads it).
+// Shared by the Worker and the page, so it ships to the browser: no keys, no internal data (CTO standing rule).
+//
+// HYPE has two LeagueApps sites, each read and saved on its own (CTO): a site with no key, or whose read failed and
+// whose last good list is too old, gives null, and the page keeps its hand-kept programs for that gym.
+//
+// The /api/events reply: { sites: { 'dearborn-heights': Item[] | null, wayne: Item[] | null } }
+// One item: { id, kind, title, start, fee }
+//   id     LeagueApps' numeric program id (digits only, as a string)
+//   kind   'leagues' | 'camps' | 'events' (the path LeagueApps uses for that program type)
+//   title  HYPE's own program name, plain text, at most 120 characters
+//   start  first day, YYYY-MM-DD, Detroit date
+//   fee    an exact "$N" / "$N.NN" from LeagueApps, or null: no price shown. "Free" is never shown (held 2026-12-17
+//          until Jamal says whether it may ever be shown automatically; LeagueApps said FREE for an event he says is
+//          not free). Prices come only from LeagueApps (Jamal, 2026-12-17).
+// Links are never taken from the source or from this reply (CTO): the page rebuilds each one from the gym's site,
+// the kind and the id, on the exact host below.
+
+export const SITES = Object.freeze([
+  Object.freeze({ id: '55429', gym: 'dearborn-heights', host: 'hypedearborn.leagueapps.com' }),
+  Object.freeze({ id: '55430', gym: 'wayne', host: 'hypewayne.leagueapps.com' }),
+]);
+export const GYMS = Object.freeze(SITES.map((s) => s.gym));
+export const KINDS = Object.freeze(['leagues', 'camps', 'events']);
+export const MAX_ITEMS = 200;
+export const MAX_TITLE = 120;
+export const MAX_FIELD = 200;
+export const FEE_RE = /^\$\d{1,5}(\.\d{2})?$/;
+
+const ITEM_KEYS = ['id', 'kind', 'title', 'start', 'fee'];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+// The registration link, rebuilt: https://<the gym's exact host>/<kind>/<id>. null for anything not on the lists.
+export function laLink(gym, kind, id) {
+  const site = SITES.find((s) => s.gym === gym);
+  if (!site || !KINDS.includes(kind) || !/^\d{1,12}$/.test(String(id))) return null;
+  return `https://${site.host}/${kind}/${id}`;
+}
+
+// One item, checked. Returns a clean copy or null; never repairs a value.
+export function checkItem(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  if (Object.keys(x).some((k) => !ITEM_KEYS.includes(k))) return null;
+  if (typeof x.id !== 'string' || !/^\d{1,12}$/.test(x.id)) return null;
+  if (!KINDS.includes(x.kind)) return null;
+  if (typeof x.title !== 'string' || !x.title.trim() || x.title.length > MAX_TITLE || /[<>]/.test(x.title)) return null;
+  if (typeof x.start !== 'string' || !DATE_RE.test(x.start)) return null;
+  if (!(x.fee === null || (typeof x.fee === 'string' && FEE_RE.test(x.fee) && !/^\$0+(\.0+)?$/.test(x.fee)))) return null;
+  return { id: x.id, kind: x.kind, title: x.title, start: x.start, fee: x.fee };
+}
+
+// A whole /api/events reply, checked by the page. Returns { gym: Item[] | null } for both gyms; a gym whose part is
+// missing, not a list, or too long gives null (keep the hand-kept list). A bad item is dropped on its own.
+export function checkEvents(d) {
+  const out = Object.fromEntries(GYMS.map((g) => [g, null]));
+  if (!d || typeof d !== 'object' || Array.isArray(d) || !d.sites || typeof d.sites !== 'object') return out;
+  for (const g of GYMS) {
+    const list = own(d.sites, g) ? d.sites[g] : null;
+    if (Array.isArray(list) && list.length <= MAX_ITEMS) out[g] = list.map(checkItem).filter(Boolean);
+  }
+  return out;
+}

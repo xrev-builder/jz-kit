@@ -1,0 +1,191 @@
+// "Next at HYPE" LeagueApps reader (server/events.js, server/events-shape.mjs): the CTO's and counsel's conditions,
+// against synthetic responses only (no real key, no network). Field names follow the UNVERIFIED table in events.js.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  parseProgram, priceText, cleanText, startDay, readSite, runEvents, serveEvents, programList,
+  TIMEOUT_MS, STALE_MS, EVENTS_CRON, LA_API,
+} from '../server/events.js';
+import { SITES, laLink, checkEvents, checkItem, MAX_ITEMS } from '../server/events-shape.mjs';
+
+const NOW = new Date('2026-12-17T15:00:00Z');     // 10 AM in Detroit
+const DAY = 24 * 3600 * 1000;
+const raw = (o = {}) => ({
+  programId: 5114207, name: 'Winter Break Basketball Camp', startTime: '2026-12-21T13:45:00Z', type: 'CAMP',
+  price: 125, state: 'LIVE', description: 'SECRET DESCRIPTION TEXT', url: 'https://evil.example/steal', ...o,
+});
+const kv = (init = {}) => {
+  const m = new Map(Object.entries(init).map(([k, v]) => [k, JSON.stringify(v)]));
+  return { m, async get(k, o) { const v = m.get(k); return v === undefined ? null : o && o.type === 'json' ? JSON.parse(v) : v; }, async put(k, v) { m.set(k, v); } };
+};
+const ok = (body) => async () => ({ status: 200, json: async () => body });
+const env = (o = {}) => ({ LEAGUEAPPS_EVENTS_ENABLED: 'true', LEAGUEAPPS_EVENTS_SHOW: 'true', EVENTS: kv(), ...o });
+const get = (headers = {}, method = 'GET') => new Request('https://hypeathletics.xrev.co/api/events', { method, headers: { 'sec-fetch-site': 'same-origin', ...headers } });
+
+test('sites: a fixed table, Dearborn Heights 55429 and Wayne 55430, each on its own host', () => {
+  assert.deepEqual(SITES.map((s) => [s.id, s.gym, s.host]), [
+    ['55429', 'dearborn-heights', 'hypedearborn.leagueapps.com'], ['55430', 'wayne', 'hypewayne.leagueapps.com']]);
+  assert.equal(EVENTS_CRON, '0 10 * * *');
+  assert.equal(TIMEOUT_MS, 10000);
+  assert.equal(STALE_MS, 2 * DAY);
+});
+
+test('one program: only the five listing fields; no description, no link from the source', () => {
+  const it = parseProgram(raw());
+  assert.deepEqual(it, { id: '5114207', kind: 'camps', title: 'Winter Break Basketball Camp', start: '2026-12-21', fee: '$125' });
+  assert.ok(!JSON.stringify(it).includes('SECRET'), 'description copied');
+  assert.ok(!JSON.stringify(it).includes('evil'), 'source link copied');
+});
+
+test('links are rebuilt per site on that site\'s exact host from the numeric id; anything else gives none', () => {
+  assert.equal(laLink('dearborn-heights', 'camps', '5114207'), 'https://hypedearborn.leagueapps.com/camps/5114207');
+  assert.equal(laLink('wayne', 'leagues', '42'), 'https://hypewayne.leagueapps.com/leagues/42');
+  assert.equal(laLink('belle-isle', 'camps', '1'), null);
+  assert.equal(laLink('wayne', 'programs', '1'), null);
+  assert.equal(laLink('wayne', 'camps', '1/../../x'), null);
+  assert.equal(laLink('wayne', 'camps', 'javascript:alert(1)'), null);
+});
+
+test('title: mechanical cleanup only (entities, spaces); markup, empty or over 120 characters skips the item', () => {
+  assert.equal(parseProgram(raw({ name: '  Daddy &amp; Daughter   Night ' })).title, 'Daddy & Daughter Night');
+  assert.equal(parseProgram(raw({ name: '<script>alert(1)</script>Camp' })), null);
+  assert.equal(parseProgram(raw({ name: '&lt;b&gt;Camp' })), null);
+  assert.equal(parseProgram(raw({ name: '' })), null);
+  assert.equal(parseProgram(raw({ name: 'x'.repeat(121) })), null);
+  assert.equal(parseProgram(raw({ name: 'x'.repeat(120) })).title.length, 120);
+  assert.equal(cleanText(42), null);
+});
+
+test('price: exact $N or $N.NN, Free only when the source says free; anything else skips the item', () => {
+  assert.equal(priceText({ price: 125 }), '$125');
+  assert.equal(priceText({ price: 12.5 }), '$12.50');
+  assert.equal(priceText({ price: '$30' }), '$30');
+  assert.equal(priceText({ price: '45.00' }), '$45.00');
+  assert.equal(priceText({ price: 'Free' }), 'Free');
+  assert.equal(priceText({ free: true, price: 0 }), 'Free');
+  for (const p of [0, -5, 12.345, '10-20', '$10+', 'call', null, undefined, NaN, 1e6]) assert.equal(priceText({ price: p }), null, String(p));
+  assert.equal(parseProgram(raw({ price: 0 })), null, 'a zero price is not "Free"');
+  // "Free" is held (2026-12-17, until Jamal answers): a program the source marks free is listed with no price.
+  assert.equal(parseProgram(raw({ price: 'FREE' })).fee, null);
+  assert.equal(parseProgram(raw({ free: true, price: 0 })).fee, null);
+  assert.ok(!/free/i.test(JSON.stringify(parseProgram(raw({ name: 'Camp', price: 'Free' })))), 'Free reached an item');
+  assert.equal(parseProgram(raw({ price: undefined })), null);
+  // Fields we never invent: missing id, type, start each skip.
+  for (const k of ['programId', 'name', 'startTime', 'type']) assert.equal(parseProgram(raw({ [k]: undefined })), null, k);
+});
+
+test('kind and state: only LEAGUE, CAMP, EVENT; only LIVE or UPCOMING; private or deleted skipped', () => {
+  assert.equal(parseProgram(raw({ type: 'LEAGUE' })).kind, 'leagues');
+  assert.equal(parseProgram(raw({ type: 'event' })).kind, 'events');
+  assert.equal(parseProgram(raw({ type: 'CLINIC' })), null);
+  assert.equal(parseProgram(raw({ state: 'UPCOMING' })).kind, 'camps');
+  assert.equal(parseProgram(raw({ state: 'DRAFT' })), null);
+  assert.equal(parseProgram(raw({ state: 'COMPLETED' })), null);
+  assert.equal(parseProgram(raw({ private: true })), null);
+});
+
+test('start: an ISO date, an ISO time (as the Detroit date) or epoch ms; anything else skips', () => {
+  assert.equal(startDay('2027-01-11'), '2027-01-11');
+  assert.equal(startDay('2027-01-11T03:00:00Z'), '2027-01-10');   // 10 PM the night before in Detroit
+  assert.equal(startDay(Date.parse('2027-01-11T18:00:00Z')), '2027-01-11');
+  assert.equal(startDay('Jan 11'), null);
+  assert.equal(startDay(20270111), null);
+});
+
+test('read: a parse failure skips that item only; past items dropped; 200 at most; sorted by date', async () => {
+  const bad = {}; Object.defineProperty(bad, 'programId', { enumerable: true, get() { throw new Error('boom'); } });
+  const list = [raw({ programId: 1, startTime: '2026-12-01' }), bad, raw({ programId: 2, startTime: '2027-01-05' }), raw({ programId: 3, startTime: '2026-12-20' })];
+  const r = await readSite({ LEAGUEAPPS_KEY_55429: 'k' }, SITES[0], { fetchImpl: ok({ programs: list }), now: NOW });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.items.map((x) => x.id), ['3', '2']);
+  assert.equal(r.skipped, 1);
+  const many = Array.from({ length: 450 }, (_, i) => raw({ programId: 1000 + i, startTime: '2027-02-01' }));
+  const r2 = await readSite({ LEAGUEAPPS_KEY_55429: 'k' }, SITES[0], { fetchImpl: ok(many), now: NOW });
+  assert.equal(r2.items.length, MAX_ITEMS);
+});
+
+test('read: the request goes to the site\'s own address with the key in la-api-key and a 10-second timeout; key never in the result', async () => {
+  let seen;
+  const r = await readSite({ LEAGUEAPPS_KEY_55430: ' secret-key ' }, SITES[1], { fetchImpl: async (url, init) => { seen = { url, init }; return { status: 200, json: async () => [raw()] }; }, now: NOW });
+  assert.equal(seen.url, `${LA_API}/55430/programs/current`);
+  assert.equal(seen.init.headers['la-api-key'], 'secret-key');
+  assert.ok(seen.init.signal instanceof AbortSignal);
+  assert.ok(!JSON.stringify(r).includes('secret-key'));
+});
+
+test('read failures: no key, 403, timeout, bad JSON, wrong shape, nothing parseable: each a failed read, never a throw', async () => {
+  const s = SITES[0];
+  assert.equal((await readSite({}, s, { fetchImpl: ok([]) })).error, 'no_key');
+  const k = { LEAGUEAPPS_KEY_55429: 'k' };
+  assert.equal((await readSite(k, s, { fetchImpl: async () => ({ status: 403, json: async () => ({}) }) })).error, 'http_403');
+  assert.equal((await readSite(k, s, { fetchImpl: async () => { const e = new Error('t'); e.name = 'TimeoutError'; throw e; } })).error, 'timeout');
+  assert.equal((await readSite(k, s, { fetchImpl: async () => ({ status: 200, json: async () => { throw new SyntaxError('x'); } }) })).error, 'bad_json');
+  assert.equal((await readSite(k, s, { fetchImpl: ok({ nope: 1 }) })).error, 'bad_shape');
+  const wrongFields = [{ id: 1, title: 'Camp', date: '2027-01-01' }, { id: 2, title: 'League', date: '2027-01-02' }];
+  const r = await readSite(k, s, { fetchImpl: ok(wrongFields), now: NOW });
+  assert.equal(r.error, 'none_parsed');
+  assert.deepEqual(r.shape.item, ['date', 'id', 'title'], 'field names (never values) are kept for checking');
+  assert.equal(programList({ results: [] }).length, 0);
+});
+
+test('two sites: only 55429 keyed gives automatic Dearborn Heights rows and null for Wayne (the hand-kept list)', async () => {
+  const e = env({ LEAGUEAPPS_KEY_55429: 'k' });
+  const st = await runEvents(e, { fetchImpl: ok([raw()]), now: NOW });
+  assert.deepEqual(Object.keys(st.sites).sort(), ['55429', '55430'], 'the status names both sites');
+  assert.equal(st.sites['55429'].ok, true);
+  assert.equal(st.sites['55429'].count, 1);
+  assert.equal(st.sites['55430'].keyed, false);
+  assert.equal(st.sites['55430'].ok, false);
+  const body = await (await serveEvents(get(), e, { now: NOW })).json();
+  assert.equal(body.sites['dearborn-heights'].length, 1);
+  assert.equal(body.sites.wayne, null);
+});
+
+test('two sites: a 403 on one site neither empties nor stales the other; the failing site keeps its last good list for 2 days', async () => {
+  const yesterday = new Date(NOW - DAY).toISOString();
+  const e = env({
+    LEAGUEAPPS_KEY_55429: 'k1', LEAGUEAPPS_KEY_55430: 'k2',
+    EVENTS: kv({ 'site:55430': { readAt: yesterday, items: [{ id: '9', kind: 'leagues', title: 'Wayne League', start: '2027-01-10', fee: '$50' }] } }),
+  });
+  const fetchImpl = async (url) => (url.includes('/55430/') ? { status: 403, json: async () => ({}) } : { status: 200, json: async () => [raw()] });
+  const st = await runEvents(e, { fetchImpl, now: NOW });
+  assert.equal(st.sites['55429'].ok, true);
+  assert.equal(st.sites['55430'].ok, false);
+  assert.equal(st.sites['55430'].error, 'http_403');
+  let body = await (await serveEvents(get(), e, { now: NOW })).json();
+  assert.equal(body.sites['dearborn-heights'].length, 1);
+  assert.deepEqual(body.sites.wayne.map((x) => x.id), ['9'], 'the last good Wayne list is kept');
+  // Three days on with no good Wayne read: Wayne goes back to null; Dearborn Heights (read today) is unaffected.
+  body = await (await serveEvents(get(), e, { now: new Date(+NOW + 3 * DAY - 3600 * 1000) })).json();
+  assert.equal(body.sites.wayne, null);
+});
+
+test('serve: GET only, same origin only, nothing unless switched on, nothing for a site whose key is gone, past items dropped', async () => {
+  const saved = { 'site:55429': { readAt: NOW.toISOString(), items: [
+    { id: '1', kind: 'camps', title: 'Past', start: '2026-12-01', fee: '$5' }, { id: '2', kind: 'camps', title: 'Next', start: '2026-12-20', fee: '$5' }] } };
+  const e = env({ LEAGUEAPPS_KEY_55429: 'k', EVENTS: kv(saved) });
+  assert.equal((await serveEvents(get({}, 'POST'), e, { now: NOW })).status, 405);
+  assert.equal((await serveEvents(get({}, 'HEAD'), e, { now: NOW })).status, 405);
+  assert.equal((await serveEvents(get({ origin: 'https://evil.example' }), e, { now: NOW })).status, 403);
+  assert.equal((await serveEvents(get({ 'sec-fetch-site': 'cross-site' }), e, { now: NOW })).status, 403);
+  const res = await serveEvents(get(), e, { now: NOW });
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).sites['dearborn-heights'].map((x) => x.id), ['2']);
+  for (const off of [{ LEAGUEAPPS_EVENTS_SHOW: '' }, { LEAGUEAPPS_EVENTS_ENABLED: '' }, { EVENTS: undefined }, { LEAGUEAPPS_KEY_55429: '' }]) {
+    const body = await (await serveEvents(get(), { ...e, ...off }, { now: NOW })).json();
+    assert.deepEqual(body.sites, { 'dearborn-heights': null, wayne: null }, JSON.stringify(off));
+  }
+  // The reader does nothing when switched off.
+  assert.equal(await runEvents({ ...e, LEAGUEAPPS_EVENTS_ENABLED: '' }, { fetchImpl: ok([]), now: NOW }), null);
+});
+
+test('page check: a bad reply keeps both hand-kept lists; a bad item is dropped on its own; markup never gets through', () => {
+  assert.deepEqual(checkEvents(null), { 'dearborn-heights': null, wayne: null });
+  assert.deepEqual(checkEvents({ sites: { wayne: 'x' } }), { 'dearborn-heights': null, wayne: null });
+  assert.equal(checkEvents({ sites: { wayne: Array(201).fill({}) } }).wayne, null);
+  const good = { id: '1', kind: 'camps', title: 'Camp', start: '2027-01-01', fee: '$5' };
+  const noPrice = { ...good, id: '2', fee: null };
+  const got = checkEvents({ sites: { 'dearborn-heights': [good, noPrice, { ...good, title: '<img src=x onerror=alert(1)>' }, { ...good, url: 'https://evil.example' }, { ...good, fee: '$0' }, { ...good, fee: 'Free' }, { ...good, fee: undefined }] } });
+  assert.deepEqual(got['dearborn-heights'], [good, noPrice], 'Free is never accepted from the reply; null (no price) is');
+  assert.equal(checkItem({ ...good, kind: 'javascript' }), null);
+});

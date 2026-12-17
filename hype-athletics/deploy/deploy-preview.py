@@ -133,7 +133,29 @@ def redirects():
     return out
 
 
+EVENTS_NS_TITLE = 'hype-athletics-preview-events'   # the reader's saved lists (server/events.js); preview only
+
+
+def events_namespace():
+    # The preview's own KV namespace for the LeagueApps reader (CTO: not shared with the site files). Found by title,
+    # made once if missing. The live site has no such namespace and no reader.
+    page = 1
+    while True:
+        res = api('GET', f'{API}/storage/kv/namespaces?per_page=100&page={page}')
+        for ns in res or []:
+            if ns.get('title') == EVENTS_NS_TITLE:
+                return ns['id']
+        if not res or len(res) < 100:
+            break
+        page += 1
+    made = api('POST', f'{API}/storage/kv/namespaces', '-H', 'content-type: application/json',
+               '--data', json.dumps({'title': EVENTS_NS_TITLE}))
+    print(f'  made KV namespace {EVENTS_NS_TITLE}')
+    return made['id']
+
+
 def upload_worker():
+    events_ns = events_namespace()
     src = open(os.path.join(ROOT, 'deploy', 'worker.js')).read()
     src = src.replace('__REDIRECTS__', json.dumps(redirects())).replace('__PREVIEW__', 'true')
     meta = {
@@ -142,6 +164,13 @@ def upload_worker():
         'bindings': [
             {'type': 'kv_namespace', 'name': 'SITE', 'namespace_id': NAMESPACE},
             {'type': 'kv_namespace', 'name': 'DAYPASS', 'namespace_id': DAYPASS_NS},
+            # "Next at HYPE" from LeagueApps (server/events.js), test site only (Jamal's standing go, 2026-12-17).
+            # Keys are secrets set by hand per site: LEAGUEAPPS_KEY_55429 (Dearborn Heights), LEAGUEAPPS_KEY_55430
+            # (Wayne). Reading is on (it does nothing for a site with no key); showing stays off until the Chief of
+            # Staff has checked the field names in the saved status record.
+            {'type': 'kv_namespace', 'name': 'EVENTS', 'namespace_id': events_ns},
+            {'type': 'plain_text', 'name': 'LEAGUEAPPS_EVENTS_ENABLED', 'text': 'true'},
+            {'type': 'plain_text', 'name': 'LEAGUEAPPS_EVENTS_SHOW', 'text': ''},
             # Sign-up records, locks and limits (server/joinstore.js): D1 hype-join-preview, made from deploy/join-schema.sql.
             {'type': 'd1', 'name': 'JOIN_DB', 'id': 'd50d4aba-b59f-4e1b-a1ff-517dd098d70d'},
             # Preview only: lower ABC call cap (the preview reads live ABC on a public URL). The live site keeps its own.
@@ -209,6 +238,8 @@ def upload_worker():
             '-F', f'joinstore.js=@{os.path.join(ROOT, "server", "joinstore.js")};filename=joinstore.js;type=application/javascript+module',
             # The /join/ flow rules, shared with the page (src/lib/join-flow.mjs re-exports this file).
             '-F', f'join-flow.mjs=@{os.path.join(ROOT, "server", "join-flow.mjs")};filename=join-flow.mjs;type=application/javascript+module',
+            '-F', f'events.js=@{os.path.join(ROOT, "server", "events.js")};filename=events.js;type=application/javascript+module',
+            '-F', f'events-shape.mjs=@{os.path.join(ROOT, "server", "events-shape.mjs")};filename=events-shape.mjs;type=application/javascript+module',
             '-F', f'site.js=@{spath};filename=site.js;type=application/javascript+module')
 
 
@@ -250,8 +281,9 @@ def main():
     upload_worker()
     # Weekly purge of year-old contact details (deploy/worker.js scheduled): Mondays 09:00 UTC.
     # Every 15 minutes: the follow-up check of unsettled sign-ups (server/join.js reconcileStale; CTO, audit item 2).
+    # Daily 10:00 UTC: the LeagueApps reader (server/events.js EVENTS_CRON; must match it exactly).
     api('PUT', f'{API}/workers/scripts/{SCRIPT}/schedules', '-H', 'content-type: application/json',
-        '--data', json.dumps([{'cron': '0 9 * * 1'}, {'cron': '*/15 * * * *'}]))
+        '--data', json.dumps([{'cron': '0 9 * * 1'}, {'cron': '*/15 * * * *'}, {'cron': '0 10 * * *'}]))
     api('POST', f'{API}/workers/scripts/{SCRIPT}/subdomain', '-H', 'content-type: application/json', '--data', '{"enabled": true}')
     sub = api('GET', f'{API}/workers/subdomain')['subdomain']
     print(f'Live at https://{SCRIPT}.{sub}.workers.dev/')

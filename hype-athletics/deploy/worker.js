@@ -5,6 +5,7 @@ import { handleDayPass } from './daypass.js';
 import { handleLead } from './lead.js';
 import { handleJoin, reconcileStale } from './join.js';
 import { purgeOldContacts } from './joinstore.js';
+import { serveEvents, runEvents, EVENTS_CRON } from './events.js';
 import SITE_TEXT from './site.js';   // pages, CSS, JS (bundled at deploy time)
 
 const REDIRECTS = __REDIRECTS__;
@@ -36,6 +37,9 @@ export default {
     // Online sign-up (server/join.js). Sample plans until ABC keys are set; every write switch is off.
     const jn = url.pathname.match(/^\/api\/join\/(plans|prices|terms|paypage|agreement|prospect)\/?$/);
     if (jn) return handleJoin(request, env, jn[1], ctx);   // ctx.waitUntil: the ABC note runs after the reply
+
+    // "Next at HYPE" from LeagueApps (server/events.js): GET only, same origin; null per gym unless switched on.
+    if (/^\/api\/events\/?$/.test(url.pathname)) return serveEvents(request, env);
 
     // Lead forms (server/lead.js). On the preview every alert goes only to LEAD_ALERT_TO; with no key it answers 503.
     if (/^\/api\/lead\/?$/.test(url.pathname)) return handleLead(request, env);
@@ -108,7 +112,9 @@ export default {
   //   (server/joinstore.js purgeOldContacts). Also runs with each new sign-up.
   // - every 15 minutes: look up sign-ups left 'pending' or 'check' at ABC, one read each, and alert staff
   //   (server/join.js reconcileStale). Never re-sends a sign-up.
+  // - daily EVENTS_CRON ('0 10 * * *'): read HYPE's programs from LeagueApps, each site on its own (server/events.js).
   async scheduled(event, env, ctx) {
+    if (event && event.cron === EVENTS_CRON) { ctx.waitUntil(runEvents(env).catch(() => null)); return; }
     if (!env.JOIN_DB) return;
     if (event && event.cron === '0 9 * * 1') ctx.waitUntil(purgeOldContacts(env.JOIN_DB));
     else ctx.waitUntil(reconcileStale(env, new Date(), 1).catch(() => null));   // one sign-up per run (CTO)
