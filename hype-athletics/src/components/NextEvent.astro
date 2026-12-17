@@ -1,20 +1,24 @@
 ---
 // Home page "Next at HYPE": the one home section for upcoming programs (it replaced the separate "Registering now"
 // section on 2026-12-17, Jamal: "These two sections are redundant"). The next dated program to start is a large card
-// with a photo; the four after it are rows with a small thumbnail. Age chips filter the list in the browser (without
-// the script they are plain links to the programs page, filtered by age). Then the link to all programs.
+// with a photo; the four after it are rows with a small square photo. Age chips filter the list in the browser
+// (without the script they are plain links to the programs page, filtered by age). Then the link to all programs.
 // The pick is made in the visitor's browser on Detroit's date, so it rolls forward between deploys: an item drops
 // off once its start date has passed. The build supplies the next 24 dated programs with a registration link (from
 // src/data/programs.ts); with no script the build-day pick shows. Every fact is the program's own (title, dates, time,
-// place, fee, link). Photos: HYPE's own, by sport, from the approved list only (src/data/program-photos.ts).
-// NEW COPY for General Counsel: the empty-filter line, and the alt texts in src/data/program-photos.ts.
+// ages, place, fee, link). Words passed by General Counsel 2026-12-17.
+// Photos: HYPE's own, from the table and rules in src/lib/program-photos.mjs (counsel's rules: age group and sport
+// must match, a named team's photo only beside its own programs, facility photos anywhere at their gym), and only
+// keys on ON_SITE_APPROVED (src/data/share-photos.ts). Among the shown items no photo repeats while an unused allowed one remains.
 import Icon from './Icon.astro';
 import Photo from './Photo.astro';
 import { locations, sportById } from '../data/site';
-import { currentPrograms, ageBuckets, bucketsFor } from '../data/programs';
-import { programPhoto } from '../data/program-photos';
+import { currentPrograms, ageBuckets, bucketsFor, ageRange } from '../data/programs';
+import { ON_SITE_APPROVED } from '../data/share-photos';
+import { candidates, assign, photoByKey } from '../lib/program-photos.mjs';
 
 const SHOW = 5, KEEP = 24;
+const approved = ON_SITE_APPROVED;
 const buildDay = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
 const dated = currentPrograms
   .filter((p) => p.start && p.url && p.start >= buildDay)
@@ -28,14 +32,22 @@ function pick<T extends { start: string; featured: boolean }>(list: T[]): T[] {
   const extra = list.filter((x) => x.featured && !first.includes(x)).slice(0, 2);
   return [...list.slice(0, SHOW - extra.length), ...extra];
 }
-const shown = new Set(pick(kept.map((p) => ({ start: p.start!, featured: !!p.featured, slug: p.slug }))).map((x) => x.slug));
-const items = kept
-  .map((p) => ({
-    p, loc: locations[p.location], sport: sportById[p.sport], pic: programPhoto(p.sport), ages: bucketsFor(p).join(' '),
+const items = kept.map((p) => {
+  const sport = sportById[p.sport];
+  const range = ageRange(p);
+  const pics: string[] = candidates({ slug: p.slug, sport: p.sport, location: p.location, range }, approved);
+  return {
+    p, loc: locations[p.location], sport, range, pics, ages: bucketsFor(p).join(' '),
+    // Drop the sport word when the title already says it.
+    sportWord: p.title.toLowerCase().includes(sport.name.toLowerCase()) ? '' : sport.name,
     short: new Date(p.start + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
     when: [p.days, p.time].filter(Boolean).join(' · '),
-  }));
-const bigSlug = items.find((x) => shown.has(x.p.slug))?.p.slug;
+  };
+});
+const shownList = pick(items.map((x) => ({ start: x.p.start!, featured: !!x.p.featured, x }))).map((s) => s.x);
+const buildPic = new Map(shownList.map((x, i) => [x.p.slug, assign(shownList.map((s) => s.pics))[i]]));
+const bigSlug = shownList[0]?.p.slug;
+const usedKeys = [...new Set(items.flatMap((x) => x.pics))];
 // Only the age chips that match at least one kept program.
 const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').includes(b.id)));
 ---
@@ -55,35 +67,55 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
         </div>
       )}
       <ol class="ne-list" aria-live="polite">
-        {items.map(({ p, loc, sport, pic, ages, short, when }) => (
-          <li class:list={['ne', p.slug === bigSlug ? 'is-big' : 'is-row', pic ? 'has-pic' : 'no-pic']} data-start={p.start} data-featured={p.featured ? '1' : undefined} data-ages={ages} hidden={!shown.has(p.slug)}>
-            {pic ? (
-              <>
-                <div class="ne-pic"><Photo src={pic.src} alt={pic.alt} widths={[480, 800, 1200]} sizes="(min-width: 900px) 460px, calc(100vw - 40px)" /></div>
-                <div class="ne-thumb"><Photo src={pic.src} alt={pic.alt} widths={[160]} sizes="80px" /></div>
-              </>
-            ) : (
-              <div class="ne-thumb ne-ph" aria-hidden="true"><Icon name="CalendarDays" size={20} /></div>
-            )}
-            <div class="ne-body">
-              <p class="ne-date mono"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span></p>
-              <h3 class="ne-title"><a href={`/programs/${p.slug}/`}>{p.title}</a></h3>
-              <p class="ne-meta small">
-                <span>{sport.name}</span><span>{loc.short}</span>
-                {when && <span class="ne-when">{when}</span>}
-                {p.fee && <span class="ne-fee">{p.fee}{p.feeNote ? ` ${p.feeNote}` : ''}</span>}
-              </p>
-              <p class="ne-blurb">{p.blurb}</p>
-              <div class="ne-actions btn-row">
-                <a href={p.url} class="btn btn-primary" rel="noopener" target="_blank" data-track="program_register_click" data-program={p.slug} data-sport={p.sport} data-location={p.location} data-placement="next_event">
-                  Register<span class="sr-only"> for {p.title} (opens registration site)</span>
-                </a>
-                <a href={`/programs/${p.slug}/`} class="btn btn-secondary">Details</a>
+        {items.map(({ p, loc, sport, range, pics, ages, sportWord, short, when }) => {
+          const key = buildPic.get(p.slug) ?? null;
+          const ph = key ? photoByKey[key] : null;
+          return (
+            <li class:list={['ne', p.slug === bigSlug ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
+              data-start={p.start} data-featured={p.featured ? '1' : undefined} data-ages={ages}
+              data-slug={p.slug} data-sport={p.sport} data-loc={p.location} data-range={range ? range.join('-') : ''}
+              data-pics={pics.join(' ')} data-pic={key ?? ''} hidden={!buildPic.has(p.slug)}>
+              <div class="ne-media" data-ne-media>
+                {ph ? (
+                  <>
+                    <div class="ne-pic"><Photo src={ph.key} alt={ph.alt} widths={[480, 800, 1200]} sizes="(min-width: 720px) 460px, calc(100vw - 40px)" /></div>
+                    <div class="ne-thumb"><Photo src={ph.key} alt={ph.alt} widths={[200]} sizes="96px" /></div>
+                  </>
+                ) : (
+                  <div class="ne-thumb ne-ph" aria-hidden="true"><Icon name="CalendarDays" size={20} /></div>
+                )}
               </div>
-            </div>
-          </li>
-        ))}
+              <div class="ne-body">
+                <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span></p>
+                <h3 class="ne-title"><a href={`/programs/${p.slug}/`}>{p.title}</a></h3>
+                <p class="ne-meta small">
+                  {sportWord && <span>{sportWord}</span>}
+                  {p.ages && <span>{p.ages}</span>}
+                  <span>{loc.short}</span>
+                  {when && <span class="ne-when">{when}</span>}
+                  {p.fee && <span class="ne-fee">{p.fee}<span class="ne-feenote">{p.feeNote ? ` ${p.feeNote}` : ''}</span></span>}
+                </p>
+                <p class="ne-blurb">{p.blurb}</p>
+                <div class="ne-actions">
+                  <a href={p.url} class="btn btn-primary" rel="noopener" target="_blank" data-track="program_register_click" data-program={p.slug} data-sport={p.sport} data-location={p.location} data-placement="next_event">
+                    Register<span class="sr-only"> for {p.title} (opens registration site)</span>
+                  </a>
+                  <a href={`/programs/${p.slug}/`} class="btn btn-secondary">Details</a>
+                </div>
+              </div>
+            </li>
+          );
+        })}
       </ol>
+      {usedKeys.map((k) => (
+        <template data-ne-tpl={k}>
+          <div class="ne-pic"><Photo src={k} alt={photoByKey[k].alt} widths={[480, 800, 1200]} sizes="(min-width: 720px) 460px, calc(100vw - 40px)" /></div>
+          <div class="ne-thumb"><Photo src={k} alt={photoByKey[k].alt} widths={[200]} sizes="96px" /></div>
+        </template>
+      ))}
+      <template data-ne-tpl="">
+        <div class="ne-thumb ne-ph" aria-hidden="true"><Icon name="CalendarDays" size={20} /></div>
+      </template>
       <p class="ne-empty" data-ne-empty hidden>Nothing coming up for this age. <a href="/programs/" data-ne-empty-link>All programs</a></p>
       <a href="/programs/" class="btn btn-secondary ne-all">All {currentPrograms.length} programs<Icon name="ArrowRight" size={16} /></a>
     </div>
@@ -93,8 +125,10 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
 <script>
   // Re-pick on the visitor's Detroit date (and the chosen age, if any): drop anything already started; the first five
   // by date show, except that up to two featured ones not among them take the last places (same rule as the build).
-  // The first shown is big. With no age chosen and nothing left, the section hides; with an age chosen and nothing
-  // for it, the empty line shows with a link to the programs page for that age.
+  // The first shown is big. Then photos: each shown item takes its first allowed photo not used by an earlier one
+  // (src/lib/program-photos.mjs assign), copied in from the section's templates. With no age chosen and nothing left,
+  // the section hides; with an age chosen and nothing for it, the empty line shows.
+  import { assign } from '../lib/program-photos.mjs';
   const SHOW = 5;
   document.querySelectorAll<HTMLElement>('[data-next-event]').forEach((root) => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
@@ -102,6 +136,18 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
     const chips = [...root.querySelectorAll<HTMLAnchorElement>('.ne-ages a[data-age]')];
     const empty = root.querySelector<HTMLElement>('[data-ne-empty]');
     const emptyLink = root.querySelector<HTMLAnchorElement>('[data-ne-empty-link]');
+    const tpl = (k: string) => root.querySelector<HTMLTemplateElement>(`template[data-ne-tpl="${CSS.escape(k)}"]`);
+    const setPic = (li: HTMLElement, key: string | null) => {
+      const k = key && tpl(key) ? key : '';
+      if ((li.dataset.pic ?? '') === k) return;
+      const box = li.querySelector<HTMLElement>('[data-ne-media]');
+      const t = tpl(k);
+      if (!box || !t) return;
+      box.replaceChildren(t.content.cloneNode(true));
+      li.dataset.pic = k;
+      li.classList.toggle('has-pic', !!k);
+      li.classList.toggle('no-pic', !k);
+    };
     const render = (age: string | null) => {
       const live = all.filter((li) => (li.dataset.start ?? '') >= today && (!age || (li.dataset.ages ?? '').split(' ').includes(age)));
       const first = live.slice(0, SHOW);
@@ -109,6 +155,8 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
       const show = [...live.slice(0, SHOW - extra.length), ...extra];
       all.forEach((li) => { li.hidden = !show.includes(li); li.classList.remove('is-big', 'is-row'); });
       show.forEach((li, i) => li.classList.add(i === 0 ? 'is-big' : 'is-row'));
+      const picks = assign(show.map((li) => (li.dataset.pics ?? '').split(' ').filter(Boolean)));
+      show.forEach((li, i) => setPic(li, picks[i]));
       chips.forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.age === age)));
       if (empty) empty.hidden = !(age && show.length === 0);
       if (emptyLink) emptyLink.href = age ? `/programs/?age=${encodeURIComponent(age)}` : '/programs/';
@@ -144,17 +192,22 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
   .ne[hidden] { display: none; }
   .ne { display: grid; border: 1px solid var(--line); border-radius: var(--r-12); background: var(--surface); overflow: hidden; }
   .ne-body { display: grid; gap: 8px; padding: 18px 20px; min-width: 0; align-content: start; }
-  .ne-date { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--t-13); color: var(--accent-text); letter-spacing: .04em; }
+  /* Body font, not mono: the mono font draws the en dash in a date range like a hyphen. */
+  .ne-date { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--t-14); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent-text); }
   .ne-title { margin: 0; font-size: var(--t-18); }
   .ne-title a { color: var(--fg); text-decoration: none; }
   .ne-title a:hover { text-decoration: underline; }
-  .ne-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; color: var(--fg-3); }
+  .ne-meta { display: flex; flex-wrap: wrap; gap: 4px 0; margin: 0; color: var(--fg-3); }
+  .ne-meta > span + span::before { content: '·'; margin: 0 8px; color: var(--fg-3); font-weight: 400; }
   .ne-fee { color: var(--fg); font-weight: 600; }
+  .ne-feenote { font-weight: 400; color: var(--fg-3); }
   .ne-blurb { margin: 0; color: var(--fg-2); max-width: 62ch; }
   .ne-short { display: none; }
+  .ne-media { display: contents; }
   .ne-pic, .ne-thumb { position: relative; overflow: hidden; background: #0d0d0f; }
   .ne-pic :global(img), .ne-thumb :global(img) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .ne-ph { display: grid; place-items: center; color: rgba(255, 255, 255, .7); }
+  .ne-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
 
   /* Big: the next one, a full card. Photo on top on the phone, beside the text from 720 px. No photo: the dark
      branded card with no image. */
@@ -169,22 +222,29 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
     .ne.is-big .ne-pic { aspect-ratio: auto; min-height: 320px; }
     .ne.is-big .ne-body { padding: 32px; align-content: center; }
   }
+  @media (max-width: 639px) {
+    /* Phone: the big card and the first row fit one 375 x 760 screen. No blurb; the two buttons side by side. */
+    .ne.is-big .ne-body { padding: 18px 20px 20px; gap: 10px; }
+    .ne.is-big .ne-blurb, .ne.is-big .ne-when { display: none; }
+    .ne.is-big .ne-title { font-size: var(--t-32); }
+    .ne.is-big .ne-actions { display: grid; grid-template-columns: 1fr 1fr; }
+    .ne.is-big .ne-actions .btn { width: 100%; justify-content: center; }
+  }
 
-  /* Rows: the following ones, a small thumbnail and one line each. */
-  .ne.is-row { grid-template-columns: 80px minmax(0, 1fr); }
+  /* Rows: the following ones. A true square photo (it never stretches to the row height) and the text. */
+  .ne.is-row { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
   .ne.is-row .ne-pic { display: none; }
-  .ne.is-row .ne-thumb { aspect-ratio: 1 / 1; width: 80px; align-self: stretch; height: 100%; min-height: 80px; }
+  .ne.is-row .ne-thumb { width: 88px; aspect-ratio: 1 / 1; height: auto; align-self: center; margin: 12px 0 12px 12px; border-radius: var(--r-8, 8px); }
   .ne.is-row .ne-body { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; padding: 12px 16px; }
-  .ne.is-row .ne-full, .ne.is-row .ne-blurb, .ne.is-row .ne-when, .ne.is-row .ne-fee, .ne.is-row .btn-primary { display: none; }
+  .ne.is-row .ne-full, .ne.is-row .ne-blurb, .ne.is-row .ne-when, .ne.is-row .ne-feenote, .ne.is-row .btn-primary { display: none; }
   .ne.is-row .ne-short { display: inline; }
   .ne.is-row .ne-date, .ne.is-row .ne-title, .ne.is-row .ne-meta { grid-column: 1; }
   .ne.is-row .ne-title { font-size: var(--t-16); }
   .ne.is-row .ne-actions { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
   .ne.is-row .ne-actions .btn { padding-block: 6px; }
   @media (max-width: 639px) {
-    .ne.is-row { grid-template-columns: 64px minmax(0, 1fr); }
-    .ne.is-row .ne-thumb { width: 64px; min-height: 64px; }
-    .ne.is-row .ne-body { grid-template-columns: minmax(0, 1fr); }
+    .ne.is-row .ne-thumb { width: 96px; }
+    .ne.is-row .ne-body { grid-template-columns: minmax(0, 1fr); padding: 10px 14px; }
     .ne.is-row .ne-actions { display: none; }
   }
 
