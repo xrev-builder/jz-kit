@@ -193,7 +193,7 @@ export const programs: Program[] = [
   // ---------------------------------------------------------------- Family events
   // From HYPE's LeagueApps page, read 17 Dec 2026 (staff asked for it on the site, Dec 15). Title without the emoji and
   // all caps; date, time, place, fee and link exactly as published. Not published there: ages, spots, a photo.
-  // TODO(General Counsel): the blurb is LeagueApps' own wording, trimmed.
+  // The blurb is LeagueApps' own wording, trimmed (General Counsel passed it, 2026-12-17).
   { slug: 'daddy-daughter-whisking-up-memories-2027', title: 'Daddy & Daughter: Whisking Up Memories!', sport: 'family-events', location: 'dearborn-heights',
     ages: 'Dads and daughters', days: 'Monday', time: '5:00–7:00 PM', dates: 'Jan 11, 2027', start: '2027-01-11', end: '2027-01-11',
     fee: 'Free', url: `${DH}/camps/5259743--daddy--daughter-whisking-up-memorie`,

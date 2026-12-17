@@ -161,7 +161,7 @@ export const sports: Sport[] = [
     intro: 'Skill development with professional trainers, grouped by age and level, from 3rd grade through high school.' },
   // Events for families that aren't a sport (first: the Daddy & Daughter cooking class, Jan 2027). No event photos
   // exist, so the photo is the Dearborn Heights building itself, never a stock or unrelated picture.
-  // TODO(General Counsel): headline and intro are new public copy.
+  // Headline and intro: General Counsel passed them, 2026-12-17.
   { id: 'family-events', name: 'Family Events', nav: 'Family Events', group: 'community', photo: 'dh-exterior',
     headline: 'Family events at HYPE',
     intro: 'Special events for families at our centers. Dates, times and fees come from our registration site, where you sign up.' },
