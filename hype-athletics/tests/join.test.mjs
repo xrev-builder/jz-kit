@@ -2331,3 +2331,17 @@ test('join page: step 1 runs on join-flow.mjs; details form stays POST; /join/ s
   assert.equal(pixelAllowedOn('/join/'), false);
   assert.equal(existsSync(new URL('../src/pages/join-simple-preview.astro', import.meta.url)), false);
 });
+
+test('?who preselection (CTO): only WHO keys are taken, unknown values ignored, partner only with senior and only "1"', async () => {
+  const { whoFromQuery } = await import('../src/lib/join-flow.mjs');
+  const q = (s) => whoFromQuery(new URLSearchParams(s));
+  assert.deepEqual(q('club=wayne&who=couple'), { who: 'couple', partner: false });
+  assert.deepEqual(q('who=me'), { who: 'me', partner: false });
+  assert.deepEqual(q('who=family&partner=1'), { who: 'family', partner: false });
+  assert.deepEqual(q('who=senior'), { who: 'senior', partner: false });
+  assert.deepEqual(q('who=senior&partner=1'), { who: 'senior', partner: true });
+  assert.deepEqual(q('who=senior&partner=true'), { who: 'senior', partner: false });
+  for (const bad of ['', 'who=', 'who=senior2', 'who=veteran', 'who=plus1', 'who=COUPLE', 'who=couple%3Cscript%3E', 'who=__proto__', 'who=constructor'])
+    assert.equal(q(bad), null, bad);
+  assert.equal(whoFromQuery(null), null);
+});

@@ -235,7 +235,7 @@ const clubs = clubIds.map((id) => {
 <script>
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
-    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms } from '../lib/join-flow.mjs';
+    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -1233,9 +1233,14 @@ const clubs = clubIds.map((id) => {
 
   // Start. A gym link like /join/?club=dearborn-heights (or ?club=9554) arrives with the gym chosen.
   setCall();
-  const qs = new URLSearchParams(location.search).get('club');
+  const params = new URLSearchParams(location.search);
+  const qs = params.get('club');
   const pre = CLUBS.find((c) => c.id === qs || c.number === qs);
-  track('join_view', { club_preselected: pre ? 'y' : 'n' });
+  // And who it is for (?who=couple, ?who=senior&partner=1): set before the plans load, so the person lands on the
+  // card they chose. If the gym doesn't sell that kind, renderWho falls back to its first chip as usual.
+  const preWho = whoFromQuery(params);
+  if (preWho) { st.who = preWho.who; st.partner = preWho.partner; }
+  track('join_view', { club_preselected: pre ? 'y' : 'n', who_preselected: preWho ? preWho.who : 'n' });
   show('plan', { focus: false });
   if (pre) pickClub(pre.number);
 </script>

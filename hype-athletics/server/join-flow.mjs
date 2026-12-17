@@ -52,6 +52,14 @@ export const joinable = (p) => Boolean(p && p.fields && Array.isArray(p.fields.u
 // The plan group shown: Senior plus "With partner" means the Senior Couple plans.
 export const groupKey = (who, partner) => (who === 'senior' && partner ? 'senior2' : who);
 
+// "Who it is for", handed in by a link (/join/?club=wayne&who=couple, ?who=senior&partner=1). Only a WHO key is
+// accepted; anything else is ignored (null). partner only counts with senior, and only as exactly "1".
+export function whoFromQuery(qs) {
+  const who = qs && typeof qs.get === 'function' ? qs.get('who') : null;
+  if (!who || !WHO.some(([k]) => k === who)) return null;
+  return { who, partner: who === 'senior' && qs.get('partner') === '1' };
+}
+
 // Pay in full renews into month to month on the same card (HYPE's agreement; General Counsel, 2026-12-16), at ABC's
 // month-to-month price for the same group (e.g. DH Just me MTM). No matching MTM plan: pay in full isn't offered.
 export function pifRenewalMonthly(plans, p) {
