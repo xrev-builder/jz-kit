@@ -82,28 +82,25 @@ export function pifEndLine(plans, p) {
   return `After ${monthsText(Number(p.termMonths) || 12)}, it continues month to month at ${money(m)} a month on the same card, until you cancel. No refund after the 3-day cancel period.`;
 }
 
-// The yearly fee date: always January 1. ABC is the source of truth for fees and dates (Jamal, 2026-12-16), and ABC's
-// online plans carry the "Enhancement Fee - January 1". (Replaces the join-month rule and the flyer's June 1.)
-export const YEARLY_FEE_DAY = 'January 1';
+// The yearly fee's date comes from each plan's own ABC fee, through counsel's exact-name list (server/abc.js FEE_RULES,
+// General Counsel 2026-12-16): "Enhancement Fee - January 1" is marked rule 'jan1' with dayLabel "January 1"; "PIF
+// ANNUAL FEE" is rule 'anniversary' and the page names no date for it. A plan with any other fee name never reaches
+// the page (it is off online). No fixed date here.
 
 // The fees the page shows. Pay in full with a yearly-fee line already in today's payment: none (the page says only
-// "Includes your $40 yearly fee."; counsel, 2026-12-16). Otherwise ABC's fees, the yearly fee (server/abc.js
-// FEE_FLYER, marked by abcName) due January 1.
+// "Includes your $40 yearly fee."; counsel, 2026-12-16). Otherwise the plan's ABC fees as server/abc.js shaped them.
 export const YEARLY_FEE_LINE = /annual fee|maintenance|enhancement/i;
 export const todayFeeLine = (p) => ((p && p.dueToday && p.dueToday.lines) || []).find((l) => (l.total || 0) > 0 && YEARLY_FEE_LINE.test(String(l.name || '')));
 export const feeInToday = (p) => Boolean(todayFeeLine(p));
-export const shownFees = (p) => (feeInToday(p) ? []
-  : ((p && p.fees) || []).map((f) => (f.abcName ? { ...f, due: `Due ${YEARLY_FEE_DAY}` } : f)));
+export const shownFees = (p) => (feeInToday(p) ? [] : ((p && p.fees) || []).filter((f) => !f.off));
 
 // The fee in plain words, for the card and the key terms: "$40 yearly fee each January 1, while you’re a member"
-// (General Counsel final wording). A fee that isn't the yearly fee keeps ABC's name and date.
+// (General Counsel final wording), the day from the fee's own rule. An anniversary fee names no date.
 export function feeShort(p) {
   const f = shownFees(p).find((x) => (x.amount || 0) > 0); if (!f) return '';
-  const yearly = /maintenance|annual|yearly/i.test(f.name) || f.recurring;
-  const day = f.due ? String(f.due).replace(/^Due\s+/i, '') : '';
-  if (yearly && day && !/^\d/.test(day)) return `${money(f.amount)} yearly fee each ${day}, while you’re a member`;
-  if (yearly) return `${money(f.amount)} yearly fee, while you’re a member`;   // never a raw ABC date
-  return `${money(f.amount)} ${String(f.name).toLowerCase()}${f.due ? ` ${String(f.due).replace(/^Due\b/, 'due')}` : ''}`;
+  if (f.rule === 'jan1' && f.dayLabel) return `${money(f.amount)} yearly fee each ${f.dayLabel}, while you’re a member`;
+  if (f.rule) return `${money(f.amount)} yearly fee, while you’re a member`;   // never a raw ABC date
+  return `${money(f.amount)} ${String(f.name).toLowerCase()}`;   // not reachable online: such a plan is off
 }
 
 // What comes after today's payment, in date order (General Counsel C1, 2026-12-16). The yearly fee is due on the next
@@ -116,13 +113,24 @@ const shortDate = (x) => `${MONTHS[x.m - 1]} ${x.d}`;
 export function detroitYear(now = new Date()) {
   return Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', year: 'numeric' }).format(now));
 }
+function detroitToday(now) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', year: 'numeric', month: 'numeric', day: 'numeric' })
+    .formatToParts(now).map((x) => [x.type, x.value]));
+  return { y: Number(parts.year), m: Number(parts.month), d: Number(parts.day) };
+}
 export function nextPayments(p, now = new Date()) {
   const d = ((p && p.dues) || []).find((x) => (x.amount || 0) > 0); if (!d) return null;
   const first = abcYMD(d.firstDue || p.firstDueDate); if (!first) return null;
-  const fee = shownFees(p).find((f) => f.abcName && (f.amount || 0) > 0);   // the yearly fee (server/abc.js FEE_FLYER)
-  const feeDay = { y: detroitYear(now) + 1, m: 1, d: 1 };                   // the next January 1 after today
+  // The yearly fee with a fixed day (rule 'jan1' from counsel's list); its next date strictly after today, Detroit time.
+  const fee = shownFees(p).find((f) => f.rule === 'jan1' && f.month && f.day && (f.amount || 0) > 0);
+  let feeDay = null;
+  if (fee) {
+    const t = detroitToday(now);
+    const y = (fee.month * 100 + fee.day) > (t.m * 100 + t.d) ? t.y : t.y + 1;
+    feeDay = { y, m: fee.month, d: fee.day };
+  }
   return { monthly: d.amount, firstDue: shortDate(first),
-    fee: fee && ymdKey(feeDay) < ymdKey(first) ? { amount: fee.amount, on: shortDate(feeDay) } : null };
+    fee: fee && ymdKey(feeDay) < ymdKey(first) ? { amount: fee.amount, on: shortDate(feeDay), day: fee.dayLabel } : null };
 }
 // Key terms: "Next payments: $40 yearly fee on Jan 1, then $69 on Jan 16 and every month after." or
 // "Next payment: $69 on Jan 16, then every month."
@@ -135,7 +143,7 @@ export function nextPaymentLine(p, now = new Date()) {
 // then ["Then", "$69 a month from Jan 16"]. Otherwise only the Then row.
 export function thenRows(p, now = new Date()) {
   const n = nextPayments(p, now); if (!n) return [];
-  return [...(n.fee ? [[n.fee.on, `${money(n.fee.amount)} yearly fee, then each ${YEARLY_FEE_DAY} while you’re a member`]] : []),
+  return [...(n.fee ? [[n.fee.on, `${money(n.fee.amount)} yearly fee, then each ${n.fee.day} while you’re a member`]] : []),
     ['Then', `${money(n.monthly)} a month from ${n.firstDue}`]];
 }
 // The card's "Plus" fee row: only when the yearly fee isn't already its own dated row (the $40 shows once).

@@ -235,7 +235,7 @@ const clubs = clubIds.map((id) => {
 <script>
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
-    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, YEARLY_FEE_DAY, abcField, stopEnding } from '../lib/join-flow.mjs';
+    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -558,7 +558,7 @@ const clubs = clubIds.map((id) => {
     const parts = p.dueToday.lines.filter((l: Json) => (l.total || 0) > 0).map((l: Json) => `${money(l.total)} ${plainLine(l.name, p)}`);
     const n = nextPayments(p);
     const rows: string[][] = [['Today', money(p.dueToday.total), parts.join(', ')]];
-    if (n && n.fee) rows.push([n.fee.on, money(n.fee.amount), `yearly fee each ${YEARLY_FEE_DAY}, while you’re a member`]);
+    if (n && n.fee) rows.push([n.fee.on, money(n.fee.amount), `yearly fee each ${n.fee.day}, while you’re a member`]);
     if (n) rows.push([n.firstDue, money(n.monthly), 'then every month']);
     const items = [
       feeIncluded(p),

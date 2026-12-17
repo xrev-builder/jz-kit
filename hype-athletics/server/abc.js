@@ -101,11 +101,30 @@ const truthy = (v) => v === true || String(v).toLowerCase() === 'true';
 // (Jamal, 2026-12-16, replacing the earlier "flyer wins" rule and its June 1), so the date stays January 1; only the
 // name shown is plainer. The amount stays ABC's. Pay in full is NOT renamed: its "PIF ANNUAL FEE" stays as ABC sends
 // it and the page says only "Includes your $40 yearly fee." (counsel, 2026-12-16).
-const FEE_FLYER = [[/enhancement|maintenance/i, { name: 'Annual maintenance fee', due: 'Due January 1' }]];
-function feeShown(f) {
-  const hit = FEE_FLYER.find(([re]) => re.test(f.name));
-  return hit ? { ...f, ...hit[1], abcName: f.name } : f;
+//
+// The fee's date (General Counsel, 2026-12-16): an EXACT-MATCH list of ABC fee names, nothing else. No pattern match,
+// no dates read out of free text. ABC's plan detail also gives feeDueDate (MM/DD/YYYY; ABC returns only feeName,
+// feeAmount, feeDueDate, feeApply, feeRecurring, research/abc-inclub-plans-2026-12-16.json), and it is checked against
+// the list. Any other name (even a spacing or case change) or a date that doesn't match takes the plan OFF online
+// (hidden on the page, refused on the sale, reported in the plans reply as feeOff) until it is reviewed.
+export const FEE_RULES = Object.freeze({
+  'Enhancement Fee - January 1': Object.freeze({ rule: 'jan1', shownName: 'Annual maintenance fee', month: 1, day: 1, dayLabel: 'January 1' }),
+  'PIF ANNUAL FEE': Object.freeze({ rule: 'anniversary' }),   // the join date each year; pay in full stays off online
+});
+const ABC_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+export function feeShown(f) {
+  const r = Object.prototype.hasOwnProperty.call(FEE_RULES, f.name) ? FEE_RULES[f.name] : null;
+  if (!r) return { ...f, off: 'fee_name' };
+  const m = f.due ? ABC_DATE.exec(f.due) : null;
+  if (f.due && !m) return { ...f, off: 'fee_date' };
+  if (r.rule === 'jan1') {
+    if (m && (Number(m[1]) !== r.month || Number(m[2]) !== r.day)) return { ...f, off: 'fee_date' };   // ABC's date must agree
+    return { ...f, name: r.shownName, abcName: f.name, rule: 'jan1', month: r.month, day: r.day, dayLabel: r.dayLabel, due: `Due ${r.dayLabel}` };
+  }
+  return { ...f, rule: 'anniversary' };   // kept as ABC sends it; the page names no date for it
 }
+// The fee names that take a plan off online ([] when none).
+export const feeOff = (p) => ((p && p.fees) || []).filter((f) => f.off).map((f) => ({ name: f.name, reason: f.off }));
 
 // ABC field option codes -> our fields. ABC's code list is not published, so matching is by name (INFERRED).
 const FIELD_MAP = [
@@ -733,6 +752,7 @@ export const clubAllows = (club, p) => Boolean(p && allowedEntry(club, p.planId)
 export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027) {
   const p = plans.find((x) => x.planId === planId);
   if (!p) return null;
+  if (feeOff(p).length) return null;   // a fee name or date not on counsel's list: off until reviewed
   // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
   // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
   if (!isPromoPlan(p, promo)) return clubAllows(club, p) ? p : null;

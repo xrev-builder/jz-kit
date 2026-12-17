@@ -7,7 +7,7 @@ import {
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
-  onlineSalesperson, withServerFields, agreementSwitches, noCardPlan,
+  onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff,
 } from '../server/abc.js';
 import { abcField } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale } from '../server/join.js';
@@ -1318,6 +1318,55 @@ test('sandbox: the live Pages function refuses 9003 with 400 even with every san
   assert.equal(abcPosts().length, 0);
 });
 
+// ---------------------------------------------------------------- Yearly fee date: counsel's exact-name list (2026-12-16)
+
+const abcFee = (feeName, feeDueDate = '01/01/2027') => ({ feeDueDate, feeName, feeAmount: '$40.00', feeApply: true, feeRecurring: true });
+const withFee = (fee) => ({ ...SAMPLE.detail[MTM_ID], clubFees: [fee] });
+
+test('fee rule: only the exact ABC names pass; a trailing space, a shortened name, a case change or an unknown name take the plan off', () => {
+  const jan = normalizePlan(withFee(abcFee('Enhancement Fee - January 1')));
+  assert.deepEqual(feeOff(jan), []);
+  assert.deepEqual([jan.fees[0].rule, jan.fees[0].dayLabel, jan.fees[0].due, jan.fees[0].amount], ['jan1', 'January 1', 'Due January 1', 4000]);
+  const pif = normalizePlan(withFee(abcFee('PIF ANNUAL FEE', '12/17/2026')));
+  assert.deepEqual(feeOff(pif), []);
+  assert.equal(pif.fees[0].rule, 'anniversary');
+  for (const name of ['Enhancement Fee - January 1 ', 'Enhancement Fee', 'enhancement fee - january 1', 'Annual Maintenance Fee', 'Annual Fee', 'PIF Annual Fee']) {
+    const p = normalizePlan(withFee(abcFee(name)));
+    assert.deepEqual(feeOff(p), [{ name, reason: 'fee_name' }], JSON.stringify(name));
+    assert.equal(sellablePlan([p], MTM_ID, '9554', new Date('2026-12-16T17:00:00Z')), null);
+  }
+  // ABC's own date field must agree with the list: an Enhancement fee dated June 1 is off too.
+  assert.deepEqual(feeOff(normalizePlan(withFee(abcFee('Enhancement Fee - January 1', '06/01/2027')))), [{ name: 'Enhancement Fee - January 1', reason: 'fee_date' }]);
+  // No ABC fee: no fee line, still sellable.
+  const none = normalizePlan({ ...SAMPLE.detail[MTM_ID], clubFees: [] });
+  assert.deepEqual([feeOff(none), none.fees], [[], []]);
+});
+
+test('fee rule: every saved real ABC plan passes, so no plan drops off the page', async () => {
+  const { readFileSync } = await import('node:fs');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  const plans = Object.values(saved).map(normalizePlan).filter(Boolean);
+  assert.ok(plans.length > 0);
+  for (const p of plans) assert.deepEqual(feeOff(p), [], p.name);
+});
+
+test('fee rule: a renamed fee in ABC hides the plan, is named in feeOff, and the sale is refused with no ABC write', async () => {
+  const renamed = { ...SAMPLE.detail[MTM_ID], clubFees: [abcFee('Enhancement Fee - January 1 ')] };
+  const rts = routes(OK).map(([re, v]) => (String(re) === String(/\/clubs\/plans\/d088/) ? [re, { paymentPlan: { ...renamed, planValidation: 5 } }] : [re, v]));
+  mockAbc(rts);
+  const d = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
+  assert.deepEqual(d.plans.map((p) => p.planId), []);
+  assert.deepEqual(d.feeOff, [{ planId: MTM_ID, name: 'Individual MTM', fees: [{ name: 'Enhancement Fee - January 1 ', reason: 'fee_name' }] }]);
+  mockAbc(rts);
+  const r = await handleJoin(req('/api/join/agreement', SALE()), READY(), 'agreement');
+  assert.equal(r.status, 409);
+  assert.equal(abcPosts().length, 0);
+  // With the exact name, the same plan is listed and feeOff is empty.
+  mockAbc(routes(OK).map(([re, v]) => (String(re) === String(/\/clubs\/plans\/d088/) ? [re, { paymentPlan: { ...withFee(abcFee('Enhancement Fee - January 1')), planValidation: 5 } }] : [re, v])));
+  const ok = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
+  assert.deepEqual([ok.plans.map((p) => p.planId), ok.feeOff], [[MTM_ID], []]);
+});
+
 // ---------------------------------------------------------------- ABC wiring audit fixes (2026-12-16)
 
 const alerts = () => calls.filter((c) => c.url.includes('api.resend.com')).map((c) => JSON.parse(c.body).text);
@@ -1849,7 +1898,7 @@ test('meta-test route removed (CTO, after the one test send): no synthetic Purch
 test('next payments in date order (counsel C1): the yearly fee first when its January 1 comes before the first monthly due date', async () => {
   const { nextPaymentLine, thenRows, nextPayments, shownFees, plusRow } = await import('../src/lib/join-flow.mjs');
   const plan = (firstDue) => ({ dueToday: { total: 11800, lines: [] }, dues: [{ amount: 6900, firstDue }],
-    fees: [{ name: 'Annual maintenance fee', abcName: 'Enhancement Fee - January 1', amount: 4000, due: 'Due January 1' }] });
+    fees: [{ name: 'Annual maintenance fee', abcName: 'Enhancement Fee - January 1', amount: 4000, due: 'Due January 1', rule: 'jan1', month: 1, day: 1, dayLabel: 'January 1' }] });
   // Dec 16 join, first monthly payment Jan 16: the fee on Jan 1 comes first.
   const dec = new Date('2026-12-16T17:00:00Z');
   assert.equal(nextPaymentLine(plan('01/16/2027'), dec), 'Next payments: $40 yearly fee on Jan 1, then $69 on Jan 16 and every month after.');
@@ -1876,12 +1925,12 @@ test('next payments in date order (counsel C1): the yearly fee first when its Ja
   const term = normalizePlan(saved['9554 Couple - 12 Months Term']);
   assert.ok(shownFees(term).find((f) => f.amount > 0).abcName);
   const real = nextPayments({ ...term, dues: [{ amount: 6900, firstDue: '01/16/2027' }] }, dec);
-  assert.deepEqual(real.fee, { amount: 4000, on: 'Jan 1' });
+  assert.deepEqual(real.fee, { amount: 4000, on: 'Jan 1', day: 'January 1' });
 });
 
 test('yearly fee date is ABC\'s January 1 whatever the join month (no join-month switch, no June 1)', async () => {
   const mod = await import('../src/lib/join-flow.mjs');
-  assert.equal(mod.YEARLY_FEE_DAY, 'January 1');
+  assert.equal(mod.YEARLY_FEE_DAY, undefined);   // no fixed date (counsel, 2026-12-16): it comes from the plan's own fee
   assert.equal(mod.yearlyFeeDay, undefined);
   const { readFileSync } = await import('node:fs');
   const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
@@ -1948,7 +1997,7 @@ test('join page copy (prep/64): ID name line, trust line, key terms, steps named
   assert.ok(!src.includes('unless you renew'));
   // Key terms open with three dated rows (2026-12-16 redesign): today's amount with ABC's own lines, then the next payments.
   assert.match(src, /\[\['Today', money\(p\.dueToday\.total\), parts\.join\(', '\)\]\]/);
-  assert.match(src, /yearly fee each \$\{YEARLY_FEE_DAY\}, while you’re a member/);
+  assert.match(src, /yearly fee each \$\{n\.fee\.day\}, while you’re a member/);
   assert.match(src, /Next: your info/);
   assert.match(src, /data-keyterms/);
   assert.match(src, /<span>Membership<\/span>.*<span>Your info<\/span>.*<span>Payment<\/span>/);

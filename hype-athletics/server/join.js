@@ -31,7 +31,7 @@ import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
-  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxWritesOn, noCardPlan,
+  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxWritesOn, noCardPlan, feeOff,
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
@@ -277,10 +277,15 @@ async function route(request, env, action, ctx) {
     // matched them inside the dates; outside, only the regular plans.
     const promo = promoState(data.plans, club, todayFor(env));
     const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
+    // A plan whose ABC fee isn't on counsel's exact list is left out, and named in feeOff and the Worker log so a
+    // renamed fee in ABC can't empty the page silently (General Counsel, 2026-12-16).
+    const off = data.plans.map((p) => ({ planId: p.planId, name: p.name, fees: feeOff(p) })).filter((x) => x.fees.length);
+    if (off.length) { try { console.log('join-fee-off', JSON.stringify({ club, off })); } catch { /* logging only */ } }
+    const offIds = new Set(off.map((x) => x.planId));
     // noCard: a sandbox plan that bills nothing goes from details straight to the sale, with no card step.
-    const plans = data.plans.filter((p) => !isPromoPlan(p) || offered.has(p.planId)).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
+    const plans = data.plans.filter((p) => !offIds.has(p.planId) && (!isPromoPlan(p) || offered.has(p.planId))).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
-    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), agreementUrl: agreementUrl(env), pifEnabled: pifEnabled(env) }, plans, promo });
+    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), agreementUrl: agreementUrl(env), pifEnabled: pifEnabled(env) }, plans, promo, feeOff: off });
   }
 
   // GET /api/join/terms?club=9554&plan=<planId>: the agreement terms exactly as ABC returns them.
