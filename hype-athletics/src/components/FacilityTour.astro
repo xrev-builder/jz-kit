@@ -27,7 +27,7 @@ const sizesFor = (key: string) => {
         {g.items.map((s, i) => (
           <figure class:list={['slide', { on: i === 0 }]} data-slide={s.id} aria-hidden={i === 0 ? 'false' : 'true'}>
             {s.photo ? (
-              <Photo src={s.photo} alt={s.alt ?? s.name} sizes={sizesFor(s.photo)} widths={s.widths ?? [640, 960, 1400, 1920]} position={s.position} eager={gi === 0 && i === 0} />
+              <Photo src={s.photo} alt={s.alt ?? s.name} sizes={sizesFor(s.photo)} widths={s.widths ?? [640, 960, 1400]} position={s.position} eager={gi === 0 && i === 0} />
             ) : (
               <div class="nophoto"><Icon name={s.icon as any} size={56} /><span class="mono small">Photo coming soon</span></div>
             )}
@@ -110,7 +110,11 @@ const sizesFor = (key: string) => {
      stay the screen's width, and the tab row scrolls sideways if it is wider. */
   .tour { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
   .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
-  @media (max-width: 599px) { .tabs { flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; } .tabs::-webkit-scrollbar { display: none; } .tabs button { padding: 0 14px !important; font-size: var(--t-13) !important; white-space: nowrap; } .tabs button .mono { display: none; } }
+  @media (max-width: 599px) { .tabs { flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; } .tabs::-webkit-scrollbar { display: none; } }
+  @media (max-width: 599px) { .tabs button { padding: 0 14px !important; font-size: var(--t-13) !important; white-space: nowrap; } .tabs button .mono { display: none; } }
+  /* Under 360 px: tighter tabs, so all three location tabs on /facilities/ fit a 320 px screen without scrolling.
+     (After the 599 px rule, so it wins.) */
+  @media (max-width: 359px) { .tabs { gap: 4px; } .tabs button { padding: 0 10px !important; } }
   .tabs button {
     display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 18px; border-radius: var(--r-full);
     border: 1px solid var(--line-strong); background: transparent; color: var(--fg-2); font-weight: 500; font-size: var(--t-14); cursor: pointer;
