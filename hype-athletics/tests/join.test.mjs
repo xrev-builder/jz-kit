@@ -7,7 +7,7 @@ import {
   buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
-  onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff, freqOff,
+  onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff, freqOff, kindOff,
 } from '../server/abc.js';
 import { abcField, payOf, termEndKnown } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale } from '../server/join.js';
@@ -272,7 +272,7 @@ test('buildAgreementBody: the two test-join switches change only what they name'
 
 test('New Year plans are sellable only inside the dates and only when matched', () => {
   const ny = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'a'.repeat(32), planName: 'New Year Individual',
-    downPaymentTotalAmount: '27.00', termInMonths: 12, schedules: [{ profitCenter: 'Dues', scheduleAmount: '27.00', recurring: true, addon: false }] });
+    agreementTerm: 'Installment', downPaymentTotalAmount: '27.00', termInMonths: 12, schedules: [{ profitCenter: 'Dues', scheduleAmount: '27.00', recurring: true, addon: false }] });
   const plans = [MTM, ny];
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05', ON).planId, ny.planId);
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-11', ON), null);
@@ -314,7 +314,7 @@ test('New Year dates use Detroit time and include Jan 1 to Jan 10', () => {
 test('offer cards never fall back to a regular plan, and need exact flyer amounts', () => {
   const s = promoState([MTM, TERM12, PIF], '9554', '2027-01-05', ON);
   assert.deepEqual(s.offers.map((o) => o.planId), [null, null, null]);
-  const ny = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'f'.repeat(32), downPaymentTotalAmount: '27.00', termInMonths: 12,
+  const ny = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'f'.repeat(32), agreementTerm: 'Installment', downPaymentTotalAmount: '27.00', termInMonths: 12,
     schedules: [{ profitCenter: 'Dues', scheduleAmount: '27.00', recurring: true, addon: false }] });
   const promo = { ...ON, planIds: { '9554': { individual: ny.planId, couple: MTM.planId }, '9553': {} } };
   const s2 = promoState([ny, MTM], '9554', '2027-01-05', promo);
@@ -324,7 +324,7 @@ test('offer cards never fall back to a regular plan, and need exact flyer amount
 
 test('offer cards switch over by name when ABC shows only some of the New Year plans', () => {
   const mk = (id, name, monthly) => normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: id.repeat(32), planName: name,
-    downPaymentTotalAmount: '27.00', termInMonths: 12, additionalMembersAllowed: name.includes('Family') ? '4' : name.includes('Couple') ? '1' : '0',
+    agreementTerm: 'Installment', downPaymentTotalAmount: '27.00', termInMonths: 12, additionalMembersAllowed: name.includes('Family') ? '4' : name.includes('Couple') ? '1' : '0',
     schedules: [{ profitCenter: 'Dues', scheduleAmount: monthly, recurring: true, addon: false }] });
   const couple = mk('c', 'New Year Couple 2027', '60.00');
   const wrongFamily = mk('e', 'New Year Family 2027', '109.00');   // amounts differ from the flyer
@@ -1411,6 +1411,55 @@ test('sandbox stage 2: the sale sends billing from the card page and logs the id
   assert.deepEqual(d.sandboxLog.cardPage, { messages: 1, keys: ['paymentType', 'transactionId'] });
   const raw = JSON.stringify(d.sandboxLog);
   for (const bad of [MEMBER.email, MEMBER.firstName, TX, 'e'.repeat(32)]) assert.equal(raw.includes(bad), false, bad);
+});
+
+// ---------------------------------------------------------------- Plan kind vs ABC's term (General Counsel, 2026-12-16 23:17)
+
+test('plan kind: a month-to-month name on a fixed-term plan is off, and a term name on an open plan is off', () => {
+  // Agreeing: MTM name + Open, 12-month name + Installment, PIF name + Cash, One Month name + Cash.
+  assert.deepEqual(kindOff(MTM), []);
+  assert.deepEqual(kindOff(TERM12), []);
+  assert.deepEqual(kindOff({ ...PIF, term: 'Cash' }), []);
+  assert.deepEqual(kindOff({ ...TERM12, name: 'Individual - One Month', term: 'Cash' }), []);
+  // Direction 1: named month to month, ABC gives a fixed term.
+  for (const [name, term] of [['Individual MTM', 'Installment'], ['Couple Month to Month', 'Installment'], ['Individual MTM', 'Cash']]) {
+    const p = { ...MTM, name, term };
+    assert.deepEqual(kindOff(p), [{ kind: 'mtm', abcTerm: term }], `${name} ${term}`);
+    assert.equal(sellablePlan([p], MTM_ID, '9554', '2026-12-16'), null);
+  }
+  // Direction 2: named as a term plan (or pay in full, or one month), ABC marks it open.
+  for (const name of ['individual - 12 Month Term', 'Individual 1 Year PIF', 'Individual - One Month']) {
+    const p = { ...TERM12, name, term: 'Open' };
+    assert.equal(kindOff(p).length, 1, name);
+    assert.equal(sellablePlan([p], TERM12.planId, '9554', '2026-12-16'), null);
+  }
+  // A missing or unknown ABC term is off too.
+  for (const term of ['', undefined, 'open', 'Installment ']) assert.equal(kindOff({ ...TERM12, term }).length, 1, JSON.stringify(term));
+});
+
+test('plan kind: every saved real HYPE plan passes; the sandbox plans agree with ABC through the override', async () => {
+  const { readFileSync } = await import('node:fs');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  const plans = Object.values(saved).map(normalizePlan).filter(Boolean);
+  assert.ok(plans.length > 0);
+  for (const p of plans) assert.deepEqual(kindOff(p), [], p.name);
+  for (const d of Object.values(SAMPLE.detail)) assert.deepEqual(kindOff(normalizePlan(d)), [], d.planName);
+  // Stage 2: "! nadia 0409 open with dp0" is Open in ABC; the override reads it as month to month, so it agrees.
+  assert.deepEqual(kindOff(withServerFields(normalizePlan(NADIA), SBX_ON(), '9003')), []);
+  assert.equal(kindOff(normalizePlan(NADIA)).length, 1);   // without the override its name reads as a term plan
+  assert.deepEqual(kindOff(normalizePlan(SBX_DETAIL)), []);   // stage 1: a Cash plan, a fixed term
+});
+
+test('plan kind: a disagreeing plan is hidden, named in kindOff, and refused with no ABC write', async () => {
+  const fixed = { ...SAMPLE.detail[MTM_ID], agreementTerm: 'Installment' };
+  const rts = routes(OK).map(([re, v]) => (String(re) === String(/\/clubs\/plans\/d088/) ? [re, { paymentPlan: { ...fixed, planValidation: 5 } }] : [re, v]));
+  mockAbc(rts);
+  const d = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
+  assert.deepEqual(d.plans.map((p) => p.planId), []);
+  assert.deepEqual(d.kindOff, [{ planId: MTM_ID, name: 'Individual MTM', kind: [{ kind: 'mtm', abcTerm: 'Installment' }] }]);
+  mockAbc(rts);
+  assert.equal((await handleJoin(req('/api/join/agreement', SALE()), READY(), 'agreement')).status, 409);
+  assert.equal(abcPosts().length, 0);
 });
 
 // ---------------------------------------------------------------- Monthly only (CTO and General Counsel, 2026-12-17)

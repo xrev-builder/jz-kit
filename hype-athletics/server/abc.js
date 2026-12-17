@@ -5,7 +5,7 @@
 // Sources: hype-athletics/prep/54 (how to use the API), prep/56 (the 3 plans open online), ABC's spec in
 // research/abc-api-spec-2026-12-15/. "INFERRED" marks a reading ABC has not confirmed.
 
-import { abcField } from './join-flow.mjs';   // ABC's text formats, shared with the page
+import { abcField, payOf } from './join-flow.mjs';   // ABC's text formats and the plan kind, shared with the page
 
 export const BASE = 'https://api.abcfinancial.com/rest';
 export const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -141,6 +141,20 @@ export function freqOff(p) {
   if (billed && p.frequency !== MONTHLY) out.push({ field: 'scheduleFrequency', value: String(p.frequency || '') });
   if (p.renewal && p.renewal.term !== 'None' && p.renewal.frequency !== MONTHLY) out.push({ field: 'renewalFrequency', value: String(p.renewal.frequency || '') });
   return out;
+}
+
+// Plan kind (General Counsel, 2026-12-16 23:17): the page reads the kind from the plan's NAME (payOf), so the name
+// must agree with ABC's own open-or-fixed field, agreementTerm (parsed as `term`). Month to month must be "Open";
+// every other kind (12-month term, pay in full, one month) must be a fixed term, "Installment" or "Cash" ("Paid in
+// full" is the built-in sample's wording). Anything else, or a missing term, takes the plan off. termInMonths is not
+// used: ABC sends 12 on HYPE's open month-to-month plans and 5 on the sandbox's open plan, so it can't tell open from
+// fixed. The sandbox override (pay, server/abc.js withServerFields) goes through payOf too, so it must agree as well.
+const KIND_TERMS = Object.freeze({ mtm: ['Open'], term: ['Installment', 'Cash', 'Paid in full'], pif: ['Installment', 'Cash', 'Paid in full'], onemonth: ['Installment', 'Cash', 'Paid in full'] });
+export function kindOff(p) {
+  if (!p) return [];
+  const kind = payOf(p);
+  const ok = KIND_TERMS[kind] || [];
+  return ok.includes(p.term) ? [] : [{ kind, abcTerm: String(p.term || '') }];
 }
 
 // The fee names that take a plan off online ([] when none).
@@ -813,6 +827,7 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027) 
   if (!p) return null;
   if (feeOff(p).length) return null;   // a fee name or date not on counsel's list: off until reviewed
   if (freqOff(p).length) return null;  // billed anything but Monthly: off at every club
+  if (kindOff(p).length) return null;  // the name's kind disagrees with ABC's open-or-fixed term
   // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
   // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
   if (!isPromoPlan(p, promo)) return clubAllows(club, p) ? p : null;

@@ -31,7 +31,7 @@ import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
-  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff,
+  onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff,
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
@@ -301,11 +301,14 @@ async function route(request, env, action, ctx) {
     // Monthly only (CTO and counsel, 2026-12-17): any other billing frequency is left out, named in freqOff, logged.
     const offFreq = data.plans.map((p) => ({ planId: p.planId, name: p.name, freq: freqOff(p) })).filter((x) => x.freq.length);
     if (offFreq.length) { try { console.log('join-freq-off', JSON.stringify({ club, off: offFreq })); } catch { /* logging only */ } }
-    const offIds = new Set([...off, ...offFreq].map((x) => x.planId));
+    // Plan kind from the name must agree with ABC's open-or-fixed term (counsel, 2026-12-16 23:17): named in kindOff, logged.
+    const offKind = data.plans.map((p) => ({ planId: p.planId, name: p.name, kind: kindOff(p) })).filter((x) => x.kind.length);
+    if (offKind.length) { try { console.log('join-kind-off', JSON.stringify({ club, off: offKind })); } catch { /* logging only */ } }
+    const offIds = new Set([...off, ...offFreq, ...offKind].map((x) => x.planId));
     // noCard: a sandbox plan that bills nothing goes from details straight to the sale, with no card step.
     const plans = data.plans.filter((p) => !offIds.has(p.planId) && (!isPromoPlan(p) || offered.has(p.planId))).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
-    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), agreementUrl: agreementUrl(env), pifEnabled: pifEnabled(env) }, plans, promo, feeOff: off, freqOff: offFreq });
+    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), agreementUrl: agreementUrl(env), pifEnabled: pifEnabled(env) }, plans, promo, feeOff: off, freqOff: offFreq, kindOff: offKind });
   }
 
   // GET /api/join/terms?club=9554&plan=<planId>: the agreement terms exactly as ABC returns them.
