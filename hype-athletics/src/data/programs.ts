@@ -21,6 +21,7 @@ export type Program = {
   spots?: number;          // spots left when scraped
   frontDesk?: boolean;     // register in person
   todo?: string[];         // missing details to collect
+  featured?: boolean;      // HYPE asked for it to be seen: it keeps a row in the home page's "next" block until it starts
 };
 
 const DH = 'https://hypedearborn.leagueapps.com';
@@ -197,7 +198,7 @@ export const programs: Program[] = [
     ages: 'Dads and daughters', days: 'Monday', time: '5:00–7:00 PM', dates: 'Jan 11, 2027', start: '2027-01-11', end: '2027-01-11',
     fee: 'Free', url: `${DH}/camps/5259743--daddy--daughter-whisking-up-memorie`,
     blurb: 'A cooking class for dads and daughters: a special evening of fun, creativity and quality time in the kitchen. Kitchen pro or beginner, it’s all about working together. On the menu: chicken, rice and veggie bowls.',
-    todo: ['ages', 'spots'] },
+    todo: ['ages', 'spots'], featured: true },
 ];
 
 /* ------------------------------------------------------------------ helpers */

@@ -1,0 +1,117 @@
+---
+// Home page "next event": the next dated program to start, large, and the two or three after it as small rows.
+// The pick is made in the visitor's browser on Detroit's date, so it rolls forward between deploys: an item drops
+// off once its start date has passed. The build supplies the next 12 dated programs with a registration link (from
+// src/data/programs.ts); with no script the build-day pick shows. Nothing here is new copy except the heading,
+// which is marked for General Counsel. Every fact is the program's own (title, dates, time, place, fee, link).
+import Icon from './Icon.astro';
+import { locations, sportById } from '../data/site';
+import { currentPrograms } from '../data/programs';
+
+const SHOW = 4, KEEP = 12;
+const buildDay = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
+const dated = currentPrograms
+  .filter((p) => p.start && p.url && p.start >= buildDay)
+  .sort((a, b) => a.start!.localeCompare(b.start!) || a.title.localeCompare(b.title));
+// The next 12, plus any featured program further out (programs.ts `featured`: HYPE asked for it to be seen).
+const kept = dated.filter((p, i) => i < KEEP || p.featured);
+// Which to show: the first four by date, except that up to two featured ones not among them take the last row
+// places (still in date order). The browser script below makes the same pick on the visitor's date.
+function pick<T extends { start: string; featured: boolean }>(list: T[]): T[] {
+  const first = list.slice(0, SHOW);
+  const extra = list.filter((x) => x.featured && !first.includes(x)).slice(0, 2);
+  return [...list.slice(0, SHOW - extra.length), ...extra];
+}
+const shown = new Set(pick(kept.map((p) => ({ start: p.start!, featured: !!p.featured, slug: p.slug }))).map((x) => x.slug));
+const items = kept
+  .map((p) => ({
+    p, loc: locations[p.location], sport: sportById[p.sport],
+    short: new Date(p.start + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+    when: [p.days, p.time].filter(Boolean).join(' · '),
+  }));
+const bigSlug = items.find((x) => shown.has(x.p.slug))?.p.slug;
+---
+{items.length > 0 && (
+  <section class="section next-event" data-next-event aria-labelledby="next-event-h">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div>
+          {/* TODO(General Counsel): heading and eyebrow are new public copy. */}
+          <p class="eyebrow red">Coming up</p>
+          <h2 class="display h2" id="next-event-h">Next at HYPE</h2>
+        </div>
+        <a href="/programs/" class="link-arrow">All programs<Icon name="ArrowRight" size={16} /></a>
+      </div>
+      <ol class="ne-list">
+        {items.map(({ p, loc, sport, short, when }) => (
+          <li class:list={['ne', p.slug === bigSlug ? 'is-big' : 'is-row']} data-start={p.start} data-featured={p.featured ? '1' : undefined} hidden={!shown.has(p.slug)}>
+            <p class="ne-date mono"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span></p>
+            <h3 class="ne-title"><a href={`/programs/${p.slug}/`}>{p.title}</a></h3>
+            <p class="ne-meta small">
+              <span>{sport.name}</span><span>{loc.short}</span>
+              {when && <span class="ne-when">{when}</span>}
+              {p.fee && <span class="ne-fee">{p.fee}{p.feeNote ? ` ${p.feeNote}` : ''}</span>}
+            </p>
+            <p class="ne-blurb">{p.blurb}</p>
+            <div class="ne-actions btn-row">
+              <a href={p.url} class="btn btn-primary" rel="noopener" target="_blank" data-track="program_register_click" data-program={p.slug} data-sport={p.sport} data-location={p.location} data-placement="next_event">
+                Register<span class="sr-only"> for {p.title} (opens registration site)</span>
+              </a>
+              <a href={`/programs/${p.slug}/`} class="btn btn-secondary">Details</a>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+)}
+
+<script>
+  // Re-pick on the visitor's Detroit date: drop anything already started; the first four by date show, except that
+  // up to two featured ones not among them take the last places (same rule as the build). The first shown is big.
+  // If nothing is left, the section hides.
+  const SHOW = 4;
+  document.querySelectorAll<HTMLElement>('[data-next-event]').forEach((root) => {
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
+    const all = [...root.querySelectorAll<HTMLElement>('li.ne')];
+    const live = all.filter((li) => (li.dataset.start ?? '') >= today);
+    const first = live.slice(0, SHOW);
+    const extra = live.filter((li) => li.dataset.featured && !first.includes(li)).slice(0, 2);
+    const show = [...live.slice(0, SHOW - extra.length), ...extra];
+    all.forEach((li) => { li.hidden = !show.includes(li); li.classList.remove('is-big', 'is-row'); });
+    show.forEach((li, i) => li.classList.add(i === 0 ? 'is-big' : 'is-row'));
+    root.hidden = show.length === 0;
+  });
+</script>
+
+<style>
+  .next-event[hidden] { display: none; }
+  .ne-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .ne[hidden] { display: none; }
+  .ne { display: grid; gap: 8px; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--r-12); background: var(--surface); }
+  .ne-date { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--t-13); color: var(--accent-text); letter-spacing: .04em; }
+  .ne-title { margin: 0; font-size: var(--t-18); }
+  .ne-title a { color: var(--fg); text-decoration: none; }
+  .ne-title a:hover { text-decoration: underline; }
+  .ne-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; color: var(--fg-3); }
+  .ne-fee { color: var(--fg); font-weight: 600; }
+  .ne-blurb { margin: 0; color: var(--fg-2); max-width: 62ch; }
+  .ne-short { display: none; }
+
+  /* Big: the next one, a full card. */
+  .ne.is-big { padding: 28px; gap: 12px; border-color: var(--accent); background-image: radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%); }
+  .ne.is-big .ne-title { font-family: var(--font-display); font-style: italic; font-weight: 600; text-transform: uppercase; font-size: clamp(var(--t-32), 5vw, var(--t-52)); line-height: .95; }
+
+  /* Rows: the following ones, one line each. */
+  .ne.is-row { grid-template-columns: 80px minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; padding: 14px 18px; }
+  .ne.is-row .ne-full, .ne.is-row .ne-blurb, .ne.is-row .ne-when, .ne.is-row .ne-fee, .ne.is-row .btn-primary { display: none; }
+  .ne.is-row .ne-short { display: inline; }
+  .ne.is-row .ne-date { grid-row: span 2; }
+  .ne.is-row .ne-title { font-size: var(--t-16); }
+  .ne.is-row .ne-actions { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
+  .ne.is-row .ne-actions .btn { padding-block: 6px; }
+  @media (max-width: 639px) {
+    .ne.is-row { grid-template-columns: 64px minmax(0, 1fr); }
+    .ne.is-row .ne-actions { display: none; }
+  }
+</style>

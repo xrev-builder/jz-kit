@@ -5,6 +5,7 @@ import Icon from '../components/Icon.astro';
 import ProgramCard from '../components/ProgramCard.astro';
 import PlanPicker from '../components/PlanPicker.astro';
 import FacilityTour from '../components/FacilityTour.astro';
+import NextEvent from '../components/NextEvent.astro';
 import { org, membership, locations, dayPassEnabled, joinHref, joinCheckoutShown } from '../data/site';
 import { currentPrograms, ageBuckets } from '../data/programs';
 
@@ -81,6 +82,9 @@ const ld = {
       {[0, 1].map(() => <ul>{sportsList.map((s) => <li>{s}</li>)}</ul>)}
     </div>
   </div>
+
+  <!-- 1b · The next event (picked in the browser on Detroit's date) -->
+  <NextEvent />
 
   <!-- 2 · Show the space (facility tour) -->
   <section class="section">
