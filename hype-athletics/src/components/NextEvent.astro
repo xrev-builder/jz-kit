@@ -18,6 +18,7 @@ import { ON_SITE_APPROVED } from '../data/share-photos';
 import { candidates, bigCandidates, assign, photoByKey } from '../lib/program-photos.mjs';
 import { BUILD_DAY } from '../lib/build-date.mjs';
 import { laIdOf } from '../lib/events-shape.mjs';
+import { feeParts, TX_FEE_WORDS } from '../lib/fee-text.mjs';
 
 const SHOW = 5, KEEP = 24;
 const approved = ON_SITE_APPROVED;
@@ -89,12 +90,14 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
         {items.map(({ p, loc, sport, range, pics, bigPics, ages, sportWord, short, when }) => {
           const key = buildPic.get(p.slug) ?? null;
           const ph = key ? photoByKey[key] : null;
+          const fee = feeParts(p.fee, p.feeNote, p.txFee);   // src/lib/fee-text.mjs
           return (
             <li class:list={['ne', p.slug === bigSlug ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
               data-start={p.start} data-featured={p.featured ? '1' : undefined} data-ages={ages}
               data-slug={p.slug} data-sport={p.sport} data-loc={p.location} data-range={range ? range.join('-') : ''}
               data-pics={pics.join(' ')} data-pics-big={bigPics.join(' ')} data-pic={key ?? ''} hidden={!buildPic.has(p.slug)}
-              data-la-id={autoEvents ? (laIdOf(p.url, p.location) ?? undefined) : undefined} data-fee={autoEvents ? (p.fee ?? '') : undefined}>
+              data-la-id={autoEvents ? (laIdOf(p.url, p.location) ?? undefined) : undefined} data-fee={autoEvents ? (p.fee ?? '') : undefined}
+              data-tx={autoEvents ? (p.txFee ? '1' : '') : undefined}>
               <div class="ne-media" data-ne-media>
                 {ph ? (
                   <>
@@ -106,14 +109,14 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
                 )}
               </div>
               <div class="ne-body">
-                <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span>{p.fee && <span class="ne-datefee">{p.fee}</span>}</p>
+                <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span>{fee && <span class="ne-datefee">{fee.amount}{fee.tx && <span class="ne-tx"> {TX_FEE_WORDS}</span>}</span>}</p>
                 <h3 class="ne-title"><a href={`/programs/${p.slug}/`}>{p.title}</a></h3>
                 <p class="ne-meta small">
                   {sportWord && <span class="ne-sport">{sportWord}</span>}
                   {p.ages && <span class="ne-agetext">{p.ages}</span>}
                   <span class="ne-loc">{loc.short}</span>
                   {when && <span class="ne-when">{when}</span>}
-                  {p.fee && <span class="ne-fee">{p.fee}<span class="ne-feenote">{p.feeNote ? ` ${p.feeNote}` : ''}</span></span>}
+                  {fee && <span class="ne-fee">{fee.amount}{fee.tx && <span class="ne-tx"> {TX_FEE_WORDS}</span>}{fee.rest && <span class="ne-feenote"> · {fee.rest}</span>}</span>}
                 </p>
                 {p.blurb && <p class="ne-blurb">{p.blurb}</p>}
                 <div class="ne-actions">
@@ -154,6 +157,7 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
   // exact host.
   import { assign, candidates, bigCandidates } from '../lib/program-photos.mjs';
   import { checkEvents, laLink, mergeEvents } from '../lib/events-shape.mjs';
+  import { TX_FEE_WORDS } from '../lib/fee-text.mjs';
   const SHOW = 5;
   document.querySelectorAll<HTMLElement>('[data-next-event]').forEach((root) => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
@@ -227,7 +231,14 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
         cid.forEach((n) => e.setAttribute(n, ''));
         return e;
       };
-      const build = (it: { id: string; kind: string; title: string; start: string; fee: string | null }, gym: string) => {
+      // A price span: the amount, then the page's own transaction-fee words when the flag is set (counsel, 2026-12-17;
+      // src/lib/fee-text.mjs). The words never come from LeagueApps.
+      const priceSpan = (cls: string, fee: string, tx: boolean) => {
+        const s = el('span', cls, fee);
+        if (tx) s.append(el('span', 'ne-tx', ` ${TX_FEE_WORDS}`));
+        return s;
+      };
+      const build = (it: { id: string; kind: string; title: string; start: string; fee: string | null; txFee?: boolean }, gym: string) => {
         const href = laLink(gym, it.kind, it.id);
         if (!href) return null;
         const short = new Date(it.start + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -245,14 +256,15 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
         const date = el('p', 'ne-date');
         if (icon) date.append(icon.cloneNode(true));
         date.append(el('span', 'ne-full', short), el('span', 'ne-short', short));
-        if (it.fee) date.append(el('span', 'ne-datefee', it.fee));   // no price known: nothing in its place
+        // No price known: nothing in its place. The note only when the item carries the checked flag (no gym fallback).
+        if (it.fee) date.append(priceSpan('ne-datefee', it.fee, it.txFee === true));
         const h3 = el('h3', 'ne-title');
         const a = el('a', undefined, it.title) as HTMLAnchorElement;
         a.href = href; a.target = '_blank'; a.rel = 'noopener';
         h3.append(a);
         const meta = el('p', 'ne-meta small');
         meta.append(el('span', 'ne-loc', names[gym] ?? ''));
-        if (it.fee) meta.append(el('span', 'ne-fee', it.fee));
+        if (it.fee) meta.append(priceSpan('ne-fee', it.fee, it.txFee === true));
         const reg = el('a', 'btn btn-primary', 'Register') as HTMLAnchorElement;
         reg.href = href; reg.target = '_blank'; reg.rel = 'noopener';
         Object.assign(reg.dataset, { track: 'program_register_click', program: `la-${it.id}`, location: gym, placement: 'next_event' });
@@ -268,16 +280,23 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
       // with only their price set from LeagueApps; unmatched reader items are added; nothing hand-kept is removed.
       let known: Record<string, string[]> = {};
       try { known = JSON.parse(root.dataset.laKnown || '{}'); } catch { known = {}; }
-      const hand = all.map((li) => ({ gym: li.dataset.loc ?? '', id: li.dataset.laId || null, fee: li.dataset.fee || null }));
+      const hand = all.map((li) => ({ gym: li.dataset.loc ?? '', id: li.dataset.laId || null, fee: li.dataset.fee || null, tx: li.dataset.tx === '1' }));
       const plan = mergeEvents(hand, known, byGym);
-      for (const { index, fee } of plan.price) {
+      for (const { index, fee, tx } of plan.price) {
         const li = all[index];
-        li.querySelectorAll('.ne-datefee, .ne-fee').forEach((x) => x.remove());   // the hand-typed price and its note go
-        if (fee) {
-          li.querySelector('.ne-date')?.append(el('span', 'ne-datefee', fee));
-          li.querySelector('.ne-meta')?.append(el('span', 'ne-fee', fee));
+        if (fee && fee === (li.dataset.fee || null)) {
+          // Same price, only the transaction-fee note changes: add or drop the words, keep the rest of the line.
+          li.querySelectorAll('.ne-tx').forEach((x) => x.remove());
+          if (tx) li.querySelectorAll<HTMLElement>('.ne-datefee, .ne-fee').forEach((s) => s.insertBefore(el('span', 'ne-tx', ` ${TX_FEE_WORDS}`), s.querySelector('.ne-feenote')));
+        } else {
+          li.querySelectorAll('.ne-datefee, .ne-fee').forEach((x) => x.remove());   // the hand-typed price and its note go
+          if (fee) {
+            li.querySelector('.ne-date')?.append(priceSpan('ne-datefee', fee, tx));
+            li.querySelector('.ne-meta')?.append(priceSpan('ne-fee', fee, tx));
+          }
         }
         li.dataset.fee = fee ?? '';
+        li.dataset.tx = tx ? '1' : '';
       }
       for (const { gym, item } of plan.add) { const li = build(item, gym); if (li) ol.append(li); }
       if (!plan.price.length && !plan.add.length) return;
@@ -316,6 +335,7 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
   .ne-meta > span + span::before { content: '·'; margin: 0 8px; color: var(--fg-3); font-weight: 400; }
   .ne-fee { color: var(--fg); font-weight: 600; }
   .ne-feenote { font-weight: 400; color: var(--fg-3); }
+  .ne-tx { font-weight: 400; color: var(--fg-2); }   /* the transaction-fee words: beside the price, never hidden */
   .ne-blurb { margin: 0; color: var(--fg-2); max-width: 62ch; }
   .ne-short { display: none; }
   .ne-media { display: contents; }
@@ -364,8 +384,10 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
     .ne.is-row .ne-thumb { width: 96px; margin: 10px 0 10px 10px; }
     .ne.is-row .ne-body { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 8px 12px; }
     .ne.is-row .ne-actions { display: none; }
-    .ne.is-row .ne-date { font-size: var(--t-13); }
-    .ne.is-row .ne-datefee { display: inline; margin-left: auto; color: var(--fg); font-weight: 600; }
+    .ne.is-row .ne-date { font-size: var(--t-13); flex-wrap: wrap; row-gap: 0; }
+    /* With the transaction-fee words the price may not fit beside the date at 375 px: it then wraps onto its own line,
+       right-aligned, and its words wrap rather than being cut (they must always show in full). */
+    .ne.is-row .ne-datefee { display: inline; margin-left: auto; color: var(--fg); font-weight: 600; text-align: right; }
     .ne.is-row .ne-title { font-size: var(--t-14); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     /* Block, not flex: text-overflow only ellipsizes inline text, so a long line ends in "…" instead of a hard cut. */
     .ne.is-row .ne-meta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-13); }

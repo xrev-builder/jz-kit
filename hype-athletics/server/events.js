@@ -28,6 +28,9 @@ export const FIELDS = {
   kind: ['type', 'programType'],
   price: ['price', 'cost'],
   free: ['free', 'isFree'],
+  // Whether the fee line adds "+ Transaction Fee" (counsel and CTO, 2026-12-17). Read only as a true/false value;
+  // anything else (missing, a number, text) gives no flag, so no note. UNVERIFIED like the rest.
+  txFee: ['hasTransactionFee', 'transactionFee'],
   state: ['state'],
   hidden: ['private', 'isPrivate', 'deleted'],
 };
@@ -97,7 +100,10 @@ export function parseProgram(raw) {
   if (!id || !kind || !KINDS.includes(kind) || !title || title.length > MAX_TITLE || !start || !price) return null;
   // "Free" is held (Chief of Staff for Jamal, 2026-12-17): a program LeagueApps marks free is listed with no price.
   const fee = price === 'Free' ? null : price;
-  return checkItem({ id, kind, title, start, fee });
+  // The transaction-fee flag: only a real boolean, and only beside a price. The page prints its own fixed words for
+  // it (src/lib/fee-text.mjs); nothing from the source is copied.
+  const txv = field(raw, FIELDS.txFee);
+  return checkItem({ id, kind, title, start, fee, ...(fee && typeof txv === 'boolean' ? { txFee: txv } : {}) });
 }
 
 // The program list in a response body, or null.

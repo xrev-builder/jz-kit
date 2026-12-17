@@ -7,6 +7,7 @@ import {
   TIMEOUT_MS, STALE_MS, EVENTS_CRON, LA_API,
 } from '../server/events.js';
 import { SITES, laLink, checkEvents, checkItem, MAX_ITEMS, laIdOf, mergeEvents, priceMismatches } from '../server/events-shape.mjs';
+import { TX_FEE_WORDS, feeLine, feeParts } from '../src/lib/fee-text.mjs';
 
 const NOW = new Date('2026-12-17T15:00:00Z');     // 10 AM in Detroit
 const DAY = 24 * 3600 * 1000;
@@ -220,13 +221,13 @@ test('merge: a match keeps the hand-kept item and only its price follows LeagueA
   const byGym = { 'dearborn-heights': [it('100', '$125'), it('200', '$110'), it('300', null), it('400', null), it('600', '$5'), it('700', '$9')], wayne: null };
   const plan = mergeEvents(hand, known, byGym);
   // Prices: only where the shown price changes; the reader's exact price, or none. Never the hand-typed one kept.
-  assert.deepEqual(plan.price, [{ index: 1, fee: '$110' }, { index: 2, fee: null }]);
+  assert.deepEqual(plan.price, [{ index: 1, fee: '$110', tx: false }, { index: 2, fee: null, tx: false }]);
   // Added: only 700. 600 is a hand-kept program not shown here, so it is not added twice; Wayne is untouched.
   assert.deepEqual(plan.add.map((x) => [x.gym, x.item.id]), [['dearborn-heights', '700']]);
   // Nothing hand-kept is ever removed: the plan has no removals at all.
   assert.deepEqual(Object.keys(plan).sort(), ['add', 'price']);
   // Daddy & Daughter: once LeagueApps carries a real price, that price shows.
-  assert.deepEqual(mergeEvents(hand, known, { 'dearborn-heights': [it('400', '$35')] }).price, [{ index: 3, fee: '$35' }]);
+  assert.deepEqual(mergeEvents(hand, known, { 'dearborn-heights': [it('400', '$35')] }).price, [{ index: 3, fee: '$35', tx: false }]);
   // A gym that comes back null changes nothing; an empty list adds nothing and removes nothing.
   assert.deepEqual(mergeEvents(hand, known, { 'dearborn-heights': null, wayne: null }), { price: [], add: [] });
   assert.deepEqual(mergeEvents(hand, known, { 'dearborn-heights': [], wayne: [] }), { price: [], add: [] });
@@ -267,5 +268,77 @@ test('price check: lists every hand fee that differs from LeagueApps, with its n
   const withWayne = { ...byGym, wayne: [it('5000800', '$50')] };
   assert.deepEqual(priceMismatches(programs, withWayne).mismatch.map((x) => [x.slug, x.hand, x.leagueapps]).slice(-1), [['wayne-unread-gym', '$45', '$50']]);
   // The same id on the other gym's host never matches: a Wayne program with a Dearborn Heights link has no id.
-  assert.deepEqual(priceMismatches([{ slug: 'x', location: 'wayne', url: DHU + '5000800-b', fee: '$1' }], withWayne), { mismatch: [], unread: [] });
+  assert.deepEqual(priceMismatches([{ slug: 'x', location: 'wayne', url: DHU + '5000800-b', fee: '$1' }], withWayne), { mismatch: [], unread: [], txFee: [] });
+});
+
+// The transaction-fee note (counsel and CTO, 2026-12-17).
+test('fee text: counsel\'s exact words beside the amount, a "/month" unit kept with the amount, the rest after', () => {
+  assert.equal(TX_FEE_WORDS, '+ transaction fee at checkout');
+  assert.equal(feeLine('$125', undefined, true), '$125 + transaction fee at checkout');
+  assert.equal(feeLine('$125', undefined, false), '$125');
+  assert.equal(feeLine('$125'), '$125', 'no flag, no note');
+  assert.equal(feeLine('$80', '/month · uniform extra', true), '$80/month + transaction fee at checkout · uniform extra');
+  assert.equal(feeLine('$80', '/month', true), '$80/month + transaction fee at checkout');
+  assert.equal(feeLine('$250', '12 sessions · $40 drop-in', true), '$250 + transaction fee at checkout · 12 sessions · $40 drop-in');
+  assert.equal(feeLine('$175', '$25 sibling discount', false), '$175 · $25 sibling discount');
+  assert.equal(feeLine(undefined, '/month', true), null);
+  assert.equal(feeLine('$80', '/month', 'yes'), '$80/month', 'only a real true sets the note');
+  assert.deepEqual(feeParts('$80', '/month · uniform extra', true), { amount: '$80/month', tx: true, rest: 'uniform extra' });
+});
+
+test('reader transaction-fee flag: read only as a real boolean beside a price; checked; never text from the source', () => {
+  assert.equal(parseProgram(raw({ hasTransactionFee: true })).txFee, true);
+  assert.equal(parseProgram(raw({ transactionFee: false })).txFee, false);
+  for (const v of ['true', 1, 2.5, '+ Transaction Fee', null, {}]) assert.ok(!('txFee' in parseProgram(raw({ hasTransactionFee: v }))), `took ${JSON.stringify(v)}`);
+  assert.ok(!('txFee' in parseProgram(raw())), 'no field, no flag');
+  assert.ok(!('txFee' in (parseProgram(raw({ free: true, hasTransactionFee: true })) || {})), 'no price, no flag');
+  const good = { id: '5114207', kind: 'camps', title: 'Camp', start: '2026-12-21', fee: '$100' };
+  assert.deepEqual(checkItem({ ...good, txFee: true }), { ...good, txFee: true });
+  assert.deepEqual(checkItem(good), good, 'the flag stays optional');
+  assert.equal(checkItem({ ...good, txFee: 'yes' }), null);
+  assert.equal(checkItem({ ...good, fee: null, txFee: true }), null);
+});
+
+test('merge: the reader\'s flag decides the note on a match when it has one; otherwise the hand-kept flag stays', () => {
+  const it = (id, fee, txFee) => ({ id, kind: 'camps', title: 'T' + id, start: '2027-01-10', fee, ...(txFee === undefined ? {} : { txFee }) });
+  const hand = [
+    { gym: 'dearborn-heights', id: '5000001', fee: '$100', tx: true },
+    { gym: 'dearborn-heights', id: '5000002', fee: '$100', tx: true },
+    { gym: 'dearborn-heights', id: '5000003', fee: '$100', tx: false },
+    { gym: 'dearborn-heights', id: '5000004', fee: '$100', tx: true },
+    { gym: 'dearborn-heights', id: '5000005', fee: '$100', tx: true },
+  ];
+  const plan = mergeEvents(hand, {}, { 'dearborn-heights': [
+    it('5000001', '$100'),           // no flag from the reader: the hand flag stays, nothing changes
+    it('5000002', '$100', false),    // the reader says no fee line marker: the note goes
+    it('5000003', '$100', true),     // the reader says it has one: the note comes
+    it('5000004', '$120'),           // new price, no reader flag: the hand flag carries over
+    it('5000005', null),             // no price: no note
+  ] });
+  assert.deepEqual(plan.price, [
+    { index: 1, fee: '$100', tx: false },
+    { index: 2, fee: '$100', tx: true },
+    { index: 3, fee: '$120', tx: true },
+    { index: 4, fee: null, tx: false },
+  ]);
+  // A bare row carries its own flag only; there is no gym fallback.
+  const add = mergeEvents([], {}, { 'dearborn-heights': [it('5000009', '$50')] }).add;
+  assert.ok(!('txFee' in add[0].item));
+});
+
+test('price check: lists programs whose transaction-fee flag differs from the reader\'s', () => {
+  const U = 'https://hypedearborn.leagueapps.com/camps/';
+  const it = (id, fee, txFee) => ({ id, kind: 'camps', title: 'T', start: '2027-01-10', fee, ...(txFee === undefined ? {} : { txFee }) });
+  const programs = [
+    { slug: 'a', location: 'dearborn-heights', url: U + '5000001-a', fee: '$100', txFee: true },
+    { slug: 'b', location: 'dearborn-heights', url: U + '5000002-b', fee: '$100', txFee: true },
+    { slug: 'c', location: 'dearborn-heights', url: U + '5000003-c', fee: '$100' },
+    { slug: 'd', location: 'dearborn-heights', url: U + '5000004-d', fee: '$100', txFee: true },
+  ];
+  const r = priceMismatches(programs, { 'dearborn-heights': [it('5000001', '$100', true), it('5000002', '$100', false), it('5000003', '$100', true), it('5000004', '$100')] });
+  assert.deepEqual(r.txFee, [
+    { slug: 'b', gym: 'dearborn-heights', id: '5000002', hand: true, leagueapps: false },
+    { slug: 'c', gym: 'dearborn-heights', id: '5000003', hand: false, leagueapps: true },
+  ]);
+  assert.deepEqual(r.mismatch, []);
 });

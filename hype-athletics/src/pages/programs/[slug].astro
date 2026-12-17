@@ -5,6 +5,7 @@ import Icon from '../../components/Icon.astro';
 import ProgramCard from '../../components/ProgramCard.astro';
 import { locations, sportById, joinHref } from '../../data/site';
 import { currentPrograms, status, type Program } from '../../data/programs';
+import { feeLine } from '../../lib/fee-text.mjs';
 
 export function getStaticPaths() {
   return currentPrograms.map((p) => ({ params: { slug: p.slug }, props: { p } }));
@@ -26,14 +27,16 @@ const facts = [
   ['Time', p.time ?? tbd],
   ['Dates', p.dates ?? (p.ongoing ? 'Ongoing · join anytime' : tbd)],
   ['Where', `HYPE ${loc.name}, ${loc.street}`],
-  ['Fee', p.fee ? `${p.fee}${p.feeNote ? (p.feeNote.startsWith('/') ? p.feeNote : ` · ${p.feeNote}`) : ''}` : tbd],
+  ['Fee', feeLine(p.fee, p.feeNote, p.txFee) ?? tbd],   // src/lib/fee-text.mjs: with the transaction-fee words if flagged
 ];
 const name = `${p.title}${p.ages ? ` (${p.ages})` : ''}`;
-const desc = `${p.title} at HYPE Athletics ${loc.name}. ${[p.ages, p.days, p.time, p.dates, p.fee && `${p.fee}${p.feeNote ? ' ' + p.feeNote : ''}`].filter(Boolean).join(' · ')}.${p.blurb ? ` ${p.blurb}` : ''}`.slice(0, 160);
+const desc = `${p.title} at HYPE Athletics ${loc.name}. ${[p.ages, p.days, p.time, p.dates, feeLine(p.fee, p.feeNote, p.txFee)].filter(Boolean).join(' · ')}.${p.blurb ? ` ${p.blurb}` : ''}`.slice(0, 160);
 // The program's own photo (with its alt) if it has one, else its sport's photo (decorative). Same for the share image.
 const pagePhoto = p.photo ?? sport.photo;
 const pageAlt = p.photo ? (p.photoAlt ?? '') : '';
 const place = { '@type': 'Place', name: loc.fullName, address: { '@type': 'PostalAddress', streetAddress: loc.street, addressLocality: loc.city, addressRegion: loc.region, postalCode: loc.zip, addressCountry: 'US' } };
+// The JSON-LD price stays the plain number (schema.org price is a number); the transaction-fee words are not added
+// to it (counsel, 2026-12-17).
 // Only an exact fee ("$58") is published as a price. "From $58" or "Call for pricing" is not.
 // Registration off (registerOff): no offer at all.
 const offer = p.registerOff ? undefined : p.fee && /^\$\d/.test(p.fee) ? { '@type': 'Offer', price: p.fee.replace(/[^\d.]/g, ''), priceCurrency: 'USD', url: `https://hypeathletics.org/programs/${p.slug}/` }

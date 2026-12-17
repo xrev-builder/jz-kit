@@ -27,7 +27,7 @@ export const MAX_TITLE = 120;
 export const MAX_FIELD = 200;
 export const FEE_RE = /^\$\d{1,5}(\.\d{2})?$/;
 
-const ITEM_KEYS = ['id', 'kind', 'title', 'start', 'fee'];
+const ITEM_KEYS = ['id', 'kind', 'title', 'start', 'fee', 'txFee'];   // txFee optional
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -56,9 +56,11 @@ export function laIdOf(url, gym) {
 //   that program is already on the site.
 // - only reader items matching nothing are added, as bare rows.
 // - hand-kept items the reader did not return stay as they are (a skipped item never makes a program disappear).
-// hand: the shown hand-kept items, in order: [{ gym, id (LeagueApps id or null), fee (shown price or null) }].
-// known: every hand-kept LeagueApps id per gym: { gym: string[] }. byGym: checkEvents(...) output.
-// Returns { price: [{ index, fee }] (only where the shown price changes), add: [{ gym, item }] }.
+// - the transaction-fee note (counsel, 2026-12-17) follows the source too: when the reader's item carries its checked
+//   txFee flag, that flag decides; when it carries none, the hand-kept flag stays. No price, no note.
+// hand: the shown hand-kept items, in order: [{ gym, id (LeagueApps id or null), fee (shown price or null), tx (the
+// hand-kept txFee flag) }]. known: every hand-kept LeagueApps id per gym: { gym: string[] }. byGym: checkEvents(...).
+// Returns { price: [{ index, fee, tx }] (only where the shown price or its note changes), add: [{ gym, item }] }.
 export function mergeEvents(hand, known, byGym) {
   const price = [];
   const add = [];
@@ -68,8 +70,12 @@ export function mergeEvents(hand, known, byGym) {
     const byId = new Map(list.map((it) => [it.id, it]));
     hand.forEach((h, index) => {
       if (!h || h.gym !== g || !h.id || !byId.has(h.id)) return;
-      const fee = byId.get(h.id).fee ?? null;
-      if (fee !== (h.fee || null)) price.push({ index, fee });
+      const it = byId.get(h.id);
+      const fee = it.fee ?? null;
+      const handFee = h.fee || null;
+      const handTx = handFee ? h.tx === true : false;
+      const tx = fee ? (typeof it.txFee === 'boolean' ? it.txFee : h.tx === true) : false;
+      if (fee !== handFee || tx !== handTx) price.push({ index, fee, tx });
     });
     const have = new Set([...((known && known[g]) || []), ...hand.filter((h) => h && h.gym === g && h.id).map((h) => h.id)]);
     for (const it of list) if (!have.has(it.id)) add.push({ gym: g, item: it });
@@ -86,7 +92,9 @@ export function checkItem(x) {
   if (typeof x.title !== 'string' || !x.title.trim() || x.title.length > MAX_TITLE || /[<>]/.test(x.title)) return null;
   if (typeof x.start !== 'string' || !DATE_RE.test(x.start)) return null;
   if (!(x.fee === null || (typeof x.fee === 'string' && FEE_RE.test(x.fee) && !/^\$0+(\.0+)?$/.test(x.fee)))) return null;
-  return { id: x.id, kind: x.kind, title: x.title, start: x.start, fee: x.fee };
+  // The transaction-fee flag: optional; if present, a real boolean beside a price, else the item is bad.
+  if (own(x, 'txFee') && (typeof x.txFee !== 'boolean' || x.fee === null)) return null;
+  return { id: x.id, kind: x.kind, title: x.title, start: x.start, fee: x.fee, ...(own(x, 'txFee') ? { txFee: x.txFee } : {}) };
 }
 
 // Price mismatches (CTO, 2026-12-17): the home block shows LeagueApps' price while a program's own page keeps the
@@ -98,8 +106,10 @@ export function checkItem(x) {
 //   with a note ("/month", a drop-in or sibling rate) that differs is in it, with the note shown, since the note may
 //   describe the old price.
 // - unread: programs with a LeagueApps link on a gym that was read, but not in the read (past, private or skipped).
+// - txFee: programs with a price on both sides where the reader's transaction-fee flag (when it has one) differs from
+//   programs.ts `txFee` (counsel and CTO, 2026-12-17): [{ slug, gym, id, hand, leagueapps }] (booleans).
 export function priceMismatches(programs, byGym) {
-  const mismatch = []; const unread = [];
+  const mismatch = []; const unread = []; const txFee = [];
   for (const p of programs || []) {
     const gym = p && p.location;
     const list = byGym && byGym[gym];
@@ -111,8 +121,11 @@ export function priceMismatches(programs, byGym) {
     const hand = p.fee || null;
     const la = it.fee ?? null;
     if (hand !== la) mismatch.push({ slug: p.slug, gym, id, hand, note: p.feeNote || null, leagueapps: la });
+    if (hand && la && typeof it.txFee === 'boolean' && it.txFee !== (p.txFee === true)) {
+      txFee.push({ slug: p.slug, gym, id, hand: p.txFee === true, leagueapps: it.txFee });
+    }
   }
-  return { mismatch, unread };
+  return { mismatch, unread, txFee };
 }
 
 // A whole /api/events reply, checked by the page. Returns { gym: Item[] | null } for both gyms; a gym whose part is

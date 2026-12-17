@@ -217,3 +217,77 @@ test('staff changes 2026-12-17: Premier Winter has no Register anywhere, removed
   const saad = join(DIST, 'programs', 'saad-soccer-train-and-play-mondays', 'index.html');
   if (existsSync(saad)) assert.ok(readFileSync(saad, 'utf8').includes('href="https://hypedearborn.leagueapps.com/events/5244188-saad-soccer-train--play-mondays"'), 'Saad Soccer Mondays does not link the exact address');
 });
+
+// The transaction-fee note (General Counsel, 2026-12-17): a flagged program's price reads "<amount> + transaction fee at
+// checkout" on its page, on every card and in its home row; an unflagged one (every Wayne program) never has the words.
+// The flags come from src/data/programs.ts, loaded the way the build loads it.
+const WORDS = '+ transaction fee at checkout';
+const text = (h) => unesc(h.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ');
+async function loadPrograms() {
+  const { createServer } = await import('vite');
+  const vite = await createServer({ logLevel: 'silent', server: { middlewareMode: true }, appType: 'custom' });
+  try { return (await vite.ssrLoadModule('/src/data/programs.ts')).programs; } finally { await vite.close(); }
+}
+test('transaction fee: flagged prices carry counsel\'s words on the page, cards and home row; no unflagged or Wayne price does', { skip }, async () => {
+  const { feeParts } = await import('../src/lib/fee-text.mjs');
+  const programs = await loadPrograms();
+  const built = programs.filter((p) => existsSync(join(DIST, 'programs', p.slug, 'index.html')));
+  assert.ok(built.some((p) => p.txFee) && built.some((p) => p.location === 'wayne' && p.fee), 'sanity: flagged and Wayne priced programs are built');
+  assert.ok(!programs.some((p) => p.location === 'wayne' && p.txFee), 'a Wayne program is flagged (none of the 7 Wayne listings showed the marker)');
+  const index = readFileSync(join(DIST, 'programs', 'index.html'), 'utf8');
+  const home = readFileSync(join(DIST, 'index.html'), 'utf8');
+  const cards = [...index.matchAll(/<article\b[^>]*class="pc[^"]*"[\s\S]*?<\/article>/g)].map((m) => m[0]);
+  const cardOf = (slug) => cards.find((c) => c.includes(`href="/programs/${slug}/"`));
+  const rowOf = (slug) => (home.match(new RegExp('<li[^>]*data-slug="' + slug + '"[\\s\\S]*?</li>')) || [])[0];
+  let rows = 0;
+  for (const p of built) {
+    const html = readFileSync(join(DIST, 'programs', p.slug, 'index.html'), 'utf8');
+    const own = text(html.split('You might also like')[0]);
+    const card = cardOf(p.slug);
+    const row = rowOf(p.slug);
+    const f = feeParts(p.fee, p.feeNote, p.txFee);
+    if (f && f.tx) {
+      const want = `${f.amount} ${WORDS}`;
+      assert.ok(own.includes(want), `${p.slug}: its page does not show "${want}"`);
+      assert.ok(card && text(card).includes(want), `${p.slug}: its card does not show "${want}"`);
+      if (row) { rows++; assert.ok(text(row).includes(want), `${p.slug}: its home row does not show "${want}"`); }
+      // JSON-LD: the price stays the plain number.
+      const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
+      assert.ok(!ld.includes('transaction fee'), `${p.slug}: the JSON-LD carries the words`);
+      for (const m of ld.matchAll(/"price":"([^"]*)"/g)) assert.match(m[1], /^\d+(\.\d+)?$/, `${p.slug}: JSON-LD price "${m[1]}"`);
+    } else {
+      assert.ok(!own.includes('transaction fee'), `${p.slug}: unflagged, but its page shows the words`);
+      if (card) assert.ok(!text(card).includes('transaction fee'), `${p.slug}: unflagged, but its card shows the words`);
+      if (row) assert.ok(!text(row).includes('transaction fee'), `${p.slug}: unflagged, but its home row shows the words`);
+    }
+  }
+  // Wayne, wherever its prices show: no card, row or llms.txt line for a Wayne program has the words.
+  for (const c of cards.filter((c) => /data-loc="wayne"/.test(c))) assert.ok(!text(c).includes('transaction fee'), 'a Wayne card shows the words');
+  for (const m of home.matchAll(/<li[^>]*data-loc="wayne"[\s\S]*?<\/li>/g)) assert.ok(!text(m[0]).includes('transaction fee'), 'a Wayne home row shows the words');
+  const llms = join(DIST, 'llms.txt');
+  if (existsSync(llms)) {
+    for (const line of readFileSync(llms, 'utf8').split('\n').filter((l) => l.includes(', Wayne)'))) assert.ok(!line.includes('transaction fee'), 'llms.txt: a Wayne price has the words');
+    assert.ok(readFileSync(llms, 'utf8').includes(WORDS), 'llms.txt: no flagged price has the words');
+  }
+  assert.ok(rows > 0, 'no flagged program in the home rows to check');
+});
+
+// Fundamental Basketball Clinic: LeagueApps shows registration closed (page 5184588, 2026-12-17). Counsel: while closed,
+// no Register button anywhere for it, and no open-registration wording; the listing stays.
+test('Fundamental Basketball Clinic: registration closed, so no Register for it anywhere; its listing stays', { skip }, () => {
+  const SLUG = 'fundamental-basketball-clinic-winter-2027';
+  const all = htmlFiles(DIST).map((f) => [f, readFileSync(f, 'utf8')]);
+  for (const [f, html] of all) {
+    const own = [...html.matchAll(/<[a-z]+\b[^>]*>/g)].map((m) => m[0]).filter((t) => t.includes(`data-program="${SLUG}"`));
+    assert.ok(!own.some((t) => t.includes('program_register_click')), relative(DIST, f) + ': a Register button for the Fundamental Clinic');
+    assert.ok(!html.includes('5184588-fundamental-basketball-clinic'), relative(DIST, f) + ': links its closed registration page');
+  }
+  const page = join(DIST, 'programs', SLUG, 'index.html');
+  if (!existsSync(page)) return;   // built until it ends (Mar 3, 2027)
+  const html = readFileSync(page, 'utf8');
+  const own = text(html.split('You might also like')[0]);
+  assert.ok(own.includes('Fundamental Basketball Clinic') && own.includes('$60'), 'the listing or its fee is gone');
+  assert.ok(!/Register now|View & register|registration page|front desk, or call us|to confirm before you come/i.test(own), 'open-registration wording on its page');
+  const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
+  assert.ok(!/"offers"/.test(ld), 'its JSON-LD carries an offer');
+});

@@ -3,6 +3,7 @@
 import type { APIRoute } from 'astro';
 import { org, locations, hours, membership, sports, rentals, events, dayPassEnabled, joinCheckoutShown } from '../data/site';
 import { currentPrograms } from '../data/programs';
+import { feeLine } from '../lib/fee-text.mjs';
 
 export const GET: APIRoute = () => {
   const L: string[] = [];
@@ -22,7 +23,7 @@ export const GET: APIRoute = () => {
   L.push(`- Insurance and employer fitness programs accepted: ${membership.insurance.join(', ')}. Coverage finder and eligibility help: https://hypeathletics.org/insurance/`);
   L.push('', '## Programs currently listed', 'Register online via the program page or at the front desk. Full list: https://hypeathletics.org/programs/');
   for (const p of currentPrograms) {
-    const bits = [p.ages, p.days, p.time, p.dates ?? (p.ongoing ? 'ongoing' : ''), p.fee && `${p.fee}${p.feeNote ? ' ' + p.feeNote : ''}`].filter(Boolean).join('; ');
+    const bits = [p.ages, p.days, p.time, p.dates ?? (p.ongoing ? 'ongoing' : ''), feeLine(p.fee, p.feeNote, p.txFee)].filter(Boolean).join('; ');
     L.push(`- ${p.title} (${sports.find((s) => s.id === p.sport)!.name}, ${locations[p.location].name}): ${bits || `details not published, call ${locations[p.location].phone}`}. https://hypeathletics.org/programs/${p.slug}/`);
   }
   L.push('', '## Rentals', `- Dearborn Heights courts and gym: contact ${rentals['dearborn-heights'].contact.name}, ${rentals['dearborn-heights'].contact.email}, ${rentals['dearborn-heights'].contact.phone}.`);
