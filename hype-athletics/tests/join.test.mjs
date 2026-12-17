@@ -568,6 +568,14 @@ test('paypage: a plan no longer open online is refused BEFORE the card step (Gen
   assert.equal(abcPosts().length, 0);
 });
 
+test('stop messages: "You have not been charged." only until card or bank details were submitted on ABC\'s page (General Counsel)', async () => {
+  const { stopEnding, NOT_CHARGED_LINE, NOT_THROUGH_LINE } = await import('../src/lib/join-flow.mjs');
+  assert.equal(stopEnding(false), 'You have not been charged.');
+  assert.equal(stopEnding(undefined), NOT_CHARGED_LINE);
+  assert.equal(stopEnding(true), 'Your sign-up didn’t go through.');
+  assert.equal(NOT_THROUGH_LINE, 'Your sign-up didn’t go through.');
+});
+
 test('paypage: HYPE ppsId on ABC host, no ABC call, can be switched off', async () => {
   mockAbc([]);
   const r = await handleJoin(req('/api/join/paypage', { club: '9554', accountTypes: 'card' }), { JOIN_ENABLED: 'true' }, 'paypage');

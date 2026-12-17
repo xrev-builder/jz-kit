@@ -209,6 +209,13 @@ export function abcField(field, raw) {
   return { value, ok: f.ok(value) };
 }
 
+// The last sentence of a "didn't work" message (General Counsel, 2026-12-16): once the person has submitted card or
+// bank details on ABC's page during this visit, nobody has seen whether ABC ran a card check, so no promise about
+// charges; before that, none can have happened.
+export const NOT_CHARGED_LINE = 'You have not been charged.';
+export const NOT_THROUGH_LINE = 'Your sign-up didn’t go through.';
+export const stopEnding = (cardEntered) => (cardEntered ? NOT_THROUGH_LINE : NOT_CHARGED_LINE);
+
 // The one card (the 12-month membership unless another way to pay was chosen) and the other ways to pay.
 export function offerFor(plans, key, pay = 'term') {
   const byPay = {};

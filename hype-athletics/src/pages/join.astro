@@ -235,7 +235,7 @@ const clubs = clubIds.map((id) => {
 <script>
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
-    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, YEARLY_FEE_DAY, abcField } from '../lib/join-flow.mjs';
+    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, YEARLY_FEE_DAY, abcField, stopEnding } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -249,7 +249,7 @@ const clubs = clubIds.map((id) => {
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
   // money comes from server/join-flow.mjs (one copy, tested there).
 
-  const st: Json = { club: null, data: null, plan: null, addons: new Set<string>(), member: null, submitting: false, done: false, termsOk: false, step: 'plan', detailsStarted: false, draftChoice: 'card', firstPay: null,
+  const st: Json = { club: null, data: null, plan: null, addons: new Set<string>(), member: null, submitting: false, done: false, termsOk: false, step: 'plan', detailsStarted: false, draftChoice: 'card', firstPay: null, cardEntered: false,
     who: 'me', partner: false, pay: 'term', open: false };
   let tsToken = '';
   const clubInfo = () => CLUBS.find((c) => c.number === st.club) || CLUBS[0];
@@ -953,12 +953,10 @@ const clubs = clubIds.map((id) => {
       const r = await fetch('/api/join/paypage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, accountTypes, planId: st.plan.planId }) });
       if (r.ok) url = (await r.json()).url || '';
       else if (r.status === 409 && st.step === 'pay') {
-        // The plan closed before the card step: nothing entered, nothing sent to ABC (checked again on the sale). In
-        // part 2 of a card-plus-bank split a card was already entered, so that case gets the after-card ending.
+        // The plan closed before this card step (checked again on the sale). The ending depends on whether any card
+        // or bank details were submitted on ABC's page earlier in this visit (a retry, or part 2 of a split).
         show('plan'); pickClub(st.club);
-        err('plan', phase === 'draft'
-          ? 'That plan is no longer open online. Please choose again. Your sign-up didn’t go through.'
-          : 'That plan is no longer open online. Please choose again. You have not been charged.');
+        err('plan', `That plan is no longer open online. Please choose again. ${stopEnding(st.cardEntered)}`);
         return;
       }
     } catch {}
@@ -1007,6 +1005,8 @@ const clubs = clubIds.map((id) => {
     let d: Json = e.data;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch { return; } }
     if (!d || typeof d !== 'object') return;
+    // Card or bank details were submitted on ABC's page (even if refused): never cleared for this visit.
+    st.cardEntered = true;
     if (!d.transactionId) { track('payment_error'); err('pay', d.errorMessage ? 'The payment form reported a problem. Please check your card details and try again.' : 'Payment was not completed.'); return; }
     const got = { transactionId: String(d.transactionId), paymentType: String(d.paymentType || '') };
     if (canSplit() && st.draftChoice === 'bank') {
