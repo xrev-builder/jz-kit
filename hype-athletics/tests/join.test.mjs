@@ -1318,6 +1318,17 @@ test('sandbox: the live Pages function refuses 9003 with 400 even with every san
   assert.equal(abcPosts().length, 0);
 });
 
+test('plan shape: a change to plan parsing fails here until PLAN_CACHE_VERSION is bumped (CTO)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const { PLAN_SHAPE_HASH } = await import('../server/joinstore.js');
+  const saved = JSON.parse(readFileSync(new URL('./fixtures/abc-inclub-plans-2026-12-16.json', import.meta.url), 'utf8'));
+  const inputs = [...Object.entries(saved), ...Object.entries(SAMPLE.detail)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const shape = JSON.stringify(inputs.map(([k, v]) => [k, normalizePlan(v)]));
+  const hash = createHash('sha256').update(shape).digest('hex');
+  assert.equal(hash, PLAN_SHAPE_HASH, `plan shape changed: bump PLAN_CACHE_VERSION and update the hash (now ${hash}, version ${PLAN_CACHE_VERSION})`);
+});
+
 // ---------------------------------------------------------------- Yearly fee date: counsel's exact-name list (2026-12-16)
 
 const abcFee = (feeName, feeDueDate = '01/01/2027') => ({ feeDueDate, feeName, feeAmount: '$40.00', feeApply: true, feeRecurring: true });
