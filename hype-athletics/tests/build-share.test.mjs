@@ -105,3 +105,24 @@ test('icons: favicon.ico (16, 32, 48), favicon.svg, apple-touch-icon 180 with no
   }
   assert.deepEqual(man.icons.map((i) => i.sizes), ['192x192', '512x512']);
 });
+
+// Daddy & Daughter (Jamal, 2026-12-17: "Daddy daughter is not a free program"; prices only from LeagueApps): LeagueApps
+// still says FREE, so no price is shown anywhere until the real one is known. Checked while the event is still built.
+const DD = 'daddy-daughter-whisking-up-memories-2027';
+test('Daddy & Daughter shows no price and is never called free: program page, JSON-LD, home section, llms.txt', { skip }, () => {
+  const page = join(DIST, 'programs', DD, 'index.html');
+  if (!existsSync(page)) return;   // the event has finished and is no longer built
+  const html = readFileSync(page, 'utf8');
+  const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
+  assert.ok(ld.length > 0, 'no JSON-LD on the page');
+  assert.ok(!/"offers"|isAccessibleForFree|"price"/.test(ld), 'the event JSON-LD carries an offer or a free flag');
+  assert.ok(!/>\s*Free\s*</i.test(html), 'the program page prints Free');
+  const home = readFileSync(join(DIST, 'index.html'), 'utf8');
+  const li = (home.match(new RegExp('<li[^>]*data-slug="' + DD + '"[\\s\\S]*?</li>')) || [])[0];
+  if (li) assert.ok(!/ne-fee|ne-datefee|>\s*Free\s*</i.test(li), 'the home section prints a price for the event');
+  const llms = join(DIST, 'llms.txt');
+  if (existsSync(llms)) {
+    const line = readFileSync(llms, 'utf8').split('\n').find((l) => l.includes('Daddy & Daughter')) || '';
+    assert.ok(!/free/i.test(line), 'llms.txt calls the event free');
+  }
+});

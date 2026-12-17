@@ -167,10 +167,11 @@ export const PLAN_CACHE_MS = 6 * 60 * 60 * 1000;
 // 3: the pay-in-full "PIF ANNUAL FEE" shown as the flyer's yearly fee, due June 1. 4: that override removed again, 2026-12-16.)
 // 5: yearly fee due January 1 (ABC's date), 2026-12-16.
 // 6: fees parsed through counsel's exact-name list (rule, month, day, dayLabel, off), a92f36d, 2026-12-16.
-export const PLAN_CACHE_VERSION = 6;
+// 7: the Locker add-on held (HELD_ADDONS gains 'locker'), 1228caf, 2026-12-17. A v6 list says held: false for Locker.
+export const PLAN_CACHE_VERSION = 7;
 // SHA-256 of normalizePlan over the saved real plans and the built-in sample (tests/join.test.mjs 'plan shape').
 // A parser change moves it and fails that test until PLAN_CACHE_VERSION is bumped and this is updated (CTO).
-export const PLAN_SHAPE_HASH = '932471fddd0ecaee5f9952f270c8048a0ae9107cb14d8d519ed7e2138e875b14';   // version 6
+export const PLAN_SHAPE_HASH = '42c27f4798a9668c42d43d4a204e96dcd8e18e12ec773371b90b214c2c1e3e8c';   // version 7
 export const planCacheKey = (club) => `${club}:v${PLAN_CACHE_VERSION}`;
 // anyAge: the last saved list whatever its age, for viewing only when ABC is down or the day's cap is near (CTO).
 export async function readPlanCache(db, club, now = new Date(), { anyAge = false } = {}) {
