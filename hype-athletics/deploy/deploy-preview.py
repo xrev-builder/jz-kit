@@ -159,7 +159,7 @@ def upload_worker():
             {'type': 'plain_text', 'name': 'JOIN_PIF_ENABLED', 'text': ''},   # pay in full off until a test join in ABC
             {'type': 'plain_text', 'name': 'JOIN_AGREEMENT_URL', 'text': ''},
             # Preview only: show verification codes on screen until SMS/email providers are configured.
-            {'type': 'plain_text', 'name': 'DAYPASS_DEMO', 'text': 'true'},
+            {'type': 'plain_text', 'name': 'DAYPASS_DEMO', 'text': ''},   # off (Jamal, 2026-12-16): no codes on screen; day passes need real SMS + email
             # Lead alerts on the preview: marked TEST, logo and links point at the preview address.
             {'type': 'plain_text', 'name': 'LEAD_TEST', 'text': 'true'},
             {'type': 'plain_text', 'name': 'SITE_URL', 'text': f'https://{HOSTNAME}'},
