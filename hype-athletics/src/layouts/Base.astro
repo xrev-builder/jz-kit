@@ -10,6 +10,7 @@ import Footer from '../components/Footer.astro';
 import MobileBar from '../components/MobileBar.astro';
 import Analytics from '../components/Analytics.astro';
 import { photo } from '../lib/photos';
+import { sharePhoto } from '../data/share-photos';
 import { org, locations, membership } from '../data/site';
 
 interface Props {
@@ -31,7 +32,8 @@ const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
 // gradient, wordmark, title) and removes the hype-og marker. Image URLs use the origin the page is served from, so a
 // test-site link shows its picture: the preview origin on a preview build, hypeathletics.org on a live one. The
 // canonical and og:url stay on hypeathletics.org.
-const og = await getImage({ src: photo(ogPhoto), width: 1200, height: 630, format: 'jpg', quality: 82, fit: 'cover' });
+// The share image never uses a photo with recognizable people (src/data/share-photos.ts, General Counsel).
+const og = await getImage({ src: photo(sharePhoto(ogPhoto)), width: 1200, height: 630, format: 'jpg', quality: 82, fit: 'cover' });
 const shareTitle = ogTitle ?? title;
 const ogSlug = Astro.url.pathname.toLowerCase().replace(/\.html$/, '').replace(/^\/+|\/+$/g, '').replace(/[^a-z0-9]+/g, '-') || 'home';
 const assetOrigin = preview ? (import.meta.env.PUBLIC_PREVIEW_ORIGIN || 'https://hypeathletics.xrev.co') : Astro.site;

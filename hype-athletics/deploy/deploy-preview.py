@@ -212,9 +212,24 @@ def upload_worker():
             '-F', f'site.js=@{spath};filename=site.js;type=application/javascript+module')
 
 
+BUILD_TESTS = ['tests/build-join-links.test.mjs', 'tests/build-share.test.mjs']
+
+
+def check_build(mode):
+    """Run the built-site tests on dist/ and refuse to go on if any fails (CTO). mode is 'preview' or 'live'.
+    The live deploy path (Cloudflare Pages, not this script) must run the same: npm run build, then
+    HYPE_BUILD=live node --test tests/build-join-links.test.mjs tests/build-share.test.mjs, before upload."""
+    print(f'Checking the built site ({mode})…')
+    env = dict(os.environ, HYPE_BUILD=mode, HYPE_DIST=DIST)
+    r = subprocess.run(['node', '--test', *BUILD_TESTS], cwd=ROOT, env=env)
+    if r.returncode != 0:
+        raise SystemExit('Built-site tests failed: nothing was uploaded.')
+
+
 def main():
     if not os.path.exists(os.path.join(DIST, 'index.html')):
         raise SystemExit('dist/ is empty. Run: PUBLIC_PREVIEW=1 npm run build')
+    check_build('preview')
     print('Uploading new images and fonts to KV…')
     n = upload_files()
     print(f'  {n} new files')

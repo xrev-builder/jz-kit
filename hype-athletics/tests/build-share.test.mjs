@@ -22,8 +22,11 @@ function htmlFiles(dir) {
   }
   return out;
 }
-const meta = (html, key) => (html.match(new RegExp(`<meta (?:property|name)="${key.replace(/:/g, ':')}" content="([^"]*)"`)) || [])[1];
-const unesc = (s) => s.replace(/&amp;/g, '&');
+// Astro writes quotes as &#34; (and may write other numeric entities): decode them all, &amp; last.
+const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+  .replace(/&amp;/g, '&');
+const meta = (html, key) => { const v = (html.match(new RegExp(`<meta (?:property|name)="${key}" content="([^"]*)"`)) || [])[1]; return v === undefined ? v : unesc(v); };
 const isStub = (html) => /http-equiv="refresh"/i.test(html);
 
 test('every real built page has its share image, alt text, Twitter card and the icon links; redirect stubs are the only pages without', { skip }, async () => {
@@ -40,7 +43,7 @@ test('every real built page has its share image, alt text, Twitter card and the 
     assert.ok(!html.includes('name="hype-og"'), `${where}: the build marker was not removed`);
     const img = meta(html, 'og:image');
     assert.ok(img, `${where}: no og:image`);
-    const u = new URL(unesc(img));
+    const u = new URL(img);
     assert.equal(u.origin, ORIGIN, `${where}: og:image on ${u.origin}`);
     assert.match(u.pathname, /^\/og\/[a-z0-9-]+\.jpg$/, where);
     assert.equal(meta(html, 'twitter:image'), img, `${where}: twitter:image`);

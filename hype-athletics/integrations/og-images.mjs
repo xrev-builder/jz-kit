@@ -7,7 +7,7 @@
 // display font) and removes the marker from the page. Title text only: no prices or claims go in the image.
 // A page whose image can't be made fails the build, so a share link never points at a missing file.
 import sharp from 'sharp';
-import { readFile, writeFile, mkdir, readdir, mkdtemp } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { inflateSync } from 'node:zlib';
@@ -148,10 +148,17 @@ export default function ogImages() {
         const logo = await wordmark(root);
         await mkdir(join(out, 'og'), { recursive: true });
         const made = new Map();   // slug -> title, so two pages never fight over one file
-        for (const f of await htmlFiles(out)) {
+        const sources = new Set();
+        const pages = await htmlFiles(out);
+        for (const f of pages) {
           const html = await readFile(f, 'utf8');
           const m = html.match(MARK);
-          if (!m) continue;
+          if (!m) {
+            // A marker this pass can't read (Astro changed its attribute output) must stop the build, not ship.
+            if (html.includes('name="hype-og"')) throw new Error(`og image: unreadable hype-og marker in ${f}`);
+            continue;
+          }
+          sources.add(unesc(m[2]));
           const [tag, slug, src, rawTitle] = m;
           const title = unesc(rawTitle);
           if (!/^[a-z0-9-]+$/.test(slug)) throw new Error(`og image: bad slug "${slug}" in ${f}`);
@@ -161,9 +168,19 @@ export default function ogImages() {
             await writeFile(join(out, 'og', `${slug}.jpg`), img);
             made.set(slug, title);
           }
-          await writeFile(f, html.replace(tag, ''));
+          const next = html.replace(tag, '');
+          if (next.includes('name="hype-og"')) throw new Error(`og image: a second hype-og marker in ${f}`);
+          await writeFile(f, next);
         }
-        logger.info(`made ${made.size} share images in /og/`);
+        // The plain 1200x630 photos were only inputs: delete each one no page links (CTO nit, 76 orphan files).
+        const all = await Promise.all(pages.map((f) => readFile(f, 'utf8')));
+        let removed = 0;
+        for (const src of sources) {
+          if (all.some((h) => h.includes(src))) continue;
+          await rm(join(out, src));
+          removed++;
+        }
+        logger.info(`made ${made.size} share images in /og/, removed ${removed} unused source photos`);
       },
     },
   };
