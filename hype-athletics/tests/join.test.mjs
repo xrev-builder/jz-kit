@@ -87,8 +87,8 @@ test('emergency contact goes to ABC when given, and is checked', () => {
 });
 
 test('each gym sells only the plan ids on its own list', () => {
-  const shared = { planId: '52148a47fd584eebb15e7406b05cacd5', name: 'individual - 12 Month Term' };   // DH online single
-  const wOnly = { planId: 'af7ef0b9a58e4b748e3ca99a5c948207', name: 'Wayne Only Couple - 12 Months Term' };
+  const shared = { planId: '52148a47fd584eebb15e7406b05cacd5', name: 'individual - 12 Month Term', term: 'Installment' };   // DH online single
+  const wOnly = { planId: 'af7ef0b9a58e4b748e3ca99a5c948207', name: 'Wayne Only Couple - 12 Months Term', term: 'Installment' };
   const wFamMtm = { planId: '20fbbad02ae748d7ad732e73c8f9e058', name: 'Family MTM' };   // $1,090 setup error
   const promo = { planId: '051ac7060ba9489b86813d991822f8b6', name: 'New Years Couple 20.26' };
   const dhSenior = { planId: '4b6afc41172043bba62f3908097a35ca', name: 'Senior - 12 Months Term' };
@@ -757,7 +757,7 @@ test('agreement: the ABC budget is taken before the record and lock (CTO), not b
 
 test('agreement: Senior plan refused under 59, before anything reaches ABC', async () => {
   const SENIOR = '4b6afc41172043bba62f3908097a35ca';
-  const detail = { ...SAMPLE.detail[MTM_ID], planId: SENIOR, planName: 'Senior - 12 Months Term', planValidation: 5,
+  const detail = { ...SAMPLE.detail[MTM_ID], planId: SENIOR, planName: 'Senior - 12 Months Term', agreementTerm: 'Installment', planValidation: 5,
     renewalInformation: { term: 'Auto Renew to Open', paymentAmount: '40.00', renewalFrequency: 'Monthly' } };
   mockAbc([[/challenges\.cloudflare\.com/, { success: true }], [/api\.resend\.com/, { id: 'email' }],
     [/\/clubs\/plans\/4b6afc/, { paymentPlan: detail }], [/\/clubs$/, { status: { message: 'success' }, club: {} }], [/\/members\/agreements$/, OK]]);
