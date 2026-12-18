@@ -439,6 +439,22 @@ test('either build: no served file says "Stock photo" or has a photo label (data
   assert.deepEqual(hits, []);
 });
 
+// Jamal, 2026-12-18: "Look at the text coming off the button" (the tour's side list, "Child care & after-school
+// tutoring"). From 1100 px, where the list is a column, its labels wrap inside their buttons. A built page cannot
+// measure text against a box; this checks the rule that lets them wrap is in each tour page's stylesheets, and the
+// Chief of Staff measures every label's box against its button's.
+test('facility tour: the side list lets long labels wrap inside their buttons from 1100 px', { skip }, () => {
+  const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
+  assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
+  for (const p of pages) {
+    const html = readFileSync(join(DIST, p), 'utf8');
+    const css = [...[...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map((m) => readFileSync(join(DIST, m[1]), 'utf8')),
+      ...[...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1])].join('\n');
+    const block = (css.match(/@media\s*\(min-width:\s*1100px\)\s*\{((?:[^{}]*\{[^{}]*\})*?[^{}]*\.list[^{}]*button[^{}]*\{[^}]*white-space:\s*normal[^}]*\})/) || [])[1];
+    assert.ok(block, `${p}: no rule letting the side list's labels wrap from 1100 px`);
+  }
+});
+
 // Facility tour photos (counsel PASS 2026-12-17). The tour is on the home, facilities and membership pages.
 test('facility tour: no photo carries a label; the stock photo\'s alt says nothing about HYPE; studio, sauna and courts photos as passed by counsel', { skip }, () => {
   const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
