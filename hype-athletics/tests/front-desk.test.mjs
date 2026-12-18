@@ -204,6 +204,10 @@ test('plans read: /join/ wires the timeout, the attempt number and Try again', (
   // The slow line: only for this attempt and gym, once; removed as soon as the answer is in.
   assert.match(JOIN, /if \(!planReads\.current\(mine\) \|\| st\.club !== n \|\| box\.querySelector\('\[data-fd-slow\]'\)\) return;/);
   assert.match(JOIN, /box\.insertAdjacentHTML\('beforeend', slowLine\(clubInfo\(\)\)\);/);
+  // Screen readers: said through the page's polite live region (in the page from the start), and the line is a status.
+  assert.match(JOIN, /<p class="sr-only" aria-live="polite" data-live><\/p>/);
+  assert.match(JOIN, /\$\('\[data-live\]'\)\.textContent = slowLineText\(clubInfo\(\)\.phone\);/);
+  assert.ok(slowLine(DH).startsWith('<p class="fd-slow" data-fd-slow role="status">'));
   assert.match(JOIN, /box\.querySelector\('\[data-fd-slow\]'\)\?\.remove\(\);/);
   assert.match(JOIN, /\$\('\[data-fd-retry\]', box\)\?\.addEventListener\('click', \(\) => \{ if \(st\.club === n\) loadClubPlans\(n\); \}\);/);
   const card = frontDeskCard(DH, { place: 'join', retry: true, date: MONDAY });

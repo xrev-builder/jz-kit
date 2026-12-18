@@ -42,7 +42,7 @@ export async function readPlansReply(fetchFn, url, ms = PLANS_TIMEOUT_MS, { onSl
 export const slowLineText = (phone) => `Taking longer than usual. You can also call ${phone} to join.`;
 export function slowLine(gym) {
   const [before, after] = slowLineText('\u0000').split('\u0000');
-  return `<p class="fd-slow" data-fd-slow>${esc(before)}<a href="${esc(telHref(gym))}" data-fd-call>${esc(gym.phone)}</a>${esc(after)}</p>`;
+  return `<p class="fd-slow" data-fd-slow role="status">${esc(before)}<a href="${esc(telHref(gym))}" data-fd-call>${esc(gym.phone)}</a>${esc(after)}</p>`;
 }
 // One number per attempt (as the tour photos do): a reply is used only if it belongs to the latest attempt, so a late
 // answer can never swap the card while someone is reading it.
