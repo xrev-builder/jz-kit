@@ -2475,33 +2475,45 @@ test('prices: an empty answer (no saved list yet, as after a cache-version bump)
   } finally { delete globalThis.caches; }
 });
 
-test('prices: the picker quotes the same text the checkout card shows, for every kind (sample plans)', async () => {
-  const { checkPrices } = await import('../src/lib/join-flow.mjs');
-  let quoted = 0;
-  // The built-in sample plans carry no yearly fee: they are listed (fee_missing reported only) on the test site, so the
-  // comparison runs there (preview flag and test-site host). Outside it they are off and nothing is quoted.
+test('prices: the picker quotes the same text the checkout card shows, June 1 yearly fee included (live host, stubbed ABC read)', async () => {
+  const { checkPrices, offerable, offerFor, feeParts, feeSentence } = await import('../src/lib/join-flow.mjs');
+  // CTO, 2026-12-17: on the live host with no preview flag. The built-in sample carries no yearly fee (it feeds the
+  // plan-shape hash; changing it would bump the cache version), so outside the test site it quotes nothing...
   for (const club of ['9554', '9553']) {
-    const live = await (await handleJoin(req(`/api/join/prices?club=${club}`), { JOIN_ENABLED: 'true' }, 'prices')).json();
-    assert.deepEqual(live.prices, [], `${club}: outside the test site the fee-less sample quotes nothing`);
+    const s = await (await handleJoin(req(`/api/join/prices?club=${club}`), { JOIN_ENABLED: 'true' }, 'prices')).json();
+    assert.deepEqual(s.prices, [], `${club}: outside the test site the fee-less sample quotes nothing`);
   }
-  for (const club of ['9554', '9553']) {
-    const env = { JOIN_ENABLED: 'true', JOIN_PREVIEW: 'true' };
-    const plans = await (await handleJoin(preq(`/api/join/plans?club=${club}`), env, 'plans')).json();
-    const r = await handleJoin(preq(`/api/join/prices?club=${club}`), env, 'prices');
-    assert.equal(r.status, 200);
-    const body = await r.json();
-    // The sample plans are Dearborn Heights plans, so Wayne's answer is empty: an empty answer is cached 30 seconds,
-    // one with prices 300 (CTO, fa59c23).
-    assert.match(r.headers.get('cache-control'), body.prices.length ? /max-age=300$/ : /max-age=30$/, club);
-    quoted += body.prices.length;
-    const shown = checkPrices(body);
-    assert.ok(shown, club);
-    const card = await checkoutCards(plans);
-    assert.deepEqual(Object.keys(shown).sort(), Object.keys(card).sort(), club);
-    for (const k of Object.keys(card)) assert.deepEqual({ price: shown[k].price, per: shown[k].per }, card[k], `${club} ${k}`);
-  }
-  assert.ok(quoted > 0, 'the sample plans quote no price for either gym: this test would compare nothing');
   assert.equal(calls.length, 0);
+  // ...and the comparison runs on ABC plans that carry the real June 1 fee ("Annual Fee - June 1st", $40, 06/01/2027),
+  // read through the stubbed ABC with keys, saved to D1 by /plans, then quoted by /prices.
+  const termId = '52148a47fd584eebb15e7406b05cacd5';
+  mockAbc([
+    [/\/clubs\/plans\/d088/, { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), planValidation: 5 } }],
+    [/\/clubs\/plans\/5214/, { paymentPlan: { ...withYearly(SAMPLE.detail[termId]), planValidation: 5 } }],
+    [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: MTM_ID }, { planId: termId }] }],
+    [/\/clubs$/, { status: { message: 'success' }, club: {} }],
+  ]);
+  const env = READY();
+  const plans = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+  assert.deepEqual(plans.priceOff, []);
+  const r = await handleJoin(req('/api/join/prices?club=9554'), env, 'prices');
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('cache-control'), /max-age=300$/);
+  const shown = checkPrices(await r.json());
+  assert.ok(shown);
+  const card = await checkoutCards(plans);
+  assert.ok(Object.keys(card).length > 0, 'nothing to compare');
+  assert.deepEqual(Object.keys(shown).sort(), Object.keys(card).sort());
+  for (const k of Object.keys(card)) assert.deepEqual({ price: shown[k].price, per: shown[k].per }, card[k], k);
+  // The June row: the fee sentence next to the picker's price is the one the checkout card's own plan gives, and it
+  // names ABC's $40 yearly fee.
+  const ok = offerable(plans.plans, { pif: false });
+  for (const k of Object.keys(card)) {
+    const fp = feeParts(offerFor(ok, k, 'term').main);
+    assert.equal(fp.yearly, 4000, k);
+    assert.equal(shown[k].fees, feeSentence(fp.enroll, fp.yearly), k);
+    assert.match(shown[k].fees, /\$40 yearly fee/, k);
+  }
 });
 
 test('prices: live reads only the plan list the checkout saved in D1, never ABC; none saved, older than 24 hours or no readable save time: no prices', async () => {
