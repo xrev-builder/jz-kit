@@ -2484,12 +2484,16 @@ test('prices: the picker quotes the same text the checkout card shows, June 1 ye
     assert.deepEqual(s.prices, [], `${club}: outside the test site the fee-less sample quotes nothing`);
   }
   assert.equal(calls.length, 0);
-  // ...and the comparison runs on ABC plans that carry the real June 1 fee ("Annual Fee - June 1st", $40, 06/01/2027),
-  // read through the stubbed ABC with keys, saved to D1 by /plans, then quoted by /prices.
+  // ...and the comparison runs on ABC's own bodies from the 2026-12-17 19:39 read (real line names "Enrollment Fee" and
+  // "First Month Dues"), read through the stubbed ABC with keys, saved to D1 by /plans, then quoted by /prices.
+  // The Individual MTM carries the June 1 fee in that read; the 12-month plan is given the same fee with withYearly.
   const termId = '52148a47fd584eebb15e7406b05cacd5';
+  const read = JSON.parse(readFileSync(new URL('./fixtures/abc-allowed-plans-2026-12-17T1939.json', import.meta.url), 'utf8')).results;
+  const mtmBody = read[`9554/${MTM_ID}`].body.paymentPlan;
+  assert.ok((mtmBody.clubFees || []).some((f) => f.feeName === 'Annual Fee - June 1st'), 'the read MTM has the June 1 fee');
   mockAbc([
-    [/\/clubs\/plans\/d088/, { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), planValidation: 5 } }],
-    [/\/clubs\/plans\/5214/, { paymentPlan: { ...withYearly(SAMPLE.detail[termId]), planValidation: 5 } }],
+    [/\/clubs\/plans\/d088/, { paymentPlan: { ...mtmBody, planValidation: 5 } }],
+    [/\/clubs\/plans\/5214/, { paymentPlan: { ...withYearly(read[`9554/${termId}`].body.paymentPlan), planValidation: 5 } }],
     [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: MTM_ID }, { planId: termId }] }],
     [/\/clubs$/, { status: { message: 'success' }, club: {} }],
   ]);
@@ -2985,12 +2989,18 @@ test('fee_missing on the sale: the fresh read enforces it on every host, the tes
   // Listed on the test site (reported only)...
   mockAbc(rts());
   assert.deepEqual((await (await handleJoin(preq('/api/join/plans?club=9554'), env, 'plans')).json()).plans.map((p) => p.planId), [MTM_ID]);
-  // ...but never sold.
+  // ...but never sold, and the refusal is the fresh-read guard's (its log line says at 'sale' and fee_missing).
   mockAbc(rts());
-  const r = await handleJoin(preq('/api/join/agreement', { ...SALE(), shownSummary: planSummary(normalizePlan(noFee)) }), env, 'agreement');
+  const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));
+  let r;
+  try { r = await handleJoin(preq('/api/join/agreement', { ...SALE(), shownSummary: planSummary(normalizePlan(noFee)) }), env, 'agreement'); } finally { console.log = orig; }
   const body = await r.json();
   assert.deepEqual([r.status, body.error, 'plan' in body], [409, 'plan_unavailable', false]);
   assert.equal(abcPosts().length, 0);
+  const sale = logs.filter((l) => l.startsWith('join-price-off ')).map((l) => JSON.parse(l.slice('join-price-off '.length))).filter((x) => x.at === 'sale');
+  assert.equal(sale.length, 1);
+  assert.deepEqual([sale[0].club, sale[0].off[0].planId], ['9554', MTM_ID]);
+  assert.ok(sale[0].off[0].reasons.includes('fee_missing'));
 });
 
 test('ABC read 2026-12-17 19:39: exactly these six plans are missing the yearly fee (fee_missing); every fee date is in range', async () => {
