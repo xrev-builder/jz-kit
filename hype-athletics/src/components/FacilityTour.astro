@@ -1,5 +1,6 @@
 ---
 import { getImage } from 'astro:assets';
+import { motionAttr } from '../lib/motion-policy.mjs';
 import TourPhoto from './TourPhoto.astro';
 import Icon from './Icon.astro';
 import { photo } from '../lib/photos';
@@ -43,7 +44,7 @@ const sizesFor = (key: string) => {
 // their tab is chosen.
 const live = (gi: number, i: number) => gi === 0 && i === 0;
 ---
-<div class="tour" id={id} data-tour data-deeplink={deepLink ? '1' : ''}>
+<div class="tour" id={id} data-tour data-deeplink={deepLink ? '1' : ''} data-motion={motionAttr()}>
   {groups.length > 1 && (
     <div class="tabs" role="tablist" aria-label="Choose a location">
       {groups.map((g, gi) => <button role="tab" type="button" aria-selected={gi === 0 ? 'true' : 'false'} data-tab={g.loc}>{g.name}<span class="mono">{g.items.length}</span></button>)}
@@ -105,10 +106,12 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
   // Loading, holding, failure and the per-slide load counter: src/lib/tour-photos.mjs (unit-tested).
   import { tourPhotos } from '../lib/tour-photos.mjs';
   import { tourVideo } from '../lib/tour-video.mjs';
+  import { motionQuery } from '../lib/motion-policy.mjs';
   const { load, unload, ready, watch } = tourPhotos();
-  // Clips: played only for the slide shown while its tour is on screen; none with reduced motion or Save-Data.
+  // Clips: played only for the slide shown while its tour is on screen; none with Save-Data. Reduced motion follows the
+  // site's one switch (src/lib/motion-policy.mjs): on, the clips play for everyone with their pause button.
   const motion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-  const clips = tourVideo({ reducedMotion: motion, saveData: Boolean((navigator as any).connection?.saveData) });
+  const clips = tourVideo({ reducedMotion: motionQuery(motion), saveData: Boolean((navigator as any).connection?.saveData) });
   const syncs: (() => void)[] = [];
   motion?.addEventListener?.('change', () => syncs.forEach((f) => f()));
   // The slide built with its photo (not held) can fail too, before any script call.
@@ -260,8 +263,9 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
   .clip-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .clip-toggle span { display: grid; }
   .clip-toggle[data-state='playing'] .when-paused, .clip-toggle[data-state='paused'] .when-playing { display: none; }
-  /* Reduced motion: no clip and no button. After every .clip-toggle rule, so it wins over their display: grid. */
-  @media (prefers-reduced-motion: reduce) { .tour-video, .clip-toggle { display: none; } }
+  /* Reduced motion: no clip and no button, unless the site's switch plays clips for everyone (data-motion="always",
+     src/lib/motion-policy.mjs). After every .clip-toggle rule, so it wins over their display: grid. */
+  @media (prefers-reduced-motion: reduce) { .tour:not([data-motion='always']) .tour-video, .tour:not([data-motion='always']) .clip-toggle { display: none; } }
   .slide::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(0 0 0 / 0) 35%, rgb(0 0 0 / .85) 100%); }
   .nophoto { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--fg-3);
     background: repeating-linear-gradient(-55deg, var(--surface) 0 18px, var(--surface-2) 18px 36px); }

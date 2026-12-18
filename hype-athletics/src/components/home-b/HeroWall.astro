@@ -15,6 +15,7 @@
 import { getImage } from 'astro:assets';
 import Icon from '../Icon.astro';
 import { photo } from '../../lib/photos';
+import { motionAttr } from '../../lib/motion-policy.mjs';
 import type { WallPanel } from '../../data/home-b';
 interface Props { panels: WallPanel[]; background?: { photo: string; position?: string } | null }
 const { panels, background = null } = Astro.props;
@@ -51,7 +52,7 @@ const bg = background ? { ...background, ...(await sets(background.photo, [960, 
     </picture>
   </div>
 )}
-<div class="wall" data-hero-wall>
+<div class="wall" data-hero-wall data-motion={motionAttr()}>
   <div class="panels">
     {built.map((p, i) => (
       <figure class="panel" aria-hidden="true" style={`--i:${i}`}>
@@ -78,6 +79,7 @@ const bg = background ? { ...background, ...(await sets(background.photo, [960, 
 
 <script>
   import { heroWall } from '../../lib/hero-wall.mjs';
+  import { motionQuery } from '../../lib/motion-policy.mjs';
   const root = document.querySelector<HTMLElement>('[data-hero-wall]');
   if (root) {
     const videos = [...root.querySelectorAll<HTMLVideoElement>('video[data-hero-clip]')];
@@ -85,7 +87,8 @@ const bg = background ? { ...background, ...(await sets(background.photo, [960, 
     const mm = (q: string) => (window.matchMedia ? window.matchMedia(q) : null);
     const wide = mm('(min-width: 1024px)');
     const motion = mm('(prefers-reduced-motion: reduce)');
-    const wall = heroWall(videos, button, { wide, reducedMotion: motion, saveData: Boolean((navigator as any).connection?.saveData) });
+    // Reduced motion follows the site's one switch (src/lib/motion-policy.mjs).
+    const wall = heroWall(videos, button, { wide, reducedMotion: motionQuery(motion), saveData: Boolean((navigator as any).connection?.saveData) });
     button?.addEventListener('click', () => wall.toggle());
     wide?.addEventListener?.('change', () => wall.sync());
     motion?.addEventListener?.('change', () => wall.sync());
@@ -142,8 +145,9 @@ const bg = background ? { ...background, ...(await sets(background.photo, [960, 
     .wall-toggle span { display: grid; }
     .wall-toggle[data-state='playing'] .when-paused, .wall-toggle[data-state='paused'] .when-playing { display: none; }
     @media (hover: hover) { .wall-toggle:hover { background: var(--accent); border-color: var(--accent); } }
-    /* Reduced motion: stills only, no clip and no button (the script never loads one either). */
-    @media (prefers-reduced-motion: reduce) { .clip, .wall-toggle { display: none !important; } }
+    /* Reduced motion: stills only, no clip and no button (the script never loads one either), unless the site's
+       switch plays clips for everyone (data-motion="always", src/lib/motion-policy.mjs). */
+    @media (prefers-reduced-motion: reduce) { .wall:not([data-motion='always']) .clip, .wall:not([data-motion='always']) .wall-toggle { display: none !important; } }
 
     /* The hero around the wall (page B only, desktop only). .hero.hero.hero outweighs HomePage's scoped rules
        (.hero[data-astro-cid-…]) whatever order the two stylesheets load in. */

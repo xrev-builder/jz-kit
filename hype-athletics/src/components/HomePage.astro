@@ -10,7 +10,7 @@ import NextEvent from './NextEvent.astro';
 // homeBPhotos and isTestSiteBuild come through '../data/site' (re-exported there), not imports of their own: Astro
 // orders a page's stylesheet links by import order, and two more import lines reordered the real-site home page's
 // links (Chief of Staff, 2026-12-18). Do not split this line.
-import { org, membership, locations, dayPassEnabled, joinHref, joinCheckoutShown, homeBPhotos, isTestSiteBuild } from '../data/site';
+import { org, membership, locations, dayPassEnabled, joinHref, joinCheckoutShown, homeBPhotos, isTestSiteBuild, motionAttr } from '../data/site';
 
 // variant 'b': home page B (/home-b/, test site only), the same page with the photo set in src/data/home-b.ts.
 interface Props { variant?: 'a' | 'b' }
@@ -56,7 +56,7 @@ const ld = {
     </nav>
   )}{b && (
     <style is:inline set:html={'@media (max-aspect-ratio: 1/1) { .hero .slide[data-pos-tall] img { object-position: var(--pos-tall) !important; } }'} />
-  )}<section class="hero">
+  )}<section class="hero" data-motion={motionAttr()}>
     <div class="slides" aria-hidden="true">
       {heroSlides.map((h, i) => (
         <div class="slide" style={h.posTall ? `--i:${i};--pos-tall:${h.posTall}` : `--i:${i}`} data-pos-tall={h.posTall ? '' : undefined}>
@@ -64,12 +64,22 @@ const ld = {
           <span class="slide-tag mono">{h.label}</span>
         </div>
       ))}
+      {/* Phones only (under 720 px). Held in data-src: started by the script below only on a phone, after the page
+          has loaded, while the hero is on screen, never with Save-Data; reduced motion follows the site's one switch
+          (src/lib/motion-policy.mjs). Shown once it really plays, so the photo stays if it fails. */}
       {heroVideo && (
-        <video class="hero-video" autoplay muted loop playsinline preload="metadata" disablepictureinpicture>
-          <source media="(max-width: 719px)" src={heroVideo.mobile} type="video/mp4" />
-        </video>
+        <video class="hero-video" data-hero-phone data-src={heroVideo.mobile} muted loop playsinline preload="none"
+          disablepictureinpicture disableremoteplayback aria-hidden="true" tabindex="-1"></video>
       )}
     </div>
+    {/* The phone hero video's pause control (counsel's item A2, WCAG 2.2.2; Jamal chose play for everyone,
+        2026-12-18): shown the moment the clip plays, or as Play after a pause or an autoplay refusal. */}
+    {heroVideo && (
+      <button type="button" class="hero-toggle" data-hero-phone-toggle data-state="playing" aria-label="Pause video" hidden>
+        <span class="when-playing"><Icon name="Pause" size={18} /></span>
+        <span class="when-paused"><Icon name="Play" size={18} /></span>
+      </button>
+    )}
     <div class="wrap hero-in">
       <p class="eyebrow">Dearborn Heights · Wayne · Since {org.founded}</p>
       <h1 class="display hero-h"><span class="ln">Bring the</span> <span class="ln accent">HYPE.</span></h1>
@@ -209,6 +219,30 @@ const ld = {
   </section>
 </Base>
 
+<script>
+  // The phone hero video: the same controller as page B's desktop wall (src/lib/hero-wall.mjs, unit-tested), with one
+  // clip. Its "wide" condition is here the phone layout (under 720 px), the only place the video is shown.
+  import { heroWall } from '../lib/hero-wall.mjs';
+  import { motionQuery } from '../lib/motion-policy.mjs';
+  const v = document.querySelector<HTMLVideoElement>('video[data-hero-phone]');
+  const hero = v?.closest<HTMLElement>('.hero');
+  if (v && hero) {
+    const button = hero.querySelector<HTMLButtonElement>('[data-hero-phone-toggle]');
+    const mm = (q: string) => (window.matchMedia ? window.matchMedia(q) : null);
+    const phone = mm('(max-width: 719px)');
+    const motion = mm('(prefers-reduced-motion: reduce)');
+    const c = heroWall([v], button, { wide: phone, reducedMotion: motionQuery(motion), saveData: Boolean((navigator as any).connection?.saveData) });
+    button?.addEventListener('click', () => c.toggle());
+    phone?.addEventListener?.('change', () => c.sync());
+    motion?.addEventListener?.('change', () => c.sync());
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver((es) => c.seen(es[es.length - 1].isIntersecting), { threshold: 0.25 }).observe(hero);
+    } else c.seen(true);
+    if (document.readyState === 'complete') c.start();
+    else window.addEventListener('load', () => c.start(), { once: true });
+  }
+</script>
+
 <style>
   .hero { position: relative; min-height: calc(100svh - var(--header-h) - var(--mobile-bar)); max-height: 960px; display: grid; align-items: end; overflow: hidden; isolation: isolate; }
   /* Crossfade through four real spaces, 6s each. Reduced motion: first slide only. */
@@ -224,9 +258,21 @@ const ld = {
   .slide:only-child :global(img) { animation: zoom 18s var(--ease-out) both; }
   @keyframes fade-first { 0% { opacity: 1; } 25% { opacity: 1; } 32% { opacity: 0; } 93% { opacity: 0; } 100% { opacity: 1; } }
   /* Hero video sits on top of the photo, so the photo shows while it loads or if it cannot play. */
-  .hero-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  /* Invisible until it really plays (class "playing", set by the script), so the photo shows while it loads and if it
+     fails. */
+  .hero-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--d-enter) var(--ease); }
+  .hero-video:global(.playing) { opacity: 1; }
   /* Video is phones only (Jamal, 2026-12-05: desktop goes back to the photo slideshow). */
-  @media (min-width: 720px) { .hero-video { display: none; } }
+  @media (min-width: 720px) { .hero-video, .hero-toggle { display: none !important; } }
+  /* Its pause control: 44 px, top right of the hero (the photo label there is hidden while the video is on phones). */
+  .hero-toggle { position: absolute; right: max(16px, var(--gutter-r)); top: 16px; z-index: 2; width: 44px; height: 44px; display: grid;
+    place-items: center; border-radius: 50%; border: 1px solid rgb(255 255 255 / .3); background: rgb(0 0 0 / .55); color: #fff;
+    cursor: pointer; backdrop-filter: blur(8px); }
+  .hero-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .hero-toggle span { display: grid; }
+  .hero-toggle[data-state='playing'] .when-paused, .hero-toggle[data-state='paused'] .when-playing { display: none; }
+  /* Reduced motion with the site's switch off (no data-motion="always"): no video and no button. */
+  @media (prefers-reduced-motion: reduce) { .hero:not([data-motion='always']) .hero-video, .hero:not([data-motion='always']) .hero-toggle { display: none; } }
   @media (max-width: 719px) { .hero:has(.hero-video) .slide-tag { display: none; } }
   .slide-tag { position: absolute; right: max(20px, var(--gutter-r)); top: 20px; z-index: 1; font-size: var(--t-11); letter-spacing: .08em; text-transform: uppercase; color: #fff; background: rgb(0 0 0 / .55); padding: 6px 10px; border-radius: var(--r-full); backdrop-filter: blur(6px); }
   @media (prefers-reduced-motion: reduce) { .slide { animation: none !important; } .slide:not(:first-child) { display: none; } .slide :global(img) { animation: none !important; } }

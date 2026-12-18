@@ -548,3 +548,4 @@ export function joinHref(gym?: 'dearborn-heights' | 'wayne'): string {
 // For src/components/HomePage.astro only, so it needs no import lines of its own (see the note there).
 export { homeBPhotos } from './home-b';
 export { isTestSiteBuild } from '../lib/build-mode.mjs';
+export { motionAttr } from '../lib/motion-policy.mjs';
