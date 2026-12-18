@@ -74,6 +74,9 @@ test('front desk: the page reader gives null (front-desk state) on a 502 or a ti
 });
 
 test('front desk: /api/join/prices with no saved list gives the front-desk state for both gyms, no ABC call', async () => {
+  // This null database stand-in is safe ONLY because /prices never reads ABC (CTO, 2026-12-18). Do not copy it into a
+  // test that does: the ABC meter's count (joinstore bumpBelow) reads "no row" as refused, so every ABC read would fail
+  // closed. Answer an INSERT INTO join_counters with { n: 1 } there (as tests/build-no-agreement.test.mjs does).
   const stmt = { bind() { return stmt; }, async first() { return null; }, async run() { return { meta: { changes: 1 } }; }, async all() { return { results: [] }; } };
   const env = { JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key', JOIN_EVENT_SALT: 's', JOIN_DB: { prepare() { return stmt; }, async batch() { return []; } } };
   const realFetch = globalThis.fetch; let abc = 0;
