@@ -17,7 +17,9 @@ const KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayn
 // The uncropped originals (data/drive-media/photographer-picks-2026-12-18/): never in any build, by name or by bytes.
 // The first cut of the courts clip (sponsor banners; re-cut 2026-12-18 13:22) the same way: never in any build.
 const UNCROPPED = { 'DSC00592': 'b545275b9274aa59a22853032dac08fb', 'A4107275': '92d9ff7711ec61c8c0e3be830052fa5b',
-  'the first cut of dh-courts-clip.mp4': 'f771104e953801746573bf7e1b30f2e3' };
+  'the first cut of dh-courts-clip.mp4': 'f771104e953801746573bf7e1b30f2e3',
+  // And the uncropped Wayne camp frame (wayne-courts-camp-game-full-frame.jpg, for counsel only).
+  'wayne-courts-camp-game-full-frame': '0dbd5ca50cc362bedf5179ea9ee0d8cc' };
 // Counsel's alts for the tour slides that still show the four photos. dh-courts-people's alt ('A player shooting on a
 // Dearborn Heights court during a training session') left with its tour slide on 2026-12-18: the courts slide shows
 // the camp clip's still now, and dh-courts-people is only in the hero, which has alt="" (decorative).
@@ -85,7 +87,7 @@ test('test-site build: /home-b/ has the four photos with counsel\'s alt text, no
 });
 
 // The courts and indoor turf clips (Jamal, 2026-12-18), the camp still on the Winter Break Basketball Camp card.
-const MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot'];
+const MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'];
 const CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4'];
 const slideOf = (html, id) => {
   const i = html.indexOf(`data-slide="${id}"`);
@@ -125,28 +127,41 @@ test('test-site build: page B\'s courts and turf slides play their clips over th
   }
 });
 
-test('test-site build: page B\'s Dearborn Heights Winter Break Basketball Camp cards get the camp still first; the Wayne camp and the home page do not', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
-  const b = readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8');
-  const a = readFileSync(join(DIST, 'index.html'), 'utf8');
-  const li = (html, slug) => (html.match(new RegExp(`<li\\b[^>]*data-slug="${slug}"[^>]*>`)) || [])[0];
-  const dh = ['winter-break-basketball-camp-1', 'winter-break-basketball-camp-2'].filter((s) => li(b, s));
-  if (!dh.length) return;   // both sessions already started on the build day: nothing to check
-  for (const s of dh) {
-    assert.match(li(b, s), /data-pics="dh-courts-camp-shot /, `${s}: the camp still is not first`);
-    assert.match(li(b, s), /data-pics-big="dh-courts-camp-shot /, `${s}: the camp still is not first for the big card`);
-    assert.ok(!li(a, s).includes('dh-courts-camp-shot'), `${s}: the home page uses the camp still`);
-  }
-  const w = li(b, 'wayne-winter-break-camp');
-  if (w) assert.ok(!w.includes('dh-courts-camp-shot'), 'the Wayne camp uses the Dearborn Heights still');
-  // Its template has its own alt and position.
-  // [^>]*: the built template also carries the component's scoped data-astro-cid attribute.
-  const t = (b.match(/<template data-ne-tpl="dh-courts-camp-shot"[^>]*>[\s\S]*?<\/template>/) || [])[0];
-  assert.ok(t, 'no template for the camp still');
-  assert.ok(t.includes('alt="A boy watching his shot drop toward the hoop on a court at HYPE Dearborn Heights"'));
-  assert.ok(t.includes('object-position:center 72%'));
-  // The home page's section has no camp still at all.
-  assert.ok(!a.includes('dh-courts-camp-shot'));
-});
+// Each camp still goes first only on its own gym's camp cards on page B (counsel: a Wayne-only card never shows the
+// Dearborn Heights gym, and the reverse). Once every named session has started on the build day, the cards are gone
+// and the test is SKIPPED with that reason, never passed silently (CTO, 2026-12-18).
+const CAMP_STILLS = [
+  { key: 'dh-courts-camp-shot', gym: 'Dearborn Heights', mine: ['winter-break-basketball-camp-1', 'winter-break-basketball-camp-2'],
+    others: ['wayne-winter-break-camp'], alt: 'A boy watching his shot drop toward the hoop on a court at HYPE Dearborn Heights', pos: 'center 72%' },
+  { key: 'wayne-courts-camp-game', gym: 'Wayne', mine: ['wayne-winter-break-camp'],
+    others: ['winter-break-basketball-camp-1', 'winter-break-basketball-camp-2'], alt: 'Kids playing a basketball game on the court at HYPE Wayne', pos: 'center 35%' },
+];
+const liOf = (html, slug) => (html.match(new RegExp(`<li\\b[^>]*data-slug="${slug}"[^>]*>`)) || [])[0];
+for (const c of CAMP_STILLS) {
+  test(`test-site build: page B's ${c.gym} Winter Break Basketball Camp card(s) get ${c.key} first; the other gym's camp and the home page never show it`, { skip: skip || (MODE !== 'preview' && 'test-site build only') }, (t) => {
+    const b = readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8');
+    const a = readFileSync(join(DIST, 'index.html'), 'utf8');
+    const mine = c.mine.filter((s) => liOf(b, s));
+    if (!mine.length) { t.skip(`every ${c.gym} camp session had started by the build day, so no card to check`); return; }
+    for (const s of mine) {
+      assert.match(liOf(b, s), new RegExp(`data-pics="${c.key}[ "]`), `${s}: ${c.key} is not first`);
+      assert.match(liOf(b, s), new RegExp(`data-pics-big="${c.key}[ "]`), `${s}: ${c.key} is not first for the big card`);
+      assert.ok(!liOf(a, s).includes(c.key), `${s}: the home page uses ${c.key}`);
+    }
+    for (const s of c.others) { const o = liOf(b, s); if (o) assert.ok(!o.includes(c.key), `${s} (the other gym) lists ${c.key}`); }
+    // Its template has its own alt and position. [^>]*: the built template also carries the scoped data-astro-cid.
+    const tpl = (b.match(new RegExp(`<template data-ne-tpl="${c.key}"[^>]*>[\\s\\S]*?<\\/template>`)) || [])[0];
+    assert.ok(tpl, `no template for ${c.key}`);
+    assert.ok(tpl.includes(`alt="${c.alt}"`), `${c.key}: alt`);
+    assert.ok(tpl.includes(`object-position:${c.pos}`), `${c.key}: position`);
+    assert.ok(!/winter|camp/i.test(c.alt));
+    // Never upscaled: no built width over the 1080 px source.
+    const ws = [...tpl.matchAll(/(\d+)w\b/g)].map((m) => Number(m[1]));
+    assert.ok(ws.length && Math.max(...ws) <= 1080, `${c.key}: widths ${ws.join(', ')}`);
+    // The home page never has it.
+    assert.ok(!a.includes(c.key), `the home page names ${c.key}`);
+  });
+}
 
 test('test-site build: the two home pages are the same page but for the photos (same visible text), and the strip links each to the other', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
   const a = readFileSync(join(DIST, 'index.html'), 'utf8');

@@ -44,7 +44,7 @@ export const HOME_B_KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-
 // test site, page B only (live use, share images and ads each go back to counsel). dh-turf-camp-goal is in the repo for a one-line swap of the turf
 // still if counsel prefers it; it is used nowhere today. dh-turf-camp-run is not in the repo (a replica jersey with a
 // pro player's name and number).
-export const HOME_B_MEDIA_KEYS = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot'] as const;
+export const HOME_B_MEDIA_KEYS = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'] as const;
 export const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4'] as const;
 
 export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
@@ -82,6 +82,12 @@ export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
       next: [
         { key: 'dh-courts-camp-shot', alt: 'A boy watching his shot drop toward the hoop on a court at HYPE Dearborn Heights',
           position: 'center 72%', programs: ['winter-break-basketball-camp-1', 'winter-break-basketball-camp-2'] },
+        // The Wayne camp card (the big one Jamal was looking at): a frame from HYPE's photographer's Wayne spring break
+        // camp reel, cropped by the Chief of Staff (never the uncropped wayne-courts-camp-game-full-frame.jpg). 1080 x 810:
+        // the card's 1200 width is never built (Photo drops widths over the source). 35%: heads near the top edge, the
+        // ball in; on the 16:9 phone card the ball's lower edge is trimmed.
+        { key: 'wayne-courts-camp-game', alt: 'Kids playing a basketball game on the court at HYPE Wayne',
+          position: 'center 35%', programs: ['wayne-winter-break-camp'] },
       ],
     }
   : null;

@@ -27,7 +27,9 @@ const BASE = {
 };
 
 const HOME_B = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'];
-const HOME_B_MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot'];
+const HOME_B_MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'];
+// The uncropped Wayne camp frame (for counsel only): not in the repo; its md5 fails any real-site build.
+const WAYNE_FULL = '0dbd5ca50cc362bedf5179ea9ee0d8cc';
 const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4'];
 // The courts clip's first cut (sponsor banners): not in the repo; its md5 fails any real-site build.
 const FIRST_CUT = 'f771104e953801746573bf7e1b30f2e3';
@@ -42,7 +44,7 @@ test('the list: the clip and the still, the home page B photos, clips and stills
   assert.ok(used.every((k) => [...HOME_B, ...HOME_B_MEDIA].includes(k)), `home-b.ts uses ${used.join(', ')}`);
   assert.deepEqual([...src.matchAll(/video: '\/video\/([a-z0-9-]+\.mp4)'/g)].map((m) => m[1]).sort(), [...HOME_B_CLIPS].sort());
   assert.match(src, /export const HOME_B_KEYS = \['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'\] as const;/);
-  assert.match(src, /export const HOME_B_MEDIA_KEYS = \['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot'\] as const;/);
+  assert.match(src, /export const HOME_B_MEDIA_KEYS = \['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'\] as const;/);
   assert.match(src, /export const HOME_B_CLIPS = \['dh-courts-clip\.mp4', 'dh-turf-clip\.mp4'\] as const;/);
   assert.match(src, /export const homeBPhotos: HomeBPhotos \| null = isTestSiteBuild\(\)/);
 });
@@ -165,11 +167,11 @@ test('the md5 list is the files as they are in the repo', async () => {
   const md5 = (u) => createHash('md5').update(readFileSync(new URL(u, import.meta.url))).digest('hex');
   assert.deepEqual(Object.keys(PREVIEW_ONLY_MD5).sort(), [md5('../public/video/womens-gym.mp4'), md5('../src/assets/photos/dh-womens-gym.jpg'),
     ...HOME_B.map((k) => md5(`../src/assets/photos/${k}.jpg`)), ...HOME_B_MEDIA.map((k) => md5(`../src/assets/photos/${k}.jpg`)),
-    ...HOME_B_CLIPS.map((c) => md5(`../public/video/${c}`)), FIRST_CUT].sort());
+    ...HOME_B_CLIPS.map((c) => md5(`../public/video/${c}`)), FIRST_CUT, WAYNE_FULL].sort());
   // The Chief of Staff's cuts, unchanged (md5 as sent, 2026-12-18; the courts clip is the second cut).
   assert.deepEqual([...HOME_B_CLIPS.map((c) => md5(`../public/video/${c}`)), ...HOME_B_MEDIA.map((k) => md5(`../src/assets/photos/${k}.jpg`))],
     ['df64bb9e4dcce2017b601f3550a0c388', '343235b2e0df0af29187b0ab0ae59a19', '14a312d90a02052929f437fe8014cfd0', '5370f31533d6a2f17f0ee33bf777d965',
-      'b377acbed659d5e12ef96c75e3fd1deb', '90e97ea70213b0d0b9e9f1e57e50a45f']);
+      'b377acbed659d5e12ef96c75e3fd1deb', '90e97ea70213b0d0b9e9f1e57e50a45f', '761ffe03f2361eac661b3d878e60907f']);
   // The four are the files counsel passed, unchanged: the two crops, A4107287.jpg and A4100775.jpg.
   assert.deepEqual(HOME_B.map((k) => md5(`../src/assets/photos/${k}.jpg`)),
     ['19e7a6f1c99f83fe27a4535c636ac4c5', '57802dbef8c42e0912b58da4e2ebfc37', '7e079127b51df9339987792893d81bb1', '30504e282f7ca6a02ecec51ae46bcb54']);
