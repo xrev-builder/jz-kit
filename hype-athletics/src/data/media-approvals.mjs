@@ -68,6 +68,10 @@ export const MEDIA = [
   // The Michigan Wolves HYPE logo on /hype-wolves-soccer/ (sent by HYPE staff, 2026-12-18). Counsel holds it for the real
   // site until HYPE's written OK is in the client folder; until then a real-site page shows no logo (CTO, 2026-12-18).
   { kind: 'logo', name: 'michigan-wolves-hype-logo', md5: '3cdbec0aba785aa16e3c191173226a0e', what: 'the Michigan Wolves HYPE logo', status: 'test' },
+  // The phone hero video, on the real site since before the ledger; listed 'live' from the start (never 'test' first,
+  // which would pull it off the real site).
+  { kind: 'video', name: 'hero-mobile.mp4', md5: '35b451d4b0eab04cf4540ed8d510214e', what: "the phone hero video (HYPE's own weight-room video, Jamal's upload)", status: 'live',
+    note: "General Counsel, 2026-12-18: LIVE OK. HYPE's own footage of the new weight room (cut from Jamal's upload hype_new_weight_room_11-17-26_VO3.mov, 2026-12-04); phone hero only, with its pause button. On-site only; never a share image or an ad." },
   // Site pictures already on the real site, listed because each carries a limit a later change could break (counsel,
   // 2026-12-18; notes word for word). Listing them changes no built page.
   { kind: 'image', name: 'dh-sauna', md5: '6956f972108de96c477ca642e7c75715', what: 'the sauna picture (facility tour)', status: 'live',

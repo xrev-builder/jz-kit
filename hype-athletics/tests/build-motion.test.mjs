@@ -3,8 +3,8 @@
 //   HYPE_BUILD=preview|live node --test tests/build-motion.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -31,6 +31,21 @@ test('either build: the phone hero video is held (no autoplay, no source, data-s
     assert.match(toggles[0], /aria-label="Pause video"/);
     assert.match(toggles[0], /\shidden\b/);
   }
+});
+
+// Counsel's limit on hero-mobile.mp4 (media ledger, 2026-12-18): phone hero only. On every built page and script, the
+// file is named only by the home page's phone hero video tag.
+test('either build: hero-mobile.mp4 is named only by the home page\'s phone hero video', { skip }, () => {
+  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+  const bad = [];
+  for (const f of walk(DIST).filter((x) => /\.(html|js|mjs|css|json|xml|txt)$/.test(x))) {
+    let t = readFileSync(f, 'utf8');
+    if (!t.includes('hero-mobile.mp4')) continue;
+    if (relative(DIST, f) === 'index.html') t = t.replace(/<video\b[^>]*data-hero-phone[^>]*>/, '');
+    if (t.includes('hero-mobile.mp4')) bad.push(relative(DIST, f));
+  }
+  assert.deepEqual(bad, []);
+  assert.ok(existsSync(join(DIST, 'video', 'hero-mobile.mp4')), 'dist/video/hero-mobile.mp4 is missing');
 });
 
 // CTO, 2026-12-18: the phone hero's pause control hides by its own rule, not only through a global [hidden] rule.
