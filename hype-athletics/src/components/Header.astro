@@ -109,13 +109,19 @@ const logins = [
 </header>
 
 <script>
+  import { placeMenu } from '../lib/menu-flip.mjs';
   const header = document.querySelector('[data-header]')!;
   const btns = [...header.querySelectorAll<HTMLButtonElement>('[data-menu-btn]')];
   const menuOf = (b: HTMLElement) => document.getElementById(b.getAttribute('aria-controls')!) as HTMLElement;
   const closeAll = (except?: HTMLElement) => btns.forEach((b) => { if (b !== except) { b.setAttribute('aria-expanded', 'false'); menuOf(b).hidden = true; } });
   btns.forEach((b) => {
     const li = b.parentElement!;
-    const open = () => { closeAll(b); b.setAttribute('aria-expanded', 'true'); menuOf(b).hidden = false; };
+    // Shown, then placed: a dropdown that would run off the right edge opens toward the left (src/lib/menu-flip.mjs).
+    const open = () => {
+      closeAll(b); b.setAttribute('aria-expanded', 'true');
+      const m = menuOf(b); m.hidden = false;
+      if (!li.classList.contains('wide')) placeMenu(m, document.documentElement.clientWidth);
+    };
     const close = () => { b.setAttribute('aria-expanded', 'false'); menuOf(b).hidden = true; };
     b.addEventListener('click', () => (b.getAttribute('aria-expanded') === 'true' ? close() : open()));
     let t: number | undefined;
@@ -174,6 +180,9 @@ const logins = [
 
   .menu { position: absolute; top: calc(100% + 14px); left: -16px; z-index: 60; }
   .menu-right { left: auto; right: -8px; }
+  /* A dropdown that would run off the right edge opens toward the left, anchored at its button's right edge (set by
+     the script when it opens; About on a 1180 px screen, Chief of Staff 2026-12-18). */
+  .menu.flip { left: auto; right: -16px; }
   /* Wide dropdowns (Chief of Staff, 2026-12-18: the four-group Programs panel, 1014 px, spanned x 277 to 1291 at 1180
      px wide). Their <li> is not the anchor; the header bar is, and the panel is centred under it, so it stays inside
      the screen from 1120 px (where the desktop menu starts) up. The columns may also narrow (minmax) if a panel is ever
