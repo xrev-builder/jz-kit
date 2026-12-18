@@ -51,6 +51,10 @@ export const HOME_B_KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-
 export const HOME_B_MEDIA_KEYS = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'] as const;
 // dh-martial-arts-clip.mp4 plays over dh-martial-arts-studio, which is already a site photo (not in HOME_B_MEDIA_KEYS).
 export const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4'] as const;
+// The desktop hero wall's lighter versions of the same three clips (Chief of Staff, 2026-12-18: 540 x 960, re-encoded
+// frame for frame, 2.8 MB together against 5.7 MB; the panels are at most 270 CSS px wide, 540 on a 2x screen).
+// Counsel has them; the Chief of Staff holds the publish for the ruling.
+export const HOME_B_HERO_CLIPS = ['dh-courts-clip-hero-540.mp4', 'dh-turf-clip-hero-540.mp4', 'dh-martial-arts-clip-hero-540.mp4'] as const;
 
 export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
   ? {
@@ -102,11 +106,11 @@ export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
       ],
       // The desktop hero wall (Chief of Staff's brief, 2026-12-18): the three passed clips, each over its own still.
       // Labels are words the site already uses. The panels are 9:16 like the clips; the studio still (4:5) is cropped
-      // at its sides to fit. The current clip files are 720 x 1280; the Chief of Staff cuts lighter hero versions.
+      // at its sides to fit. The clips are the 540 x 960 hero versions (HOME_B_HERO_CLIPS).
       wall: [
-        { label: 'Basketball', still: 'dh-courts-camp-wide', clip: '/video/dh-courts-clip.mp4' },
-        { label: 'Soccer', still: 'dh-turf-camp-wide', clip: '/video/dh-turf-clip.mp4' },
-        { label: 'Martial Arts', still: 'dh-martial-arts-studio', clip: '/video/dh-martial-arts-clip.mp4' },
+        { label: 'Basketball', still: 'dh-courts-camp-wide', clip: '/video/dh-courts-clip-hero-540.mp4' },
+        { label: 'Soccer', still: 'dh-turf-camp-wide', clip: '/video/dh-turf-clip-hero-540.mp4' },
+        { label: 'Martial Arts', still: 'dh-martial-arts-studio', clip: '/video/dh-martial-arts-clip-hero-540.mp4' },
       ],
     }
   : null;

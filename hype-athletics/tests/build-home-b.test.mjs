@@ -90,7 +90,9 @@ test('test-site build: /home-b/ has the four photos with counsel\'s alt text, no
 
 // The courts and indoor turf clips (Jamal, 2026-12-18), the camp still on the Winter Break Basketball Camp card.
 const MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'];
-const CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4'];
+// The tour clips, and the hero wall's 540 x 960 versions: page B only, never on the real site.
+const CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4',
+  'dh-courts-clip-hero-540.mp4', 'dh-turf-clip-hero-540.mp4', 'dh-martial-arts-clip-hero-540.mp4'];
 const slideOf = (html, id) => {
   const i = html.indexOf(`data-slide="${id}"`);
   assert.ok(i >= 0, `no ${id} slide`);
@@ -174,9 +176,9 @@ for (const c of CAMP_STILLS) {
 
 // The desktop hero wall (src/components/home-b/HeroWall.astro, Chief of Staff's brief 2026-12-18).
 const WALL = [
-  ['Basketball', 'dh-courts-camp-wide', 'dh-courts-clip.mp4'],
-  ['Soccer', 'dh-turf-camp-wide', 'dh-turf-clip.mp4'],
-  ['Martial Arts', 'dh-martial-arts-studio', 'dh-martial-arts-clip.mp4'],
+  ['Basketball', 'dh-courts-camp-wide', 'dh-courts-clip-hero-540.mp4'],
+  ['Soccer', 'dh-turf-camp-wide', 'dh-turf-clip-hero-540.mp4'],
+  ['Martial Arts', 'dh-martial-arts-studio', 'dh-martial-arts-clip-hero-540.mp4'],
 ];
 const wallOf = (html) => (html.match(/<div\b[^>]*data-hero-wall[^>]*>[\s\S]*?<button\b[^>]*data-hero-wall-toggle[\s\S]*?<\/button>\s*<\/div>/) || [''])[0];
 

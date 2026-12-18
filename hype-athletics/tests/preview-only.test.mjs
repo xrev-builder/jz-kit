@@ -31,15 +31,19 @@ const HOME_B_MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-
 // The uncropped Wayne camp frame (for counsel only): not in the repo; its md5 fails any real-site build.
 const WAYNE_FULL = '0dbd5ca50cc362bedf5179ea9ee0d8cc';
 const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4'];
+// The hero wall's 540 x 960 versions (md5 as sent by the Chief of Staff, 2026-12-18).
+const HOME_B_HERO_CLIPS = ['dh-courts-clip-hero-540.mp4', 'dh-turf-clip-hero-540.mp4', 'dh-martial-arts-clip-hero-540.mp4'];
+const HERO_MD5 = ['91897e6ec83b162d5b51caff4e81bcdf', 'a773faf0aecdd25ab30b64acaa4bb025', '8a256d8459853034648a9ea681bd16bc'];
 // The martial arts clip's first cut (quick cuts): not in the repo; its md5 fails any real-site build.
 const MA_FIRST_CUT = 'd5e69b299328b77d88cfbe63931ca246';
 // The courts clip's first cut (sponsor banners): not in the repo; its md5 fails any real-site build.
 const FIRST_CUT = 'f771104e953801746573bf7e1b30f2e3';
 test('the list: the clip and the still, the home page B photos, clips and stills and the /home-b/ address, nothing else', () => {
   assert.deepEqual(PREVIEW_ONLY, {
-    files: ['video/womens-gym.mp4', 'video/dh-courts-clip.mp4', 'video/dh-turf-clip.mp4', 'video/dh-martial-arts-clip.mp4'],
+    files: ['video/womens-gym.mp4', 'video/dh-courts-clip.mp4', 'video/dh-turf-clip.mp4', 'video/dh-martial-arts-clip.mp4',
+      'video/dh-courts-clip-hero-540.mp4', 'video/dh-turf-clip-hero-540.mp4', 'video/dh-martial-arts-clip-hero-540.mp4'],
     images: ['dh-womens-gym', ...HOME_B, ...HOME_B_MEDIA],
-    names: ['womens-gym.mp4', 'dh-womens-gym', ...HOME_B, '/home-b/', ...HOME_B_MEDIA, ...HOME_B_CLIPS] });
+    names: ['womens-gym.mp4', 'dh-womens-gym', ...HOME_B, '/home-b/', ...HOME_B_MEDIA, ...HOME_B_CLIPS, ...HOME_B_HERO_CLIPS] });
   // The home page B set uses only these keys and clips (read as text: the module needs the Astro build to load).
   const src = readFileSync(new URL('../src/data/home-b.ts', import.meta.url), 'utf8');
   const used = [...new Set([...src.matchAll(/(?:src|photo|key): '([a-z0-9-]+)'/g)].map((m) => m[1]))].sort();
@@ -49,6 +53,9 @@ test('the list: the clip and the still, the home page B photos, clips and stills
   assert.match(src, /export const HOME_B_KEYS = \['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'\] as const;/);
   assert.match(src, /export const HOME_B_MEDIA_KEYS = \['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'\] as const;/);
   assert.match(src, /export const HOME_B_CLIPS = \['dh-courts-clip\.mp4', 'dh-turf-clip\.mp4', 'dh-martial-arts-clip\.mp4'\] as const;/);
+  assert.match(src, /export const HOME_B_HERO_CLIPS = \['dh-courts-clip-hero-540\.mp4', 'dh-turf-clip-hero-540\.mp4', 'dh-martial-arts-clip-hero-540\.mp4'\] as const;/);
+  // The hero wall plays only the hero versions.
+  assert.deepEqual([...src.matchAll(/clip: '\/video\/([a-z0-9-]+\.mp4)'/g)].map((m) => m[1]), HOME_B_HERO_CLIPS);
   assert.match(src, /export const homeBPhotos: HomeBPhotos \| null = isTestSiteBuild\(\)/);
 });
 
@@ -170,7 +177,8 @@ test('the md5 list is the files as they are in the repo', async () => {
   const md5 = (u) => createHash('md5').update(readFileSync(new URL(u, import.meta.url))).digest('hex');
   assert.deepEqual(Object.keys(PREVIEW_ONLY_MD5).sort(), [md5('../public/video/womens-gym.mp4'), md5('../src/assets/photos/dh-womens-gym.jpg'),
     ...HOME_B.map((k) => md5(`../src/assets/photos/${k}.jpg`)), ...HOME_B_MEDIA.map((k) => md5(`../src/assets/photos/${k}.jpg`)),
-    ...HOME_B_CLIPS.map((c) => md5(`../public/video/${c}`)), FIRST_CUT, WAYNE_FULL, MA_FIRST_CUT].sort());
+    ...HOME_B_CLIPS.map((c) => md5(`../public/video/${c}`)), ...HOME_B_HERO_CLIPS.map((c) => md5(`../public/video/${c}`)), FIRST_CUT, WAYNE_FULL, MA_FIRST_CUT].sort());
+  assert.deepEqual(HOME_B_HERO_CLIPS.map((c) => md5(`../public/video/${c}`)), HERO_MD5);
   // The Chief of Staff's cuts, unchanged (md5 as sent, 2026-12-18; the courts clip is the second cut).
   assert.deepEqual([...HOME_B_CLIPS.map((c) => md5(`../public/video/${c}`)), ...HOME_B_MEDIA.map((k) => md5(`../src/assets/photos/${k}.jpg`))],
     ['df64bb9e4dcce2017b601f3550a0c388', '343235b2e0df0af29187b0ab0ae59a19', '1f3ebc3689499cd24b48acd69969c84d', '14a312d90a02052929f437fe8014cfd0', '5370f31533d6a2f17f0ee33bf777d965',
