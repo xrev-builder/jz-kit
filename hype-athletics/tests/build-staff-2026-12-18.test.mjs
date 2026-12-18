@@ -108,6 +108,24 @@ test('menu: Events is a top-level tab linking /events/, and no longer a link ins
   assert.deepEqual(tops, ['Membership', 'Programs', 'Facilities', 'Rentals', 'Locations', 'Events', 'About']);
 });
 
+// 5. The gala's own page for HYPE's QR code (www.hypeathletics.org/gala2027): only what the site already says.
+test('gala page: /gala2027/ with the title, date, blurb and contact only; linked from its Events card; /gala2026/ forwards to it', { skip }, () => {
+  assert.ok(existsSync(join(DIST, 'gala2027', 'index.html')), '/gala2027/ was not built');
+  const html = read('gala2027/index.html');
+  const text = html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]*>/g, ' ').replace(/&#39;/g, '\'').replace(/\s+/g, ' ');
+  for (const s of ['HYPE 26th Anniversary Gala', 'Thursday, April 8, 2027', 'Venue, sponsorship and ticket details will be announced soon.', 'Sponsorship questions: Ali Faraj, afaraj@hypeathletics.org']) assert.ok(text.includes(s), `missing "${s}"`);
+  // No venue, time, price or ticket link until HYPE gives them; no Event JSON-LD without a place.
+  const main = (html.match(/<main\b[\s\S]*?<\/main>/) || [html])[0];
+  assert.ok(!/\b\d{1,2}(:\d{2})?\s*(AM|PM)\b|\$\s*\d|tickets? (on sale|available)|buy tickets/i.test(main.replace(/<[^>]*>/g, ' ')), 'a time, price or ticket line');
+  assert.ok(!/eventbrite|ticket[^"]*\.(com|org)|leagueapps/i.test(main), 'a ticket link');
+  assert.ok(!/"@type":"Event"/.test(html), 'Event JSON-LD without a place');
+  assert.match(read('events/index.html'), /<a href="\/gala2027\/"[^>]*>/, 'the Events gala card does not link /gala2027/');
+  const r = read('_redirects').split('\n').map((l) => l.trim().split(/\s+/)).find((x) => x[0] === '/gala2026/');
+  assert.deepEqual(r?.slice(1), ['/gala2027/', '301']);
+  const stub = join(DIST, 'gala2026', 'index.html');
+  if (existsSync(stub)) assert.ok(readFileSync(stub, 'utf8').includes('/gala2027/'), '/gala2026/ does not forward to /gala2027/');
+});
+
 // 2. The Michigan Wolves HYPE logo ("That's their logo") on the Wolves HYPE Soccer page; the page name stays.
 test('Wolves HYPE Soccer logo: on its own page only, with its alt, no claimed relationship; the page name unchanged', { skip }, () => {
   const LOGO = /\/_astro\/michigan-wolves-hype-logo\.[A-Za-z0-9_-]+\.(jpg|jpeg|webp|avif)/;

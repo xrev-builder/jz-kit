@@ -1,0 +1,25 @@
+---
+// The 2027 gala's own page, /gala2027/ (HYPE staff by text to Jamal, 2026-12-18: "I have made a qr code that take you to
+// www.hypeathletics.org/gala2027. Can we make a page for that event alone?"). Built only from the gala entry in
+// src/data/site.ts events, the same words the Events page shows: its title, date, blurb and sponsorship contact. No
+// venue, time, price, ticket link or JSON-LD until HYPE gives them (an Event without a place is left out, as on
+// /events/). /gala2027 without the slash lands here (the site adds the slash), and the old /gala2026/ forwards here.
+import Page from '../components/Page.astro';
+import Icon from '../components/Icon.astro';
+import { events } from '../data/site';
+const gala = events.find((e) => e.href === '/gala2027/');
+if (!gala) throw new Error('No gala entry with href /gala2027/ in src/data/site.ts events');
+---
+<Page title={gala.title} seoTitle={`${gala.title}, ${gala.dateLabel}`} description={`${gala.title}: ${gala.dateLabel}. Venue, sponsorship and ticket details will be announced soon.`}
+  eyebrow="Event" lede={gala.blurb}>
+  <div slot="hero" class="when"><Icon name="CalendarClock" size={16} />{gala.dateLabel}</div>
+  <section class="section">
+    <div class="wrap narrow stack-16">
+      {gala.contact && <p>{gala.contact}</p>}
+      <p><a href="/events/" class="link-arrow">All events<Icon name="ArrowRight" size={14} /></a></p>
+    </div>
+  </section>
+</Page>
+<style>
+  .when { display: inline-flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: var(--r-8); background: var(--accent-soft); color: var(--accent-text); font-size: var(--t-14); font-weight: 500; }
+</style>

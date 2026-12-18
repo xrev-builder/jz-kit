@@ -16,7 +16,7 @@ const redirects = {
   '/blog': '/',
   '/classes-2': '/personal-group-fitness/',
   '/calendar': '/events/',
-  '/gala2026': '/events/',
+  '/gala2026': '/gala2027/',
   '/summer-discovery-at-wayne': '/discover-works/',
   // Summer Discovery is now Discover Works (HYPE staff, 2026-12-18).
   '/summer-discovery': '/discover-works/',

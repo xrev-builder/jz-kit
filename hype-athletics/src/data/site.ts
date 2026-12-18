@@ -315,6 +315,9 @@ export const events: SiteEvent[] = [
     // Venue not announced (the source gives the date only). Add `location` once HYPE confirms it.
     blurb: 'Our annual celebration of 26 years of youth programs in Wayne County. Venue, sponsorship and ticket details will be announced soon.',
     contact: 'Sponsorship questions: Ali Faraj, afaraj@hypeathletics.org',
+    // Its own page (HYPE staff, 2026-12-18: their QR code goes to hypeathletics.org/gala2027), built from this entry
+    // alone: src/pages/gala2027.astro. No venue, time, price or ticket link until HYPE gives them.
+    href: '/gala2027/',
   },
   // Discover Works (was Summer Discovery) 2027 is not listed as a dated event: HYPE has not announced a 2027 enrollment date.
 ];
