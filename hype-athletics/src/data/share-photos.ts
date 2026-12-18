@@ -31,7 +31,8 @@ export const SHARE_APPROVED: Record<string, string> = {
   // 'team-huddle' (counsel, 2026-12-17): likely minors with last names readable on their jerseys; a child's face plus
   // a readable last name plus the gym would travel with every share. On-site use only.
   // 'after-school-tutoring' (counsel, 2026-12-17): licensed stock (Pexels 5905959), NOT taken at HYPE; site only, on
-  // the facility tour with a "Stock photo" label. Never in a share image. Do not add it here.
+  // the facility tour. Never in a share image. Do not add it here. (Its "Stock photo" label was removed on Jamal's word,
+  // 2026-12-18, and must not come back: src/data/site.ts.)
   // 'dh-martial-arts-studio': a still from HYPE's own video; facility tour only, never a share image (counsel,
   // 2026-12-17).
   // 'dh-womens-gym': a still from HYPE's own women's gym video, the poster of the tour clip; facility tour only, never

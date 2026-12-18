@@ -435,11 +435,12 @@ export const discoverWorks = {
 // in both the 4:5 and the 16:10 crop. Without it, position is used for both.
 // video: a silent clip (in public/video/) played over the photo, which stays as its poster. Muted, looped, no
 // controls, hidden from screen readers; loaded only when its slide is shown. Only the women-only gym has one.
-// photoNote: a small label shown on the photo (top left), only when set. Every stock photo sets 'Stock photo'
-// (General Counsel, 2026-12-17).
+// No label on any photo. The "Stock photo" label (and the photoNote field that drew it) was removed on Jamal's word,
+// 2026-12-18 ("why in the fuck would you ever put this on this or any site"). It must not come back, on this photo or
+// any other; if a picture cannot be shown without a label, the picture is swapped. Tests fail any build that shows one.
 export type Space = {
   id: string; name: string; location: LocationId; photo?: string; alt?: string; icon: string;
-  position?: string; positionWide?: string; video?: string; widths?: number[]; photoNote?: string;
+  position?: string; positionWide?: string; video?: string; widths?: number[];
   stat?: string; text: string; access: ('Members' | 'Programs' | 'Rentable' | 'Open to all')[];
 };
 // Women-only gym slide media. dh-womens-gym and /video/womens-gym.mp4: from HYPE's own women's gym video (Chief of
@@ -485,10 +486,12 @@ export const spaces: Space[] = [
     text: 'Home of Tae Kwon Do and boxing. Open to non-members for classes.', access: ['Programs', 'Open to all'] },
   // after-school-tutoring: free stock, NOT taken at HYPE (Pexels 5905959; license record in
   // research/stock-photo-after-school-tutoring-2026-12-17/). No faces. Counsel PASS 2026-12-17 with conditions: site
-  // only, never a share image; the "Stock photo" label on the slide; the alt says nothing about HYPE.
+  // only, never a share image; the alt says nothing about HYPE. Counsel's third condition, a "Stock photo" label on
+  // the slide, was removed on Jamal's word, 2026-12-18, and must not come back (see the Space type above); counsel is
+  // told through the Chief of Staff, and if counsel will not allow the picture unlabelled, the picture is swapped.
   // The studio slide never names the instructor (counsel, same day).
   { id: 'kids', name: 'Child care & after-school tutoring', location: 'dearborn-heights', photo: 'after-school-tutoring',
-    alt: 'Children writing in notebooks at a table', photoNote: 'Stock photo', icon: 'Baby',
+    alt: 'Children writing in notebooks at a table', icon: 'Baby',
     text: 'Child care for young children while you work out, plus after-school tutoring for kids on your membership.', access: ['Members'] },
   { id: 'cafe', name: 'Café', location: 'dearborn-heights', photo: 'meals', alt: 'Fresh prepared meals from the café', icon: 'Coffee',
     text: 'Food and snacks for players, families and members, right inside the center.', access: ['Open to all'] },

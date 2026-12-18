@@ -428,8 +428,19 @@ test('Fundamental Basketball Clinic: registration closed, so no Register for it 
   assert.ok(!/"offers"/.test(ld), 'its JSON-LD carries an offer');
 });
 
+// Jamal, 2026-12-18, on the "Stock photo" label: "why in the fuck would you ever put this on this or any site". It was
+// removed everywhere and must not come back: either build fails if any served page, script or stylesheet carries the
+// words or a photo-label element.
+test('either build: no served file says "Stock photo" or has a photo label (data-photonote, .photonote)', { skip }, () => {
+  const files = allFiles(DIST).filter((f) => /\.(html|js|mjs|css|json|xml|txt)$/.test(f));
+  assert.ok(files.length > 50, `${DIST}/ is missing or empty: build first`);
+  const hits = files.filter((f) => /stock photo|data-photonote|\.photonote\b/i.test(readFileSync(f, 'utf8')))
+    .map((f) => relative(DIST, f).split(sep).join('/'));
+  assert.deepEqual(hits, []);
+});
+
 // Facility tour photos (counsel PASS 2026-12-17). The tour is on the home, facilities and membership pages.
-test('facility tour: the stock photo always carries "Stock photo"; studio, sauna and courts photos as passed by counsel', { skip }, () => {
+test('facility tour: no photo carries a label; the stock photo\'s alt says nothing about HYPE; studio, sauna and courts photos as passed by counsel', { skip }, () => {
   const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
   assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
   let stock = 0, studio = 0, courts = 0, sauna = 0;
@@ -438,17 +449,16 @@ test('facility tour: the stock photo always carries "Stock photo"; studio, sauna
     const slides = [...html.matchAll(/<figure[^>]*data-slide="([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/figure>/g)];
     assert.ok(slides.length >= 10, `${p}: only ${slides.length} tour slides`);
     for (const [, id, body] of slides) {
-      const note = (body.match(/<span[^>]*data-photonote[^>]*>([^<]*)<\/span>/) || [])[1];
       const alt = unesc((body.match(/<img [^>]*alt="([^"]*)"/) || [])[1] ?? '');
       // Image weight (CTO, 2026-12-17): no tour image is built wider than 1400.
       const built = [...body.matchAll(/ (\d+)w\b/g)].map((m) => Number(m[1]));
       if (/<img /.test(body)) assert.ok(built.length && Math.max(...built) <= 1400, `${p} ${id}: tour widths ${built}`);
-      // Every slide showing the stock photo shows the caption; no other slide does.
+      // No label on any photo (Jamal, 2026-12-18: the "Stock photo" label removed, never to come back).
+      assert.ok(!/data-photonote|Stock photo/i.test(body), `${p} ${id}: a label on the photo`);
       if (/\/after-school-tutoring\./.test(body)) {
         stock++;
-        assert.equal(note, 'Stock photo', `${p} ${id}: the stock photo has no "Stock photo" caption`);
         assert.equal(alt, 'Children writing in notebooks at a table', `${p} ${id}: alt`);
-      } else assert.equal(note, undefined, `${p} ${id}: a "${note}" caption on a photo that is not stock`);
+      }
       if (id === 'kids') assert.ok(/\/after-school-tutoring\./.test(body), `${p}: the kids slide does not show the tutoring photo`);
       if (id === 'studio') {
         studio++;

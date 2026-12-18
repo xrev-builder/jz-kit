@@ -6,13 +6,13 @@ import { photo } from '../lib/photos';
 import { spaces, locations, type LocationId } from '../data/site';
 import type { TourSwap } from '../data/home-b';
 // swap: other photos for some slides, by space id (only home page B on the test site passes it, src/data/home-b.ts).
-// A swapped slide takes the given photo, alt, positions and widths and drops the slide's own clip and photo label; a
+// A swapped slide takes the given photo, alt, positions and widths and drops the slide's own clip; a
 // swap that names its own clip (video) plays that one over its photo, the same way. Nothing else moves.
 interface Props { only?: LocationId[]; id?: string; deepLink?: boolean; swap?: Record<string, TourSwap> | null }
 const { only = ['dearborn-heights', 'wayne', 'belle-isle'], id = 'tour', deepLink = false, swap = null } = Astro.props;
 const swapped = (s: (typeof spaces)[number]) => {
   const w = swap?.[s.id];
-  return w ? { ...s, video: undefined, photoNote: undefined, position: undefined, positionWide: undefined, widths: undefined, ...w } : s;
+  return w ? { ...s, video: undefined, position: undefined, positionWide: undefined, widths: undefined, ...w } : s;
 };
 // Page B only (when swap is passed; Chief of Staff's brief, 2026-12-18): a slide whose picture is taller than wide is
 // marked tall. From 1024 px wide, page B's stylesheet (src/components/home-b/TourTall.astro) shows it whole at its
@@ -76,7 +76,6 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
                 <span class="when-paused"><Icon name="Play" size={18} /></span>
               </button>
             )}
-            {s.photo && s.photoNote && <span class="photonote" data-photonote>{s.photoNote}</span>}
             {s.tall && <span class="tall-bd" aria-hidden="true"></span>}<figcaption>
               <div class="cap-top">
                 <span class="mono count">{String(i + 1).padStart(2, '0')} / {String(g.items.length).padStart(2, '0')}</span>
@@ -266,10 +265,6 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
   .slide::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(0 0 0 / 0) 35%, rgb(0 0 0 / .85) 100%); }
   .nophoto { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--fg-3);
     background: repeating-linear-gradient(-55deg, var(--surface) 0 18px, var(--surface-2) 18px 36px); }
-  /* Sits on the photo, top left (the arrows are top right, the count, stat and text at the bottom). Fixed colors: it is
-     read against the photo, so it looks the same in light and dark. */
-  .photonote { position: absolute; left: 16px; top: 16px; z-index: 2; font-size: var(--t-12); font-weight: 500; line-height: 1.2;
-    padding: 4px 10px; border-radius: var(--r-full); background: rgb(0 0 0 / .6); color: #fff; pointer-events: none; }
   figcaption { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 24px; color: #fff; display: grid; gap: 10px; max-width: 640px; }
   @media (min-width: 640px) { figcaption { padding: 32px 36px; } }
   .cap-top { display: flex; align-items: center; gap: 12px; }
