@@ -8,12 +8,17 @@ import { Image } from 'astro:assets';
 import Page from '../components/Page.astro';
 import Icon from '../components/Icon.astro';
 import logo from '../assets/logos/michigan-wolves-hype-logo.jpg';
+import { mayShow } from '../data/media-approvals.mjs';
+import { isTestSiteBuild } from '../lib/build-mode.mjs';
+// Counsel holds the logo for the real site until HYPE's written OK (CTO, 2026-12-18): the media ledger
+// (src/data/media-approvals.mjs) decides; until it is 'live' only the test site shows it, and the real page has none.
+const showLogo = mayShow('michigan-wolves-hype-logo', isTestSiteBuild());
 ---
 <Page title="Wolves HYPE Soccer" seoTitle="Wolves HYPE Travel Soccer (Michigan Wolves)" description="Wolves HYPE travel soccer with Michigan Wolves: tryouts, licensed elite coaches, indoor and outdoor facilities and regional and statewide tournaments."
   eyebrow="Teams · Soccer" lede="A competitive, supportive soccer family. Indoor and outdoor facilities, licensed elite coaches and high-level competition across Michigan."
   photo="dh-turf" photoAlt="The indoor turf soccer field at HYPE Dearborn Heights">
   <div slot="hero" class="stack-16">
-    <Image src={logo} alt="Michigan Wolves HYPE logo" widths={[180, 360]} sizes="180px" format="jpg" quality={90} class="team-logo" />
+    {showLogo && <Image src={logo} alt="Michigan Wolves HYPE logo" widths={[180, 360]} sizes="180px" format="jpg" quality={90} class="team-logo" />}
     <div class="btn-row">
       <a href="https://hypedearborn.leagueapps.com/events/5018229-hype-wolves-soccer-tryouts" class="btn btn-primary btn-lg" rel="noopener" target="_blank">Tryout registration<Icon name="ArrowUpRight" size={16} /></a>
       <a href="https://docs.google.com/forms/d/e/1FAIpQLSdxjfFizz2Jbs3xYL7JAuOz6NF-RWH77OvjZnH87HiUFkloPA/viewform" class="btn btn-secondary btn-lg" rel="noopener" target="_blank">Interest form</a>

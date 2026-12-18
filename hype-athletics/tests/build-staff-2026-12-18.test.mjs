@@ -127,11 +127,18 @@ test('gala page: /gala2027/ with the title, date, blurb and contact only; linked
 });
 
 // 2. The Michigan Wolves HYPE logo ("That's their logo") on the Wolves HYPE Soccer page; the page name stays.
-test('Wolves HYPE Soccer logo: on its own page only, with its alt, no claimed relationship; the page name unchanged', { skip }, () => {
+// Counsel holds it for the real site until HYPE's written OK (media ledger, src/data/media-approvals.mjs, 'test'): a
+// real-site build has no logo on the page, and the page stands without it.
+test('Wolves HYPE Soccer logo: on its own page only (test site; none on the real site while held), with its alt, no claimed relationship; the page name unchanged', { skip }, () => {
   const LOGO = /\/_astro\/michigan-wolves-hype-logo\.[A-Za-z0-9_-]+\.(jpg|jpeg|webp|avif)/;
   const page = read('hype-wolves-soccer/index.html');
-  assert.ok(LOGO.test(page), 'the logo is not on /hype-wolves-soccer/');
-  assert.match(page, /<img [^>]*alt="Michigan Wolves HYPE logo"/);
+  if (MODE === 'preview') {
+    assert.ok(LOGO.test(page), 'the logo is not on /hype-wolves-soccer/');
+    assert.match(page, /<img [^>]*alt="Michigan Wolves HYPE logo"/);
+  } else {
+    assert.ok(!/michigan-wolves-hype-logo|alt="Michigan Wolves HYPE logo"/.test(page), 'the held logo is on the real site');
+    assert.match(page, /href="https:\/\/hypedearborn\.leagueapps\.com\/events\/5018229-hype-wolves-soccer-tryouts"/, 'the tryout link left with the logo');
+  }
   assert.match(page, /<h1[^>]*>[\s\S]*?Wolves HYPE Soccer[\s\S]*?<\/h1>/);
   assert.ok(!CLAIM.test(page.replace(/<[^>]*>/g, ' ')), 'a relationship claim on the page');
   const elsewhere = htmlPages().filter((f) => rel(f) !== 'hype-wolves-soccer/index.html' && LOGO.test(readFileSync(f, 'utf8'))).map(rel);

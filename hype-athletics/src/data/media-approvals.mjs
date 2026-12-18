@@ -8,11 +8,12 @@
 // md5 means a new file: back to 'test' until counsel sees it.
 //
 // kind 'image': a photo in src/assets/photos/<name>.jpg (built as /_astro/<name>.<hash>.<ext>).
+// kind 'logo': a logo in src/assets/logos/<name>.jpg (built the same way).
 // kind 'video': a clip in public/video/<name>.
 //
 // Plain .mjs (not .ts) so the build step (integrations/preview-only.mjs) and the Node tests can import it.
 
-/** @typedef {{ kind: 'image' | 'video', name: string, md5: string, what: string, status: 'test' | 'live', note?: string }} MediaEntry */
+/** @typedef {{ kind: 'image' | 'logo' | 'video', name: string, md5: string, what: string, status: 'test' | 'live', note?: string }} MediaEntry */
 
 /** @type {MediaEntry[]} */
 export const MEDIA = [
@@ -44,6 +45,9 @@ export const MEDIA = [
   { kind: 'video', name: 'dh-courts-clip-hero-540.mp4', md5: '91897e6ec83b162d5b51caff4e81bcdf', what: 'the home page B hero courts clip', status: 'test' },
   { kind: 'video', name: 'dh-turf-clip-hero-540.mp4', md5: 'a773faf0aecdd25ab30b64acaa4bb025', what: 'the home page B hero turf clip', status: 'test' },
   { kind: 'video', name: 'dh-martial-arts-clip-hero-540.mp4', md5: '8a256d8459853034648a9ea681bd16bc', what: 'the home page B hero martial arts clip', status: 'test' },
+  // The Michigan Wolves HYPE logo on /hype-wolves-soccer/ (sent by HYPE staff, 2026-12-18). Counsel holds it for the real
+  // site until HYPE's written OK is in the client folder; until then a real-site page shows no logo (CTO, 2026-12-18).
+  { kind: 'logo', name: 'michigan-wolves-hype-logo', md5: '3cdbec0aba785aa16e3c191173226a0e', what: 'the Michigan Wolves HYPE logo', status: 'test' },
 ];
 
 // Never in any build, test site included, and never in the ledger (so never 'live'): first cuts and uncropped frames.
@@ -66,7 +70,7 @@ export function checkLedger(media = MEDIA) {
   const bad = [];
   const names = new Set(), sums = new Set();
   for (const m of media) {
-    if (!['image', 'video'].includes(m.kind)) bad.push(`${m.name}: kind ${m.kind}`);
+    if (!['image', 'logo', 'video'].includes(m.kind)) bad.push(`${m.name}: kind ${m.kind}`);
     if (!['test', 'live'].includes(m.status)) bad.push(`${m.name}: status ${m.status}`);
     if (!/^[0-9a-f]{32}$/.test(m.md5)) bad.push(`${m.name}: md5 ${m.md5}`);
     if (m.status === 'live' && !/General Counsel, \d{4}-\d{2}-\d{2}/.test(m.note ?? '')) bad.push(`${m.name}: live without counsel's ruling in its note`);

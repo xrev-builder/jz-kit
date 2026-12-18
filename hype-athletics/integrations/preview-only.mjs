@@ -23,7 +23,8 @@ import { notLive, NEVER_MD5 } from '../src/data/media-approvals.mjs';
 const held = notLive();
 export const PREVIEW_ONLY = {
   files: held.filter((m) => m.kind === 'video').map((m) => `video/${m.name}`),
-  images: held.filter((m) => m.kind === 'image').map((m) => m.name),
+  // Photos and logos alike are built as /_astro/<name>.<hash>.<ext>.
+  images: held.filter((m) => m.kind !== 'video').map((m) => m.name),
   names: [...held.map((m) => m.name), '/home-b/'],
 };
 // md5 of each held file as counsel saw it, plus the never-use list.

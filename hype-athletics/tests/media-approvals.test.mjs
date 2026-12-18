@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { MEDIA, NEVER_MD5, checkLedger, isLive, mayShow, notLive } from '../src/data/media-approvals.mjs';
 import { PREVIEW_ONLY, PREVIEW_ONLY_MD5 } from '../integrations/preview-only.mjs';
 
-const fileOf = (m) => new URL(m.kind === 'video' ? `../public/video/${m.name}` : `../src/assets/photos/${m.name}.jpg`, import.meta.url);
+const fileOf = (m) => new URL(m.kind === 'video' ? `../public/video/${m.name}` : `../src/assets/${m.kind === 'logo' ? 'logos' : 'photos'}/${m.name}.jpg`, import.meta.url);
 const md5 = (u) => createHash('md5').update(readFileSync(u)).digest('hex');
 
 test('every ledger entry\'s md5 is its file in the repo', () => {
@@ -31,7 +31,7 @@ test('the build step strips exactly the entries not yet live, plus the /home-b/ 
   const held = MEDIA.filter((m) => m.status !== 'live');
   assert.deepEqual(notLive(), held);
   assert.deepEqual(PREVIEW_ONLY.files, held.filter((m) => m.kind === 'video').map((m) => `video/${m.name}`));
-  assert.deepEqual(PREVIEW_ONLY.images, held.filter((m) => m.kind === 'image').map((m) => m.name));
+  assert.deepEqual(PREVIEW_ONLY.images, held.filter((m) => m.kind !== 'video').map((m) => m.name));
   assert.deepEqual(PREVIEW_ONLY.names, [...held.map((m) => m.name), '/home-b/']);
   assert.deepEqual(Object.keys(PREVIEW_ONLY_MD5).sort(), [...held.map((m) => m.md5), ...Object.keys(NEVER_MD5)].sort());
   for (const m of MEDIA.filter((x) => x.status === 'live')) {
