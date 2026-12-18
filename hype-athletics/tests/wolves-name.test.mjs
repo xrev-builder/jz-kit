@@ -23,5 +23,5 @@ test('Wolves HYPE Soccer: page title, search title, menu, program card and home 
   assert.match(page, /https:\/\/hypedearborn\.leagueapps\.com\/events\/5018229-hype-wolves-soccer-tryouts/);   // the listing's own address, unchanged
   assert.match(read('src/data/nav.ts'), /\{ label: 'Wolves HYPE Soccer', href: '\/hype-wolves-soccer\/' \}/);
   assert.match(read('src/pages/programs/index.astro'), /<a href="\/hype-wolves-soccer\/"[^>]*><span class="display h3">Wolves HYPE Soccer<\/span>/);
-  assert.match(read('src/pages/index.astro'), /<h3 class="display h2">Wolves HYPE<\/h3>/);
+  assert.match(read('src/components/HomePage.astro'), /<h3 class="display h2">Wolves HYPE<\/h3>/);
 });
