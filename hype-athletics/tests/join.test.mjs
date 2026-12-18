@@ -2478,10 +2478,16 @@ test('prices: an empty answer (no saved list yet, as after a cache-version bump)
 test('prices: the picker quotes the same text the checkout card shows, for every kind (sample plans)', async () => {
   const { checkPrices } = await import('../src/lib/join-flow.mjs');
   let quoted = 0;
+  // The built-in sample plans carry no yearly fee: they are listed (fee_missing reported only) on the test site, so the
+  // comparison runs there (preview flag and test-site host). Outside it they are off and nothing is quoted.
   for (const club of ['9554', '9553']) {
-    const env = { JOIN_ENABLED: 'true' };
-    const plans = await (await handleJoin(req(`/api/join/plans?club=${club}`), env, 'plans')).json();
-    const r = await handleJoin(req(`/api/join/prices?club=${club}`), env, 'prices');
+    const live = await (await handleJoin(req(`/api/join/prices?club=${club}`), { JOIN_ENABLED: 'true' }, 'prices')).json();
+    assert.deepEqual(live.prices, [], `${club}: outside the test site the fee-less sample quotes nothing`);
+  }
+  for (const club of ['9554', '9553']) {
+    const env = { JOIN_ENABLED: 'true', JOIN_PREVIEW: 'true' };
+    const plans = await (await handleJoin(preq(`/api/join/plans?club=${club}`), env, 'plans')).json();
+    const r = await handleJoin(preq(`/api/join/prices?club=${club}`), env, 'prices');
     assert.equal(r.status, 200);
     const body = await r.json();
     // The sample plans are Dearborn Heights plans, so Wayne's answer is empty: an empty answer is cached 30 seconds,
@@ -2958,6 +2964,21 @@ test('fee_missing on the test site (preview flag and host): the plan stays liste
   // The host alone (no flag) is not the preview either.
   mockAbc(rts());
   assert.deepEqual((await (await handleJoin(preq('/api/join/plans?club=9554'), { ...READY() }, 'plans')).json()).plans, []);
+});
+
+test('fee_missing on the sale: the fresh read enforces it on every host, the test site included; a 9554 plan with no yearly fee is refused with the write switches on, 0 POSTs', async () => {
+  const noFee = { ...SAMPLE.detail[MTM_ID], planValidation: 5 };
+  const rts = () => [[/\/clubs\/plans\/d088/, { paymentPlan: noFee }], ...routes(OK)];
+  const env = { ...READY(), JOIN_PREVIEW: 'true', ABC_AGREEMENTS_ENABLED: 'true', JOIN_SANDBOX_WRITES: 'true' };
+  // Listed on the test site (reported only)...
+  mockAbc(rts());
+  assert.deepEqual((await (await handleJoin(preq('/api/join/plans?club=9554'), env, 'plans')).json()).plans.map((p) => p.planId), [MTM_ID]);
+  // ...but never sold.
+  mockAbc(rts());
+  const r = await handleJoin(preq('/api/join/agreement', { ...SALE(), shownSummary: planSummary(normalizePlan(noFee)) }), env, 'agreement');
+  const body = await r.json();
+  assert.deepEqual([r.status, body.error, 'plan' in body], [409, 'plan_unavailable', false]);
+  assert.equal(abcPosts().length, 0);
 });
 
 test('ABC read 2026-12-17 19:39: exactly these six plans are missing the yearly fee (fee_missing); every fee date is in range', async () => {

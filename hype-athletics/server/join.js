@@ -466,9 +466,11 @@ async function route(request, env, action, ctx) {
     // Price guard on the fresh read (CTO, 2026-12-17): if ABC's dues no longer equal the site's typed price (or are under
     // $5), the plan is no longer offered online. plan_unavailable WITHOUT the plan, so a changed price is never put in
     // front of the person as "the new numbers"; nothing is created and nothing is charged.
-    // Also the yearly fee (fee_missing, off outside the preview) and ABC's fee dates against the real day (fee_date_range,
-    // every fee name here, the January 1 fee included; counsel, 2026-12-17).
-    const g = { preview: previewSite(env, request) };
+    // Also the yearly fee and ABC's fee dates against the real day (fee_date_range, every fee name here, the January 1
+    // fee included; counsel, 2026-12-17). fee_missing is ENFORCED here on every host, the test site included (CTO,
+    // 2026-12-17): a real HYPE agreement is never created for a plan with no yearly fee, whatever the write switches
+    // say. Only the listing and the pay page report it on the test site. The sandbox club is unaffected (priceChecks).
+    const g = { preview: false };
     const staleFee = !CLUBS[club].sandbox && feeDateRangeOffRaw(raw, detroitDate(new Date()));
     if (priceOff(plan, club, undefined, g).length || staleFee) {
       const entry = priceOffLog(plan, club, g);
