@@ -116,7 +116,14 @@ async function loadPlans(env, club) {
   return d && Array.isArray(d.plans) ? { ...d, plans: d.plans.map((p) => withServerFields(p, env, club)) } : d;
 }
 
-async function loadPlansCached(env, club) {
+// The plan ids one ABC read of a gym asks for: its listed plans plus any New Year plan ids (empty today), at most 24.
+// One read costs 1 + this many ABC calls (/clubs and each plan).
+function planIdsFor(club) {
+  const promoIds = Object.values(NEW_YEAR_2027.planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id)));
+  return [...new Set([...Object.keys(ALLOWED_PLANS[club] || {}), ...promoIds])].slice(0, 24);
+}
+
+async function loadPlansCached(env, club, { force = false } = {}) {
   // Only the plans on this gym's list (ALLOWED_PLANS in server/abc.js), each with its tab, age rule and summary.
   const withSummary = (plans) => plans.filter((p) => clubAllows(club, p) || isPromoPlan(p))
     .map((p) => { const e = allowedEntry(club, p.planId) || {}; return { ...p, tab: e.tab || null, minAge: e.minAge || null, summary: planSummary(p) }; });
@@ -130,7 +137,8 @@ async function loadPlansCached(env, club) {
   // A database error just means reading ABC; the reason is counted (join_counters plancache_err:<reason>, no
   // personal data) so a silent failure shows up.
   const note = (what) => bump(env.JOIN_DB, `plancache_${what}:${detroitDate()}`).catch(() => 0);   // real date, never the test date
-  try { const hit = await readPlanCache(env.JOIN_DB, club); if (hit) return hit; } catch (e) { await note(`err:read:${errReason(e)}`); }
+  // force (the scheduled refresh): skip the saved copy and read ABC, with every rule below unchanged.
+  if (!force) { try { const hit = await readPlanCache(env.JOIN_DB, club); if (hit) return hit; } catch (e) { await note(`err:read:${errReason(e)}`); } }
   // The last saved list, whatever its age, for VIEWING only (CTO): when ABC is down, the day's cap is reached, or
   // only the sales reserve is left. A sale still re-reads its plan and hash from ABC, so it is refused if ABC can't
   // answer (busy or abc_unavailable), never sold off this list.
@@ -156,8 +164,7 @@ async function loadPlansCached(env, club) {
   async function readPlansFromAbc() {
     // Each listed plan read by id (GET /clubs/plans/{planId}); in-club plans are not in ABC's default online list.
     // Plus any New Year plan ids set for this gym (empty today); those sell only through the offer's own gate.
-    const promoIds = Object.values(NEW_YEAR_2027.planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id)));
-    const ids = [...new Set([...Object.keys(ALLOWED_PLANS[club] || {}), ...promoIds])].slice(0, 24);
+    const ids = planIdsFor(club);
     const [c, ...details] = await Promise.all([get(env, club, '/clubs'), ...ids.map((id) => planDetail(env, club, id))]);
     if (!details.some(Boolean)) return { error: 'abc_unavailable' };
     return {
@@ -697,6 +704,44 @@ export async function reconcileStale(env, now = new Date(), limit = 1) {
     } catch { /* marked; staff still see it in the record */ }
   }
   return { checked };
+}
+
+// ---------------------------------------------------------------- scheduled plan refresh (CTO, 2026-12-17)
+// Keeps both gyms' saved plan lists fresh, so /api/join/prices (which never calls ABC and quotes nothing from a list
+// over 24 hours old) doesn't fall to the front-desk card while plans are sellable. Same path as /plans
+// (loadPlansCached, force: skip the saved copy), same budget (abcBudget per call).
+// BUILT, NOT SCHEDULED. Every ABC request is billed and Jamal has not approved scheduled reads: no cron runs this.
+// deploy/worker.js calls it only for PLANS_REFRESH_CRON, which is in NO schedule list (tests/plans-refresh.test.mjs
+// pins that). The CTO's recommended schedule, once Jamal approves one: once a day about 5 AM Detroit on the real site
+// (a Pages project has no cron, so that needs its own small Worker), none on the test site (its 300 cap minus the 200
+// sale reserve leaves about 100 reads a day). One refresh of both gyms is about 2 x (1 + plan ids) ABC calls.
+// Budget: before each gym, the whole read (1 + its plan ids, ABC calls) must fit under cap minus sale reserve, or
+// that gym and the rest are skipped; the sale reserve is never used by a refresh. A failed read keeps the last good
+// copy (loadPlansCached writes only a good read) and is logged. Logs carry club and state only.
+// 10:05 UTC = 5:05 AM Detroit in winter (EST). Not '0 10 * * *', which is the events reader's (EVENTS_CRON). NOT set on
+// any Worker.
+export const PLANS_REFRESH_CRON = '5 10 * * *';
+export const PLANS_REFRESH_CLUBS = ['9554', '9553'];
+export async function refreshPlanLists(env, { log = (o) => console.log(JSON.stringify(o)) } = {}) {
+  const out = [];
+  if (!env.JOIN_DB || !live(env)) { log({ event: 'plans_refresh', state: 'off' }); return out; }
+  for (const club of PLANS_REFRESH_CLUBS) {
+    let used = 0;
+    try { used = await readCounter(env.JOIN_DB, `abc:${detroitDate()}`); } catch { used = Infinity; }   // unknown: don't spend
+    const cost = 1 + planIdsFor(club).length;
+    if (used + cost > abcCap(env) - saleReserve(env)) {
+      out.push({ club, state: 'budget' }); log({ event: 'plans_refresh', club, state: 'budget' });
+      break;   // the budget is spent for today: no gym after this one either
+    }
+    let state;
+    try {
+      const d = await loadPlansCached(env, club, { force: true });
+      state = !d || d.error ? 'failed' : d.stale ? 'kept' : 'fresh';   // kept: ABC failed, the last good copy stays
+    } catch (e) { state = e instanceof CapReached ? 'budget' : 'failed'; }
+    out.push({ club, state }); log({ event: 'plans_refresh', club, state });
+    if (state === 'budget') break;
+  }
+  return out;
 }
 
 export { SUPPORTED_FIELDS };

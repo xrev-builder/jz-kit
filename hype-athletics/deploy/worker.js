@@ -3,7 +3,7 @@
 // REDIRECTS and PREVIEW are injected by the deploy script.
 import { handleDayPass } from './daypass.js';
 import { handleLead } from './lead.js';
-import { handleJoin, reconcileStale } from './join.js';
+import { handleJoin, reconcileStale, refreshPlanLists, PLANS_REFRESH_CRON } from './join.js';
 import { purgeOldContacts } from './joinstore.js';
 import { serveEvents, runEvents, EVENTS_CRON } from './events.js';
 import SITE_TEXT from './site.js';   // pages, CSS, JS (bundled at deploy time)
@@ -116,6 +116,9 @@ export default {
   async scheduled(event, env, ctx) {
     if (event && event.cron === EVENTS_CRON) { ctx.waitUntil(runEvents(env).catch(() => null)); return; }
     if (!env.JOIN_DB) return;
+    // Plan refresh (server/join.js refreshPlanLists): built, NOT scheduled. PLANS_REFRESH_CRON is in no schedule list
+    // until Jamal approves scheduled ABC reads; checked here before the catch-all below, so it never runs the follow-up.
+    if (event && event.cron === PLANS_REFRESH_CRON) { ctx.waitUntil(refreshPlanLists(env).catch(() => null)); return; }
     if (event && event.cron === '0 9 * * 1') ctx.waitUntil(purgeOldContacts(env.JOIN_DB));
     else ctx.waitUntil(reconcileStale(env, new Date(), 1).catch(() => null));   // one sign-up per run (CTO)
   },
