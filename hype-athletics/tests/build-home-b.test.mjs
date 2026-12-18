@@ -82,8 +82,9 @@ test('test-site build: the two home pages are the same page but for the photos (
   const a = readFileSync(join(DIST, 'index.html'), 'utf8');
   const b = readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8');
   assert.equal(visibleText(b), visibleText(a));
-  assert.match(a, /<strong aria-current="page">Home page A: current photos<\/strong><a href="\/home-b\/"[^>]*>Home page B: photos with people<\/a>/);
-  assert.match(b, /<a href="\/"[^>]*>Home page A: current photos<\/a><strong aria-current="page">Home page B: photos with people<\/strong>/);
+  // [^>]*: the built tags also carry the component's scoped data-astro-cid attribute.
+  assert.match(a, /<strong aria-current="page"[^>]*>Home page A: current photos<\/strong><a href="\/home-b\/"[^>]*>Home page B: photos with people<\/a>/);
+  assert.match(b, /<a href="\/"[^>]*>Home page A: current photos<\/a><strong aria-current="page"[^>]*>Home page B: photos with people<\/strong>/);
   // Only the home page links to /home-b/ (through the strip); no other page, menu or sitemap does.
   const linking = allFiles(DIST).filter((f) => f.endsWith('.html') && rel(f) !== 'home-b/index.html' && readFileSync(f, 'utf8').includes('/home-b/')).map(rel);
   assert.deepEqual(linking, ['index.html']);

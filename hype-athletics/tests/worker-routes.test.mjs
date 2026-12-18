@@ -13,7 +13,11 @@ const routes = [...body.slice(0, catchAt).matchAll(/\/(\^\\\/api\\\/[^\n]*?\$)\/
 
 test('an unknown /api/ address answers 404 {"error":"not_found"} with no-store (CTO, 2026-12-18), never 503 not_configured', () => {
   assert.ok(catchAt > 0, 'no /api/ catch-all');
-  const tail = body.slice(catchAt, body.indexOf('}', catchAt) + 1);
+  // The whole if block: up to its closing brace on a line of its own (the first "}" closes the JSON object inside).
+  const end = body.indexOf('\n    }', catchAt);
+  assert.ok(end > catchAt, 'the catch-all block does not end where expected');
+  const tail = body.slice(catchAt, end + 6);
+  assert.match(tail, /return new Response\(/);
   assert.match(tail, /JSON\.stringify\(\{ error: 'not_found' \}\)/);
   assert.match(tail, /status: 404/);
   assert.match(tail, /'cache-control': 'no-store'/);

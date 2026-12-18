@@ -484,8 +484,11 @@ test('facility tour: the stock photo always carries "Stock photo"; studio, sauna
 // used anywhere else (no other page, no share image).
 // Test-site builds only: the real-site build leaves the media out (next test).
 test('facility tour: the women-only gym slide has its poster, its clip (no src at build) and a pause button; no other slide has a clip', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
-  const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
-  assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
+  // home-b/index.html (home page B, test site only) carries the same tour, women-only gym slide included, so it is a
+  // full tour page here: poster, clip and pause button all checked (Chief of Staff, 2026-12-18).
+  assert.ok(existsSync(join(DIST, 'home-b', 'index.html')), 'home page B was not built on the test site');
+  const pages = ['index.html', 'home-b/index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
+  assert.ok(pages.length >= 3, `the tour pages were not built: ${pages}`);
   let found = 0;
   for (const p of pages) {
     const html = readFileSync(join(DIST, p), 'utf8');
