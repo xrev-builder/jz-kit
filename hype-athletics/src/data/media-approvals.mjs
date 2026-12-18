@@ -75,7 +75,7 @@ export const MEDIA = [
   { kind: 'image', name: 'after-school-tutoring', md5: '4290ccb30aceda80e5a5f609958aef7f', what: 'the tutoring stock photo, Pexels 5905959 (facility tour)', status: 'live',
     note: 'General Counsel, 2026-12-18: LIVE OK. Stock, unlabelled per Jamal; the alt makes no claim about HYPE; no recognizable face; replace with HYPE\'s own photo when one exists. On-site only; never a share image or an ad.' },
   { kind: 'image', name: 'dh-martial-arts-studio', md5: '1c2a4851645b5662f7bf81fd5237f2f6', what: 'the martial arts studio still (facility tour)', status: 'live',
-    note: 'General Counsel, 2026-12-17: LIVE OK. Martial arts studio slide; the instructor is named nowhere on that slide. On-site only; never a share image or an ad.' },
+    note: 'General Counsel, 2026-12-17/18: LIVE OK. Martial arts studio slide, and the poster of the hero wall\'s "Martial Arts" panel (shown before its clip plays and under data saver); the instructor is named nowhere on the page. On-site only; never a share image or an ad.' },
 ];
 
 // Never in any build, test site included, and never in the ledger (so never 'live'): first cuts and uncropped frames.

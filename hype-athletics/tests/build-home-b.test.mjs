@@ -152,6 +152,13 @@ test('test-site build: the home page\'s courts, turf and martial arts studio sli
   assert.ok(!/Zriek/i.test(wall), 'the hero wall names the instructor');
 });
 
+// Counsel, 2026-12-18 (the studio still's ledger note): the instructor is named nowhere on the page that shows the
+// martial arts footage or still. Either build, the whole home page, markup and templates included (a hidden "Next at
+// HYPE" row counts).
+test('either build: the home page names the martial arts instructor nowhere', { skip }, () => {
+  assert.ok(!/Zriek/i.test(readFileSync(join(DIST, HOME), 'utf8')), 'the home page names the instructor');
+});
+
 // Each camp still goes first only on its own gym's camp cards on page B (counsel: a Wayne-only card never shows the
 // Dearborn Heights gym, and the reverse). Once every named session has started on the build day, the cards are gone
 // and the test is SKIPPED with that reason, never passed silently (CTO, 2026-12-18).
