@@ -1,27 +1,28 @@
 ---
-// The home page, whole: the one component every home page uses (src/pages/index.astro, and on the test site only home
-// page B at /home-b/ with its own photo set, src/test-pages/home-b.astro). Moved here unchanged 2026-12-18.
+// The home page, whole (src/pages/index.astro; until the next step also /home-b/ on the test site, the same page).
+// Page B is the home page (Jamal, 2026-12-18: "We're going to go with home page b. That's the winner"): its photo set
+// (src/data/home-b.ts), gated by the media ledger (src/data/media-approvals.mjs), and its desktop parts: the hero
+// wall, the tour's tall-slide stylesheet and the desktop layout pass. With nothing in the ledger live yet, a real-site
+// build shows today's home page: every slot keeps its own photo, the wall is not rendered (the hero's wall layout is
+// keyed to data-wall, set only with it; the background comes only with the wall), no slide is tall, and the desktop
+// pass and the tall-slide stylesheet are keyed to data-home-desk, set on the test site only until their own step.
 import Base from '../layouts/Base.astro';
 import Photo from './Photo.astro';
 import Icon from './Icon.astro';
 import PlanPicker from './PlanPicker.astro';
 import FacilityTour from './FacilityTour.astro';
 import NextEvent from './NextEvent.astro';
-// homeBPhotos and isTestSiteBuild come through '../data/site' (re-exported there), not imports of their own: Astro
-// orders a page's stylesheet links by import order, and two more import lines reordered the real-site home page's
-// links (Chief of Staff, 2026-12-18). Do not split this line.
+import HeroWall from './home-b/HeroWall.astro';
+import TourTall from './home-b/TourTall.astro';
+import HomeDesk from './home-b/HomeDesk.astro';
 import { org, membership, locations, dayPassEnabled, joinHref, joinCheckoutShown, homeBPhotos, isTestSiteBuild, motionAttr } from '../data/site';
 
-// variant 'b': home page B (/home-b/, test site only), the same page with the photo set in src/data/home-b.ts.
-interface Props { variant?: 'a' | 'b' }
-const { variant = 'a' } = Astro.props;
-const b = variant === 'b' ? homeBPhotos : null;
-if (variant === 'b' && !b) throw new Error('Home page B is test-site only (src/data/home-b.ts)');
-// Test site only: a strip at the top of both home pages linking one to the other, for comparing them on a phone.
-// In the markup the strip and page B's style rule sit after the hero comment with <section class="hero"> written
-// straight after the last ")}": that form leaves the real-site home page byte for byte as before (proven by the Chief
-// of Staff, 2026-12-18). Do not add whitespace or move them.
-const compareStrip = isTestSiteBuild();
+// noindex: /home-b/ on the test site, until it forwards to / in the next step.
+interface Props { noindex?: boolean }
+const { noindex = false } = Astro.props;
+const b = homeBPhotos;
+const wall = b.wall.length === 3;
+const deskPass = isTestSiteBuild();
 
 const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')?.eft ?? Infinity));
 // Hero background: the Dearborn Heights courts. Add more entries here to bring back the crossfade.
@@ -31,7 +32,9 @@ const heroSlidesA: { src: string; label: string; pos: string; posTall?: string; 
   { src: 'dh-equipment', label: 'Fitness center · Dearborn Heights', pos: 'center 50%' },
   { src: 'dh-soccer-field', label: 'Indoor turf · Dearborn Heights', pos: 'center 55%' },
 ];
-const heroSlides = b ? heroSlidesA.map((h, i) => (b.hero[i] ? { ...h, ...b.hero[i] } : h)) : heroSlidesA;
+const heroSlides = heroSlidesA.map((h, i) => (b.hero[i] ? { ...h, ...b.hero[i] } : h));
+const tallPos = heroSlides.some((h) => h.posTall);
+const tourSwap = Object.keys(b.tour).length ? b.tour : null;
 // Hero video. null = photo only. To turn it on, put the two cut files in public/video/ and set:
 //   const heroVideo = { desktop: '/video/hero-desktop.mp4', mobile: '/video/hero-mobile.mp4' };
 // Both files must be muted, short loops, and under 5 MB each (the repo check refuses larger files).
@@ -45,22 +48,16 @@ const ld = {
 <Base bare
   title="HYPE Athletics | Gym, Courts & Youth Sports in Dearborn Heights & Wayne, MI"
   description={`Gym memberships with free child care and group classes, plus youth leagues, camps and court rentals at HYPE Athletics in Dearborn Heights and Wayne, MI.${dayPassEnabled ? ' Your first visit is free.' : ' See plans and join online.'}`}
-  jsonLd={ld} noindex={variant === 'b'}>
+  jsonLd={ld} noindex={noindex}>
 
   <!-- 1 · Hero: one promise, one action -->
-  {compareStrip && (
-    <nav aria-label="Home page versions" style="display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;padding:8px 16px;font-size:14px;line-height:1.4;background:#111;color:#fff;text-align:center;">
-      {variant === 'b'
-        ? <><a href="/" style="color:#fff;">Home page A: current photos</a><strong aria-current="page">Home page B: photos with people</strong></>
-        : <><strong aria-current="page">Home page A: current photos</strong><a href="/home-b/" style="color:#fff;">Home page B: photos with people</a></>}
-    </nav>
-  )}{b && (
+  {tallPos && (
     <style is:inline set:html={'@media (max-aspect-ratio: 1/1) { .hero .slide[data-pos-tall] img { object-position: var(--pos-tall) !important; } }'} />
-  )}<section class="hero" data-motion={motionAttr()}>
+  )}<section class="hero" data-motion={motionAttr()} data-wall={wall ? '' : undefined} data-home-desk={deskPass ? '' : undefined}>
     <div class="slides" aria-hidden="true">
       {heroSlides.map((h, i) => (
         <div class="slide" style={h.posTall ? `--i:${i};--pos-tall:${h.posTall}` : `--i:${i}`} data-pos-tall={h.posTall ? '' : undefined}>
-          <Photo src={h.src} alt="" eager={i === 0} sizes={b ? '(min-width: 1024px) 1px, 100vw' : '100vw'} widths={h.widths ?? (h.src === 'dh-courts-flags' ? [750, 1200, 1800, 2048] : [640, 960, 1400])} position={h.pos} />
+          <Photo src={h.src} alt="" eager={i === 0} sizes={wall ? '(min-width: 1024px) 1px, 100vw' : '100vw'} widths={h.widths ?? (h.src === 'dh-courts-flags' ? [750, 1200, 1800, 2048] : [640, 960, 1400])} position={h.pos} />
           <span class="slide-tag mono">{h.label}</span>
         </div>
       ))}
@@ -102,7 +99,7 @@ const ld = {
         <li><Icon name="Check" size={14} />Free child care</li>
         <li class="hide-xs"><Icon name="Check" size={14} />Nonprofit, founded {org.founded}</li>
       </ul>
-    {b && <slot name="hero-b" />}</div>
+    {wall && <HeroWall panels={b.wall} background={b.heroBackground} />}<TourTall /><HomeDesk /></div>
   </section>
 
   <div class="marquee" aria-hidden="true">
@@ -112,7 +109,7 @@ const ld = {
   </div>
 
   <!-- 1b · The next event (picked in the browser on Detroit's date) -->
-  <NextEvent extra={b ? b.next : null} />
+  <NextEvent extra={b.next.length ? b.next : null} />
 
   <!-- 2 · Show the space (facility tour) -->
   <section class="section">
@@ -124,7 +121,7 @@ const ld = {
         </div>
         <a href="/facilities/" class="link-arrow">Full facility tour<Icon name="ArrowRight" size={16} /></a>
       </div>
-      <div class="reveal"><FacilityTour only={['dearborn-heights', 'wayne']} id="home-tour" swap={b ? b.tour : null} /></div>
+      <div class="reveal"><FacilityTour only={['dearborn-heights', 'wayne']} id="home-tour" swap={tourSwap} /></div>
     </div>
   </section>
 

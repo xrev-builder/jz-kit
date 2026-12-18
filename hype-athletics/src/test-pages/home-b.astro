@@ -1,17 +1,9 @@
 ---
-// Home page B, /home-b/: TEST SITE ONLY (Chief of Staff and counsel, 2026-12-18). The home page with the photo set in
-// src/data/home-b.ts, for comparing with / side by side. noindex; not in the sitemap (astro.config.mjs), llms.txt or
-// the menus. Only the test-site strip at the top of the two home pages links to it.
+// /home-b/: TEST SITE ONLY, until it forwards to / in the next step. Page B is now the home page (Jamal, 2026-12-18:
+// "We're going to go with home page b. That's the winner"), so this is the same page as /, noindex; not in the sitemap
+// (astro.config.mjs), llms.txt or the menus.
 // Kept OUT of src/pages on purpose (CTO, 2026-12-18): integrations/test-pages.mjs adds this route only in a test-site
-// build, so a real-site build never sees the file. A page in src/pages, even with no paths, renamed the real site's
-// shared stylesheets; a test-only page must not be able to change real-site output in any way.
-// Page B's own desktop parts are passed in here (HomePage's "hero-b" slot), so HomePage.astro imports nothing new and
-// no real-site page carries their markup, stylesheets or scripts: the hero wall, the tour's tall-slide stylesheet
-// and the desktop layout pass (TourTall and HomeDesk render no markup).
+// build, so a real-site build never sees the file.
 import HomePage from '../components/HomePage.astro';
-import HeroWall from '../components/home-b/HeroWall.astro';
-import TourTall from '../components/home-b/TourTall.astro';
-import HomeDesk from '../components/home-b/HomeDesk.astro';
-import { homeBPhotos } from '../data/site';
 ---
-<HomePage variant="b"><Fragment slot="hero-b"><HeroWall panels={homeBPhotos!.wall} background={homeBPhotos!.heroBackground} /><TourTall /><HomeDesk /></Fragment></HomePage>
+<HomePage noindex />

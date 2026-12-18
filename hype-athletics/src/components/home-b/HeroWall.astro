@@ -5,8 +5,8 @@
 // panels, staggered, each a muted looping clip over its own still. Below 1024 px this is not shown at all and the
 // hero is as before.
 //
-// Only src/test-pages/home-b.astro renders this (into HomePage's "hero-b" slot), so its markup, stylesheet and script
-// are in no real-site page. Its stylesheet also lays out the hero around it (global rules, page B only).
+// HomePage renders it only when all three panels may show (src/data/home-b.ts gate, the media ledger): until then a
+// real-site build has no wall markup or script; its stylesheet is bundled but inert (the hero rules need data-wall).
 //
 // Loading: the clips are held in data-src (src/lib/hero-wall.mjs starts them only on the desktop layout, after the
 // page has loaded, while the wall is on screen, never with reduced motion or Save-Data). The first panel's still is the
@@ -149,20 +149,21 @@ const bg = background ? { ...background, ...(await sets(background.photo, [960, 
        switch plays clips for everyone (data-motion="always", src/lib/motion-policy.mjs). */
     @media (prefers-reduced-motion: reduce) { .wall:not([data-motion='always']) .clip, .wall:not([data-motion='always']) .wall-toggle { display: none !important; } }
 
-    /* The hero around the wall (page B only, desktop only). .hero.hero.hero outweighs HomePage's scoped rules
-       (.hero[data-astro-cid-…]) whatever order the two stylesheets load in. */
-    :global(.hero.hero.hero) { align-items: center;
+    /* The hero around the wall (desktop only), keyed to data-wall, which HomePage sets only when it renders the wall:
+       the stylesheet is in the home page's bundle either way, so without the wall it changes nothing. .hero.hero.hero
+       outweighs HomePage's scoped rules (.hero[data-astro-cid-…]) whatever order the two stylesheets load in. */
+    :global(.hero.hero.hero[data-wall]) { align-items: center;
       background: radial-gradient(50% 65% at 76% 50%, color-mix(in srgb, #e1062c 30%, transparent), transparent 72%), #0a0a0a; }
-    :global(.hero.hero.hero .slides), :global(.hero.hero.hero::after) { display: none; }
-    :global(.hero.hero.hero .hero-in) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 48px;
+    :global(.hero.hero.hero[data-wall] .slides), :global(.hero.hero.hero[data-wall]::after) { display: none; }
+    :global(.hero.hero.hero[data-wall] .hero-in) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 48px;
       grid-template-rows: 1fr repeat(5, auto) 1fr; padding-block: 48px; }
-    :global(.hero.hero.hero .hero-in > :not(.wall)) { grid-column: 1; }
-    :global(.hero.hero.hero .hero-in > :nth-child(1)) { grid-row: 2; }
-    :global(.hero.hero.hero .hero-in > :nth-child(2)) { grid-row: 3; }
-    :global(.hero.hero.hero .hero-in > :nth-child(3)) { grid-row: 4; }
-    :global(.hero.hero.hero .hero-in > :nth-child(4)) { grid-row: 5; }
-    :global(.hero.hero.hero .hero-in > :nth-child(5)) { grid-row: 6; }
+    :global(.hero.hero.hero[data-wall] .hero-in > :not(.wall)) { grid-column: 1; }
+    :global(.hero.hero.hero[data-wall] .hero-in > :nth-child(1)) { grid-row: 2; }
+    :global(.hero.hero.hero[data-wall] .hero-in > :nth-child(2)) { grid-row: 3; }
+    :global(.hero.hero.hero[data-wall] .hero-in > :nth-child(3)) { grid-row: 4; }
+    :global(.hero.hero.hero[data-wall] .hero-in > :nth-child(4)) { grid-row: 5; }
+    :global(.hero.hero.hero[data-wall] .hero-in > :nth-child(5)) { grid-row: 6; }
     /* The headline shares the width with the wall: smaller than the full-width hero's, still the largest type. */
-    :global(.hero.hero.hero .hero-h) { font-size: clamp(4.75rem, 7.2vw, 6.5rem); }
+    :global(.hero.hero.hero[data-wall] .hero-h) { font-size: clamp(4.75rem, 7.2vw, 6.5rem); }
   }
 </style>

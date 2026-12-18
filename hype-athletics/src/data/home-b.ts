@@ -1,3 +1,5 @@
+// NOW THE HOME PAGE'S PHOTO SET (2026-12-18, Jamal chose page B), gated by the media ledger (see homeBPhotos below);
+// the history and counsel's rules follow. This file moves to the data's natural homes and goes in the next step.
 // Home page B (/home-b/): the same home page with photos that have people in them, for Jamal and HYPE to compare with
 // the home page side by side (HYPE's feedback: amenity photos with a few people in them, no empty courts). Chief of
 // Staff's brief, 2026-12-18; photos, crops and alt text passed by General Counsel 2026-12-18 FOR THE TEST SITE ONLY.
@@ -18,6 +20,7 @@
 // real-site dist/ and fails the build on any reference to them or any copy of them (md5).
 // Do not change or reuse these without counsel's ruling through the Chief of Staff.
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
+import { inLedger, mayShow } from './media-approvals.mjs';
 
 export type HeroSlideSwap = { src: string; pos?: string; posTall?: string; widths?: number[] };
 // video: a clip played over the photo the way the women-only gym slide plays its own (src/lib/tour-video.mjs); the
@@ -37,8 +40,8 @@ export type HomeBPhotos = {
   next: NextSwap[];
   // The desktop hero wall, left to right.
   wall: WallPanel[];
-  // The desktop hero's background picture behind the words and the wall (decorative).
-  heroBackground: { photo: string; position?: string };
+  // The desktop hero's background picture behind the words and the wall (decorative); null: none.
+  heroBackground: { photo: string; position?: string } | null;
 };
 
 export const HOME_B_KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'] as const;
@@ -61,8 +64,34 @@ export const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-marti
 // image, the instructor never named, nothing calls the footage the winter camp.
 export const HOME_B_HERO_CLIPS = ['dh-courts-clip-hero-540.mp4', 'dh-turf-clip-hero-540.mp4', 'dh-martial-arts-clip-hero-540.mp4'] as const;
 
-export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
-  ? {
+// Page B is the home page (Jamal, 2026-12-18: "We're going to go with home page b. That's the winner"). Every slot
+// below names its media; a build uses an item only where the media ledger allows it (src/data/media-approvals.mjs:
+// everything on the test site, only 'live' items on the real site), and otherwise keeps today's home page photo:
+// - a hero swap or "Next at HYPE" photo drops out (the slide or card keeps its own photo);
+// - a tour swap drops out when its photo may not show; when only its clip may not, it keeps the photo without a clip;
+// - the hero wall shows only with all three panels' stills and clips allowed (never a half-filled wall), and the hero
+//   background only with the wall.
+// A photo the ledger does not list is an ordinary site photo (the studio's dh-martial-arts-studio) and always allowed.
+const testSite = isTestSiteBuild();
+const may = (name: string) => !inLedger(name) || mayShow(name, testSite);
+const clipName = (path: string) => path.split('/').pop()!;
+function gate(all: HomeBPhotos): HomeBPhotos {
+  const tour: Record<string, TourSwap> = {};
+  for (const [id, t] of Object.entries(all.tour)) {
+    if (!may(t.photo)) continue;
+    if (t.video && !may(clipName(t.video))) { const { video: _drop, ...rest } = t; tour[id] = rest; } else tour[id] = t;
+  }
+  const wall = all.wall.every((p) => may(p.still) && may(clipName(p.clip))) ? all.wall : [];
+  return {
+    hero: Object.fromEntries(Object.entries(all.hero).filter(([, h]) => may(h.src))),
+    tour,
+    next: all.next.filter((n) => may(n.key)),
+    wall,
+    heroBackground: wall.length && all.heroBackground && may(all.heroBackground.photo) ? all.heroBackground : null,
+  };
+}
+
+export const homeBPhotos: HomeBPhotos = gate({
       hero: {
         // 1500 x 1080: softer than the current hero on a big screen; accepted for the comparison, never upscaled.
         // posTall: the hero in a tall shape (a tablet held upright), keeping the shooter in frame.
@@ -131,5 +160,4 @@ export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
       // md5 7d070faa). Counsel passed it for the hero, test and live, no crop needed (2026-12-18). Decorative (alt ""),
       // darkened under the words, desktop only, never a share image.
       heroBackground: { photo: 'dh-strength-floor-hero-background', position: 'center 35%' },
-    }
-  : null;
+    });

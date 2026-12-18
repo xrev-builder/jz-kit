@@ -81,6 +81,11 @@ checkLedger();
 
 const byName = new Map(MEDIA.map((m) => [m.name, m]));
 
+// True when the ledger lists this photo key or clip file name (a photo that is not in it is an ordinary site photo).
+export function inLedger(name) {
+  return byName.has(name);
+}
+
 // True when counsel passed this photo key or clip file name for the real site.
 export function isLive(name) {
   const m = byName.get(name);

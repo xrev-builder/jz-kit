@@ -18,11 +18,12 @@ test('no file under src/pages names home-b (by path or content)', () => {
 test('the list: /home-b from src/test-pages/home-b.astro, which exists and renders home page B', () => {
   assert.deepEqual({ ...TEST_PAGES }, { '/home-b': './src/test-pages/home-b.astro' });
   for (const f of Object.values(TEST_PAGES)) assert.ok(existsSync(new URL(f, ROOT)), f);
-  // Home page B, with its own desktop parts in HomePage's "hero-b" slot: the hero wall and the tour's tall-slide styles.
+  // Page B is the home page now (Jamal, 2026-12-18): /home-b/ renders the same page, noindex, until it forwards to /.
   const pageB = readFileSync(new URL('src/test-pages/home-b.astro', ROOT), 'utf8');
-  const slot = (pageB.match(/<HomePage variant="b">([\s\S]*?)<\/HomePage>/) || [])[1];
-  assert.ok(slot !== undefined, 'home-b.astro does not render <HomePage variant="b">');
-  assert.match(slot, /<Fragment slot="hero-b">[\s\S]*<HeroWall\b[^>]*\/>[\s\S]*<TourTall\s*\/>[\s\S]*<HomeDesk\s*\/>[\s\S]*<\/Fragment>/);
+  assert.match(pageB, /<HomePage noindex \/>/);
+  // The home page renders its desktop parts itself.
+  const home = readFileSync(new URL('src/components/HomePage.astro', ROOT), 'utf8');
+  assert.match(home, /\{wall && <HeroWall\b[^>]*\/>\}<TourTall \/><HomeDesk \/>/);
 });
 
 test('the routes are injected in a test-site build only (PUBLIC_PREVIEW exactly "1")', () => {

@@ -455,6 +455,9 @@ test('facility tour: the side list lets long labels wrap inside their buttons fr
   }
 });
 
+// The page B tour photos the home page may show (src/data/home-b.ts tour).
+const PROMOTED = /\/_astro\/(dh-courts-camp-wide|dh-turf-camp-wide|dh-cardio-clip-still|dh-strength-turf-clip-still|wayne-gym-people)[._]/;
+
 // Facility tour photos (counsel PASS 2026-12-17). The tour is on the home, facilities and membership pages.
 test('facility tour: no photo carries a label; the stock photo\'s alt says nothing about HYPE; studio, sauna and courts photos as passed by counsel', { skip }, () => {
   const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
@@ -466,9 +469,13 @@ test('facility tour: no photo carries a label; the stock photo\'s alt says nothi
     assert.ok(slides.length >= 10, `${p}: only ${slides.length} tour slides`);
     for (const [, id, body] of slides) {
       const alt = unesc((body.match(/<img [^>]*alt="([^"]*)"/) || [])[1] ?? '');
+      // The home page is page B (Jamal, 2026-12-18): a slide showing a page B photo (src/data/home-b.ts tour, gated by
+      // the media ledger) is checked in tests/build-home-b.test.mjs, where the two 1920 x 1080 clip stills may build
+      // to 1920. Every other slide here as before.
+      const promoted = p === 'index.html' && PROMOTED.test(body);
       // Image weight (CTO, 2026-12-17): no tour image is built wider than 1400.
       const built = [...body.matchAll(/ (\d+)w\b/g)].map((m) => Number(m[1]));
-      if (/<img /.test(body)) assert.ok(built.length && Math.max(...built) <= 1400, `${p} ${id}: tour widths ${built}`);
+      if (/<img /.test(body)) assert.ok(built.length && Math.max(...built) <= (promoted ? 1920 : 1400), `${p} ${id}: tour widths ${built}`);
       // No label on any photo (Jamal, 2026-12-18: the "Stock photo" label removed, never to come back).
       assert.ok(!/data-photonote|Stock photo/i.test(body), `${p} ${id}: a label on the photo`);
       if (/\/after-school-tutoring\./.test(body)) {
@@ -495,6 +502,7 @@ test('facility tour: no photo carries a label; the stock photo\'s alt says nothi
       }
       if (id === 'courts') {
         courts++;
+        if (promoted) continue;
         assert.ok(/\/dh-courts-flags-wide\./.test(body), `${p}: the courts slide does not show the flags photo`);
         assert.equal(alt, 'Hardwood basketball courts under a row of flags at HYPE Dearborn Heights', `${p}: courts alt`);
       }
@@ -521,7 +529,8 @@ test('facility tour: the women-only gym slide has its poster, its clip (no src a
       if (id !== 'womens-gym') {
         // Home page B's courts and turf slides play their own clips (2026-12-18; tests/build-home-b.test.mjs checks
         // them); never the women's gym clip, and no other slide or page has one.
-        const ownClip = p === 'home-b/index.html' && ['courts', 'turf', 'studio', 'fitness', 'strength'].includes(id);
+        // The home page is page B now (Jamal, 2026-12-18): the same slides play their clips there.
+        const ownClip = ['home-b/index.html', 'index.html'].includes(p) && ['courts', 'turf', 'studio', 'fitness', 'strength'].includes(id);
         assert.ok(!/womens-gym\.mp4/.test(body), `${p} ${id}: the women's gym clip on another slide`);
         if (!ownClip) assert.ok(!/<video|clip-toggle/.test(body), `${p} ${id}: a clip on another slide`);
         continue;

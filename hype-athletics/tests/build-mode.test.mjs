@@ -66,9 +66,11 @@ test('every build-mode check goes through the helper', () => {
     'src/components/NextEvent.astro': /const autoEvents = isTestSiteBuild\(\);/,
     'src/pages/join.astro': /const preview = isTestSiteBuild\(\);/,
     'integrations/preview-only.mjs': /if \(isTestSiteBuildNode\(\)\) return;/,
-    'src/data/home-b.ts': /homeBPhotos: HomeBPhotos \| null = isTestSiteBuild\(\)/,
+    // The home page's photo set: everything on the test site, only ledger 'live' items on the real site.
+    'src/data/home-b.ts': /const testSite = isTestSiteBuild\(\);/,
     'integrations/test-pages.mjs': /if \(!isTestSiteBuildNode\(\)\) return;/,
-    'src/components/HomePage.astro': /const compareStrip = isTestSiteBuild\(\);/,
+    // The desktop pass is keyed on in a test-site build only, until its own step.
+    'src/components/HomePage.astro': /const deskPass = isTestSiteBuild\(\);/,
   };
   for (const [p, re] of Object.entries(uses)) assert.match(readFileSync(new URL(p, ROOT), 'utf8'), re, p);
   assert.match(readFileSync(new URL('src/data/site.ts', ROOT), 'utf8'), /womensGymMedia[^=]*= isTestSiteBuild\(\)/);

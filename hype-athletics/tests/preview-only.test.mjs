@@ -62,7 +62,8 @@ test('the list: the clip and the still, the home page B photos, clips and stills
   assert.match(src, /export const HOME_B_HERO_CLIPS = \['dh-courts-clip-hero-540\.mp4', 'dh-turf-clip-hero-540\.mp4', 'dh-martial-arts-clip-hero-540\.mp4'\] as const;/);
   // The hero wall plays only the hero versions.
   assert.deepEqual([...src.matchAll(/clip: '\/video\/([a-z0-9-]+\.mp4)'/g)].map((m) => m[1]), HOME_B_HERO_CLIPS);
-  assert.match(src, /export const homeBPhotos: HomeBPhotos \| null = isTestSiteBuild\(\)/);
+  // Gated by the media ledger, not by the build alone.
+  assert.match(src, /export const homeBPhotos: HomeBPhotos = gate\(\{/);
 });
 
 test('real-site dist: every built size of the home page B photos is removed; a link to /home-b/ or a copy (md5) fails', async () => {
