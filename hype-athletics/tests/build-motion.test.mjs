@@ -37,7 +37,12 @@ test('either build: the home page stylesheets hide the phone hero pause control 
   const html = read('index.html');
   const css = [...[...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map((m) => read(m[1].replace(/^\//, ''))),
     ...[...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1])].join('\n');
-  assert.match(css, /\.hero-toggle\[hidden\][^{,]*\{[^}]*display:\s*none/, 'no .hero-toggle[hidden] rule');
+  // Astro puts its scope attribute between the class and [hidden], and the minifier may merge the rule into another
+  // selector list (Chief of Staff, 5db0acd): so look in every rule's selector list for a selector that is the control
+  // itself (.hero-toggle with attributes only, [hidden] among them, no descendant) and a body that sets display none.
+  const own = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].some(([, sel, body]) => /display:\s*none/.test(body)
+    && sel.split(',').some((s) => /^\s*\.hero-toggle(?:\[[^\]]*\])*\[hidden\](?:\[[^\]]*\])*\s*$/.test(s)));
+  assert.ok(own, 'no .hero-toggle[hidden] rule');
 });
 
 test('either build: every tour is marked for the switch', { skip }, () => {
