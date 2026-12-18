@@ -18,8 +18,14 @@ const WHO_ROWS: [string, string, string][] = [
 // Counsel's no-amount fee sentence, shown until (or unless) ABC's plan names the amounts (feeSentence, join-flow.mjs).
 const FEE_LINE = 'Plus an enrollment fee and a yearly fee. Full terms on the next screen, before you pay.';
 const d0 = locs[0];
+// Front-desk state (CTO, 2026-12-17): each gym's own phone, address and hours from site.ts, for the card shown when
+// /api/join/prices has no prices for it (src/lib/front-desk.mjs).
+const gyms = JSON.stringify(Object.fromEntries(locs.map((l) => {
+  const g = locations[l.id];
+  return [l.id, { id: l.id, name: g.name, street: g.street, city: g.city, region: g.region, zip: g.zip, phone: g.phone, phoneHref: g.phoneHref, mapsUrl: g.mapsUrl, hours: g.hours ?? [] }];
+})));
 ---
-<div class="picker" data-abc-picker data-fee-line={FEE_LINE}>
+<div class="picker" data-abc-picker data-fee-line={FEE_LINE} data-gyms={gyms}>
   <form class="steps" onsubmit="return false">
     <fieldset>
       <legend><span class="n mono">01</span>Choose your home center</legend>
@@ -32,7 +38,7 @@ const d0 = locs[0];
         ))}
       </div>
     </fieldset>
-    <fieldset>
+    <fieldset data-who-set>
       <legend><span class="n mono">02</span>Who it’s for</legend>
       <div class="plans">
         {WHO_ROWS.map(([k, label, note], i) => (
@@ -50,7 +56,8 @@ const d0 = locs[0];
     <p class="price" data-sum-price hidden><span class="amt" data-sum-amt></span><span class="per" data-sum-per></span></p>
     <p class="term small muted" data-sum-term hidden></p>
     <p class="fees small" data-sum-fees>{FEE_LINE}</p>
-    <ul class="checks small">
+    <div class="fd" data-fd hidden></div>
+    <ul class="checks small" data-sum-checks>
       <li><Icon name="Check" size={14} /><span data-sum-access>{d0.access}</span></li>
       {locs.flatMap((l) => (membership.includedBy[l.id] ?? []).map((i) => <li data-perk-loc={l.id} hidden={l.id !== d0.id}><Icon name="Check" size={14} />{i}</li>))}
     </ul>
@@ -65,10 +72,21 @@ const d0 = locs[0];
 
 <script>
   import { pricesFor, joinLink, type GymId } from '../lib/join-prices';
+  import { frontDeskOn, frontDeskCard, telHref, CALL_TO_JOIN } from '../lib/front-desk.mjs';
   // Text goes in with textContent only. Until ABC's answer is in, or if it fails any check, no price shows.
+  // The front-desk card is built by frontDeskCard from site.ts values only (escaped there).
   document.querySelectorAll<HTMLElement>('[data-abc-picker]').forEach((root) => {
     const val = (n: string) => root.querySelector<HTMLInputElement>(`input[name="${n}"]:checked`)!;
     const join = root.querySelector<HTMLAnchorElement>('[data-join]')!;
+    const gyms = JSON.parse(root.dataset.gyms || '{}');
+    const joinHtml = join.innerHTML;
+    // The phone bar's join button (MobileBar), on this page only: "Call to join" for the selected gym in the front-desk state.
+    const bar = document.querySelector<HTMLAnchorElement>('[data-mbar] a[data-placement="mobile_bar"][data-track="join_click"], [data-mbar] a[data-placement="mobile_bar"][data-fd-bar]');
+    const bar0 = bar ? { text: bar.textContent || '', href: bar.getAttribute('href') || '' } : null;
+    const callMode = (a: HTMLAnchorElement, on: boolean, gym: GymId, normal: { html?: string; text?: string; href: string }) => {
+      if (on) { a.href = telHref(gyms[gym]); a.textContent = CALL_TO_JOIN; a.dataset.track = 'phone_click'; a.dataset.fdBar = '1'; }
+      else { a.href = normal.href; if (normal.html != null) a.innerHTML = normal.html; else a.textContent = normal.text || ''; a.dataset.track = 'join_click'; }
+    };
     const sumPrice = root.querySelector<HTMLElement>('[data-sum-price]')!;
     const sumTerm = root.querySelector<HTMLElement>('[data-sum-term]')!;
     let seq = 0;
@@ -102,6 +120,18 @@ const d0 = locs[0];
       root.querySelectorAll<HTMLElement>('[data-perk-loc]').forEach((el) => { el.hidden = el.dataset.perkLoc !== gym; });
       join.href = joinLink(gym, k);
       Object.assign(join.dataset, { location: gym, who: k });
+      // Front-desk state: no prices for this gym from /api/join/prices, for any reason. The card replaces the price,
+      // the fee sentence and the perks; "Who it's for" is hidden (it changes nothing there); the button and the phone
+      // bar become "Call to join" for this gym. Otherwise everything as above.
+      const fd = frontDeskOn(prices);
+      const box = root.querySelector<HTMLElement>('[data-fd]')!;
+      box.hidden = !fd; box.innerHTML = fd && gyms[gym] ? frontDeskCard(gyms[gym]) : '';
+      root.querySelector<HTMLElement>('[data-who-set]')!.hidden = fd;
+      root.querySelector<HTMLElement>('[data-sum-fees]')!.hidden = fd;
+      root.querySelector<HTMLElement>('[data-sum-checks]')!.hidden = fd;
+      if (fd) { sumPrice.hidden = true; sumTerm.hidden = true; root.querySelector('[data-sum-label]')!.textContent = locIn.dataset.name || ''; }
+      callMode(join, fd, gym, { html: joinHtml, href: joinLink(gym, k) });
+      if (bar && bar0) callMode(bar, fd, gym, { text: bar0.text, href: bar0.href });
     };
     root.addEventListener('change', (e) => {
       update();
@@ -159,4 +189,11 @@ const d0 = locs[0];
   .cta { width: 100%; margin-top: 28px; }
   .cta2 { width: 100%; margin-top: 12px; }
   .fine { margin-top: 14px; }
+  /* Front-desk card (src/lib/front-desk.mjs). Built in the browser, so the rules reach it with :global. */
+  .fd { margin: 16px 0 0; display: grid; gap: 6px; overflow-wrap: anywhere; }
+  .fd :global(.front-desk) { display: grid; gap: 6px; }
+  .fd :global(.front-desk > *) { margin: 0; }
+  .fd :global(.fd-title) { font-weight: 600; color: var(--fg); }
+  .fd :global(.fd-gym) { font-weight: 400; color: var(--fg-3); }
+  .fd :global(.fd-phone a) { font-size: var(--t-21); font-weight: 600; }
 </style>

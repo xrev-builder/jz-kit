@@ -15,7 +15,7 @@ const clubIds = ['dearborn-heights', 'wayne'] as const;
 const clubNumbers: Record<string, string> = { 'dearborn-heights': '9554', wayne: '9553' };
 const clubs = clubIds.map((id) => {
   const l = locations[id];
-  return { number: clubNumbers[id], id, name: l.name, street: l.street, city: l.city, phone: l.phone, phoneHref: l.phoneHref, mapsUrl: l.mapsUrl, hours: l.hours ?? [],
+  return { number: clubNumbers[id], id, name: l.name, street: l.street, city: l.city, region: l.region, zip: l.zip, phone: l.phone, phoneHref: l.phoneHref, mapsUrl: l.mapsUrl, hours: l.hours ?? [],
     perks: l.highlights.slice(0, 3) };   // "What you get" on step 1: the site's own facts for this gym, unchanged
 });
 ---
@@ -52,7 +52,11 @@ const clubs = clubIds.map((id) => {
               <p class="err gym-err" data-gym-err role="alert" hidden>Pick a gym.</p>
             </div>
 
+            <!-- Front-desk state, both gyms (CTO, 2026-12-17): when /api/join/prices has no prices for either gym, both
+                 cards show here before any gym is picked (src/lib/front-desk.mjs). -->
+            <div class="group fd-both" data-fd-both hidden></div>
             <div class="group" data-plan-group hidden>
+              <div data-who-wrap>
               <p class="h4" id="q-who">Who is it for?</p>
               <div class="seg who-seg" role="radiogroup" aria-labelledby="q-who" data-who></div>
               <div class="seg seg-sm" role="radiogroup" aria-label="Senior plan for" data-seg="partner" hidden>
@@ -61,6 +65,7 @@ const clubs = clubIds.map((id) => {
                 <button type="button" role="radio" aria-checked="false" data-partner="1">With partner</button>
               </div>
               <p class="who-hint" data-who-hint></p>
+              </div>
               <p class="sample-note mono" data-sample hidden>Sample prices from ABC, pulled Dec 15, 2026. The live page reads ABC the moment you join.</p>
               <div class="offer" data-plans aria-busy="false" aria-live="polite"></div>
               <!-- What you get: three facts already on the HYPE site (src/data/site.ts), never new claims (prep/64 item 5). -->
@@ -238,7 +243,9 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms,familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE } from '../lib/join-flow.mjs';
+    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE } from '../lib/join-flow.mjs';
+  import { frontDeskOn, frontDeskCard } from '../lib/front-desk.mjs';
+  import { pricesFor, type GymId } from '../lib/join-prices';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -357,6 +364,7 @@ const clubs = clubIds.map((id) => {
     delete lastPill.pay; delete lastPill.who;
     $$('[data-club]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.club === n)));
     $('[data-gym-err]').hidden = true;
+    $('[data-fd-both]').hidden = true;   // a gym picked: its own card (or plans) below replaces the two cards
     track('club_select', { location: clubInfo().id });
     const group = $('[data-plan-group]'); const firstTime = group.hidden;
     group.hidden = false;
@@ -370,10 +378,11 @@ const clubs = clubIds.map((id) => {
     try { const r = await fetch(`/api/join/plans?club=${n}`); data = r.ok ? await r.json() : null; } catch { data = null; }
     if (st.club !== n) return;   // the gym changed while loading
     box.setAttribute('aria-busy', 'false');
-    if (!data) { track('plan_load_error', { location: clubInfo().id }); box.innerHTML = fallback('We couldn’t load the plans right now.'); return; }
+    // Nothing to sell, for any reason (plans didn't load, gym blocked, 0 plans): the front-desk card (CTO, 2026-12-17).
+    if (!data) { track('plan_load_error', { location: clubInfo().id }); frontDeskHere('join_front_desk_load_error'); return; }
     st.data = data;
     $('[data-sample]').hidden = !data.sample;
-    if (data.blocked) { box.innerHTML = fallback(`Online sign-up for ${esc(clubInfo().name)} is coming soon. Our front desk can sign you up today.`); return; }
+    if (data.blocked) { frontDeskHere('join_front_desk_blocked'); return; }
     // New Year offer: the server decides (switched off until Jamal says). A card sells only the ABC plan the server
     // matched to it; otherwise "coming soon". Offer plans are left out of the regular list.
     const promo = data.promo && data.promo.active ? data.promo : null;
@@ -504,6 +513,18 @@ const clubs = clubIds.map((id) => {
       .map(([k, label]) => `<button type="button" role="radio" aria-checked="${k === on}" data-k="${k}">${esc(label)}</button>`).join('');
     placePill($('[data-who]'), 'who');
   }
+  // The front-desk card for the picked gym, in place of the plans: no plan kind named, normal heading color, the
+  // "Who is it for?" bar and Continue hidden, the gym's phone, address and today's hours (src/lib/front-desk.mjs).
+  function frontDeskHere(placement: string) {
+    const box = $('[data-plans]'); const c = clubInfo();
+    st.plan = null; $('[data-addons-group]').hidden = true;
+    ($('[data-who-wrap]') as HTMLElement).hidden = true;
+    ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = true;
+    $('[data-who-hint]').textContent = '';
+    renderSummary(); renderPerks();
+    box.innerHTML = frontDeskCard(c, { withCall: true, heading: 'h3' });
+    $$('[data-fd-call]', box).forEach((a) => a.addEventListener('click', () => track('phone_click', { placement, location: c.id })));
+  }
   function renderPlans() {
     const box = $('[data-plans]'); const data = st.data; if (!data || data.blocked) return;
     // New Year offer cards (server-switched, OFF now) show above the card for "Just me"; their plans aren't in the groups.
@@ -513,6 +534,11 @@ const clubs = clubIds.map((id) => {
     // (offerable: joinable, and pay in full only when the server switches it on (JOIN_PIF_ENABLED, off now) and its
     // month-to-month renewal price is known; join-flow.mjs.)
     const plans = offerable(data.plans.filter((p: Json) => !offerIds.has(p.planId)), { pif: Boolean(data.settings && data.settings.pifEnabled === true) });
+    // Front-desk state (CTO, 2026-12-17): nothing at all this gym can sell online (and no New Year card). The card names no
+    // plan kind, in the normal heading color, with the phone, address and today's hours; the "Who is it for?" bar goes.
+    const nothing = plans.length === 0 && !st.promo;
+    ($('[data-who-wrap]') as HTMLElement).hidden = nothing;
+    if (nothing) { frontDeskHere('join_front_desk'); return; }
     renderWho(plans);
     const key = groupKey(st.who, st.partner);
     const promo = st.who === 'me' ? st.promo : null;
@@ -624,7 +650,6 @@ const clubs = clubIds.map((id) => {
     $('[data-change]', box).addEventListener('click', () => show('plan'));
     renderKeyTerms();
   }
-  const fallback = (msg: string) => `<div class="card card-pad notice"><p>${msg}</p><p><a class="btn btn-secondary" href="tel:${esc(clubInfo().phoneHref)}">Call ${esc(clubInfo().name)}: ${esc(clubInfo().phone)}</a></p></div>`;
 
   const fmtDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   function promoBlock(promo: Json) {
@@ -1293,6 +1318,18 @@ const clubs = clubIds.map((id) => {
   track('join_view', { club_preselected: pre ? 'y' : 'n', who_preselected: preWho ? preWho.who : 'n' });
   show('plan', { focus: false });
   if (pre) pickClub(pre.number);
+  // Front-desk state for both gyms (CTO, 2026-12-17): if /api/join/prices has no prices for either gym, both cards show
+  // right away, before anyone picks a gym. Not on the sandbox page, and never over a gym already picked. The gym
+  // buttons stay; picking one still loads its plans as usual.
+  if (!sandboxPage) {
+    Promise.all((['dearborn-heights', 'wayne'] as GymId[]).map((g) => pricesFor(g))).then((all) => {
+      if (st.club || !all.every((p) => frontDeskOn(p))) return;
+      const both = $('[data-fd-both]');
+      both.innerHTML = CLUBS.filter((c) => c.id === 'dearborn-heights' || c.id === 'wayne').map((c) => frontDeskCard(c, { withCall: true, heading: 'h3' })).join('');
+      both.hidden = false;
+      $$('[data-fd-call]', both).forEach((a) => a.addEventListener('click', () => track('phone_click', { placement: 'join_front_desk_both' })));
+    });
+  }
 </script>
 
 <!-- Global, but every rule sits under .join-page (not .join: the header's Join button uses that class). Most of this
@@ -1395,6 +1432,15 @@ const clubs = clubIds.map((id) => {
   .join-page .ferr { font-size: var(--t-13); color: var(--accent-text); font-weight: 500; }
   .join-page .ferr::before { content: "! "; font-weight: 700; }
   .join-page .family-stop { margin: 8px 0 0; overflow-wrap: anywhere; }
+  /* Front-desk card (src/lib/front-desk.mjs): the normal heading color, never error red. */
+  .join-page .front-desk { display: grid; gap: 8px; padding: 20px; border: 1px solid var(--line); border-radius: var(--r-10, 10px); background: var(--surface); overflow-wrap: anywhere; }
+  .join-page .front-desk > * { margin: 0; }
+  .join-page .front-desk .fd-title { color: var(--fg); }
+  .join-page .front-desk .fd-gym { font-weight: 400; color: var(--fg-3); }
+  .join-page .front-desk .fd-phone a { font-size: var(--t-21, 1.3rem); font-weight: 600; }
+  .join-page .front-desk .btn { margin-top: 4px; }
+  .join-page .fd-both { display: grid; gap: 12px; }
+  .join-page .fd-both[hidden], .join-page [data-who-wrap][hidden] { display: none; }
   .join-page .family-stop[hidden] { display: none; }
   .join-page [aria-invalid="true"] { border-color: var(--accent) !important; }
   .join-page .mi { max-width: 80px; }
