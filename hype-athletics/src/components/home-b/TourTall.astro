@@ -1,5 +1,5 @@
 ---
-// Home page B's facility tour on desktop (TEST SITE ONLY; Chief of Staff's brief, 2026-12-18): no markup, only page
+// The home page's facility tour on desktop (page B's, Chief of Staff's brief, 2026-12-18): no markup, only page
 // B's stylesheet for the tour's tall slides. All of HYPE's action footage is vertical, and cropping it to the 16:10
 // stage zoomed it in and made it soft. From 1024 px wide a slide FacilityTour marks tall (data-tall; only when page B
 // passes its swap) shows its picture or clip whole, at its own shape (--ar, 9:16 with a clip), sharp, at the stage's
@@ -7,44 +7,43 @@
 // on the left. Never wider than the file: the card is at most about 560 CSS px tall, and every tall still is 640 px
 // tall or more. Wide slides and phones and tablets keep the full-bleed layout.
 //
-// Part of the home page's bundle (HomePage.astro); it changes only slides marked data-tall (a real-site build has none
-// until their media are live in the ledger), and until its own step only on the test site (data-home-desk). .tour.tour outweighs FacilityTour's scoped rules whichever
+// Part of the home page's bundle (HomePage.astro), on both sites since its own reviewed step (CTO, 2026-12-18). It
+// changes only slides marked data-tall, which appear only when a tall still or clip is shown (a real-site build has
+// none until their media are live in the media ledger). .tour.tour outweighs FacilityTour's scoped rules whichever
 // stylesheet loads first.
 ---
 <style is:global>
-  /* Every rule starts with body:has(.hero[data-home-desk]), so it acts on the test site only until its own step (CTO, 2026-12-18:
-     the tall-slide stylesheet reaches the real site in its own reviewed commit). The stage is a size container only
-     when it holds a tall slide. */
+  /* The stage is a size container only when it holds a tall slide. */
   @media (min-width: 1024px) {
-    body:has(.hero[data-home-desk]) .tour.tour .stage:has(.slide[data-tall]) { container-type: size; }
+    .tour.tour .stage:has(.slide[data-tall]) { container-type: size; }
     /* The card fills the stage's height less a 28 px inset: a larger card would have to crop the picture. */
-    body:has(.hero[data-home-desk]) .tour.tour .slide[data-tall] { --pad: 28px; --card-h: calc(100cqh - 2 * var(--pad)); --card-w: calc(var(--card-h) * var(--ar)); }
+    .tour.tour .slide[data-tall] { --pad: 28px; --card-h: calc(100cqh - 2 * var(--pad)); --card-w: calc(var(--card-h) * var(--ar)); }
     /* The backdrop: the slide's own still, small and blurred, a little larger than the stage so no soft edge shows.
        Bright and saturated (Jamal, 2026-12-18, a screenshot of the café slide: the left two thirds read as a black
        screen at 42% brightness), so the picture's colors, the salad's greens or the court's wood, come through. */
-    body:has(.hero[data-home-desk]) .tour.tour .slide[data-tall] .tall-bd { position: absolute; inset: -48px; z-index: 0; background: var(--bd) center / cover no-repeat;
+    .tour.tour .slide[data-tall] .tall-bd { position: absolute; inset: -48px; z-index: 0; background: var(--bd) center / cover no-repeat;
       filter: blur(32px) brightness(.9) saturate(1.5); }
     /* Darkening only where the words are: a gradient up from the bottom under the caption, and a light one from the
        left; the top and the area around the card stay bright. White text over a pure-white backdrop, the worst case:
        the heading's top about 5.7:1, the line of text about 9:1 (ESTIMATE from the layer values; the Chief of Staff
        measures). A soft shadow on the words adds a margin where the blur is busy. */
-    body:has(.hero[data-home-desk]) .tour.tour .slide[data-tall]::after { z-index: 0; background:
+    .tour.tour .slide[data-tall]::after { z-index: 0; background:
       linear-gradient(0deg, rgb(0 0 0 / .78) 0%, rgb(0 0 0 / .55) 30%, rgb(0 0 0 / .2) 55%, rgb(0 0 0 / 0) 75%),
       linear-gradient(90deg, rgb(0 0 0 / .2) 0%, rgb(0 0 0 / 0) 60%); }
-    body:has(.hero[data-home-desk]) .tour.tour .slide[data-tall] figcaption { text-shadow: 0 1px 14px rgb(0 0 0 / .45); }
+    .tour.tour .slide[data-tall] figcaption { text-shadow: 0 1px 14px rgb(0 0 0 / .45); }
     /* The card: the picture and the clip over it, at the same box. */
-    body:has(.hero[data-home-desk]) .tour.tour .slide[data-tall] .photo, body:has(.hero[data-home-desk]) .tour.tour .slide[data-tall] .tour-video {
+    .tour.tour .slide[data-tall] .photo, .tour.tour .slide[data-tall] .tour-video {
       position: absolute; inset: auto; top: var(--pad); right: calc(var(--pad) + 8px); z-index: 1;
       width: var(--card-w); height: var(--card-h); aspect-ratio: auto; object-fit: cover; transform: none;
       border-radius: 14px; box-shadow: 0 24px 60px rgb(0 0 0 / .5); }
-    body:has(.hero[data-home-desk]) .tour.tour .slide[data-tall] .photo { outline: 1px solid rgb(255 255 255 / .1); outline-offset: -1px; }
+    .tour.tour .slide[data-tall] .photo { outline: 1px solid rgb(255 255 255 / .1); outline-offset: -1px; }
     /* The words beside the card, clear of it. */
-    body:has(.hero[data-home-desk]) .tour.tour .slide[data-tall] figcaption { right: auto; max-width: min(560px, calc(100cqw - var(--card-w) - 3 * var(--pad) - 48px)); }
+    .tour.tour .slide[data-tall] figcaption { right: auto; max-width: min(560px, calc(100cqw - var(--card-w) - 3 * var(--pad) - 48px)); }
     /* The arrows move off the card to the top of the words column (Chief of Staff's screenshots, 2026-12-18: on the
        card's corner they covered the picture). Left 36 px lines them up with the caption's padding; top 28 px with the
        card's top (the arrows belong to the stage, so the card's inset is written out). The clip's pause button stays on
        the card's top left. */
-    body:has(.hero[data-home-desk]) .tour.tour .stage:has(.slide.on[data-tall]) .nav { top: 28px; left: 36px; right: auto; }
-    body:has(.hero[data-home-desk]) .tour.tour .slide[data-tall] .clip-toggle { left: auto; top: calc(var(--pad) + 12px); right: calc(var(--pad) + 8px + var(--card-w) - 56px); }
+    .tour.tour .stage:has(.slide.on[data-tall]) .nav { top: 28px; left: 36px; right: auto; }
+    .tour.tour .slide[data-tall] .clip-toggle { left: auto; top: calc(var(--pad) + 12px); right: calc(var(--pad) + 8px + var(--card-w) - 56px); }
   }
 </style>

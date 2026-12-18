@@ -4,8 +4,8 @@
 // (src/data/home-b.ts), gated by the media ledger (src/data/media-approvals.mjs), and its desktop parts: the hero
 // wall, the tour's tall-slide stylesheet and the desktop layout pass. With nothing in the ledger live yet, a real-site
 // build shows today's home page: every slot keeps its own photo, the wall is not rendered (the hero's wall layout is
-// keyed to data-wall, set only with it; the background comes only with the wall), no slide is tall, and the desktop
-// pass and the tall-slide stylesheet are keyed to data-home-desk, set on the test site only until their own step.
+// keyed to data-wall, set only with it; the background comes only with the wall) and no slide is tall. The desktop
+// layout pass (HomeDesk) applies on both sites.
 import Base from '../layouts/Base.astro';
 import Photo from './Photo.astro';
 import Icon from './Icon.astro';
@@ -15,14 +15,13 @@ import NextEvent from './NextEvent.astro';
 import HeroWall from './home-b/HeroWall.astro';
 import TourTall from './home-b/TourTall.astro';
 import HomeDesk from './home-b/HomeDesk.astro';
-import { org, membership, locations, dayPassEnabled, joinHref, joinCheckoutShown, homeBPhotos, isTestSiteBuild, motionAttr } from '../data/site';
+import { org, membership, locations, dayPassEnabled, joinHref, joinCheckoutShown, homeBPhotos, motionAttr } from '../data/site';
 
 // noindex: /home-b/ on the test site, until it forwards to / in the next step.
 interface Props { noindex?: boolean }
 const { noindex = false } = Astro.props;
 const b = homeBPhotos;
 const wall = b.wall.length === 3;
-const deskPass = isTestSiteBuild();
 
 const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')?.eft ?? Infinity));
 // Hero background: the Dearborn Heights courts. Add more entries here to bring back the crossfade.
@@ -53,7 +52,7 @@ const ld = {
   <!-- 1 · Hero: one promise, one action -->
   {tallPos && (
     <style is:inline set:html={'@media (max-aspect-ratio: 1/1) { .hero .slide[data-pos-tall] img { object-position: var(--pos-tall) !important; } }'} />
-  )}<section class="hero" data-motion={motionAttr()} data-wall={wall ? '' : undefined} data-home-desk={deskPass ? '' : undefined}>
+  )}<section class="hero" data-motion={motionAttr()} data-wall={wall ? '' : undefined}>
     <div class="slides" aria-hidden="true">
       {heroSlides.map((h, i) => (
         <div class="slide" style={h.posTall ? `--i:${i};--pos-tall:${h.posTall}` : `--i:${i}`} data-pos-tall={h.posTall ? '' : undefined}>

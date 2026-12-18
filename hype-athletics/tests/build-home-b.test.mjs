@@ -296,14 +296,12 @@ const cssOf = (html) => {
   const inline = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]);
   return [...links, ...inline].join('\n');
 };
-test('test-site build: the desktop layout rules (cards in the content width, the story headline) reach the home page and /home-b/, keyed on, and not /facilities/', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
+test('test-site build: the desktop layout rules (cards in the content width, the story headline) reach the home page and /home-b/, and not /facilities/', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
   for (const p of ['home-b/index.html', 'index.html']) {
     const html = readFileSync(join(DIST, p), 'utf8');
     const css = cssOf(html);
     assert.match(css, /\.split\.split\.split\{[^}]*var\(--max\)/, `${p} lacks the split card rule`);
     assert.match(css, /\.quote\.quote\{[^}]*4\.6vw/, `${p} lacks the story headline rule`);
-    // Until its own step the desktop pass is keyed to data-home-desk, set only in a test-site build.
-    assert.match(html, /<section\b[^>]*class="hero"[^>]*\sdata-home-desk/, `${p}: the hero is not keyed for the desktop pass`);
   }
   if (existsSync(join(DIST, 'facilities', 'index.html'))) {
     const css = cssOf(readFileSync(join(DIST, 'facilities', 'index.html'), 'utf8'));
@@ -322,8 +320,16 @@ test('test-site build: the home page is page B (the same visible text and wall);
   assert.deepEqual(linking, []);
 });
 
-// The real site, while every ledger entry is 'test' (src/data/media-approvals.mjs): the home page as before. The page
-// B stylesheets are bundled with it but inert: no wall, no tall slide, no desktop-pass key in the markup.
+// The real site, while every ledger entry is 'test' (src/data/media-approvals.mjs): today's photos in every slot, no
+// wall, no tall slide in the markup. Its desktop layout pass (HomeDesk) applies on both sites (CTO, 2026-12-18).
+test('real-site build: the home page carries the desktop layout rules (split cards, story headline); /facilities/ does not', { skip: skip || (MODE !== 'live' && 'real-site build only') }, () => {
+  const css = cssOf(readFileSync(join(DIST, 'index.html'), 'utf8'));
+  assert.match(css, /\.split\.split\.split\{[^}]*var\(--max\)/, 'the home page lacks the split card rule');
+  assert.match(css, /\.quote\.quote\{[^}]*4\.6vw/, 'the home page lacks the story headline rule');
+  if (existsSync(join(DIST, 'facilities', 'index.html'))) {
+    assert.ok(!/\.split\.split\.split|\.quote\.quote/.test(cssOf(readFileSync(join(DIST, 'facilities', 'index.html'), 'utf8'))), '/facilities/ carries the home page\'s desktop rules');
+  }
+});
 test('real-site build: no /home-b/, no file of the four photos and no reference to them, no strip; no wall, tall slide or desktop-pass key in any page', { skip: skip || (MODE !== 'live' && 'real-site build only') }, () => {
   assert.ok(!existsSync(join(DIST, 'home-b')), '/home-b/ was built on the real site');
   const files = allFiles(DIST);

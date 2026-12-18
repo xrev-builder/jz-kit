@@ -69,8 +69,8 @@ test('every build-mode check goes through the helper', () => {
     // The home page's photo set: everything on the test site, only ledger 'live' items on the real site.
     'src/data/home-b.ts': /const testSite = isTestSiteBuild\(\);/,
     'integrations/test-pages.mjs': /if \(!isTestSiteBuildNode\(\)\) return;/,
-    // The desktop pass is keyed on in a test-site build only, until its own step.
-    'src/components/HomePage.astro': /const deskPass = isTestSiteBuild\(\);/,
+    // The Wolves HYPE logo: the media ledger decides, through the helper.
+    'src/pages/hype-wolves-soccer.astro': /mayShow\('michigan-wolves-hype-logo', isTestSiteBuild\(\)\)/,
   };
   for (const [p, re] of Object.entries(uses)) assert.match(readFileSync(new URL(p, ROOT), 'utf8'), re, p);
   assert.match(readFileSync(new URL('src/data/site.ts', ROOT), 'utf8'), /womensGymMedia[^=]*= isTestSiteBuild\(\)/);

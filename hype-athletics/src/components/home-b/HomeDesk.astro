@@ -1,10 +1,9 @@
 ---
-// Home page B's desktop pass (TEST SITE ONLY; Chief of Staff's brief Part 4, 2026-12-18, from the section screenshots
+// The home page's desktop pass (page B's, Chief of Staff's brief Part 4, 2026-12-18, from the section screenshots
 // of 9e16bc6 at 1280, 1440 and 1920): no markup, only page B's stylesheet for layout fixes from 1024 px wide. No
-// wording, prices or offers change. Part of the home page's bundle; until its own step it applies only on the test
-// site (keyed to data-home-desk on the hero, which HomePage sets only in a test-site build), so the real site's home
-// page looks as before. Each selector repeats a class so it outweighs HomePage's scoped rule whichever stylesheet loads
-// first.
+// wording, prices or offers change. Part of the home page's bundle, on both sites since its own reviewed step (CTO,
+// 2026-12-18: plain layout). Each selector repeats a class so it outweighs HomePage's scoped rule whichever stylesheet
+// loads first.
 //
 // 1. The AAU / Wolves HYPE cards ran edge to edge while every other section sits in the 1240 px content width, so on
 //    a 1920 screen their words started 77 px from the edge against 340 px for everything else. They now sit in the
@@ -15,11 +14,11 @@
 ---
 <style is:global>
   @media (min-width: 1024px) {
-    body:has(.hero[data-home-desk]) .split.split.split { width: min(100% - 2 * var(--gutter), var(--max)); margin: 96px auto 0; gap: 20px; }
-    body:has(.hero[data-home-desk]) .split.split .split-card { border-radius: var(--r-18); min-height: 400px; }
-    body:has(.hero[data-home-desk]) .split.split .split-card > div { padding: 40px; }
+    .split.split.split { width: min(100% - 2 * var(--gutter), var(--max)); margin: 96px auto 0; gap: 20px; }
+    .split.split .split-card { border-radius: var(--r-18); min-height: 400px; }
+    .split.split .split-card > div { padding: 40px; }
     /* No width cap of its own (15ch still forced five lines, 390 to 465 px wide: Chief of Staff, 2026-12-18); the
        story column, about 600 px wide, sets the line length. */
-    body:has(.hero[data-home-desk]) .story .quote.quote { font-size: clamp(var(--t-40), 4.6vw, 4.5rem); max-width: none; }
+    .story .quote.quote { font-size: clamp(var(--t-40), 4.6vw, 4.5rem); max-width: none; }
   }
 </style>
