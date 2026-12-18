@@ -45,7 +45,8 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
                 style={s.positionWide ? `--pos:${s.position ?? 'center'};--pos-wide:${s.positionWide};` : `object-position:${s.position ?? 'center'};`}></video>
             )}
             {/* Pause control (counsel, 2026-12-18, WCAG 2.2.2): top left, clear of the caption and the arrows. Hidden until
-                the clip may play on the slide shown, so no hidden slide holds a focusable button. */}
+                the clip really plays on the slide shown (or offers "Play video", see tour-video.mjs), so no hidden slide
+                holds a focusable button. */}
             {s.photo && s.video && (
               <button type="button" class="clip-toggle" data-tour-video-toggle data-state="playing" aria-label="Pause video" hidden>
                 <span class="when-playing"><Icon name="Pause" size={18} /></span>
@@ -232,7 +233,8 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
   .clip-toggle { position: absolute; left: 16px; top: 16px; z-index: 2; width: 44px; height: 44px; display: grid; place-items: center;
     border-radius: 50%; border: 1px solid rgb(255 255 255 / .3); background: rgb(0 0 0 / .45); color: #fff; cursor: pointer;
     backdrop-filter: blur(8px); transition: background-color var(--d-micro) var(--ease); }
-  .clip-toggle:hover { background: var(--accent); border-color: var(--accent); }
+  /* Hover colors only where there is real hover: a phone keeps :hover after a tap, so the button stayed red (CTO). */
+  @media (hover: hover) { .clip-toggle:hover { background: var(--accent); border-color: var(--accent); } }
   .clip-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .clip-toggle span { display: grid; }
   .clip-toggle[data-state='playing'] .when-paused, .clip-toggle[data-state='paused'] .when-playing { display: none; }
@@ -263,7 +265,7 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
   .access li { font-size: var(--t-12); padding: 3px 10px; border-radius: var(--r-full); border: 1px solid rgb(255 255 255 / .35); color: rgb(255 255 255 / .9); }
   .nav { position: absolute; right: 16px; top: 16px; z-index: 2; display: flex; gap: 8px; }
   .arrow { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgb(255 255 255 / .3); background: rgb(0 0 0 / .45); color: #fff; cursor: pointer; backdrop-filter: blur(8px); transition: background-color var(--d-micro) var(--ease); }
-  .arrow:hover { background: var(--accent); border-color: var(--accent); }
+  @media (hover: hover) { .arrow:hover { background: var(--accent); border-color: var(--accent); } }
   .list { list-style: none; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
   .list::-webkit-scrollbar { display: none; }
   @media (min-width: 1100px) { .list { flex-direction: column; overflow: visible; } }
@@ -285,7 +287,7 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
     border-radius: var(--r-8); border: 1px solid var(--line); background: var(--surface); color: var(--fg-2); font-size: var(--t-14); cursor: pointer; text-align: left;
     transition: all var(--d-micro) var(--ease);
   }
-  .list button:hover { color: var(--fg); border-color: var(--line-strong); }
+  @media (hover: hover) { .list button:hover { color: var(--fg); border-color: var(--line-strong); } }
   .list button[aria-current] { color: var(--fg); border-color: var(--accent); background: var(--accent-soft); }
   .list button :global(.icon) { color: var(--fg-3); }
   .list button[aria-current] :global(.icon) { color: var(--accent-text); }

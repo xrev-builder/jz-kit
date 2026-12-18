@@ -119,6 +119,54 @@ test('a refused play() (autoplay blocked, or interrupted by a pause) is caught: 
   assert.deepEqual(seen, []);
 });
 
+test('autoplay refused (NotAllowedError: iOS Low Power Mode): the still stays, and "Play video" is offered; a press plays it', async () => {
+  const v = new Video(), b = new Button(), s = slideWith(v, b);
+  v.refuse = 'NotAllowedError';
+  const c = tourVideo({ reducedMotion: mq(false) });
+  c.set(s, true);
+  await tick();
+  assert.equal(b.hidden, false);
+  assert.equal(b.getAttribute('aria-label'), 'Play video');
+  assert.equal(b.dataset.state, 'paused');
+  assert.ok(!v.classList.contains('playing'));
+  // Leaving and coming back does not try on its own again; the offer stays.
+  c.set(s, false);
+  assert.equal(b.hidden, true);
+  c.set(s, true);
+  assert.equal(v.plays, 1);
+  assert.equal(b.hidden, false);
+  // The press is a user gesture: the browser lets it play.
+  v.refuse = null;
+  c.toggle(s);
+  assert.equal(v.plays, 2);
+  assert.equal(v.paused, false);
+  assert.equal(b.getAttribute('aria-label'), 'Pause video');
+  v.emit('playing');
+  assert.ok(v.classList.contains('playing'));
+  assert.equal(b.hidden, false);
+});
+
+test('a refusal that comes after the slide was left offers nothing until the slide is shown again', async () => {
+  const v = new Video(), b = new Button(), s = slideWith(v, b);
+  v.refuse = 'NotAllowedError';
+  const c = tourVideo({ reducedMotion: mq(false) });
+  c.set(s, true);
+  c.set(s, false);
+  await tick();
+  assert.equal(b.hidden, true);
+  c.set(s, true);
+  assert.equal(b.hidden, false);
+  assert.equal(b.getAttribute('aria-label'), 'Play video');
+});
+
+test('an interrupted play() (AbortError, a quick slide change) offers no button', async () => {
+  const v = new Video(), b = new Button(), s = slideWith(v, b);
+  v.refuse = 'AbortError';
+  tourVideo({ reducedMotion: mq(false) }).set(s, true);
+  await tick();
+  assert.equal(b.hidden, true);
+});
+
 test('a play() that throws (old browser) is caught too', () => {
   const v = new Video();
   v.play = () => { throw new Error('no'); };
@@ -131,6 +179,8 @@ test('pause control: shown only on the slide shown, named "Pause video"; a press
   c.set(s, false);
   assert.equal(b.hidden, true, 'a button on a slide not shown');
   c.set(s, true);
+  assert.equal(b.hidden, true, 'a pause button over a still picture, before the clip plays (CTO)');
+  v.emit('playing');
   assert.equal(b.hidden, false);
   assert.equal(b.getAttribute('aria-label'), 'Pause video');
   assert.equal(b.dataset.state, 'playing');
@@ -147,6 +197,7 @@ test('pause control: the visitor\'s pause holds after leaving the slide, scrolli
   const v = new Video(), b = new Button(), s = slideWith(v, b);
   const c = tourVideo({ reducedMotion: mq(false) });
   c.set(s, true);
+  v.emit('playing');
   c.toggle(s);
   const plays = v.plays;
   c.set(s, false);
@@ -170,6 +221,7 @@ test('pause control: hidden with reduced motion, with Save-Data, and once the cl
   const v = new Video(), b = new Button(), s = slideWith(v, b);
   const c = tourVideo({ reducedMotion: mq(false) });
   c.set(s, true);
+  v.emit('playing');
   assert.equal(b.hidden, false);
   v.emit('error');
   assert.equal(b.hidden, true);
@@ -187,6 +239,7 @@ test('pause control: if the button had focus when it hides, focus moves to the s
   try {
     const c = tourVideo({ reducedMotion: mq(false) });
     c.set(s, true);
+    v.emit('playing');
     c.set(s, false);
   } finally { if (before === undefined) delete globalThis.document; else globalThis.document = before; }
   assert.equal(b.hidden, true);
@@ -263,6 +316,14 @@ test('pause control markup: a real button, named, hidden at build, 44 px, top le
   assert.match(css, /width: 44px; height: 44px;/);
   assert.match(css, /left: 16px; top: 16px;/);
   assert.match(tour, /clips\.toggle\(s\)/, 'the button is not wired');
+});
+
+test('tour hover colors only where there is real hover (a phone keeps :hover after a tap; CTO)', () => {
+  const style = tour.slice(tour.indexOf('<style>')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const hovers = style.split('\n').filter((l) => l.includes(':hover')).map((l) => l.trim());
+  assert.ok(hovers.length >= 3, `hover rules: ${hovers}`);
+  for (const h of hovers) assert.match(h, /^@media \(hover: hover\) \{ /, `not inside @media (hover: hover): ${h}`);
+  for (const sel of ['.clip-toggle:hover', '.arrow:hover', '.list button:hover']) assert.ok(hovers.some((h) => h.includes(sel)), `${sel} missing`);
 });
 
 test('reduced motion: the stylesheet hides the clip and its button, and the script never loads it', () => {
