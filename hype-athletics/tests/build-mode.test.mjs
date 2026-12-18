@@ -66,12 +66,12 @@ test('every build-mode check goes through the helper', () => {
     'src/components/NextEvent.astro': /const autoEvents = isTestSiteBuild\(\);/,
     'src/pages/join.astro': /const preview = isTestSiteBuild\(\);/,
     'integrations/preview-only.mjs': /if \(isTestSiteBuildNode\(\)\) return;/,
-    // The home page's photo set: everything on the test site, only ledger 'live' items on the real site.
-    'src/data/home-b.ts': /const testSite = isTestSiteBuild\(\);/,
     'integrations/test-forwards.mjs': /if \(!isTestSiteBuildNode\(\)\) return;/,
     // The Wolves HYPE logo: the media ledger decides, through the helper.
     'src/pages/hype-wolves-soccer.astro': /mayShow\('michigan-wolves-hype-logo', isTestSiteBuild\(\)\)/,
   };
   for (const [p, re] of Object.entries(uses)) assert.match(readFileSync(new URL(p, ROOT), 'utf8'), re, p);
   assert.match(readFileSync(new URL('src/data/site.ts', ROOT), 'utf8'), /womensGymMedia[^=]*= isTestSiteBuild\(\)/);
+  // The home page's media set: everything on the test site, only ledger 'live' items on the real site.
+  assert.match(readFileSync(new URL('src/data/site.ts', ROOT), 'utf8'), /gateHome\(HOME_MEDIA, \{\n\s*testSite: isTestSiteBuild\(\),/);
 });

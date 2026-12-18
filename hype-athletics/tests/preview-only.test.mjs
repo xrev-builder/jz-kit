@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import previewOnly, { stripPreviewOnly, PREVIEW_ONLY, PREVIEW_ONLY_MD5 } from '../integrations/preview-only.mjs';
+import { HOME_MEDIA, HOME_B_KEYS as SET_KEYS, HOME_B_MEDIA_KEYS as SET_MEDIA, HOME_B_CLIPS as SET_CLIPS, HOME_B_HERO_CLIPS as SET_HERO_CLIPS } from '../src/data/home-media.mjs';
 
 const fakeDist = async (files) => {
   const root = await mkdtemp(join(tmpdir(), 'hype-preview-only-'));
@@ -58,20 +59,18 @@ test('the list: only what is still held (the women-only gym clip and still, the 
     names: ['womens-gym.mp4', ...HELD_IMAGES, '/home-b/'] });
   // Every page B clip and every other page B photo and still is live; the ledger lists each exactly once.
   assert.deepEqual([...LIVE_PHOTOS, ...HELD_IMAGES.filter((k) => k !== 'dh-womens-gym' && k !== LOGO)].sort(), [...HOME_B, ...HOME_B_MEDIA].sort());
-  // The home page B set uses only these keys and clips (read as text: the module needs the Astro build to load).
-  const src = readFileSync(new URL('../src/data/home-b.ts', import.meta.url), 'utf8');
-  const used = [...new Set([...src.matchAll(/(?:src|photo|key): '([a-z0-9-]+)'/g)].map((m) => m[1]))].sort();
-  // dh-martial-arts-studio: the studio slide's own site photo, kept under its clip (not test-site-only).
-  assert.ok(used.every((k) => [...HOME_B, ...HOME_B_MEDIA, 'dh-martial-arts-studio'].includes(k)), `home-b.ts uses ${used.join(', ')}`);
-  assert.deepEqual([...src.matchAll(/video: '\/video\/([a-z0-9-]+\.mp4)'/g)].map((m) => m[1]).sort(), [...HOME_B_CLIPS].sort());
-  assert.match(src, /export const HOME_B_KEYS = \['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'\] as const;/);
-  assert.match(src, /export const HOME_B_MEDIA_KEYS = \['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game', 'dh-cardio-clip-still', 'dh-strength-turf-clip-still', 'dh-strength-floor-hero-background'\] as const;/);
-  assert.match(src, /export const HOME_B_CLIPS = \['dh-courts-clip\.mp4', 'dh-turf-clip\.mp4', 'dh-martial-arts-clip\.mp4', 'dh-cardio-clip\.mp4', 'dh-strength-turf-clip\.mp4'\] as const;/);
-  assert.match(src, /export const HOME_B_HERO_CLIPS = \['dh-courts-clip-hero-540\.mp4', 'dh-turf-clip-hero-540\.mp4', 'dh-martial-arts-clip-hero-540\.mp4'\] as const;/);
+  // The home page's media set (src/data/home-media.mjs) uses only these keys and clips.
+  const set = HOME_MEDIA;
+  const used = [...new Set([...Object.values(set.hero).map((h) => h.src), ...Object.values(set.tour).map((t) => t.photo),
+    ...set.next.map((n) => n.key), ...set.wall.map((w) => w.still), set.heroBackground.photo])].sort();
+  // dh-martial-arts-studio: the studio slide's own site photo, kept under its clip (a site picture, live in the ledger).
+  assert.ok(used.every((k) => [...HOME_B, ...HOME_B_MEDIA, 'dh-martial-arts-studio'].includes(k)), `the set uses ${used.join(', ')}`);
+  assert.deepEqual(Object.values(set.tour).filter((t) => t.video).map((t) => t.video.replace('/video/', '')).sort(), [...HOME_B_CLIPS].sort());
+  assert.deepEqual([[...SET_KEYS], [...SET_MEDIA], [...SET_CLIPS], [...SET_HERO_CLIPS]], [HOME_B, HOME_B_MEDIA, HOME_B_CLIPS, HOME_B_HERO_CLIPS]);
   // The hero wall plays only the hero versions.
-  assert.deepEqual([...src.matchAll(/clip: '\/video\/([a-z0-9-]+\.mp4)'/g)].map((m) => m[1]), HOME_B_HERO_CLIPS);
-  // Gated by the media ledger, not by the build alone.
-  assert.match(src, /export const homeBPhotos: HomeBPhotos = gate\(\{/);
+  assert.deepEqual(set.wall.map((w) => w.clip.replace('/video/', '')), HOME_B_HERO_CLIPS);
+  // Gated by the media ledger, not by the build alone (src/data/site.ts, src/lib/home-gate.mjs).
+  assert.match(readFileSync(new URL('../src/data/site.ts', import.meta.url), 'utf8'), /export const homeBPhotos: HomeBPhotos = gateHome\(HOME_MEDIA, \{\n\s*testSite: isTestSiteBuild\(\),/);
 });
 
 test('real-site dist: every built size of the held page B photos and stills is removed, the live ones stay; a link to /home-b/, a page naming a held one or a copy (md5) fails', async () => {

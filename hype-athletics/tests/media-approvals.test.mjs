@@ -20,6 +20,10 @@ test('a live entry needs counsel\'s ruling in its note; never-use md5s, repeats 
   assert.throws(() => checkLedger([{ ...ok, status: 'live' }]), /live without counsel/);
   assert.throws(() => checkLedger([{ ...ok, status: 'live', note: 'fine by Ali' }]), /live without counsel/);
   assert.doesNotThrow(() => checkLedger([{ ...ok, status: 'live', note: 'General Counsel, 2026-12-18: LIVE OK' }]));
+  // A ruling over two days (the sauna's, word for word: "General Counsel, 2026-12-17/18: ...").
+  assert.doesNotThrow(() => checkLedger([{ ...ok, status: 'live', note: 'General Counsel, 2026-12-17/18: LIVE OK.' }]));
+  assert.ok(/General Counsel, 2026-12-17\/18: /.test(MEDIA.find((m) => m.name === 'dh-sauna').note));
+  assert.throws(() => checkLedger([{ ...ok, status: 'live', note: 'General Counsel, 2026-12-17/1: LIVE OK' }]), /live without counsel/);
   for (const sum of Object.keys(NEVER_MD5)) assert.throws(() => checkLedger([{ ...ok, md5: sum }]), /never use/);
   assert.throws(() => checkLedger([ok, { ...ok, md5: 'b'.repeat(32) }]), /listed twice/);
   assert.throws(() => checkLedger([ok, { ...ok, name: 'y' }]), /md5 listed twice/);

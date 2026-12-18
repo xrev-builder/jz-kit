@@ -68,6 +68,14 @@ export const MEDIA = [
   // The Michigan Wolves HYPE logo on /hype-wolves-soccer/ (sent by HYPE staff, 2026-12-18). Counsel holds it for the real
   // site until HYPE's written OK is in the client folder; until then a real-site page shows no logo (CTO, 2026-12-18).
   { kind: 'logo', name: 'michigan-wolves-hype-logo', md5: '3cdbec0aba785aa16e3c191173226a0e', what: 'the Michigan Wolves HYPE logo', status: 'test' },
+  // Site pictures already on the real site, listed because each carries a limit a later change could break (counsel,
+  // 2026-12-18; notes word for word). Listing them changes no built page.
+  { kind: 'image', name: 'dh-sauna', md5: '6956f972108de96c477ca642e7c75715', what: 'the sauna picture (facility tour)', status: 'live',
+    note: "General Counsel, 2026-12-17/18: LIVE OK. AI-enhanced version Jamal confirmed in person (16:51, 2026-12-17). 'Steam rooms & saunas' slide only; no label; never reused for any other room. On-site only; never a share image or an ad." },
+  { kind: 'image', name: 'after-school-tutoring', md5: '4290ccb30aceda80e5a5f609958aef7f', what: 'the tutoring stock photo, Pexels 5905959 (facility tour)', status: 'live',
+    note: 'General Counsel, 2026-12-18: LIVE OK. Stock, unlabelled per Jamal; the alt makes no claim about HYPE; no recognizable face; replace with HYPE\'s own photo when one exists. On-site only; never a share image or an ad.' },
+  { kind: 'image', name: 'dh-martial-arts-studio', md5: '1c2a4851645b5662f7bf81fd5237f2f6', what: 'the martial arts studio still (facility tour)', status: 'live',
+    note: 'General Counsel, 2026-12-17: LIVE OK. Martial arts studio slide; the instructor is named nowhere on that slide. On-site only; never a share image or an ad.' },
 ];
 
 // Never in any build, test site included, and never in the ledger (so never 'live'): first cuts and uncropped frames.
@@ -93,7 +101,8 @@ export function checkLedger(media = MEDIA) {
     if (!['image', 'logo', 'video'].includes(m.kind)) bad.push(`${m.name}: kind ${m.kind}`);
     if (!['test', 'live'].includes(m.status)) bad.push(`${m.name}: status ${m.status}`);
     if (!/^[0-9a-f]{32}$/.test(m.md5)) bad.push(`${m.name}: md5 ${m.md5}`);
-    if (m.status === 'live' && !/General Counsel, \d{4}-\d{2}-\d{2}/.test(m.note ?? '')) bad.push(`${m.name}: live without counsel's ruling in its note`);
+    // A ruling over two days reads "General Counsel, 2026-12-17/18: ..." (the sauna's, word for word).
+    if (m.status === 'live' && !/General Counsel, \d{4}-\d{2}-\d{2}(\/\d{2})?:/.test(m.note ?? '')) bad.push(`${m.name}: live without counsel's ruling in its note`);
     if (NEVER_MD5[m.md5]) bad.push(`${m.name}: ${NEVER_MD5[m.md5]}`);
     if (names.has(m.name)) bad.push(`${m.name}: listed twice`);
     if (sums.has(m.md5)) bad.push(`${m.name}: md5 listed twice`);

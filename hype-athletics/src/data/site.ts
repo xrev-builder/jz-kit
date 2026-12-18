@@ -5,6 +5,9 @@
 
 import { MEMBERSHIP_TIERS } from './membership-tiers.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
+import { HOME_MEDIA } from './home-media.mjs';
+import { gateHome } from '../lib/home-gate.mjs';
+import type { HomeBPhotos } from './home-b';
 
 export const org = {
   name: 'HYPE Athletics',
@@ -546,6 +549,11 @@ export function joinHref(gym?: 'dearborn-heights' | 'wayne'): string {
 }
 
 // For src/components/HomePage.astro only, so it needs no import lines of its own (see the note there).
-export { homeBPhotos } from './home-b';
+// The home page's media set (src/data/home-media.mjs), gated by the media ledger: everything on the test site, only
+// 'live' items on the real site. The gate compares each tour swap with its slide's own photo here (src/lib/home-gate.mjs).
+export const homeBPhotos: HomeBPhotos = gateHome(HOME_MEDIA, {
+  testSite: isTestSiteBuild(),
+  ownPhoto: Object.fromEntries(spaces.map((s) => [s.id, s.photo])),
+});
 export { isTestSiteBuild } from '../lib/build-mode.mjs';
 export { motionAttr } from '../lib/motion-policy.mjs';

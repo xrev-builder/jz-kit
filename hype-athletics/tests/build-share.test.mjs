@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import sharp from 'sharp';
+import { isLive } from '../src/data/media-approvals.mjs';
+import { HOME_MEDIA } from '../src/data/home-media.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -566,17 +568,45 @@ test('facility tour: the women-only gym slide has its poster, its clip (no src a
   }
 });
 
+// Counsel's limits on three site pictures (media ledger notes, 2026-12-18): the sauna picture on the "Steam rooms &
+// saunas" slide only; the tutoring stock photo on its tour slide only; the martial arts studio still on its slide and,
+// as counsel passed for the hero (2026-12-18 14:36), the hero wall's "Martial Arts" panel. Checked on every built page:
+// cut out the allowed parts, and the file's name must appear nowhere else.
+test('either build: the sauna, tutoring and studio pictures appear only where counsel allowed them', { skip }, () => {
+  const LIMITS = { 'dh-sauna': ['sauna'], 'after-school-tutoring': ['kids'], 'dh-martial-arts-studio': ['studio'] };
+  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+  const bad = [];
+  let seen = 0;
+  for (const f of walk(DIST).filter((x) => x.endsWith('.html'))) {
+    const html = readFileSync(f, 'utf8');
+    for (const [key, slides] of Object.entries(LIMITS)) {
+      if (!html.includes(`/${key}.`) && !html.includes(`/${key}_`)) continue;
+      let rest = html;
+      for (const id of slides) rest = rest.replace(new RegExp(`<figure[^>]*data-slide="${id}"[^>]*>[\\s\\S]*?<\\/figure>`, 'g'), () => { seen++; return ''; });
+      if (key === 'dh-martial-arts-studio') rest = rest.replace(/<div\b[^>]*data-hero-wall[^>]*>[\s\S]*?<button\b[^>]*data-hero-wall-toggle[\s\S]*?<\/button>\s*<\/div>/, '');
+      if (rest.includes(`/${key}.`) || rest.includes(`/${key}_`)) bad.push(`${relative(DIST, f)}: ${key} outside its slide`);
+    }
+  }
+  assert.ok(seen > 0, 'none of the three pictures was found on any page');
+  assert.deepEqual(bad, []);
+});
+
 // Real-site builds (counsel, 2026-12-18, a condition before any live deploy): the clip and still are passed for the
 // test site only, so the real-site build has neither. The slide is as it was before them ("Photo coming soon", no
 // picture, clip or button), dist/ holds neither file, and no page, script or stylesheet names them.
-test('real-site build: the women-only gym slide has no photo, clip or button; neither file is in dist/ or named anywhere', { skip: skip || (MODE !== 'live' && 'real-site build only') }, () => {
+test('real-site build: the women-only gym slide has no photo, clip or button; neither file is in dist/ or named anywhere; other tour slides have a clip exactly when it is live', { skip: skip || (MODE !== 'live' && 'real-site build only') }, () => {
   const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
   assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
   let found = 0;
   for (const p of pages) {
     const html = readFileSync(join(DIST, p), 'utf8');
     for (const [, id, body] of html.matchAll(/<figure[^>]*data-slide="([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/figure>/g)) {
-      assert.ok(!/<video|clip-toggle|data-tour-video/.test(body), `${p} ${id}: a clip or its button in a real-site build`);
+      // A tour slide has a clip exactly when the home page's set gives it one and that clip is live in the ledger;
+      // never on /facilities/ or /membership/, never on the women-only gym slide.
+      const clip = HOME_MEDIA.tour[id]?.video?.replace('/video/', '');
+      const want = p === 'index.html' && Boolean(clip) && isLive(clip);
+      assert.equal(/<video|clip-toggle|data-tour-video/.test(body), want, `${p} ${id}: ${want ? 'its live clip is missing' : 'a clip or its button'}`);
+      if (want) assert.ok(body.includes(`data-src="/video/${clip}"`), `${p} ${id}: not its own clip`);
       if (id !== 'womens-gym') continue;
       found++;
       assert.ok(/class="nophoto"/.test(body) && /Photo coming soon/.test(body), `${p}: the slide is not back to "Photo coming soon"`);
