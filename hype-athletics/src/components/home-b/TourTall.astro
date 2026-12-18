@@ -1,0 +1,35 @@
+---
+// Home page B's facility tour on desktop (TEST SITE ONLY; Chief of Staff's brief, 2026-12-18): no markup, only page
+// B's stylesheet for the tour's tall slides. All of HYPE's action footage is vertical, and cropping it to the 16:10
+// stage zoomed it in and made it soft. From 1024 px wide a slide FacilityTour marks tall (data-tall; only when page B
+// passes its swap) shows its picture or clip whole, at its own shape (--ar, 9:16 with a clip), sharp, at the stage's
+// right; under it a blurred, darkened copy of its own still (--bd) fills the stage; the number, name, text and tags sit
+// on the left. Never wider than the file: the card is at most about 560 CSS px tall, and every tall still is 640 px
+// tall or more. Wide slides and phones and tablets keep the full-bleed layout.
+//
+// Rendered only by src/test-pages/home-b.astro, so no other page has these rules. .tour.tour outweighs FacilityTour's
+// scoped rules whichever stylesheet loads first.
+---
+<style is:global>
+  @media (min-width: 1024px) {
+    .tour.tour .stage { container-type: size; }
+    .tour.tour .slide[data-tall] { --pad: 28px; --card-h: calc(100cqh - 2 * var(--pad)); --card-w: calc(var(--card-h) * var(--ar)); }
+    /* The backdrop: the slide's own still, small and blurred, a little larger than the stage so no soft edge shows. */
+    .tour.tour .slide[data-tall] .tall-bd { position: absolute; inset: -48px; z-index: 0; background: var(--bd) center / cover no-repeat;
+      filter: blur(28px) brightness(.42) saturate(1.1); }
+    /* Darkens toward the words, not over the card. */
+    .tour.tour .slide[data-tall]::after { z-index: 0; background: linear-gradient(90deg, rgb(0 0 0 / .55) 0%, rgb(0 0 0 / .25) 55%, rgb(0 0 0 / 0) 100%); }
+    /* The card: the picture and the clip over it, at the same box. */
+    .tour.tour .slide[data-tall] .photo, .tour.tour .slide[data-tall] .tour-video {
+      position: absolute; inset: auto; top: var(--pad); right: calc(var(--pad) + 8px); z-index: 1;
+      width: var(--card-w); height: var(--card-h); aspect-ratio: auto; object-fit: cover; transform: none;
+      border-radius: 14px; box-shadow: 0 24px 60px rgb(0 0 0 / .5); }
+    .tour.tour .slide[data-tall] .photo { outline: 1px solid rgb(255 255 255 / .1); outline-offset: -1px; }
+    /* The words beside the card, clear of it. */
+    .tour.tour .slide[data-tall] figcaption { right: auto; max-width: min(560px, calc(100cqw - var(--card-w) - 3 * var(--pad) - 48px)); }
+    /* The controls sit on the card's top corners, like a video player's: the arrows top right (they belong to the stage,
+       so the card's 28 px inset is written out here), the clip's pause button top left of the card. */
+    .tour.tour .stage:has(.slide.on[data-tall]) .nav { top: 40px; right: 48px; }
+    .tour.tour .slide[data-tall] .clip-toggle { left: auto; top: calc(var(--pad) + 12px); right: calc(var(--pad) + 8px + var(--card-w) - 56px); }
+  }
+</style>

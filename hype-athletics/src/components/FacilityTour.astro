@@ -1,4 +1,5 @@
 ---
+import { getImage } from 'astro:assets';
 import TourPhoto from './TourPhoto.astro';
 import Icon from './Icon.astro';
 import { photo } from '../lib/photos';
@@ -13,7 +14,21 @@ const swapped = (s: (typeof spaces)[number]) => {
   const w = swap?.[s.id];
   return w ? { ...s, video: undefined, photoNote: undefined, position: undefined, positionWide: undefined, widths: undefined, ...w } : s;
 };
-const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: spaces.filter((s) => s.location === loc).map(swapped) }));
+// Page B only (when swap is passed; Chief of Staff's brief, 2026-12-18): a slide whose picture is taller than wide is
+// marked tall. From 1024 px wide, page B's stylesheet (src/components/home-b/TourTall.astro) shows it whole at its
+// own shape (9:16 when it has a clip) beside the words, over a blurred copy of itself (--bd, a 96 px file, loaded only
+// by that desktop rule). Its sizes ask for the card's width there. No tall marks without swap, so other pages are
+// unchanged.
+type Tall = { ar: number; bd: string } | null;
+const tallOf = async (s: { photo?: string; video?: string }): Promise<Tall> => {
+  if (!swap || !s.photo) return null;
+  const img = photo(s.photo);
+  if (img.height <= img.width) return null;
+  const bd = await getImage({ src: img, width: 96, format: 'webp' });
+  return { ar: s.video ? 9 / 16 : img.width / img.height, bd: bd.src };
+};
+const groups = await Promise.all(only.map(async (loc) => ({ loc, name: locations[loc].name,
+  items: await Promise.all(spaces.filter((s) => s.location === loc).map(swapped).map(async (s) => ({ ...s, tall: await tallOf(s) }))) })));
 // The stage crops each photo to cover it (4:5 under 640 px, 16:10 from 640 px up; 860 px wide from 1100 px). A photo
 // wider than the stage is shown wider than the stage, so `sizes` asks for that wider size (a 2:1 photo in the 4:5
 // stage is 250vw wide). TourPhoto never builds a size wider than the source, so nothing is upscaled.
@@ -38,9 +53,9 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
     <div class="panel" data-panel={g.loc} hidden={gi !== 0}>
       <div class="stage" tabindex="0" aria-roledescription="carousel" aria-label={`${g.name} facility tour. Use left and right arrow keys.`} data-stage>
         {g.items.map((s, i) => (
-          <figure class:list={['slide', { on: i === 0 }]} data-slide={s.id} aria-hidden={i === 0 ? 'false' : 'true'}>
+          <figure class:list={['slide', { on: i === 0 }]} data-slide={s.id} aria-hidden={i === 0 ? 'false' : 'true'} data-tall={s.tall ? '' : undefined} style={s.tall ? `--ar:${s.tall.ar.toFixed(4)};--bd:url(${s.tall.bd})` : undefined}>
             {s.photo ? (
-              <TourPhoto src={s.photo} alt={s.alt ?? s.name} sizes={sizesFor(s.photo)} widths={s.widths ?? [640, 960, 1400]} position={s.position} positionWide={s.positionWide} eager={gi === 0 && i === 0} defer={!live(gi, i)} />
+              <TourPhoto src={s.photo} alt={s.alt ?? s.name} sizes={s.tall ? `(min-width: 1024px) ${Math.ceil(560 * s.tall.ar)}px, ${sizesFor(s.photo)}` : sizesFor(s.photo)} widths={s.widths ?? [640, 960, 1400]} position={s.position} positionWide={s.positionWide} eager={gi === 0 && i === 0} defer={!live(gi, i)} />
             ) : (
               <div class="nophoto"><Icon name={s.icon as any} size={56} /><span class="mono small">Photo coming soon</span></div>
             )}
@@ -62,7 +77,7 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
               </button>
             )}
             {s.photo && s.photoNote && <span class="photonote" data-photonote>{s.photoNote}</span>}
-            <figcaption>
+            {s.tall && <span class="tall-bd" aria-hidden="true"></span>}<figcaption>
               <div class="cap-top">
                 <span class="mono count">{String(i + 1).padStart(2, '0')} / {String(g.items.length).padStart(2, '0')}</span>
                 {s.stat && <span class="stat">{s.stat}</span>}

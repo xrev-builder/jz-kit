@@ -223,6 +223,35 @@ test('test-site build: page B\'s hero has the wall: three held clips over their 
   assert.deepEqual(others, []);
 });
 
+// The tour's tall slides on page B (src/components/home-b/TourTall.astro): every slide whose picture is taller than
+// wide. The four clip slides at 9:16; the sauna, café and Wayne track stills at their own shape.
+const TALL = { courts: '0.5625', turf: '0.5625', studio: '0.5625', 'womens-gym': '0.5625', sauna: null, cafe: null, 'wayne-track': null };
+const WIDE = ['fitness', 'strength', 'machines', 'kids', 'wayne-courts', 'wayne-fitness', 'wayne-hall'];
+
+test('test-site build: page B\'s tall tour slides carry the desktop card layout (shape, blurred backdrop, card-sized sizes); wide slides, / and /facilities/ do not', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
+  const b = readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8');
+  for (const [id, ar] of Object.entries(TALL)) {
+    const s = slideOf(b, id);
+    const tag = s.slice(0, s.indexOf('>'));
+    assert.match(tag, /\sdata-tall(=""|\s|$)/, `${id}: not marked tall`);
+    const m = tag.match(/--ar:([\d.]+);--bd:url\((\/_astro\/[^)]+\.webp)\)/);
+    assert.ok(m, `${id}: no --ar and --bd`);
+    if (ar) assert.equal(m[1], ar, `${id}: shape`);
+    else assert.ok(+m[1] < 1, `${id}: a tall still at a wide shape`);
+    assert.ok(existsSync(join(DIST, m[2])), `${id}: backdrop file ${m[2]} missing`);
+    assert.match(s, /<span class="tall-bd"[^>]*aria-hidden="true"/, `${id}: no backdrop`);
+    // The photo asks for the card's width on desktop; the clip and its button are as before.
+    const sizes = [...s.matchAll(/(?:data-)?sizes="([^"]+)"/g)].map((x) => x[1]);
+    assert.ok(sizes.length && sizes.every((z) => /^\(min-width: 1024px\) \d+px, /.test(z)), `${id}: sizes ${sizes[0]}`);
+  }
+  for (const id of WIDE) assert.ok(!/data-tall|tall-bd/.test(slideOf(b, id)), `${id}: a wide slide marked tall`);
+  // Page B's stylesheet has the rules; no other page has the marks.
+  for (const p of ['index.html', 'facilities/index.html']) {
+    if (!existsSync(join(DIST, p))) continue;
+    assert.ok(!/data-tall|tall-bd/.test(readFileSync(join(DIST, p), 'utf8')), `${p} has a tall slide`);
+  }
+});
+
 test('test-site build: the two home pages are the same page but for the photos (same visible text), and the strip links each to the other', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
   const a = readFileSync(join(DIST, 'index.html'), 'utf8');
   const b = readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8');
@@ -243,7 +272,7 @@ test('real-site build: no /home-b/, no file of the four photos and no reference 
   const sums = KEYS.map((k) => createHash('md5').update(readFileSync(new URL(`../src/assets/photos/${k}.jpg`, import.meta.url))).digest('hex'));
   const copies = files.filter((f) => sums.includes(createHash('md5').update(readFileSync(f)).digest('hex'))).map(rel);
   assert.deepEqual(copies, []);
-  const named = files.filter((f) => TEXT.test(f)).flatMap((f) => { const t = readFileSync(f, 'utf8'); return [...KEYS, ...MEDIA, ...CLIPS, 'home-b', 'Home page A', 'Home page B', 'data-hero-wall', 'hero-wall'].filter((k) => t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
+  const named = files.filter((f) => TEXT.test(f)).flatMap((f) => { const t = readFileSync(f, 'utf8'); return [...KEYS, ...MEDIA, ...CLIPS, 'home-b', 'Home page A', 'Home page B', 'data-hero-wall', 'hero-wall', 'data-tall', 'tall-bd'].filter((k) => t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
   assert.deepEqual(named, []);
 });
 
