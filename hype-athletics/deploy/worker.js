@@ -45,9 +45,10 @@ export default {
     // Lead forms (server/lead.js). On the preview every alert goes only to LEAD_ALERT_TO; with no key it answers 503.
     if (/^\/api\/lead\/?$/.test(url.pathname)) return handleLead(request, env);
 
-    // Other forms: not configured on the preview, so the site falls back to call/email buttons.
+    // Any other /api/ address has no endpoint (CTO, 2026-12-18; was 503 not_configured): 404, never cached. Every
+    // address the site calls is matched above (tests/worker-routes.test.mjs).
     if (url.pathname.startsWith('/api/')) {
-      return new Response(JSON.stringify({ error: 'not_configured' }), { status: 503, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify({ error: 'not_found' }), { status: 404, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
 
