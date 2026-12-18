@@ -1,3 +1,6 @@
+// Reads the repo's server code (server/), not dist/. That is acceptable (CTO, 2026-12-17): both Workers, the preview
+// Worker (deploy/deploy-preview.py uploads server/ as flat files) and the live Pages functions (functions/ imports
+// server/), run that same code, and tests/worker-upload.test.mjs proves nothing in the uploaded code calls the seam.
 // No agreement, no online sale, with the REAL covered list (CTO, 2026-12-17). This file never calls
 // setCoveredForTests: node --test runs each file in its own process, so here server/abc.js's COVERED_PLANS (empty
 // today) is the only thing deciding. Runs under plain `npm test` and with the built tests (HYPE_BUILD=live or
