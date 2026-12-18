@@ -238,7 +238,7 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE } from '../lib/join-flow.mjs';
+    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms,familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -934,7 +934,7 @@ const clubs = clubIds.map((id) => {
         err('details', `This plan is for members ${st.plan.minAge} and over. Please go back and choose another plan, or call the front desk.`); return;
       }
     }
-    if (!st.termsOk) { err('details', 'The membership agreement must load before you can continue. Please call the front desk to join.'); return; }
+    if (!st.termsOk) { err('details', TERMS_GUARD_LINE); return; }
     if (!($('[data-agree]') as HTMLInputElement).checked) { err('details', 'Please read and agree to the membership agreement.'); ($('[data-agree]') as HTMLInputElement).focus(); return; }
     st.secondaries = people;
     st.member = m;
@@ -965,6 +965,9 @@ const clubs = clubIds.map((id) => {
     const got = await readTerms(fetch, `/api/join/terms?club=${encodeURIComponent(st.club)}&plan=${encodeURIComponent(forPlan)}`);
     if (!st.plan || st.plan.planId !== forPlan) return;   // the plan changed while loading: that load sets it
     agreeLock(agreeReady(got.state));
+    // A guard line from an earlier Continue goes once the agreement has loaded (only that line, never another error).
+    const slot = $('[data-step="details"] [data-err]');
+    if (slot && errorAfterTerms(slot.textContent || '', got.state) !== (slot.textContent || '')) err('details', '');
     if (got.state === 'failed') {
       miss.innerHTML = `<p>${esc(TERMS_FAILED_LINE)}</p><p><button type="button" class="btn btn-secondary" data-terms-retry>Try again</button></p>`;
       miss.hidden = false;

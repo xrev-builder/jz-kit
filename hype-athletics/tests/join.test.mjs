@@ -3363,3 +3363,14 @@ test('agree box: tickable only once the agreement read is html or none; failed a
   for (const f of seq) states.push(agreeReady((await readTerms(f, '/t')).state));
   assert.deepEqual(states, [false, true, false]);
 });
+
+test('agree box: once the agreement loads, the earlier "must load" guard line is cleared, and only that line', async () => {
+  const { TERMS_GUARD_LINE, errorAfterTerms } = await import('../src/lib/join-flow.mjs');
+  assert.equal(TERMS_GUARD_LINE, 'The membership agreement must load before you can continue. Please call the front desk to join.');
+  assert.equal(errorAfterTerms(TERMS_GUARD_LINE, 'html'), '');
+  assert.equal(errorAfterTerms(TERMS_GUARD_LINE, 'none'), '');
+  assert.equal(errorAfterTerms(TERMS_GUARD_LINE, 'failed'), TERMS_GUARD_LINE);   // still not loaded: it stays
+  for (const other of ['Please fix the highlighted fields.', 'Please read and agree to the membership agreement.', '']) {
+    assert.equal(errorAfterTerms(other, 'html'), other, other);   // never another error
+  }
+});
