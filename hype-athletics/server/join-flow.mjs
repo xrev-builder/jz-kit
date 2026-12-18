@@ -395,10 +395,21 @@ export function ageOn(birthday, day) {
 // The Family rule enforced, not only stated (CTO, 2026-12-17): on the Family plan with exactly 5 more (familyRuleLine),
 // at most 1 extra person aged 18 or over on the sign-up day. A kid who turns 18 by then counts as an adult. Other
 // plans and counts: never off here. Unreadable birthdays are refused elsewhere (server: secondaryBirthday).
-export const FAMILY_ADULT_LINE = 'Another adult at the same address is $10 a month more. Add them at the front desk.';
+// Where it is a STOP (step-2 inline line and error slot, the server's 400 extra_adult): counsel and CTO, 2026-12-17.
+// The information sentence in FAMILY_RULE_LINE stays where it is information.
+export const FAMILY_ADULT_STOP_LINE = 'Online, this plan covers 1 more adult. Remove the extra adult to continue, then add them at the front desk for $10 a month more.';
+const isAdultOn = (b, day) => { const a = ageOn(b, day); return a !== null && a >= 18; };
 export function familyAdultsOff(plan, birthdays, day) {
-  if (!familyRuleLine(plan)) return false;
-  return (birthdays || []).filter((b) => { const a = ageOn(b, day); return a !== null && a >= 18; }).length > 1;
+  return familyAdultTip(plan, birthdays, day) !== -1;
+}
+// The index of the extra-person row whose date of birth tips it over (the second adult), or -1. Rows in page order,
+// blank rows included (a blank birthday is not an adult), so the index is the row on screen.
+export function familyAdultTip(plan, birthdays, day) {
+  if (!familyRuleLine(plan)) return -1;
+  let adults = 0;
+  const list = birthdays || [];
+  for (let i = 0; i < list.length; i++) if (isAdultOn(list[i], day) && ++adults > 1) return i;
+  return -1;
 }
 
 // Step 2, above the extra-person fields (not the one-partner row). Family with ABC's exactly 5 more: counsel's line

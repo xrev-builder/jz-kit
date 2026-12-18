@@ -3300,13 +3300,19 @@ test('no_agreement: a covered plan passes on live only while the page shows the 
 
 // ---------------------------------------------------------------- Family rule enforced (CTO, 2026-12-17)
 // Exactly-5 Family plan: at most 1 extra person aged 18 or over on the sign-up day. Test people are made up.
-const FAMILY_ADULT = 'Another adult at the same address is $10 a month more. Add them at the front desk.';
+// Counsel and CTO, 2026-12-17: the sentence where it is a stop (the information sentence in FAMILY_RULE_LINE is unchanged).
+const FAMILY_ADULT = 'Online, this plan covers 1 more adult. Remove the extra adult to continue, then add them at the front desk for $10 a month more.';
 const famPlan = (extra = 5) => ({ ...withYearly(SAMPLE.detail[MTM_ID]), planName: 'Family MTM', additionalMembersAllowed: String(extra) });
 const someone = (first, birthday) => ({ firstName: first, lastName: 'Person', birthday });
 
 test('family rule: 1 adult and 4 kids pass; 2 extra adults are refused; a kid who turns 18 by the sign-up day counts as an adult; other plans and counts unchanged', async () => {
-  const { familyAdultsOff, FAMILY_ADULT_LINE, ageOn: flowAgeOn } = await import('../src/lib/join-flow.mjs');
-  assert.equal(FAMILY_ADULT_LINE, FAMILY_ADULT);
+  const { familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, FAMILY_RULE_LINE, ageOn: flowAgeOn } = await import('../src/lib/join-flow.mjs');
+  assert.equal(FAMILY_ADULT_STOP_LINE, FAMILY_ADULT);
+  assert.ok(FAMILY_RULE_LINE.endsWith('Another adult at the same address is $10 a month more. Add them at the front desk.'));   // information, unchanged
+  // The row that tips it over, in page order (blank rows count as rows, not adults): the second adult's row.
+  assert.equal(familyAdultTip(normalizePlan(famPlan()), ['2012-03-01', '1991-05-05', '', '1993-07-07', '1990-01-01'], '2026-12-17'), 3);
+  assert.equal(familyAdultTip(normalizePlan(famPlan()), ['1991-05-05', '2012-03-01'], '2026-12-17'), -1);
+  assert.equal(familyAdultTip(normalizePlan(famPlan(6)), ['1991-05-05', '1993-07-07'], '2026-12-17'), -1);
   assert.equal(ageOn, flowAgeOn);   // one age rule for the page and the server
   const day = '2026-12-17';
   const fam = normalizePlan(famPlan());

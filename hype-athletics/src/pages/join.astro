@@ -238,7 +238,7 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, familyAdultsOff, FAMILY_ADULT_LINE } from '../lib/join-flow.mjs';
+    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -811,6 +811,7 @@ const clubs = clubIds.map((id) => {
       ${req.has('email') ? f('email', 'Email', 'type="email" required') : ''}
       ${req.has('cellPhone') ? f('cellPhone', 'Mobile phone', 'type="tel" inputmode="tel" required') : ''}
       ${req.has('gender') ? `<div class="field"><label for="p${i}-gender">Gender</label><select class="select" id="p${i}-gender" name="gender" required><option value="">Choose</option><option>Female</option><option>Male</option><option value="Unknown">Prefer not to say</option></select><p class="ferr" hidden></p></div>` : ''}
+      <p class="ferr family-stop" data-family-stop aria-live="polite" hidden></p>
     </div>`;
   }
   function setupPeople() {
@@ -874,14 +875,22 @@ const clubs = clubIds.map((id) => {
   });
   form.addEventListener('input', (e) => { const i = e.target as HTMLInputElement; if (i.hasAttribute('aria-invalid') && !fieldProblem(i)) markField(i, ''); });
   // Family rule (CTO, 2026-12-17), as the person types: a second extra adult (18 or over today) on the exactly-5 Family
-  // plan shows counsel's sentence; the server checks again before anything is created.
+  // plan shows counsel's stop sentence inline, right after the row whose date of birth tips it over (aria-live), and in
+  // the step's error line; both clear when fixed. Continue checks again; the server checks again before anything is made.
   const localDay = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
   const extraAdults = () => Boolean(st.plan) && familyAdultsOff(st.plan, readPeople().map((p: Json) => p.birthday), localDay());
+  function familyStop() {
+    // Each person row ends with an empty live line (personBlock), there from the start so screen readers announce it.
+    const rows = $$('[data-person]');
+    const tip = st.plan ? familyAdultTip(st.plan, rows.map((b) => (b.querySelector('input[name="birthday"]') as HTMLInputElement | null)?.value || ''), localDay()) : -1;
+    rows.forEach((b, n) => { const s = $('[data-family-stop]', b); if (s) { s.textContent = n === tip ? FAMILY_ADULT_STOP_LINE : ''; s.hidden = n !== tip; } });
+    if (extraAdults()) err('details', FAMILY_ADULT_STOP_LINE);
+    else if ($('[data-step="details"] [data-err]')?.textContent === FAMILY_ADULT_STOP_LINE) err('details', '');
+  }
   form.addEventListener('change', (e) => {
     const i = e.target as HTMLInputElement;
     if (i.name !== 'birthday' || !i.closest('[data-person]')) return;
-    if (extraAdults()) err('details', FAMILY_ADULT_LINE);
-    else if ($('[data-step="details"] [data-err]')?.textContent === FAMILY_ADULT_LINE) err('details', '');
+    familyStop();
   });
   form.addEventListener('focusin', () => { if (!st.detailsStarted) { st.detailsStarted = true; track('details_start', { plan_id: st.plan?.planId }); } });
   $('[data-heard]').addEventListener('change', (e) => {
@@ -917,7 +926,7 @@ const clubs = clubIds.map((id) => {
     if (people.some((p: Json) => !p.firstName || !p.lastName)) { err('details', 'Enter a first and last name for each extra person, or leave the whole row blank.'); return; }
     if (needsPeople(st.plan) && !people.length) { err('details', 'This plan is for more than one person. Add at least one more person.'); return; }
     if (people.some((p: Json) => !p.birthday)) { err('details', 'Enter a date of birth for each person on the membership.'); return; }
-    if (extraAdults()) { err('details', FAMILY_ADULT_LINE); return; }   // Family rule; the server checks again
+    if (extraAdults()) { familyStop(); err('details', FAMILY_ADULT_STOP_LINE); return; }   // Family rule; the server checks again
     // Senior plans: everyone on the plan must be at least the plan's age (the server checks again).
     if (st.plan.minAge) {
       const ageOf = (d: string) => { const b = d.split('-').map(Number); const t = new Date(); let a = t.getFullYear() - b[0]; if (t.getMonth() + 1 < b[1] || (t.getMonth() + 1 === b[1] && t.getDate() < b[2])) a -= 1; return a; };
@@ -1180,7 +1189,7 @@ const clubs = clubIds.map((id) => {
         return;
       }
       if (res.error === 'plan_age') { st.submitting = false; $('[data-paybox]').classList.remove('busy'); show('details'); err('details', `This plan is for members ${res.minAge} and over. Please choose another plan. Your sign-up didn’t go through.`); return; }
-      if (res.error === 'extra_adult') { st.submitting = false; $('[data-paybox]').classList.remove('busy'); show('details'); err('details', `${FAMILY_ADULT_LINE} Your sign-up didn’t go through.`); return; }
+      if (res.error === 'extra_adult') { st.submitting = false; $('[data-paybox]').classList.remove('busy'); show('details'); familyStop(); err('details', `${FAMILY_ADULT_STOP_LINE} Your sign-up didn’t go through.`); return; }
       if (res.error === 'too_young') { st.submitting = false; $('[data-paybox]').classList.remove('busy'); show('details'); err('details', `Members under ${res.minAge} need a parent or guardian to sign up with them at the front desk.`); return; }
       // Details ABC (or our server, before any card use) refused as sent: nothing was created and nothing charged, so the
       // person fixes the field and goes through a fresh card step (a used card step can't be sent twice).
@@ -1382,6 +1391,8 @@ const clubs = clubIds.map((id) => {
   .join-page .hint { font-size: var(--t-12); color: var(--fg-3); }
   .join-page .ferr { font-size: var(--t-13); color: var(--accent-text); font-weight: 500; }
   .join-page .ferr::before { content: "! "; font-weight: 700; }
+  .join-page .family-stop { margin: 8px 0 0; overflow-wrap: anywhere; }
+  .join-page .family-stop[hidden] { display: none; }
   .join-page [aria-invalid="true"] { border-color: var(--accent) !important; }
   .join-page .mi { max-width: 80px; }
   .join-page .addr { border: 0; padding: 0; margin: 0; display: grid; gap: 16px; }

@@ -34,7 +34,7 @@ import {
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw,
 } from './abc.js';
-import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_LINE } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
+import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
@@ -502,8 +502,8 @@ async function route(request, env, action, ctx) {
     const minAge = minAgeOf(env);
     if (minAge !== null && (age === null || age < minAge)) return json(400, { error: 'too_young', minAge });
     const sec = validateSecondaries(body.secondaries, plan, 0, detroitDate());
-    // Family rule (CTO, 2026-12-17): a second extra adult is not sold online; counsel's passed sentence, before any POST.
-    if (sec.errors && sec.errors.secondary === 'extra_adult') return json(400, { error: 'extra_adult', message: FAMILY_ADULT_LINE });
+    // Family rule (CTO, 2026-12-17): a second extra adult is not sold online; counsel's stop sentence, before any POST.
+    if (sec.errors && sec.errors.secondary === 'extra_adult') return json(400, { error: 'extra_adult', message: FAMILY_ADULT_STOP_LINE });
     if (!sec.ok) return json(400, { error: 'member', fields: sec.errors });
     // Every person's date of birth, and the plan's own age rule (Senior plans: 59 and over, everyone on the plan).
     const others = (Array.isArray(body.secondaries) ? body.secondaries : []).filter((r) => r && (String(r.firstName || '').trim() || String(r.lastName || '').trim()));
