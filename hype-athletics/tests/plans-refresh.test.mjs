@@ -214,8 +214,11 @@ test('refresh: log lines carry the event, club and state only', async () => {
 // ---------------------------------------------------------------- deploy warm-up
 test('warm-up: deploy-preview.py reads both gyms after the new-Worker check and reports a failure', () => {
   const dp = read('deploy/deploy-preview.py');
-  assert.ok(dp.indexOf('check_new_worker(base)') < dp.indexOf('warm(base)'));
-  assert.match(dp, /from warm_plans import warm/);
+  assert.ok(dp.indexOf('check_new_worker(base, build)') > 0);
+  assert.ok(dp.indexOf('check_new_worker(base, build)') < dp.indexOf('res = warm(base)'));
+  assert.match(dp, /from warm_plans import abc_calls, total_line, warm/);
+  // The total line, after both steps, from the check's count and each gym's (CTO, 2026-12-18).
+  assert.match(dp, /print\(total_line\(\[check_calls\] \+ \[n for _, _, _, n in res\]\)\)/);
   assert.match(dp, /raise SystemExit\(f'Uploaded and live, but the warm-up read FAILED/);
   const wp = read('deploy/warm_plans.py');
   assert.match(wp, /CLUBS = \('9554', '9553'\)/);
@@ -230,17 +233,26 @@ test('warm-up: each gym is reported as saved copy, stale copy, fresh read or FAI
     'import sys, json, io',
     `sys.path.insert(0, ${JSON.stringify(join(ROOT, 'deploy'))})`,
     'from warm_plans import describe, warm',
+    'from warm_plans import total_line',
     'class R(io.BytesIO):',
+    '  headers = {}',
     '  def __enter__(self): return self',
     '  def __exit__(self, *a): return False',
     'bodies = {"9554": {"plans": [], "savedAt": "2026-12-17T20:00:00.000Z"}, "9553": {"plans": []}}',
+    'calls = {"9554": "0", "9553": "12"}',
     'def opener(req):',
     '  club = req.full_url.rsplit("=", 1)[1]',
-    '  return R(json.dumps(bodies[club]).encode())',
+    '  r = R(json.dumps(bodies[club]).encode()); r.headers = {"x-abc-calls": calls[club]}; return r',
     'res = warm("https://example.test", opener=opener)',
     'def boom(req): raise OSError("down")',
     'res2 = warm("https://example.test", clubs=("9554",), opener=boom)',
-    'print(json.dumps({"a": describe({"plans": [], "stale": True, "savedAt": "T"}), "res": res, "res2": res2}))',
+    'def nohdr(req): return R(json.dumps({"plans": []}).encode())',
+    'res3 = warm("https://example.test", clubs=("9554",), opener=nohdr)',
+    'def odd(req):',
+    '  r = R(json.dumps({"plans": []}).encode()); r.headers = {"x-abc-calls": "3, 9554"}; return r',
+    'res4 = warm("https://example.test", clubs=("9554",), opener=odd)',
+    'tot = [total_line([0] + [x[3] for x in res]), total_line([0, None, 4])]',
+    'print(json.dumps({"a": describe({"plans": [], "stale": True, "savedAt": "T"}), "res": res, "res2": res2, "res3": res3, "res4": res4, "tot": tot}))',
   ].join('\n');
   const r = spawnSync('python3', ['-I', '-c', code], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
@@ -252,6 +264,83 @@ test('warm-up: each gym is reported as saved copy, stale copy, fresh read or FAI
   assert.equal(last.res2[0][2], false);
   assert.match(last.res2[0][1], /^FAILED \(OSError/);
   assert.match(r.stdout, /warm-up 9554: saved copy/);
+  // Each gym's ABC calls from its x-abc-calls header; missing, malformed or no reply is unknown (null), never 0.
+  assert.deepEqual(last.res.map((x) => x[3]), [0, 12]);
+  assert.equal(last.res2[0][3], null);
+  assert.equal(last.res3[0][3], null);
+  assert.equal(last.res4[0][3], null);
+  assert.match(r.stdout, /warm-up 9553: fresh read from ABC, saved now \(billed\); ABC calls: 12/);
+  assert.match(r.stdout, /warm-up 9554: [^\n]*; ABC calls: unknown/);
+  assert.deepEqual(last.tot, ['billed ABC reads this deploy: 12', 'billed ABC reads this deploy: unknown (at least 4; a step did not report its count)']);
+});
+
+// ---------------------------------------------------------------- the deploy's new-Worker check (CTO, 2026-12-18)
+// check_new_worker and build_id from deploy/deploy-preview.py, run with a fake opener: no network, no upload.
+const runDeployPy = (body) => spawnSync('python3', ['-I', '-c', [
+  'import sys, json, io, os, importlib.util',
+  `sys.path.insert(0, ${JSON.stringify(join(ROOT, 'deploy'))})`,
+  `spec = importlib.util.spec_from_file_location('dp', ${JSON.stringify(join(ROOT, 'deploy', 'deploy-preview.py'))})`,
+  'dp = importlib.util.module_from_spec(spec); spec.loader.exec_module(dp)',
+  'class R(io.BytesIO):',
+  '  headers = {"x-abc-calls": "0"}',
+  '  def __enter__(self): return self',
+  '  def __exit__(self, *a): return False',
+  'def answering(build): return lambda req: R(json.dumps({"build": build}).encode())',
+  'WANT = "a" * 40',
+  body,
+].join('\n')], { encoding: 'utf8' });
+
+test('deploy check: passes on the deployed id and reports 0 ABC calls; asks /api/join/version only', { skip: !py && 'no python3' }, () => {
+  const r = runDeployPy([
+    'urls = []',
+    'def op(req): urls.append(req.full_url); return answering(WANT)(req)',
+    'n = dp.check_new_worker("https://example.test/", WANT, opener=op, sleep=lambda s: None)',
+    'print(json.dumps({"n": n, "urls": urls}))',
+  ].join('\n'));
+  assert.equal(r.status, 0, r.stderr);
+  const last = JSON.parse(r.stdout.trim().split('\n').at(-1));
+  assert.deepEqual(last, { n: 0, urls: ['https://example.test/api/join/version'] });
+  assert.match(r.stdout, new RegExp(`build ${'a'.repeat(40)}`));
+});
+
+test('deploy check: fails on "" and on another id, printing both ids', { skip: !py && 'no python3' }, () => {
+  for (const got of ['', 'b'.repeat(40)]) {
+    const r = runDeployPy([
+      'tries = []',
+      `def op(req): tries.append(1); return answering(${JSON.stringify(got)})(req)`,
+      'try:',
+      '  dp.check_new_worker("https://example.test", WANT, tries=3, opener=op, sleep=lambda s: None)',
+      '  print("PASSED")',
+      'except SystemExit as e:',
+      '  print("EXIT", len(tries), str(e))',
+    ].join('\n'));
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(!r.stdout.includes('PASSED'), `${got || '""'} must fail`);
+    assert.match(r.stdout, /^EXIT 3 /m);
+    assert.ok(r.stdout.includes(`build ${JSON.stringify(got).replace(/"/g, "'")}`), `${got || '""'}: the id answered is printed`);
+    assert.ok(r.stdout.includes('a'.repeat(40)), 'the deployed id is printed');
+  }
+});
+
+test('deploy build id: HYPE_BUILD_ID must be the full 40-character hash; the binding carries it', { skip: !py && 'no python3' }, () => {
+  const r = runDeployPy([
+    'out = []',
+    'for v in ["A" * 40, "abc1234", "g" * 40]:',
+    '  os.environ["HYPE_BUILD_ID"] = v',
+    '  try: out.append(dp.build_id())',
+    '  except SystemExit as e: out.append("EXIT " + str(e))',
+    'print(json.dumps(out))',
+  ].join('\n'));
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout.trim().split('\n').at(-1));
+  assert.equal(out[0], 'a'.repeat(40));
+  assert.match(out[1], /^EXIT HYPE_BUILD_ID must be the full 40-character commit hash.*Nothing was uploaded/);
+  assert.match(out[2], /^EXIT /);
+  const dp = read('deploy/deploy-preview.py');
+  assert.match(dp, /\{'type': 'plain_text', 'name': 'JOIN_BUILD_ID', 'text': build\}/);
+  // The id is settled before anything is uploaded.
+  assert.ok(dp.indexOf('build = build_id()') > 0 && dp.indexOf('build = build_id()') < dp.indexOf('upload_files()\n'));
+  assert.ok(dp.indexOf('build = build_id()') < dp.indexOf('upload_worker(build)'));
 });
 
 test('plans reply: a saved copy carries savedAt (the warm-up prints it); /prices still reads by age only', () => {

@@ -69,6 +69,10 @@ async function charge(env, write) {
     if (!write) throw new CapReached();
     try { console.log('uncounted ABC write'); } catch { /* logging only */ }
   }
+  // This request's own count (the x-abc-calls header, CTO 2026-12-18): raised for every fetch about to happen, on the
+  // env object passed in (server/join.js gives each request its own), never in module state, so requests running at
+  // once never see each other's fetches. A refused read threw above and is not counted here either.
+  if (env && env.abcTally && typeof env.abcTally.n === 'number') env.abcTally.n += 1;
 }
 
 async function call(env, club, path, init, timeoutMs) {

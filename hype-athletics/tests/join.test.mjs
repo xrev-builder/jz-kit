@@ -966,6 +966,88 @@ test('meter: the count failing on a plan read gives the saved list as stale (the
   assert.ok([...db.counters.keys()].some((k) => k.startsWith('plancache_stale:cap:')));
 });
 
+// ---------------------------------------------------------------- x-abc-calls and /version (CTO, 2026-12-18)
+const abcOnly = (list = calls) => list.filter((c) => c.url.startsWith('https://api.abcfinancial.com/'));
+
+test('x-abc-calls: a read that fails once then succeeds shows 2, the same as the cap count', async () => {
+  let n = 0;
+  mockAbc([[/\/clubs\/plans\/d088/, () => (n++ === 0 ? { status: 503, body: {} } : { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), planValidation: 5 } })]]);
+  const env = { ...LIVE, JOIN_DB: new FakeD1() };
+  const r = await handleJoin(req(`/api/join/terms?club=9554&plan=${MTM_ID}`), env, 'terms');
+  assert.equal(r.headers.get('x-abc-calls'), '2');
+  assert.equal(abcOnly().length, 2);
+  assert.equal(env.JOIN_DB.counters.get(AKEY()), 2);   // cap +2, header 2: one increment feeds both
+});
+
+test('x-abc-calls: every reply carries it, the integer only; it equals the ABC fetches of that request', async () => {
+  mockAbc(routes(OK));
+  const env = READY();
+  const replies = [
+    await handleJoin(req('/api/join/plans?club=9554'), env, 'plans'),                       // reads ABC
+    await handleJoin(req('/api/join/plans?club=9554'), env, 'plans'),                       // the saved list: 0
+    await handleJoin(req('/api/join/plans?club=9554'), {}, 'plans'),                        // switched off: 404
+    await handleJoin(req('/api/join/plans?club=nope'), env, 'plans'),                       // bad club: 400
+    await handleJoin(req('/api/join/plans?club=9554'), { ...LIVE, JOIN_DB: new FakeD1(), ABC_DAILY_CAP: '1' }, 'plans'),   // busy: 503
+    await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement'),                // a sale
+  ];
+  for (const r of replies) assert.match(r.headers.get('x-abc-calls') || '', /^\d+$/, `status ${r.status}`);
+  const first = Number(replies[0].headers.get('x-abc-calls'));
+  assert.ok(first > 1);
+  assert.equal(replies[1].headers.get('x-abc-calls'), '0');
+  assert.equal(replies[2].headers.get('x-abc-calls'), '0');
+  assert.equal(replies[4].headers.get('x-abc-calls'), '0');
+  assert.equal(Number(first + Number(replies[5].headers.get('x-abc-calls'))), abcOnly().length);
+  assert.equal(env.JOIN_DB.counters.get(AKEY()), abcOnly().length);
+  // The other headers are kept.
+  assert.equal(replies[0].headers.get('cache-control'), 'no-store');
+  // The header is set in exactly two places, from the tally and as the literal 0 (no other detail can reach it).
+  const src = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
+  assert.deepEqual(src.match(/headers\.set\('x-abc-calls', .*\);/g), ["headers.set('x-abc-calls', '0');", "headers.set('x-abc-calls', String(tally.n));"]);
+});
+
+test('x-abc-calls: two requests at once each count only their own fetches', async () => {
+  // Every ABC answer waits a tick, so the two requests' fetches interleave.
+  mockAbc([[/\/clubs\/plans\/[0-9a-f]{32}$/, async (u) => { await new Promise((r) => setTimeout(r, 1)); return /d088/.test(u) ? { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), planValidation: 5 } } : { status: 404, body: {} }; }],
+    [/\/clubs$/, async () => { await new Promise((r) => setTimeout(r, 1)); return { status: { message: 'success' }, club: {} }; }]]);
+  const env = READY();
+  const WAYNE = Object.keys(ALLOWED_PLANS['9553'])[0];   // a plan Wayne sells, so /terms reads it (one fetch, a 404 here)
+  const [a, b] = await Promise.all([
+    handleJoin(req('/api/join/plans?club=9554'), env, 'plans'),
+    handleJoin(req(`/api/join/terms?club=9553&plan=${WAYNE}`), env, 'terms'),
+  ]);
+  const of = (club) => abcOnly().filter((c) => c.url.includes(`/rest/${club}/`)).length;
+  assert.ok(of('9554') > 1 && of('9553') === 1);
+  assert.equal(a.headers.get('x-abc-calls'), String(of('9554')));
+  assert.equal(b.headers.get('x-abc-calls'), String(of('9553')));
+  assert.equal(env.JOIN_DB.counters.get(AKEY()), of('9554') + of('9553'));
+  // The tally lives on each request's own env copy, never on the env passed in or in module state.
+  assert.equal(env.abcTally, undefined);
+});
+
+test('/version: answered before every switch, no ABC, no database, no-store, x-abc-calls 0', async () => {
+  globalThis.fetch = async () => { throw new Error('no fetch for /version'); };
+  const db = new Proxy({}, { get() { throw new Error('no database for /version'); } });
+  const ID = 'c'.repeat(40);
+  for (const env of [{}, { JOIN_BUILD_ID: ID }, { JOIN_ENABLED: 'true', JOIN_DB: db, ABC_APP_ID: 'i', ABC_APP_KEY: 'k', JOIN_BUILD_ID: ID }]) {
+    const r = await handleJoin(req('/api/join/version'), env, 'version');
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { build: env.JOIN_BUILD_ID ? ID : '' });
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    assert.equal(r.headers.get('x-abc-calls'), '0');
+  }
+  // Only a full 40-character hash is answered; anything else is "" (the deploy's check then fails).
+  for (const bad of ['abc1234', 'C'.repeat(40), `${ID}\n`, 'x'.repeat(40)]) {
+    assert.deepEqual(await (await handleJoin(req('/api/join/version'), { JOIN_BUILD_ID: bad }, 'version')).json(), { build: '' }, JSON.stringify(bad));
+  }
+  const post = await handleJoin(req('/api/join/version', {}), { JOIN_BUILD_ID: ID }, 'version');
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.get('x-abc-calls'), '0');
+  // Routed on the test site's Worker, and answered first in handleJoin.
+  assert.match(readFileSync(new URL('../deploy/worker.js', import.meta.url), 'utf8'), /\\\/api\\\/join\\\/\(version\|plans\|prices\|terms\|paypage\|agreement\|prospect\)/);
+  const src = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
+  assert.match(src, /export async function handleJoin\(request, env, action, ctx\) \{\n  if \(action === 'version'\) return versionReply\(request, env\);\n/);
+});
+
 test('meter: a plan read starting at cap - reserve - 1 finishes and runs into the reserve (pinned, CTO)', async () => {
   mockAbc(routes(OK));
   const env = { ...READY(), ABC_DAILY_CAP: '300', ABC_SALE_RESERVE: '200' };

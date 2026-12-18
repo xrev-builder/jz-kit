@@ -13,7 +13,10 @@ proxy adds it automatically; elsewhere set CLOUDFLARE_API_TOKEN.
 Token permissions: Account › Workers Scripts Edit, Account › Workers KV Storage Edit,
 Zone › Workers Routes Edit (xrev.co).
 """
-import base64, json, os, subprocess, sys, tempfile
+import base64, json, os, re, subprocess, sys, tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from warm_plans import abc_calls, total_line, warm   # noqa: E402  (deploy/warm_plans.py, next to this file)
 
 ACCOUNT = 'ae8bcee803a82250768b47ea25778eed'
 ZONE = 'dee553f2d523d589d355d7c756ff4c18'          # xrev.co
@@ -154,7 +157,7 @@ def events_namespace():
     return made['id']
 
 
-def upload_worker():
+def upload_worker(build):
     events_ns = events_namespace()
     src = open(os.path.join(ROOT, 'deploy', 'worker.js')).read()
     src = src.replace('__REDIRECTS__', json.dumps(redirects())).replace('__PREVIEW__', 'true')
@@ -213,6 +216,9 @@ def upload_worker():
             # https://hypeathletics.xrev.co/join-test-agreement/ (src/pages/join-test-agreement.astro, test site only).
             # Staff sign-up alerts while testing: HYPE marketing inbox only (Jamal, 2026-12-16).
             {'type': 'plain_text', 'name': 'JOIN_ALERT_TO', 'text': 'marketing@hypeathletics.org'},
+            # The commit this upload is (full 40-character hash): /api/join/version answers it, and the deploy's check
+            # compares it with what it deployed (CTO, 2026-12-18).
+            {'type': 'plain_text', 'name': 'JOIN_BUILD_ID', 'text': build},
         ],
         # Secrets set by hand on the Worker (LEAD_RESEND_API_KEY, LEAD_ALERT_TO, LEAD_FROM) survive a redeploy.
         'keep_bindings': ['secret_text'],
@@ -272,38 +278,69 @@ def check_build(mode):
         raise SystemExit('Built-site tests failed: nothing was uploaded.')
 
 
-def check_new_worker(base, tries=6, wait=10):
-    """Prove the Worker just uploaded is the one answering (CTO, 2026-12-17): its /api/join/plans reply carries the
-    priceOff field, which only the price-guard build (a9ea098 on) sends. One GET per try, about a minute in all, no
-    key sent. It reads the plan list as any visitor would: the saved copy, refreshed from ABC only when /plans itself
-    would. Exits non-zero if the field never shows. Reports the field's presence only, never the plans."""
+BUILD_ID_RE = re.compile(r'^[0-9a-f]{40}$')
+
+
+def build_id():
+    """The commit being deployed: the full 40-character hash. HYPE_BUILD_ID if set (a clean export without .git),
+    else git rev-parse HEAD on a clean tree. Anything else stops the deploy before upload."""
+    given = os.environ.get('HYPE_BUILD_ID', '').strip().lower()
+    if given:
+        if not BUILD_ID_RE.match(given):
+            raise SystemExit(f'HYPE_BUILD_ID must be the full 40-character commit hash, got {given!r}. Nothing was uploaded.')
+        return given
+    try:
+        head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip().lower()
+        dirty = subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        raise SystemExit('No build id: set HYPE_BUILD_ID to the full commit hash (no git here). Nothing was uploaded.')
+    if dirty:
+        raise SystemExit('The working tree has uncommitted changes, so HEAD is not what was built. Set HYPE_BUILD_ID or commit. Nothing was uploaded.')
+    if not BUILD_ID_RE.match(head):
+        raise SystemExit(f'git rev-parse HEAD gave {head!r}, not a 40-character hash. Nothing was uploaded.')
+    return head
+
+
+def check_new_worker(base, want, tries=6, wait=10, opener=None, sleep=None):
+    """Prove the Worker just uploaded is the one answering (CTO, 2026-12-18): GET /api/join/version, which never reads
+    ABC or the database, must answer build == the commit being deployed. An empty build or another id fails, and both
+    ids are printed. One GET per try, about a minute in all. Returns the ABC calls the check cost, from the reply's
+    x-abc-calls header (0 by design: the address never reads ABC), or None if the header is missing."""
     import time, urllib.request
-    url = f'{base}/api/join/plans?club=9554'
+    get = opener or (lambda req: urllib.request.urlopen(req, timeout=15))
+    nap = sleep or time.sleep
+    url = f'{base.rstrip("/")}/api/join/version'
     last = ''
     for i in range(tries):
         try:
             req = urllib.request.Request(url, headers={'user-agent': 'hype-preview-deploy-check', 'cache-control': 'no-cache'})
-            with urllib.request.urlopen(req, timeout=15) as r:
+            with get(req) as r:
                 body = json.loads(r.read().decode('utf-8'))
-            if isinstance(body, dict) and 'priceOff' in body:
-                print(f'  new Worker answering ({url}, try {i + 1})')
-                return
-            last = 'reply without priceOff'
-        except Exception as e:   # an HTTP error (502 if ABC and the saved list are both unreadable) or the network
+                calls = abc_calls(r)
+            got = body.get('build') if isinstance(body, dict) else None
+            if got == want:
+                print(f'  new Worker answering ({url}, try {i + 1}): build {got}')
+                return calls
+            last = f'build {got!r}, deploying {want}'
+        except Exception as e:   # an HTTP error or the network
             last = type(e).__name__
-        time.sleep(wait)
-    raise SystemExit(f'The upload went through, but {url} never answered with priceOff ({last}): the new Worker is not proven to be live. Check by hand.')
+        if i < tries - 1:
+            nap(wait)
+    raise SystemExit(f'The upload went through, but {url} never answered the deployed build ({last}). Deployed: {want}. '
+                     'The new Worker is not proven to be live. Check by hand.')
 
 
 def main():
     if not os.path.exists(os.path.join(DIST, 'index.html')):
         raise SystemExit('dist/ is empty. Run: PUBLIC_PREVIEW=1 npm run build')
+    build = build_id()
+    print(f'Deploying build {build}')
     check_build('preview')
     print('Uploading new images and fonts to KV…')
     n = upload_files()
     print(f'  {n} new files')
     print('Uploading worker…')
-    upload_worker()
+    upload_worker(build)
     # Weekly purge of year-old contact details (deploy/worker.js scheduled): Mondays 09:00 UTC.
     # Every 15 minutes: the follow-up check of unsettled sign-ups (server/join.js reconcileStale; CTO, audit item 2).
     # Daily 10:00 UTC: the LeagueApps reader (server/events.js EVENTS_CRON; must match it exactly).
@@ -320,14 +357,15 @@ def main():
         print(f'Custom domain: https://{HOSTNAME}/')
     print('Checking the new Worker answers…')
     base = f'https://{HOSTNAME}' if '--skip-domain' not in sys.argv else f'https://{SCRIPT}.{sub}.workers.dev'
-    check_new_worker(base)
+    check_calls = check_new_worker(base, build)
     # Warm-up (CTO): both gyms' saved plan lists, so /api/join/prices has them before visitors arrive. Billed only when
     # a saved list is cold or its format version moved (about 23 ABC calls for both gyms); 0 when fresh. Each gym's line
-    # says which (deploy/warm_plans.py). A failure is reported and fails the run, after the upload (which stands).
+    # says which and how many ABC calls it cost (deploy/warm_plans.py). A failure is reported and fails the run, after
+    # the upload (which stands). The total line counts every billed ABC read this deploy made (CTO, 2026-12-18).
     print('Warming both gyms\' plan lists…')
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from warm_plans import warm
-    bad = [c for c, _, ok in warm(base) if not ok]
+    res = warm(base)
+    print(total_line([check_calls] + [n for _, _, _, n in res]))
+    bad = [c for c, _, ok, _ in res if not ok]
     if bad:
         raise SystemExit(f'Uploaded and live, but the warm-up read FAILED for {", ".join(bad)}: those gyms show the front-desk card until /join/ reads them. Check by hand.')
 

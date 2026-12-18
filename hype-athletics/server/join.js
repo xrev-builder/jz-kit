@@ -298,8 +298,33 @@ export function cardPageShape(r) {
 export const AGREEMENT_TIMEOUT_MS = 25000;   // CTO, 2026-12-16; ABC has taken up to 45 s (prep/54), so slow ones become 'check'
 const NOTE_TIMEOUT_MS = 8000;   // the ABC note runs after the reply; the CTO's limit is 10 s
 
+// GET /api/join/version (CTO, 2026-12-18): which build answers, for the deploy's check that the new Worker is the one
+// serving. Answered before every switch (JOIN_ENABLED, the salt, the database), with no ABC call and no database
+// read, never cached. build is the commit id the deploy set (JOIN_BUILD_ID, the full 40-character hash), else ""
+// (the deploy's check fails on ""). Its x-abc-calls is always 0.
+export const BUILD_ID_RE = /^[0-9a-f]{40}$/;
+function versionReply(request, env) {
+  const id = String((env && env.JOIN_BUILD_ID) || '');
+  const res = request.method === 'GET' || request.method === 'HEAD' ? json(200, { build: BUILD_ID_RE.test(id) ? id : '' }) : json(405, { error: 'method' });
+  res.headers.set('x-abc-calls', '0');
+  return res;
+}
+
 // ctx: the Worker or Pages Function context, for waitUntil (work that finishes after the reply). Optional in tests.
+// Every reply carries x-abc-calls: the ABC fetches THIS request made (server/abc.js raises env.abcTally right before
+// each one, the same moment the daily cap counts it), as a bare integer, nothing else (CTO: no gym, timing or error
+// detail). Each request gets its own copy of env holding its own tally. Work handed to waitUntil after the reply (the
+// note) is not in the header; the cap still counts it.
 export async function handleJoin(request, env, action, ctx) {
+  if (action === 'version') return versionReply(request, env);
+  const tally = { n: 0 };
+  const res = await handleJoinCounted(request, { ...env, abcTally: tally }, action, ctx);
+  const out = new Response(res.body, res);   // a fresh copy, so its headers can always be set
+  out.headers.set('x-abc-calls', String(tally.n));
+  return out;
+}
+
+async function handleJoinCounted(request, env, action, ctx) {
   if (!on(env, 'JOIN_ENABLED')) return json(404, { error: 'not_found' });
   // Live ABC or a database means IPs and sale ids get hashed: refuse without the secret salt (CTO), never unsalted.
   if ((live(env) || env.JOIN_DB) && !env.JOIN_EVENT_SALT) return json(503, { error: 'not_configured' });

@@ -22,7 +22,8 @@ async function namesSandbox(request) {
 // waitUntil stays bound to the context (CTO): a destructured copy can lose its `this`.
 export const onRequest = async (context) => {
   if (await namesSandbox(context.request)) {
-    return new Response(JSON.stringify({ error: 'club' }), { status: 400, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+    // x-abc-calls: 0, as on every /api/join reply (server/join.js): refused here, before any ABC call.
+    return new Response(JSON.stringify({ error: 'club' }), { status: 400, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-abc-calls': '0' } });
   }
   return handleJoin(context.request, context.env, String(context.params.action || ''), { waitUntil: (p) => context.waitUntil(p) });
 };

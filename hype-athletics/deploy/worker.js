@@ -35,7 +35,8 @@ export default {
     if (dp) return handleDayPass(request, env, dp[1]);
 
     // Online sign-up (server/join.js). Sample plans until ABC keys are set; every write switch is off.
-    const jn = url.pathname.match(/^\/api\/join\/(plans|prices|terms|paypage|agreement|prospect)\/?$/);
+    // version: which build answers (the deploy's check); never reads ABC or the database (server/join.js versionReply).
+    const jn = url.pathname.match(/^\/api\/join\/(version|plans|prices|terms|paypage|agreement|prospect)\/?$/);
     if (jn) return handleJoin(request, env, jn[1], ctx);   // ctx.waitUntil: the ABC note runs after the reply
 
     // "Next at HYPE" from LeagueApps (server/events.js): GET only, same origin; null per gym unless switched on.
