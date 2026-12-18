@@ -162,12 +162,9 @@ export const sports: Sport[] = [
   { id: 'basketball-training', name: 'Basketball Training', nav: 'Basketball Training', group: 'training', photo: 'team-elite', extra: 'skillz',
     headline: 'Small-group basketball training',
     intro: 'Skill development with professional trainers, grouped by age and level, from 3rd grade through high school.' },
-  // Events for families that aren't a sport (first: the Daddy Daughter Dance, Jan 2027). The sport's photo is the
-  // Dearborn Heights building itself; one event may carry its own counsel-passed photo (programs.ts `photo`).
-  // Headline and intro: General Counsel passed them, 2026-12-17.
-  { id: 'family-events', name: 'Family Events', nav: 'Family Events', group: 'community', photo: 'dh-exterior',
-    headline: 'Family events at HYPE',
-    intro: 'Special events for families at our centers. Dates, times and fees come from our registration site, where you sign up.' },
+  // Not here since 2026-12-18: 'family-events'. Events are not programs (Jamal: "For programs we should separate events
+  // and programs. events are thing like daddy daughter dance. programs are things like leagues."): one-time events live
+  // on /events/ (the `events` list below), and /family-events/ forwards there (public/_redirects, astro.config).
 ];
 
 export const sportById = Object.fromEntries(sports.map((s) => [s.id, s])) as Record<SportId, Sport>;

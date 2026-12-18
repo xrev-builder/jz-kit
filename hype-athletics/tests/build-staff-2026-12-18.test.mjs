@@ -138,6 +138,19 @@ test('Wolves HYPE Soccer logo: on its own page only, with its alt, no claimed re
   assert.deepEqual(elsewhere, [], 'the logo is on another page');
 });
 
+// Jamal, 2026-12-18: "For programs we should separate events and programs." Family Events is no longer a program
+// sport: /family-events/ forwards to /events/, and no page links it or lists it as a sport.
+test('events out of programs: /family-events/ forwards to /events/; no page links it; it is no programs filter choice', { skip }, () => {
+  const r = read('_redirects').split('\n').map((l) => l.trim().split(/\s+/)).find((x) => x[0] === '/family-events/');
+  assert.deepEqual(r?.slice(1), ['/events/', '301']);
+  const stub = join(DIST, 'family-events', 'index.html');
+  assert.ok(existsSync(stub) && isStub(readFileSync(stub, 'utf8')) && readFileSync(stub, 'utf8').includes('/events/'), '/family-events/ is not a forward to /events/');
+  const linking = htmlPages().filter((f) => !isStub(readFileSync(f, 'utf8')) && /href="\/family-events\/"/.test(readFileSync(f, 'utf8'))).map(rel);
+  assert.deepEqual(linking, []);
+  assert.ok(!/value="family-events"/.test(read('programs/index.html')), 'Family Events is a choice in the programs filter');
+  for (const f of allFiles(DIST).filter((x) => /sitemap[^/]*\.xml$/.test(x))) assert.ok(!readFileSync(f, 'utf8').includes('/family-events/'), `${rel(f)} lists /family-events/`);
+});
+
 // Jamal, 2026-12-18 (on /join/, "space this out better"): the Senior "Just me / With partner" switch sits in its own
 // labelled, indented block that shows and hides with the switch; the block's spacing is CSS (screenshots check it).
 test('join: the Senior switch is in its own block, labelled by its visible "Senior plan for" line, hidden with the switch', { skip }, (t) => {

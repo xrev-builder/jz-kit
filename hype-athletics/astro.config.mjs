@@ -17,6 +17,8 @@ const redirects = {
   '/classes-2': '/personal-group-fitness/',
   '/calendar': '/events/',
   '/gala2026': '/gala2027/',
+  // Events left Programs (Jamal, 2026-12-18): the old Family Events sport page forwards to the Events page.
+  '/family-events': '/events/',
   '/summer-discovery-at-wayne': '/discover-works/',
   // Summer Discovery is now Discover Works (HYPE staff, 2026-12-18).
   '/summer-discovery': '/discover-works/',
