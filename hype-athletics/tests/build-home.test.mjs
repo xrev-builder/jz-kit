@@ -175,7 +175,9 @@ test('home: age row reads Ages 3–6 … Ages 14–17, then Adults while a progr
   const labels = chips.map((c) => c.label);
   for (const l of labels) assert.ok(ORDER.includes(l), `unexpected age chip "${l}"`);
   assert.deepEqual(labels, ORDER.filter((l) => labels.includes(l)), `out of order: ${labels}`);
-  assert.ok(!/Teens|18\+|adults-only/i.test(row), 'Teens, 18+ or adults-only in the age row');
+  // The visible words only: the id 'teens' stays in the links on purpose (?age=teens keeps working).
+  const words = row.replace(/<[^>]*>/g, ' ');
+  assert.ok(!/Teens|18\+|adults-only/i.test(words), 'Teens, 18+ or adults-only in the age row');
   const programs = page('programs/index.html');
   const adultsOpen = [...programs.matchAll(/data-ages="([^"]*)"/g)].some((m) => m[1].split(' ').includes('adults'));
   const adult = chips.find((c) => c.label === 'Adults');
