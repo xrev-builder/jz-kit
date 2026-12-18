@@ -45,13 +45,19 @@ const FIRST_CUT = 'f771104e953801746573bf7e1b30f2e3';
 const UNCROPPED = ['b545275b9274aa59a22853032dac08fb', '92d9ff7711ec61c8c0e3be830052fa5b'];
 // The Michigan Wolves HYPE logo, held for the real site until HYPE's written OK (CTO, 2026-12-18).
 const LOGO = 'michigan-wolves-hype-logo';
-test('the list: the clip and the still, the home page B photos, clips and stills and the /home-b/ address, nothing else', () => {
+// Still held after counsel's live rulings (General Counsel, 2026-12-18): the women-only gym clip and still, the Wayne
+// gym photo and the Wayne camp still (until the gym is confirmed), the unused turf goal still, the Wolves logo.
+// Everything else in the ledger is 'live' and ships on the real site.
+const HELD_IMAGES = ['dh-womens-gym', 'wayne-gym-people', 'dh-turf-camp-goal', 'wayne-courts-camp-game', LOGO];
+const LIVE_PHOTOS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-courts-camp-shot', 'dh-cardio-clip-still', 'dh-strength-turf-clip-still', 'dh-strength-floor-hero-background'];
+test('the list: only what is still held (the women-only gym clip and still, the Wayne gym photo, the turf goal and Wayne camp stills, the Wolves logo) and the /home-b/ address', () => {
   assert.deepEqual(PREVIEW_ONLY, {
-    files: ['video/womens-gym.mp4', 'video/dh-courts-clip.mp4', 'video/dh-turf-clip.mp4', 'video/dh-martial-arts-clip.mp4',
-      'video/dh-cardio-clip.mp4', 'video/dh-strength-turf-clip.mp4', 'video/dh-courts-clip-hero-540.mp4', 'video/dh-turf-clip-hero-540.mp4', 'video/dh-martial-arts-clip-hero-540.mp4'],
-    images: ['dh-womens-gym', ...HOME_B, ...HOME_B_MEDIA, LOGO],
-    // From the ledger (src/data/media-approvals.mjs), in its order; all 'test' today.
-    names: ['womens-gym.mp4', 'dh-womens-gym', ...HOME_B, ...HOME_B_MEDIA, ...HOME_B_CLIPS, ...HOME_B_HERO_CLIPS, LOGO, '/home-b/'] });
+    files: ['video/womens-gym.mp4'],
+    images: HELD_IMAGES,
+    // From the ledger (src/data/media-approvals.mjs), in its order.
+    names: ['womens-gym.mp4', ...HELD_IMAGES, '/home-b/'] });
+  // Every page B clip and every other page B photo and still is live; the ledger lists each exactly once.
+  assert.deepEqual([...LIVE_PHOTOS, ...HELD_IMAGES.filter((k) => k !== 'dh-womens-gym' && k !== LOGO)].sort(), [...HOME_B, ...HOME_B_MEDIA].sort());
   // The home page B set uses only these keys and clips (read as text: the module needs the Astro build to load).
   const src = readFileSync(new URL('../src/data/home-b.ts', import.meta.url), 'utf8');
   const used = [...new Set([...src.matchAll(/(?:src|photo|key): '([a-z0-9-]+)'/g)].map((m) => m[1]))].sort();
@@ -68,42 +74,37 @@ test('the list: the clip and the still, the home page B photos, clips and stills
   assert.match(src, /export const homeBPhotos: HomeBPhotos = gate\(\{/);
 });
 
-test('real-site dist: every built size of the home page B photos is removed; a link to /home-b/ or a copy (md5) fails', async () => {
-  const files = Object.fromEntries(HOME_B.flatMap((k) => [[`_astro/${k}.Hh1.jpg`, k], [`_astro/${k}.Hh1_Zq.avif`, k]]));
-  const root = await fakeDist({ ...BASE, ...files });
+test('real-site dist: every built size of the held page B photos and stills is removed, the live ones stay; a link to /home-b/, a page naming a held one or a copy (md5) fails', async () => {
+  const sizes = (k) => [[`_astro/${k}.Hh1.jpg`, k], [`_astro/${k}.Hh1_Zq.avif`, k]];
+  const held = Object.fromEntries(['wayne-gym-people', 'dh-turf-camp-goal', 'wayne-courts-camp-game'].flatMap(sizes));
+  const live = Object.fromEntries(LIVE_PHOTOS.flatMap(sizes));
+  const root = await fakeDist({ ...BASE, ...held, ...live });
   try {
     const removed = (await stripPreviewOnly(root)).filter((f) => !/womens-gym/.test(f)).sort();
-    assert.deepEqual(removed, Object.keys(files).sort());
+    assert.deepEqual(removed, Object.keys(held).sort());
+    for (const f of Object.keys(live)) assert.ok(existsSync(join(root, f)), `${f} (live) was removed`);
     assert.ok(existsSync(join(root, '_astro/dh-courts.QwE.jpg')), 'dh-courts (a prefix of none of them) stays');
   } finally { await rm(root, { recursive: true, force: true }); }
-  for (const [file, body] of [['index.html', '<a href="/home-b/">B</a>'], ['_astro/z.css', 'url(/_astro/wayne-gym-people.a.webp)']]) {
-    const r = await fakeDist({ ...BASE, [file]: body });
-    try { await assert.rejects(stripPreviewOnly(r), (e) => e.message.includes(file), file); } finally { await rm(r, { recursive: true, force: true }); }
-  }
-  const courts = readFileSync(new URL('../src/assets/photos/dh-courts-people.jpg', import.meta.url));
-  const r = await fakeDist({ ...BASE, '_astro/renamed.X1.jpg': courts });
-  try { await assert.rejects(stripPreviewOnly(r), (e) => e.message.includes('renamed') && e.message.includes('courts photo')); } finally { await rm(r, { recursive: true, force: true }); }
-});
-
-test('real-site dist: home page B\'s two clips and every built size of its stills are removed; a page naming one fails', async () => {
-  const files = {
-    'video/dh-courts-clip.mp4': 'c', 'video/dh-turf-clip.mp4': 't',
-    ...Object.fromEntries(HOME_B_MEDIA.flatMap((k) => [[`_astro/${k}.Hh1.jpg`, k], [`_astro/${k}.Hh1_Zq.webp`, k]])),
-  };
-  const root = await fakeDist({ ...BASE, ...files });
-  try {
-    const removed = (await stripPreviewOnly(root)).filter((f) => !/womens-gym/.test(f)).sort();
-    assert.deepEqual(removed, Object.keys(files).sort());
-    assert.deepEqual((await readdir(join(root, 'video'))).sort(), ['hero-mobile.mp4']);
-  } finally { await rm(root, { recursive: true, force: true }); }
-  for (const [file, body] of [['index.html', '<video data-src="/video/dh-turf-clip.mp4">'], ['index.html', '<template data-ne-tpl="dh-courts-camp-shot">']]) {
+  for (const [file, body] of [['index.html', '<a href="/home-b/">B</a>'], ['_astro/z.css', 'url(/_astro/wayne-gym-people.a.webp)'], ['index.html', '<template data-ne-tpl="wayne-courts-camp-game">']]) {
     const r = await fakeDist({ ...BASE, [file]: body });
     try { await assert.rejects(stripPreviewOnly(r), (e) => e.message.includes(file), body); } finally { await rm(r, { recursive: true, force: true }); }
   }
-  // A renamed copy of a clip fails too (md5).
-  const clip = readFileSync(new URL('../public/video/dh-courts-clip.mp4', import.meta.url));
-  const r = await fakeDist({ ...BASE, 'video/gym.mp4': clip });
-  try { await assert.rejects(stripPreviewOnly(r), (e) => e.message.includes('courts clip')); } finally { await rm(r, { recursive: true, force: true }); }
+  // A page naming a live item passes.
+  const ok = await fakeDist({ ...BASE, 'index.html': '<img src="/_astro/dh-courts-people.a.webp"><template data-ne-tpl="dh-courts-camp-shot"></template>' });
+  try { await stripPreviewOnly(ok); } finally { await rm(ok, { recursive: true, force: true }); }
+  const wayne = readFileSync(new URL('../src/assets/photos/wayne-gym-people.jpg', import.meta.url));
+  const r = await fakeDist({ ...BASE, '_astro/renamed.X1.jpg': wayne });
+  try { await assert.rejects(stripPreviewOnly(r), (e) => e.message.includes('renamed') && e.message.includes('Wayne gym photo')); } finally { await rm(r, { recursive: true, force: true }); }
+});
+
+test('real-site dist: every page B clip is live and stays, with the hero versions; a page naming one passes', async () => {
+  const files = Object.fromEntries([...HOME_B_CLIPS, ...HOME_B_HERO_CLIPS].map((c) => [`video/${c}`, c]));
+  const root = await fakeDist({ ...BASE, ...files, 'index.html': '<video data-src="/video/dh-turf-clip.mp4">' });
+  try {
+    const removed = (await stripPreviewOnly(root)).sort();
+    assert.deepEqual(removed.filter((f) => f.startsWith('video/')), ['video/womens-gym.mp4']);
+    assert.deepEqual((await readdir(join(root, 'video'))).sort(), ['hero-mobile.mp4', ...HOME_B_CLIPS, ...HOME_B_HERO_CLIPS].sort());
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test('real-site dist: the clip and every built size of the still are removed; other files stay', async () => {
@@ -184,9 +185,10 @@ test('a renamed copy of the clip or of the source still fails the real-site buil
 test('the md5 list is the files as they are in the repo', async () => {
   const { createHash } = await import('node:crypto');
   const md5 = (u) => createHash('md5').update(readFileSync(new URL(u, import.meta.url))).digest('hex');
+  // The held files (the live ones ship) and the never-use list.
   assert.deepEqual(Object.keys(PREVIEW_ONLY_MD5).sort(), [md5('../public/video/womens-gym.mp4'), md5('../src/assets/photos/dh-womens-gym.jpg'),
-    ...HOME_B.map((k) => md5(`../src/assets/photos/${k}.jpg`)), ...HOME_B_MEDIA.map((k) => md5(`../src/assets/photos/${k}.jpg`)),
-    ...HOME_B_CLIPS.map((c) => md5(`../public/video/${c}`)), ...HOME_B_HERO_CLIPS.map((c) => md5(`../public/video/${c}`)), FIRST_CUT, WAYNE_FULL, MA_FIRST_CUT, ...WIDE_FIRST_CUTS, ...UNCROPPED, md5(`../src/assets/logos/${LOGO}.jpg`)].sort());
+    ...['wayne-gym-people', 'dh-turf-camp-goal', 'wayne-courts-camp-game'].map((k) => md5(`../src/assets/photos/${k}.jpg`)),
+    FIRST_CUT, WAYNE_FULL, MA_FIRST_CUT, ...WIDE_FIRST_CUTS, ...UNCROPPED, md5(`../src/assets/logos/${LOGO}.jpg`)].sort());
   assert.deepEqual(HOME_B_HERO_CLIPS.map((c) => md5(`../public/video/${c}`)), HERO_MD5);
   // The Chief of Staff's cuts, unchanged (md5 as sent, 2026-12-18; the courts clip is the second cut).
   assert.deepEqual([...HOME_B_CLIPS.map((c) => md5(`../public/video/${c}`)), ...HOME_B_MEDIA.map((k) => md5(`../src/assets/photos/${k}.jpg`))],
