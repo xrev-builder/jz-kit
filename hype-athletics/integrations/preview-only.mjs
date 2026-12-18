@@ -15,9 +15,20 @@ import { fileURLToPath } from 'node:url';
 import { isTestSiteBuildNode } from '../src/lib/build-mode.mjs';
 
 // public files (path in dist/) and built image names (the key before Astro's hash: /_astro/<key>.<hash>.<ext>).
-export const PREVIEW_ONLY = { files: ['video/womens-gym.mp4'], images: ['dh-womens-gym'], names: ['womens-gym.mp4', 'dh-womens-gym'] };
-// md5 of public/video/womens-gym.mp4 and src/assets/photos/dh-womens-gym.jpg as counsel saw them.
-export const PREVIEW_ONLY_MD5 = { '14fb5852e17273846d8ae8b8fe7f9c62': 'the women-only gym clip', '69eeb3463a6ccf0dbf481302be17fff4': 'the women-only gym still' };
+// Home page B (counsel, 2026-12-18, src/data/home-b.ts): its four photos, and any link to /home-b/, the same way.
+const HOME_B = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'];
+export const PREVIEW_ONLY = {
+  files: ['video/womens-gym.mp4'],
+  images: ['dh-womens-gym', ...HOME_B],
+  names: ['womens-gym.mp4', 'dh-womens-gym', ...HOME_B, '/home-b/'],
+};
+// md5 of public/video/womens-gym.mp4 and src/assets/photos/dh-womens-gym.jpg as counsel saw them, and of the four
+// home page B photos in src/assets/photos/ (the files counsel passed, copied unchanged).
+export const PREVIEW_ONLY_MD5 = {
+  '14fb5852e17273846d8ae8b8fe7f9c62': 'the women-only gym clip', '69eeb3463a6ccf0dbf481302be17fff4': 'the women-only gym still',
+  '19e7a6f1c99f83fe27a4535c636ac4c5': 'the home page B courts photo', '57802dbef8c42e0912b58da4e2ebfc37': 'the home page B weight room photo',
+  '7e079127b51df9339987792893d81bb1': 'the home page B cardio photo', '30504e282f7ca6a02ecec51ae46bcb54': 'the home page B Wayne gym photo',
+};
 
 // Every file under d.
 async function walk(d) {

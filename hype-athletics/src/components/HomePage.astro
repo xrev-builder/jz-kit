@@ -1,6 +1,6 @@
 ---
-// The home page, whole: the one component every home page uses (today only src/pages/index.astro; the test-site-only
-// second home page at /home-b/ will use it too, with its own photo set). Moved here unchanged 2026-12-18.
+// The home page, whole: the one component every home page uses (src/pages/index.astro, and on the test site only home
+// page B at /home-b/ with its own photo set, src/pages/home-b/[...b].astro). Moved here unchanged 2026-12-18.
 import Base from '../layouts/Base.astro';
 import Photo from './Photo.astro';
 import Icon from './Icon.astro';
@@ -8,15 +8,26 @@ import PlanPicker from './PlanPicker.astro';
 import FacilityTour from './FacilityTour.astro';
 import NextEvent from './NextEvent.astro';
 import { org, membership, locations, dayPassEnabled, joinHref, joinCheckoutShown } from '../data/site';
+import { homeBPhotos } from '../data/home-b';
+import { isTestSiteBuild } from '../lib/build-mode.mjs';
+
+// variant 'b': home page B (/home-b/, test site only), the same page with the photo set in src/data/home-b.ts.
+interface Props { variant?: 'a' | 'b' }
+const { variant = 'a' } = Astro.props;
+const b = variant === 'b' ? homeBPhotos : null;
+if (variant === 'b' && !b) throw new Error('Home page B is test-site only (src/data/home-b.ts)');
+// Test site only: a strip at the top of both home pages linking one to the other, for comparing them on a phone.
+const compareStrip = isTestSiteBuild();
 
 const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')?.eft ?? Infinity));
 // Hero background: the Dearborn Heights courts. Add more entries here to bring back the crossfade.
-const heroSlides = [
+const heroSlidesA: { src: string; label: string; pos: string; posTall?: string; widths?: number[] }[] = [
   { src: 'dh-courts-flags', label: '8 courts · Dearborn Heights', pos: 'center 75%' },
   { src: 'dh-weight-room', label: 'Training floor · Dearborn Heights', pos: 'center 60%' },
   { src: 'dh-equipment', label: 'Fitness center · Dearborn Heights', pos: 'center 50%' },
   { src: 'dh-soccer-field', label: 'Indoor turf · Dearborn Heights', pos: 'center 55%' },
 ];
+const heroSlides = b ? heroSlidesA.map((h, i) => (b.hero[i] ? { ...h, ...b.hero[i] } : h)) : heroSlidesA;
 // Hero video. null = photo only. To turn it on, put the two cut files in public/video/ and set:
 //   const heroVideo = { desktop: '/video/hero-desktop.mp4', mobile: '/video/hero-mobile.mp4' };
 // Both files must be muted, short loops, and under 5 MB each (the repo check refuses larger files).
@@ -30,14 +41,25 @@ const ld = {
 <Base bare
   title="HYPE Athletics | Gym, Courts & Youth Sports in Dearborn Heights & Wayne, MI"
   description={`Gym memberships with free child care and group classes, plus youth leagues, camps and court rentals at HYPE Athletics in Dearborn Heights and Wayne, MI.${dayPassEnabled ? ' Your first visit is free.' : ' See plans and join online.'}`}
-  jsonLd={ld}>
+  jsonLd={ld} noindex={variant === 'b'}>
+
+  {compareStrip && (
+    <nav aria-label="Home page versions" style="display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;padding:8px 16px;font-size:14px;line-height:1.4;background:#111;color:#fff;text-align:center;">
+      {variant === 'b'
+        ? <><a href="/" style="color:#fff;">Home page A: current photos</a><strong aria-current="page">Home page B: photos with people</strong></>
+        : <><strong aria-current="page">Home page A: current photos</strong><a href="/home-b/" style="color:#fff;">Home page B: photos with people</a></>}
+    </nav>
+  )}
+  {b && (
+    <style is:inline set:html={'@media (max-aspect-ratio: 1/1) { .hero .slide[data-pos-tall] img { object-position: var(--pos-tall) !important; } }'} />
+  )}
 
   <!-- 1 · Hero: one promise, one action -->
   <section class="hero">
     <div class="slides" aria-hidden="true">
       {heroSlides.map((h, i) => (
-        <div class="slide" style={`--i:${i}`}>
-          <Photo src={h.src} alt="" eager={i === 0} sizes="100vw" widths={h.src === 'dh-courts-flags' ? [750, 1200, 1800, 2048] : [640, 960, 1400]} position={h.pos} />
+        <div class="slide" style={h.posTall ? `--i:${i};--pos-tall:${h.posTall}` : `--i:${i}`} data-pos-tall={h.posTall ? '' : undefined}>
+          <Photo src={h.src} alt="" eager={i === 0} sizes="100vw" widths={h.widths ?? (h.src === 'dh-courts-flags' ? [750, 1200, 1800, 2048] : [640, 960, 1400])} position={h.pos} />
           <span class="slide-tag mono">{h.label}</span>
         </div>
       ))}
@@ -91,7 +113,7 @@ const ld = {
         </div>
         <a href="/facilities/" class="link-arrow">Full facility tour<Icon name="ArrowRight" size={16} /></a>
       </div>
-      <div class="reveal"><FacilityTour only={['dearborn-heights', 'wayne']} id="home-tour" /></div>
+      <div class="reveal"><FacilityTour only={['dearborn-heights', 'wayne']} id="home-tour" swap={b ? b.tour : null} /></div>
     </div>
   </section>
 

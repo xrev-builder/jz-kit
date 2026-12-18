@@ -26,8 +26,32 @@ const BASE = {
   '_astro/page.Hash.css': '.a{}',
 };
 
-test('the list: the clip and the still, nothing else', () => {
-  assert.deepEqual(PREVIEW_ONLY, { files: ['video/womens-gym.mp4'], images: ['dh-womens-gym'], names: ['womens-gym.mp4', 'dh-womens-gym'] });
+const HOME_B = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'];
+test('the list: the clip and the still, the four home page B photos and the /home-b/ address, nothing else', () => {
+  assert.deepEqual(PREVIEW_ONLY, {
+    files: ['video/womens-gym.mp4'], images: ['dh-womens-gym', ...HOME_B], names: ['womens-gym.mp4', 'dh-womens-gym', ...HOME_B, '/home-b/'] });
+  // The home page B set names exactly these keys (read as text: the module needs the Astro build to load).
+  const src = readFileSync(new URL('../src/data/home-b.ts', import.meta.url), 'utf8');
+  assert.deepEqual([...new Set([...src.matchAll(/(?:src|photo): '([a-z0-9-]+)'/g)].map((m) => m[1]))].sort(), [...HOME_B].sort());
+  assert.match(src, /export const HOME_B_KEYS = \['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'\] as const;/);
+  assert.match(src, /export const homeBPhotos: HomeBPhotos \| null = isTestSiteBuild\(\)/);
+});
+
+test('real-site dist: every built size of the home page B photos is removed; a link to /home-b/ or a copy (md5) fails', async () => {
+  const files = Object.fromEntries(HOME_B.flatMap((k) => [[`_astro/${k}.Hh1.jpg`, k], [`_astro/${k}.Hh1_Zq.avif`, k]]));
+  const root = await fakeDist({ ...BASE, ...files });
+  try {
+    const removed = (await stripPreviewOnly(root)).filter((f) => !/womens-gym/.test(f)).sort();
+    assert.deepEqual(removed, Object.keys(files).sort());
+    assert.ok(existsSync(join(root, '_astro/dh-courts.QwE.jpg')), 'dh-courts (a prefix of none of them) stays');
+  } finally { await rm(root, { recursive: true, force: true }); }
+  for (const [file, body] of [['index.html', '<a href="/home-b/">B</a>'], ['_astro/z.css', 'url(/_astro/wayne-gym-people.a.webp)']]) {
+    const r = await fakeDist({ ...BASE, [file]: body });
+    try { await assert.rejects(stripPreviewOnly(r), (e) => e.message.includes(file), file); } finally { await rm(r, { recursive: true, force: true }); }
+  }
+  const courts = readFileSync(new URL('../src/assets/photos/dh-courts-people.jpg', import.meta.url));
+  const r = await fakeDist({ ...BASE, '_astro/renamed.X1.jpg': courts });
+  try { await assert.rejects(stripPreviewOnly(r), (e) => e.message.includes('renamed') && e.message.includes('courts photo')); } finally { await rm(r, { recursive: true, force: true }); }
 });
 
 test('real-site dist: the clip and every built size of the still are removed; other files stay', async () => {
@@ -108,7 +132,11 @@ test('a renamed copy of the clip or of the source still fails the real-site buil
 test('the md5 list is the files as they are in the repo', async () => {
   const { createHash } = await import('node:crypto');
   const md5 = (u) => createHash('md5').update(readFileSync(new URL(u, import.meta.url))).digest('hex');
-  assert.deepEqual(Object.keys(PREVIEW_ONLY_MD5).sort(), [md5('../public/video/womens-gym.mp4'), md5('../src/assets/photos/dh-womens-gym.jpg')].sort());
+  assert.deepEqual(Object.keys(PREVIEW_ONLY_MD5).sort(), [md5('../public/video/womens-gym.mp4'), md5('../src/assets/photos/dh-womens-gym.jpg'),
+    ...HOME_B.map((k) => md5(`../src/assets/photos/${k}.jpg`))].sort());
+  // The four are the files counsel passed, unchanged: the two crops, A4107287.jpg and A4100775.jpg.
+  assert.deepEqual(HOME_B.map((k) => md5(`../src/assets/photos/${k}.jpg`)),
+    ['19e7a6f1c99f83fe27a4535c636ac4c5', '57802dbef8c42e0912b58da4e2ebfc37', '7e079127b51df9339987792893d81bb1', '30504e282f7ca6a02ecec51ae46bcb54']);
 });
 
 test('astro.config runs the step', () => {

@@ -3,9 +3,16 @@ import TourPhoto from './TourPhoto.astro';
 import Icon from './Icon.astro';
 import { photo } from '../lib/photos';
 import { spaces, locations, type LocationId } from '../data/site';
-interface Props { only?: LocationId[]; id?: string; deepLink?: boolean }
-const { only = ['dearborn-heights', 'wayne', 'belle-isle'], id = 'tour', deepLink = false } = Astro.props;
-const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: spaces.filter((s) => s.location === loc) }));
+import type { TourSwap } from '../data/home-b';
+// swap: other photos for some slides, by space id (only home page B on the test site passes it, src/data/home-b.ts).
+// A swapped slide takes the given photo, alt, positions and widths and drops any clip or photo label; nothing else moves.
+interface Props { only?: LocationId[]; id?: string; deepLink?: boolean; swap?: Record<string, TourSwap> | null }
+const { only = ['dearborn-heights', 'wayne', 'belle-isle'], id = 'tour', deepLink = false, swap = null } = Astro.props;
+const swapped = (s: (typeof spaces)[number]) => {
+  const w = swap?.[s.id];
+  return w ? { ...s, video: undefined, photoNote: undefined, position: undefined, positionWide: undefined, widths: undefined, ...w } : s;
+};
+const groups = only.map((loc) => ({ loc, name: locations[loc].name, items: spaces.filter((s) => s.location === loc).map(swapped) }));
 // The stage crops each photo to cover it (4:5 under 640 px, 16:10 from 640 px up; 860 px wide from 1100 px). A photo
 // wider than the stage is shown wider than the stage, so `sizes` asks for that wider size (a 2:1 photo in the 4:5
 // stage is 250vw wide). TourPhoto never builds a size wider than the source, so nothing is upscaled.

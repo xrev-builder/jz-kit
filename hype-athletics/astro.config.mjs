@@ -28,8 +28,9 @@ export default defineConfig({
   redirects,
   // While the free day pass is switched off in src/data/site.ts, /day-pass/ is only a forwarding page,
   // so it stays out of the sitemap. Flipping the switch back puts it in again with no change here.
-  // The temporary sandbox agreement page (src/pages/join-test-agreement.astro) is never listed either.
-  integrations: [sitemap({ filter: (page) => (dayPassOn || !page.includes('/day-pass/')) && !page.includes('/join/') && !page.includes('/join-test-agreement/') }), ogImages(), previewOnly()],
+  // The temporary sandbox agreement page (src/pages/join-test-agreement.astro) is never listed either, nor home page B
+  // (/home-b/, test site only).
+  integrations: [sitemap({ filter: (page) => (dayPassOn || !page.includes('/day-pass/')) && !page.includes('/join/') && !page.includes('/join-test-agreement/') && !page.includes('/home-b/') }), ogImages(), previewOnly()],
   // previewOnly: a real-site build (no PUBLIC_PREVIEW) drops the test-site-only media and fails on any reference to it
   // (counsel, 2026-12-18; integrations/preview-only.mjs).
   image: { responsiveStyles: false },

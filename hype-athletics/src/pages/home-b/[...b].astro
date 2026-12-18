@@ -1,0 +1,12 @@
+---
+// Home page B, /home-b/: TEST SITE ONLY (Chief of Staff and counsel, 2026-12-18). The home page with the photo set in
+// src/data/home-b.ts, for comparing with / side by side. A real-site build gets no path here, so no page is made at all
+// (not a redirect); noindex; not in the sitemap (astro.config.mjs), llms.txt or the menus. Only the test-site strip at
+// the top of the two home pages links to it.
+import HomePage from '../../components/HomePage.astro';
+import { isTestSiteBuild } from '../../lib/build-mode.mjs';
+export function getStaticPaths() {
+  return isTestSiteBuild() ? [{ params: { b: undefined } }] : [];
+}
+---
+<HomePage variant="b" />
