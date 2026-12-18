@@ -146,6 +146,36 @@ test('autoplay refused (NotAllowedError: iOS Low Power Mode): the still stays, a
   assert.equal(b.hidden, false);
 });
 
+test('the visitor\'s tap on Play refused too: the button stays "Play video", and a later tap tries again (CTO)', async () => {
+  const v = new Video(), b = new Button(), s = slideWith(v, b);
+  v.refuse = 'NotAllowedError';
+  const c = tourVideo({ reducedMotion: mq(false) });
+  c.set(s, true);
+  await tick();
+  assert.equal(b.getAttribute('aria-label'), 'Play video');
+  // The tap: refused again.
+  c.toggle(s);
+  await tick();
+  assert.equal(v.plays, 2, 'the tap did not try to play');
+  assert.equal(b.hidden, false);
+  assert.equal(b.getAttribute('aria-label'), 'Play video');
+  assert.equal(b.dataset.state, 'paused');
+  assert.ok(!v.classList.contains('playing'));
+  // A later tap is not blocked: it tries again, and this time the browser plays.
+  v.refuse = null;
+  c.toggle(s);
+  assert.equal(v.plays, 3);
+  assert.equal(v.paused, false);
+  assert.equal(b.getAttribute('aria-label'), 'Pause video');
+  v.emit('playing');
+  assert.ok(v.classList.contains('playing'));
+  // And leaving and coming back resumes it on its own (the refusal left no hold).
+  c.set(s, false);
+  assert.equal(v.paused, true);
+  c.set(s, true);
+  assert.equal(v.plays, 4);
+});
+
 test('a refusal that comes after the slide was left offers nothing until the slide is shown again', async () => {
   const v = new Video(), b = new Button(), s = slideWith(v, b);
   v.refuse = 'NotAllowedError';
