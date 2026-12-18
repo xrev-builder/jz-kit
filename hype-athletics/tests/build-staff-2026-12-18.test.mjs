@@ -176,6 +176,12 @@ test('menu: Programs has the groups Youth sports, Teams & camps, Adults, Trainin
     assert.deepEqual(titles, ['Youth sports', 'Teams & camps', 'Training']);
   }
   assert.ok(!block.includes('Teams, camps'), 'the old group title');
+  // Counsel, 2026-12-18: the Tae Kwon Do 17+ class is never called "adults-only" or "18+" anywhere a visitor reads.
+  const words = (h) => h.replace(/<(script|style|template)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]*>/g, ' ');
+  const NEVER = /adults[ -]only|\b18\s*\+/i;
+  assert.ok(!NEVER.test(words(block)), 'the Programs menu calls a program adults-only or 18+');
+  assert.ok(!NEVER.test(words(read('programs/index.html'))), '/programs/ calls a program adults-only or 18+');
+  if (existsSync(join(DIST, 'programs', 'tae-kwon-do-adults', 'index.html'))) assert.ok(!NEVER.test(words(read('programs/tae-kwon-do-adults/index.html'))), 'the Tae Kwon Do 17+ page says adults-only or 18+');
 });
 
 // /programs/: the adults shortcut sets the existing Adults age filter, and shows only while a listed program is open

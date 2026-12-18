@@ -6,7 +6,10 @@ export type NavLink ={ label: string; href: string; desc?: string };
 export type NavGroup = { title: string; links: NavLink[] };
 export type NavItem = { label: string; href: string; groups?: NavGroup[] };
 
-// The Programs menu's Adults group: which programs count (General Counsel is ruling, 2026-12-18; one switch):
+// General Counsel, 2026-12-18: the group showing with only the Tae Kwon Do 17+ class is acceptable, so the rule stays
+// 'open-to-adults'. Standing rule: never call that class "adults-only" or "18+" anywhere a visitor reads (its label
+// says "ages 17+"). 'adults-only' below is only the name of the stricter switch setting.
+// The Programs menu's Adults group: which programs count (one switch):
 //   'open-to-adults' (default until counsel answers): the group shows while any link has something behind it, so a
 //     program whose ages include adults (today Tae Kwon Do, ages 17+) is enough.
 //   'adults-only': the group shows only while at least one current program is entirely 18 and over.
