@@ -236,7 +236,7 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine } from '../lib/join-flow.mjs';
+    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -819,8 +819,7 @@ const clubs = clubIds.map((id) => {
     // Couple and Senior with partner: one partner row. Family: up to N rows.
     const partner = ['couple', 'senior2'].includes(whoOf(st.plan)) && max === 1;
     $('[data-people-title]').textContent = partner ? 'Your partner' : 'Other people on this membership';
-    $('[data-people-note]').textContent = partner ? 'Your partner’s name and date of birth, as on their photo ID.'
-      : `Up to ${max} more ${max === 1 ? 'person' : 'people'} on this plan. Names must match their photo ID.`;
+    $('[data-people-note]').textContent = partner ? 'Your partner’s name and date of birth, as on their photo ID.' : peopleNote(st.plan);
     list.insertAdjacentHTML('beforeend', personBlock(0));
     ($('[data-add-person]') as HTMLButtonElement).hidden = max < 2;
   }

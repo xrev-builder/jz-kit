@@ -383,6 +383,15 @@ export const FAMILY_RULE_LINE = 'For 2 adults and up to 4 kids under 18 who live
 export const FAMILY_PICKER_LINE = '2 adults + up to 4 kids under 18, same address';
 export const familyRuleLine = (p) => (p && whoOf(p) === 'family' && p.additionalMembers === 5 ? FAMILY_RULE_LINE : '');
 
+// Step 2, above the extra-person fields (not the one-partner row). Family with ABC's exactly 5 more: counsel's line
+// (2026-12-17); any other plan or count: the old line from ABC's count.
+export const FAMILY_PEOPLE_NOTE = 'Add the people who live with you: 1 more adult and up to 4 kids under 18. Names must match their photo ID.';
+export function peopleNote(p) {
+  const max = (p && p.additionalMembers) || 0;
+  if (familyRuleLine(p)) return FAMILY_PEOPLE_NOTE;
+  return `Up to ${max} more ${max === 1 ? 'person' : 'people'} on this plan. Names must match their photo ID.`;
+}
+
 // Who a plan covers, as the checkout's summary says it (join.astro): Family "You and up to N more (N+1 people)".
 export const familyCovers = (extra) => (Number.isInteger(extra) && extra > 0 ? `You and up to ${extra} more (${extra + 1} people)` : '');
 
