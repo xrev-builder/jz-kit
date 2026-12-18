@@ -40,9 +40,15 @@ export async function readPlansReply(fetchFn, url, ms = PLANS_TIMEOUT_MS, { onSl
 // The slow line, counsel's exact words (2026-12-17, the CTO's draft passed as written): under the loading placeholder,
 // the read keeps going. The phone comes from site.ts, shown as printed, with a tel: link of digits only.
 export const slowLineText = (phone) => `Taking longer than usual. You can also call ${phone} to join.`;
+// The page's live region (/join/ [data-live]) after a plans read starts or ends (CTO): '' if it still holds the slow
+// sentence for any gym's phone, so the next slow read is announced again; anything else (a step label, "Creating your
+// membership…") is kept, the way errorAfterTerms clears only its own line.
+export const liveAfterPlans = (current, phones) =>
+  ((phones || []).some((p) => current === slowLineText(p)) ? '' : current);
+// The visible line is plain text (no role, no aria-live): the one announcement goes through [data-live].
 export function slowLine(gym) {
   const [before, after] = slowLineText('\u0000').split('\u0000');
-  return `<p class="fd-slow" data-fd-slow role="status">${esc(before)}<a href="${esc(telHref(gym))}" data-fd-call>${esc(gym.phone)}</a>${esc(after)}</p>`;
+  return `<p class="fd-slow" data-fd-slow>${esc(before)}<a href="${esc(telHref(gym))}" data-fd-call>${esc(gym.phone)}</a>${esc(after)}</p>`;
 }
 // One number per attempt (as the tour photos do): a reply is used only if it belongs to the latest attempt, so a late
 // answer can never swap the card while someone is reading it.

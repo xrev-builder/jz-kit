@@ -244,7 +244,7 @@ const clubs = clubIds.map((id) => {
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
     firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE } from '../lib/join-flow.mjs';
-  import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText } from '../lib/front-desk.mjs';
+  import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
   import { pricesFor, type GymId } from '../lib/join-prices';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
@@ -375,8 +375,16 @@ const clubs = clubIds.map((id) => {
   // The plan read for the picked gym (CTO, 2026-12-17): a timeout (PLANS_TIMEOUT_MS, a little over the server's own
   // worst case) and an attempt number, so only the latest attempt's reply is ever used. A timeout shows the front-desk
   // card with "Try again", which reads again.
+  // Empties the live region only if it still holds a slow sentence (either gym); a step label or "Creating your
+  // membership…" stays (liveAfterPlans).
+  function clearSlowLive() {
+    const live = $('[data-live]'); const now = live.textContent || '';
+    const next = liveAfterPlans(now, CLUBS.map((c) => c.phone));
+    if (next !== now) live.textContent = next;
+  }
   async function loadClubPlans(n: string) {
     const mine = planReads.next();
+    clearSlowLive();   // a new attempt (gym switch, Try again): an old slow sentence goes, so a new one is said again
     const box = $('[data-plans]');
     box.setAttribute('aria-busy', 'true'); box.innerHTML = '<div class="skel" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>';
     $('[data-addons-group]').hidden = true;
@@ -387,8 +395,8 @@ const clubs = clubIds.map((id) => {
     const onSlow = () => {
       if (!planReads.current(mine) || st.club !== n || box.querySelector('[data-fd-slow]')) return;
       box.insertAdjacentHTML('beforeend', slowLine(clubInfo()));
-      // Screen readers (CTO): the plans box is aria-busy while loading, which can hold back what's added inside it, so
-      // the line is also said through the page's polite live region, which is there from the start.
+      // Screen readers (CTO): the one announcement, through the page's polite live region (there from the start, and
+      // outside the aria-busy plans box). The visible line itself has no role.
       $('[data-live]').textContent = slowLineText(clubInfo().phone);
       $$('[data-fd-call]', box).forEach((a) => a.addEventListener('click', () => track('phone_click', { placement: 'join_slow', location: clubInfo().id })));
     };
@@ -396,6 +404,7 @@ const clubs = clubIds.map((id) => {
     if (!planReads.current(mine) || st.club !== n) return;   // a newer attempt or another gym: this reply is ignored
     box.setAttribute('aria-busy', 'false');
     box.querySelector('[data-fd-slow]')?.remove();   // the answer is in: the slow line goes, whatever shows next
+    clearSlowLive();
     const data: Json | null = got.state === 'ok' ? got.data : null;
     // Nothing to sell, for any reason (plans didn't load, gym blocked, 0 plans): the front-desk card (CTO, 2026-12-17).
     // A read that failed (502, network) or timed out gets "Try again", which reads again; 0 plans or a blocked gym don't.

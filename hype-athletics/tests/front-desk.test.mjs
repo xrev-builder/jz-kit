@@ -9,7 +9,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, hoursToday, hoursLine, telHref, detroitDay,
-  readPlansReply, attempts, PLANS_TIMEOUT_MS, TRY_AGAIN, PLANS_SLOW_MS, slowLine, slowLineText,
+  readPlansReply, attempts, PLANS_TIMEOUT_MS, TRY_AGAIN, PLANS_SLOW_MS, slowLine, slowLineText, liveAfterPlans,
   FRONT_DESK_TITLE, FRONT_DESK_LINE, CALL_TO_JOIN, frontDeskGymTitle, kindAtDeskTitle, callPhone, HOURS_TODAY_LABEL, HOURS_WEEK_LABEL,
 } from '../src/lib/front-desk.mjs';
 import { checkPrices } from '../server/join-flow.mjs';
@@ -204,10 +204,17 @@ test('plans read: /join/ wires the timeout, the attempt number and Try again', (
   // The slow line: only for this attempt and gym, once; removed as soon as the answer is in.
   assert.match(JOIN, /if \(!planReads\.current\(mine\) \|\| st\.club !== n \|\| box\.querySelector\('\[data-fd-slow\]'\)\) return;/);
   assert.match(JOIN, /box\.insertAdjacentHTML\('beforeend', slowLine\(clubInfo\(\)\)\);/);
-  // Screen readers: said through the page's polite live region (in the page from the start), and the line is a status.
+  // Screen readers: one announcement, through the page's polite live region (in the page from the start).
   assert.match(JOIN, /<p class="sr-only" aria-live="polite" data-live><\/p>/);
   assert.match(JOIN, /\$\('\[data-live\]'\)\.textContent = slowLineText\(clubInfo\(\)\.phone\);/);
-  assert.ok(slowLine(DH).startsWith('<p class="fd-slow" data-fd-slow role="status">'));
+  // The visible line: no role, no aria-live.
+  assert.ok(slowLine(DH).startsWith('<p class="fd-slow" data-fd-slow>'));
+  assert.ok(!/role=|aria-live/.test(slowLine(DH)) && !/role=|aria-live/.test(slowLine(WAYNE)));
+  // The live region is emptied (only of a slow sentence) at the start of every attempt and when any answer arrives.
+  const loadFn = JOIN.slice(JOIN.indexOf('async function loadClubPlans('), JOIN.indexOf('async function loadClubPlans(') + 3000);
+  assert.match(loadFn, /const mine = planReads\.next\(\);\s*\n\s*clearSlowLive\(\);/);
+  assert.match(loadFn, /box\.querySelector\('\[data-fd-slow\]'\)\?\.remove\(\);[^\n]*\n\s*clearSlowLive\(\);/);
+  assert.match(JOIN, /const next = liveAfterPlans\(now, CLUBS\.map\(\(c\) => c\.phone\)\);/);
   assert.match(JOIN, /box\.querySelector\('\[data-fd-slow\]'\)\?\.remove\(\);/);
   assert.match(JOIN, /\$\('\[data-fd-retry\]', box\)\?\.addEventListener\('click', \(\) => \{ if \(st\.club === n\) loadClubPlans\(n\); \}\);/);
   const card = frontDeskCard(DH, { place: 'join', retry: true, date: MONDAY });
@@ -270,6 +277,64 @@ test('plans read: a 502 gives the card with Try again; Try again that then succe
   assert.deepEqual(p.screen, ['front-desk', 'Try again']);
   assert.equal(await p.load(after(0, { plans: [{ planId: 'a' }, { planId: 'b' }] }), { ms: 200, slowMs: 100 }), 'ok');
   assert.deepEqual(p.screen, ['plans:2']);
+});
+
+// The live region as loadClubPlans uses it: cleared (of a slow sentence only) at each start and when an answer arrives;
+// the slow tick writes the picked gym's sentence.
+function pageLive() {
+  const reads = attempts(); const live = { text: '' };
+  const clear = () => { live.text = liveAfterPlans(live.text, [DH.phone, WAYNE.phone]); };
+  const load = async (gym, fetchFn, { ms, slowMs }) => {
+    const mine = reads.next(); clear();
+    const got = await readPlansReply(fetchFn, '/x', ms, { slowMs, onSlow: () => { if (reads.current(mine)) live.text = slowLineText(gym.phone); } });
+    if (!reads.current(mine)) return 'ignored';
+    clear();
+    return got.state;
+  };
+  return { load, live };
+}
+
+test('live region: holds the slow sentence at the tick, empty once the plans arrive', async () => {
+  const p = pageLive();
+  const run = p.load(DH, after(80, { plans: [] }), { ms: 400, slowMs: 20 });
+  await wait(50);
+  assert.equal(p.live.text, slowLineText(DH.phone));
+  assert.equal(await run, 'ok');
+  assert.equal(p.live.text, '');
+});
+
+test('live region: a gym switch or Try again empties it before the new read; a second slow read says it again', async () => {
+  const p = pageLive();
+  const first = p.load(DH, after(300, { plans: [] }), { ms: 600, slowMs: 20 });
+  await wait(50);
+  assert.equal(p.live.text, slowLineText(DH.phone));
+  const other = p.load(WAYNE, after(200, { plans: [] }), { ms: 600, slowMs: 100 });   // gym switch
+  assert.equal(p.live.text, '', 'emptied as the new read starts');
+  await wait(140);
+  assert.equal(p.live.text, slowLineText(WAYNE.phone), 'the other gym, said again');
+  assert.equal(await other, 'ok');
+  assert.equal(p.live.text, '');
+  assert.equal(await first, 'ignored');
+  // Try again at the same gym, slow once more: written into an empty region, so announced again.
+  const again = p.load(WAYNE, after(80, { plans: [] }), { ms: 400, slowMs: 20 });
+  await wait(50);
+  assert.equal(p.live.text, slowLineText(WAYNE.phone));
+  await again;
+  assert.equal(p.live.text, '');
+});
+
+test('live region: a step label or "Creating your membership…" is never cleared by a plans read', async () => {
+  for (const kept of ['Step 1 of 3 · Membership', 'Creating your membership. This can take up to a minute. Please don’t close this page.', '']) {
+    assert.equal(liveAfterPlans(kept, [DH.phone, WAYNE.phone]), kept);
+  }
+  assert.equal(liveAfterPlans(slowLineText(WAYNE.phone), [DH.phone, WAYNE.phone]), '');
+  const p = pageLive();
+  p.live.text = 'Step 1 of 3 · Membership';
+  assert.equal(await p.load(DH, after(5, { plans: [] }), { ms: 400, slowMs: 300 }), 'ok');
+  assert.equal(p.live.text, 'Step 1 of 3 · Membership');
+  // The two other writers in join.astro still write their own text.
+  assert.match(JOIN, /\$\('\[data-live\]'\)\.textContent = label \|\| h\?\.textContent \|\| '';/);
+  assert.match(JOIN, /\$\('\[data-live\]'\)\.textContent = 'Creating your membership\. This can take up to a minute\. Please don’t close this page\.';/);
 });
 
 test('plans read: a slow line from an older attempt never shows on a newer one', async () => {
