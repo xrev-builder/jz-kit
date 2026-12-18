@@ -18,7 +18,11 @@ test('no file under src/pages names home-b (by path or content)', () => {
 test('the list: /home-b from src/test-pages/home-b.astro, which exists and renders home page B', () => {
   assert.deepEqual({ ...TEST_PAGES }, { '/home-b': './src/test-pages/home-b.astro' });
   for (const f of Object.values(TEST_PAGES)) assert.ok(existsSync(new URL(f, ROOT)), f);
-  assert.match(readFileSync(new URL('src/test-pages/home-b.astro', ROOT), 'utf8'), /<HomePage variant="b" \/>/);
+  // Home page B, with its own desktop parts in HomePage's "hero-b" slot: the hero wall and the tour's tall-slide styles.
+  const pageB = readFileSync(new URL('src/test-pages/home-b.astro', ROOT), 'utf8');
+  const slot = (pageB.match(/<HomePage variant="b">([\s\S]*?)<\/HomePage>/) || [])[1];
+  assert.ok(slot !== undefined, 'home-b.astro does not render <HomePage variant="b">');
+  assert.match(slot, /<Fragment slot="hero-b">[\s\S]*<HeroWall\b[^>]*\/>[\s\S]*<TourTall\s*\/>[\s\S]*<\/Fragment>/);
 });
 
 test('the routes are injected in a test-site build only (PUBLIC_PREVIEW exactly "1")', () => {

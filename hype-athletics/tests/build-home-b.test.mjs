@@ -198,7 +198,9 @@ test('test-site build: page B\'s hero has the wall: three held clips over their 
     const v = (p.match(/<video\b[^>]*>/) || [''])[0];
     assert.ok(v.includes(`data-src="/video/${clip}"`), `${label}: clip`);
     assert.ok(!/\ssrc=/.test(v), `${label}: the clip has a src in the HTML`);
-    assert.ok(!/<source\b/.test(p), `${label}: a <source> would download the clip`);
+    // No <source> inside the <video> (it would download the clip); the <picture>'s own sources are allowed.
+    const inVideo = (p.match(/<video\b[\s\S]*?<\/video>/) || [''])[0];
+    assert.ok(!/<source\b/.test(inVideo), `${label}: a <source> in the video would download the clip`);
     for (const a of ['data-hero-clip', 'muted', 'loop', 'playsinline', 'preload="none"', 'aria-hidden="true"', 'tabindex="-1"']) assert.ok(v.includes(a), `${label}: ${a}`);
     assert.ok(!/\sautoplay\b/.test(v), `${label}: autoplay`);
     // Its own still under it, decorative, sized; never wider than 540.
