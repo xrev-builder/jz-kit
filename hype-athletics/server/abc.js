@@ -5,7 +5,7 @@
 // Sources: hype-athletics/prep/54 (how to use the API), prep/56 (the 3 plans open online), ABC's spec in
 // research/abc-api-spec-2026-12-15/. "INFERRED" marks a reading ABC has not confirmed.
 
-import { abcField, payOf } from './join-flow.mjs';   // ABC's text formats and the plan kind, shared with the page
+import { abcField, payOf, ageOn, familyAdultsOff } from './join-flow.mjs';   // ABC's text formats and the plan kind, shared with the page
 import { MEMBERSHIP_TIERS } from './membership-tiers.mjs';   // the site's typed prices, for the price guard
 
 export const BASE = 'https://api.abcfinancial.com/rest';
@@ -265,14 +265,9 @@ export function campaignFor(src, env = {}) {
 // sales stay off (agreementBlockers in server/join.js).
 export const minAgeOf = (env) => (/^\d{1,2}$/.test(String((env && env.JOIN_MIN_AGE) || '')) ? Number(env.JOIN_MIN_AGE) : null);
 
-// Whole years between a YYYY-MM-DD birthday and a YYYY-MM-DD day. null if unreadable.
-export function ageOn(birthday, day) {
-  const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(birthday || '')); const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ''));
-  if (!b || !d) return null;
-  let age = +d[1] - +b[1];
-  if (+d[2] < +b[2] || (+d[2] === +b[2] && +d[3] < +b[3])) age -= 1;
-  return age;
-}
+// Whole years between a YYYY-MM-DD birthday and a YYYY-MM-DD day. null if unreadable. One copy, in join-flow.mjs,
+// shared with the page (the Family adult rule uses it on both sides).
+export { ageOn };
 
 // `base`: what we always ask. Main member: email and mobile so HYPE can follow up, and birthday for the age rule.
 // Extra people: names only (plus what the plan requires).
@@ -501,11 +496,14 @@ export function validateMember(input, required, today = new Date()) {
 
 // Extra people (couple, family). Blank rows are dropped. At least one person is needed when the plan allows extras
 // and `min` says so; never more than the plan allows. Field names follow ABC's SecondaryMemberInfo (members.json).
-export function validateSecondaries(list, plan, min = 0) {
+// today (YYYY-MM-DD, the sign-up day): the Family rule (CTO, 2026-12-17), on the Family plan with exactly 5 more,
+// at most 1 extra person aged 18 or over that day (join-flow.mjs familyAdultsOff); more is 'extra_adult'.
+export function validateSecondaries(list, plan, min = 0, today = null) {
   const max = plan.additionalMembers || 0;
   const rows = (Array.isArray(list) ? list : []).filter((r) => r && (String(r.firstName || '').trim() || String(r.lastName || '').trim()));
   if (rows.length > max) return { ok: false, errors: { secondary: 'too_many' }, members: [] };
   if (rows.length < min) return { ok: false, errors: { secondary: 'too_few' }, members: [] };
+  if (today && familyAdultsOff(plan, rows.map((r) => r.birthday), today)) return { ok: false, errors: { secondary: 'extra_adult' }, members: [] };
   const need = new Set(plan.secondaryFields ? plan.secondaryFields.required : ['firstName', 'lastName']);
   const members = []; const errors = {};
   rows.forEach((r, i) => {

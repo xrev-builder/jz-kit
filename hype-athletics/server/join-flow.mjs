@@ -383,6 +383,24 @@ export const FAMILY_RULE_LINE = 'For 2 adults and up to 4 kids under 18 who live
 export const FAMILY_PICKER_LINE = '2 adults + up to 4 kids under 18, same address';
 export const familyRuleLine = (p) => (p && whoOf(p) === 'family' && p.additionalMembers === 5 ? FAMILY_RULE_LINE : '');
 
+// Whole years between a YYYY-MM-DD birthday and a YYYY-MM-DD day; null if unreadable. (Moved here from server/abc.js,
+// which re-exports it, so the page and the server count ages the same way.)
+export function ageOn(birthday, day) {
+  const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(birthday || '')); const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ''));
+  if (!b || !d) return null;
+  let age = +d[1] - +b[1];
+  if (+d[2] < +b[2] || (+d[2] === +b[2] && +d[3] < +b[3])) age -= 1;
+  return age;
+}
+// The Family rule enforced, not only stated (CTO, 2026-12-17): on the Family plan with exactly 5 more (familyRuleLine),
+// at most 1 extra person aged 18 or over on the sign-up day. A kid who turns 18 by then counts as an adult. Other
+// plans and counts: never off here. Unreadable birthdays are refused elsewhere (server: secondaryBirthday).
+export const FAMILY_ADULT_LINE = 'Another adult at the same address is $10 a month more. Add them at the front desk.';
+export function familyAdultsOff(plan, birthdays, day) {
+  if (!familyRuleLine(plan)) return false;
+  return (birthdays || []).filter((b) => { const a = ageOn(b, day); return a !== null && a >= 18; }).length > 1;
+}
+
 // Step 2, above the extra-person fields (not the one-partner row). Family with ABC's exactly 5 more: counsel's line
 // (2026-12-17); any other plan or count: the old line from ABC's count.
 export const FAMILY_PEOPLE_NOTE = 'Add the people who live with you: 1 more adult and up to 4 kids under 18. Names must match their photo ID.';
