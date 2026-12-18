@@ -517,20 +517,18 @@ test('facility tour: no photo carries a label; the stock photo\'s alt says nothi
 // used anywhere else (no other page, no share image).
 // Test-site builds only: the real-site build leaves the media out (next test).
 test('facility tour: the women-only gym slide has its poster, its clip (no src at build) and a pause button; no other slide has a clip', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
-  // home-b/index.html (home page B, test site only) carries the same tour, women-only gym slide included, so it is a
-  // full tour page here: poster, clip and pause button all checked (Chief of Staff, 2026-12-18).
-  assert.ok(existsSync(join(DIST, 'home-b', 'index.html')), 'home page B was not built on the test site');
-  const pages = ['index.html', 'home-b/index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
-  assert.ok(pages.length >= 3, `the tour pages were not built: ${pages}`);
+  // /home-b/ is no longer built (page B is the home page and /home-b/ forwards to /, 2026-12-18).
+  assert.ok(!existsSync(join(DIST, 'home-b')), '/home-b/ was built');
+  const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
+  assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
   let found = 0;
   for (const p of pages) {
     const html = readFileSync(join(DIST, p), 'utf8');
     for (const [, id, body] of html.matchAll(/<figure[^>]*data-slide="([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/figure>/g)) {
       if (id !== 'womens-gym') {
-        // Home page B's courts and turf slides play their own clips (2026-12-18; tests/build-home-b.test.mjs checks
-        // them); never the women's gym clip, and no other slide or page has one.
-        // The home page is page B now (Jamal, 2026-12-18): the same slides play their clips there.
-        const ownClip = ['home-b/index.html', 'index.html'].includes(p) && ['courts', 'turf', 'studio', 'fitness', 'strength'].includes(id);
+        // The home page's (page B's) courts, turf, studio, fitness and strength slides play their own clips (2026-12-18;
+        // tests/build-home-b.test.mjs checks them); never the women's gym clip, and no other slide or page has one.
+        const ownClip = p === 'index.html' && ['courts', 'turf', 'studio', 'fitness', 'strength'].includes(id);
         assert.ok(!/womens-gym\.mp4/.test(body), `${p} ${id}: the women's gym clip on another slide`);
         if (!ownClip) assert.ok(!/<video|clip-toggle/.test(body), `${p} ${id}: a clip on another slide`);
         continue;

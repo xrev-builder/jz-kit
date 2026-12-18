@@ -1,3 +1,5 @@
+// UNUSED, waiting to be deleted with src/test-pages/home-b.astro (2026-12-18): astro.config.mjs no longer runs it;
+// /home-b/ forwards to / on the test site (integrations/test-forwards.mjs).
 // Test-site-only pages (CTO, 2026-12-18): their files live in src/test-pages/, outside src/pages, so Astro never picks
 // them up by itself, and this step adds their routes only in a test-site build. A real-site build's inputs are then
 // exactly what they would be without them: no page, and no file name or stylesheet chunk it could change.

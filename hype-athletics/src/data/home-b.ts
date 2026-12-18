@@ -1,7 +1,7 @@
-// NOW THE HOME PAGE'S PHOTO SET (2026-12-18, Jamal chose page B), gated by the media ledger (see homeBPhotos below);
-// the history and counsel's rules follow. This file moves to the data's natural homes and goes in the next step.
-// Home page B (/home-b/): the same home page with photos that have people in them, for Jamal and HYPE to compare with
-// the home page side by side (HYPE's feedback: amenity photos with a few people in them, no empty courts). Chief of
+// THE HOME PAGE'S PHOTO SET (2026-12-18, Jamal chose page B), gated by the media ledger (see homeBPhotos below); the
+// history and counsel's rules follow. /home-b/ is gone (it forwards to / on the test site only).
+// Home page B began as /home-b/: the same home page with photos that have people in them, for Jamal and HYPE to compare
+// with the home page side by side (HYPE's feedback: amenity photos with a few people in them, no empty courts). Chief of
 // Staff's brief, 2026-12-18; photos, crops and alt text passed by General Counsel 2026-12-18 FOR THE TEST SITE ONLY.
 //
 // Counsel's standing rules for these photos (2026-12-18):
@@ -15,9 +15,8 @@
 //   crops-for-home-b/). Never swap in the uncropped DSC00592.jpg or A4107275.jpg: the crops remove sponsor banners
 //   with third parties' names, a face, a phone number and a numbered jersey. The built-site tests fail on their md5s.
 //
-// Enforced in the build: only a PUBLIC_PREVIEW build gets this set (null otherwise), only a PUBLIC_PREVIEW build has
-// the /home-b/ page (src/test-pages/home-b.astro, added by integrations/test-pages.mjs), and integrations/preview-only.mjs removes the four files from a
-// real-site dist/ and fails the build on any reference to them or any copy of them (md5).
+// Enforced in the build: a real-site build gets only ledger 'live' items (gate below), and integrations/preview-only.mjs
+// removes every held file from a real-site dist/ and fails the build on any reference to one or any copy (md5).
 // Do not change or reuse these without counsel's ruling through the Chief of Staff.
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
 import { inLedger, mayShow } from './media-approvals.mjs';

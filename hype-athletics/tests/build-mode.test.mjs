@@ -68,7 +68,7 @@ test('every build-mode check goes through the helper', () => {
     'integrations/preview-only.mjs': /if \(isTestSiteBuildNode\(\)\) return;/,
     // The home page's photo set: everything on the test site, only ledger 'live' items on the real site.
     'src/data/home-b.ts': /const testSite = isTestSiteBuild\(\);/,
-    'integrations/test-pages.mjs': /if \(!isTestSiteBuildNode\(\)\) return;/,
+    'integrations/test-forwards.mjs': /if \(!isTestSiteBuildNode\(\)\) return;/,
     // The Wolves HYPE logo: the media ledger decides, through the helper.
     'src/pages/hype-wolves-soccer.astro': /mayShow\('michigan-wolves-hype-logo', isTestSiteBuild\(\)\)/,
   };

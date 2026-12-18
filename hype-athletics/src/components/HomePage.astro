@@ -1,5 +1,5 @@
 ---
-// The home page, whole (src/pages/index.astro; until the next step also /home-b/ on the test site, the same page).
+// The home page, whole (src/pages/index.astro). /home-b/, page B's old test-site address, forwards here (test site only).
 // Page B is the home page (Jamal, 2026-12-18: "We're going to go with home page b. That's the winner"): its photo set
 // (src/data/home-b.ts), gated by the media ledger (src/data/media-approvals.mjs), and its desktop parts: the hero
 // wall, the tour's tall-slide stylesheet and the desktop layout pass. With nothing in the ledger live yet, a real-site
@@ -17,9 +17,6 @@ import TourTall from './home-b/TourTall.astro';
 import HomeDesk from './home-b/HomeDesk.astro';
 import { org, membership, locations, dayPassEnabled, joinHref, joinCheckoutShown, homeBPhotos, motionAttr } from '../data/site';
 
-// noindex: /home-b/ on the test site, until it forwards to / in the next step.
-interface Props { noindex?: boolean }
-const { noindex = false } = Astro.props;
 const b = homeBPhotos;
 const wall = b.wall.length === 3;
 
@@ -47,7 +44,7 @@ const ld = {
 <Base bare
   title="HYPE Athletics | Gym, Courts & Youth Sports in Dearborn Heights & Wayne, MI"
   description={`Gym memberships with free child care and group classes, plus youth leagues, camps and court rentals at HYPE Athletics in Dearborn Heights and Wayne, MI.${dayPassEnabled ? ' Your first visit is free.' : ' See plans and join online.'}`}
-  jsonLd={ld} noindex={noindex}>
+  jsonLd={ld}>
 
   <!-- 1 · Hero: one promise, one action -->
   {tallPos && (

@@ -1,9 +1,7 @@
 ---
-// /home-b/: TEST SITE ONLY, until it forwards to / in the next step. Page B is now the home page (Jamal, 2026-12-18:
-// "We're going to go with home page b. That's the winner"), so this is the same page as /, noindex; not in the sitemap
-// (astro.config.mjs), llms.txt or the menus.
-// Kept OUT of src/pages on purpose (CTO, 2026-12-18): integrations/test-pages.mjs adds this route only in a test-site
-// build, so a real-site build never sees the file.
+// UNUSED, waiting to be deleted (the worker cannot remove files; Jamal's go asked 2026-12-18). Page B is the home page
+// and /home-b/ forwards to / on the test site (integrations/test-forwards.mjs). Nothing builds this file: no route
+// points here since integrations/test-pages.mjs left astro.config.mjs.
 import HomePage from '../components/HomePage.astro';
 ---
-<HomePage noindex />
+<HomePage />
