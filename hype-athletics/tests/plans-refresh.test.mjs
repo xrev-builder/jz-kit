@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { refreshPlanLists, PLANS_REFRESH_CRON, PLANS_REFRESH_CLUBS } from '../server/join.js';
+import { refreshPlanLists, PLANS_REFRESH_CRON, PLANS_REFRESH_CLUBS, handleJoin } from '../server/join.js';
 import { ALLOWED_PLANS, detroitDate } from '../server/abc.js';
 import { planCacheKey } from '../server/joinstore.js';
 import { EVENTS_CRON } from '../server/events.js';
@@ -52,12 +52,17 @@ test('refresh: the Worker calls it only for PLANS_REFRESH_CRON, checked before t
 
 // ---------------------------------------------------------------- the handler
 // A D1 stand-in for the counters and the saved plan lists (the only tables the refresh touches).
-function memDb() {
-  const counters = new Map(); const plans = new Map();
+// jump: other visitors' ABC reads landing during this one; added once, on the first ABC count bump.
+function memDb({ jump = 0 } = {}) {
+  const counters = new Map(); const plans = new Map(); let pending = jump;
   const prepare = (sql) => ({
     bind: (...a) => ({
       async first() {
-        if (/INSERT INTO join_counters/.test(sql)) { const n = (counters.get(a[0]) || 0) + 1; counters.set(a[0], n); return { n }; }
+        if (/INSERT INTO join_counters/.test(sql)) {
+          let n = (counters.get(a[0]) || 0) + 1;
+          if (pending && /^abc:/.test(a[0])) { n += pending; pending = 0; }
+          counters.set(a[0], n); return { n };
+        }
         if (/FROM join_counters/.test(sql)) return counters.has(a[0]) ? { n: counters.get(a[0]) } : null;
         if (/FROM join_plan_cache/.test(sql)) return plans.get(a[0]) || null;
         return null;
@@ -120,6 +125,55 @@ test('refresh: stops when the budget is spent and never touches the sale reserve
   const out2 = await refreshPlanLists(env(db2), { log: () => {} });
   assert.deepEqual(out2, [{ club: '9554', state: 'budget' }]);
   assert.equal(abcCalls, before, '0 ABC calls');
+});
+
+test('refresh: the cap reached during a read (visitors used it up) is a budget stop, and no second gym is read', async () => {
+  const reserve = 200; const cap = reserve + costOf('9554') + 5;   // the pre-check passes for the first gym
+  const db = memDb({ jump: 1000 }); const logs = [];
+  const goodAt = '2026-12-16T10:00:00.000Z'; const good = JSON.stringify({ sample: false, settings: {}, plans: [{ planId: 'good' }] });
+  db.plans.set(planCacheKey('9554'), { saved_at: goodAt, data: good });
+  const urls = [];
+  const inner = globalThis.fetch; globalThis.fetch = async (u, i) => { urls.push(String(u)); return inner(u, i); };
+  const out = await refreshPlanLists(env(db, { ABC_DAILY_CAP: String(cap), ABC_SALE_RESERVE: String(reserve) }), { log: (o) => logs.push(o) });
+  assert.deepEqual(out, [{ club: '9554', state: 'budget' }], 'budget, not kept, and the loop stops');
+  assert.deepEqual(logs, [{ event: 'plans_refresh', club: '9554', state: 'budget' }]);
+  assert.ok(!urls.some((u) => u.includes('/rest/9553/')), 'no 9553 read');
+  assert.deepEqual(db.plans.get(planCacheKey('9554')), { saved_at: goodAt, data: good }, 'the saved copy is unchanged');
+});
+
+test('refresh: ABC 503s are kept (an ABC failure), not a budget stop; both gyms are tried', async () => {
+  const db = memDb(); const good = JSON.stringify({ sample: false, settings: {}, plans: [{ planId: 'good' }] });
+  for (const c of ['9554', '9553']) db.plans.set(planCacheKey(c), { saved_at: '2026-12-16T10:00:00.000Z', data: good });
+  mode = 'down';
+  assert.deepEqual(await refreshPlanLists(env(db), { log: () => {} }), [{ club: '9554', state: 'kept' }, { club: '9553', state: 'kept' }]);
+});
+
+// The public /plans reply: savedAt is in it on purpose (CTO approved; the warm-up prints it); staleReason never is.
+async function plansReply(db, extra = {}) {
+  const e = { ...env(db), JOIN_AGREEMENT_URL: 'https://example.com/a.pdf', ...extra };
+  const r = await handleJoin(new Request('https://hype.test/api/join/plans?club=9554'), e, 'plans');
+  assert.equal(r.status, 200);
+  return r.json();
+}
+const REPLY_KEYS = ['club', 'clubName', 'feeOff', 'freqOff', 'kindOff', 'plans', 'priceOff', 'promo', 'sample', 'savedAt', 'settings'];
+test('plans reply: the saved copy carries savedAt; the keys are exactly these', async () => {
+  const db = memDb();
+  db.plans.set(planCacheKey('9554'), { saved_at: new Date(Date.now() - 60e3).toISOString(), data: JSON.stringify({ sample: false, settings: {}, plans: [] }) });
+  const d = await plansReply(db);
+  assert.deepEqual(Object.keys(d).sort(), REPLY_KEYS);
+  assert.ok(Date.parse(d.savedAt) > 0);
+});
+test('plans reply: a stale answer carries stale and savedAt, never staleReason (ABC down, and budget)', async () => {
+  for (const [why, extra] of [['abc', {}], ['budget', { ABC_DAILY_CAP: '200', ABC_SALE_RESERVE: '200' }]]) {
+    const db = memDb();
+    db.plans.set(planCacheKey('9554'), { saved_at: '2026-12-16T10:00:00.000Z', data: JSON.stringify({ sample: false, settings: {}, plans: [] }) });
+    mode = why === 'abc' ? 'down' : 'ok';
+    const d = await plansReply(db, extra);
+    assert.equal(d.stale, true, why);
+    assert.ok(!('staleReason' in d), `${why}: no staleReason in the reply`);
+    assert.deepEqual(Object.keys(d).sort(), [...REPLY_KEYS, 'stale'].sort(), why);
+  }
+  assert.match(read('server/join.js'), /\(\(\{ staleReason, \.\.\.rest \}\) => rest\)\(got\)/);
 });
 
 test('refresh: a failed ABC read keeps the last good copy, and logs it', async () => {

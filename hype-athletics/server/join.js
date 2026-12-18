@@ -112,7 +112,9 @@ const errReason = (e) => String((e && e.message) || 'unknown').replace(/[^A-Za-z
 // The cached list, then what the server itself fills (the online salesperson, if set). Applied on every read, so a
 // change to JOIN_SALESPERSON_MAP takes effect at once, never waiting on the plan cache.
 async function loadPlans(env, club) {
-  const d = await loadPlansCached(env, club);
+  const got = await loadPlansCached(env, club);
+  // staleReason is internal (the scheduled refresh's); it never reaches a reply.
+  const d = got && typeof got === 'object' && 'staleReason' in got ? (({ staleReason, ...rest }) => rest)(got) : got;
   return d && Array.isArray(d.plans) ? { ...d, plans: d.plans.map((p) => withServerFields(p, env, club)) } : d;
 }
 
@@ -142,9 +144,12 @@ async function loadPlansCached(env, club, { force = false } = {}) {
   // The last saved list, whatever its age, for VIEWING only (CTO): when ABC is down, the day's cap is reached, or
   // only the sales reserve is left. A sale still re-reads its plan and hash from ABC, so it is refused if ABC can't
   // answer (busy or abc_unavailable), never sold off this list.
+  // staleReason (internal; loadPlans strips it from the /plans reply): 'budget' when ABC was not read or stopped for the
+  // day's cap or the sale reserve, 'abc' when ABC's read failed. The scheduled refresh stops on 'budget' (CTO).
   const saved = async (why) => {
     await note(`stale:${why}`);
-    try { const s = await readPlanCache(env.JOIN_DB, club, new Date(), { anyAge: true }); return s ? { ...s, stale: true } : null; } catch { return null; }
+    const staleReason = why === 'abc' ? 'abc' : 'budget';
+    try { const s = await readPlanCache(env.JOIN_DB, club, new Date(), { anyAge: true }); return s ? { ...s, stale: true, staleReason } : null; } catch { return null; }
   };
   // Keep the last SALE_RESERVE calls of the day's cap for sales: past that, no plan refreshes.
   let used = 0;
@@ -718,8 +723,8 @@ export async function reconcileStale(env, now = new Date(), limit = 1) {
 // Budget: before each gym, the whole read (1 + its plan ids, ABC calls) must fit under cap minus sale reserve, or
 // that gym and the rest are skipped; the sale reserve is never used by a refresh. A failed read keeps the last good
 // copy (loadPlansCached writes only a good read) and is logged. Logs carry club and state only.
-// 10:05 UTC = 5:05 AM Detroit in winter (EST). Not '0 10 * * *', which is the events reader's (EVENTS_CRON). NOT set on
-// any Worker.
+// 10:05 UTC = 5:05 AM Detroit in winter (EST), 6:05 AM in summer (EDT): Cloudflare crons run in UTC. Not
+// '0 10 * * *', which is the events reader's (EVENTS_CRON). NOT set on any Worker.
 export const PLANS_REFRESH_CRON = '5 10 * * *';
 export const PLANS_REFRESH_CLUBS = ['9554', '9553'];
 export async function refreshPlanLists(env, { log = (o) => console.log(JSON.stringify(o)) } = {}) {
@@ -736,7 +741,9 @@ export async function refreshPlanLists(env, { log = (o) => console.log(JSON.stri
     let state;
     try {
       const d = await loadPlansCached(env, club, { force: true });
-      state = !d || d.error ? 'failed' : d.stale ? 'kept' : 'fresh';   // kept: ABC failed, the last good copy stays
+      // kept: ABC's read failed, the last good copy stays. A stale answer for the budget (visitors' reads used it up
+      // during this read) is a budget stop, not an ABC failure: no further gym.
+      state = !d || d.error ? 'failed' : d.stale ? (d.staleReason === 'budget' ? 'budget' : 'kept') : 'fresh';
     } catch (e) { state = e instanceof CapReached ? 'budget' : 'failed'; }
     out.push({ club, state }); log({ event: 'plans_refresh', club, state });
     if (state === 'budget') break;
