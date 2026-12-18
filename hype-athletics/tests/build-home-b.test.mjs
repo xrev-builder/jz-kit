@@ -96,7 +96,7 @@ test('test-site build: /home-b/ has the four photos with counsel\'s alt text, no
 });
 
 // The courts and indoor turf clips (Jamal, 2026-12-18), the camp still on the Winter Break Basketball Camp card.
-const MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game', 'dh-cardio-clip-still', 'dh-strength-turf-clip-still'];
+const MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game', 'dh-cardio-clip-still', 'dh-strength-turf-clip-still', 'dh-strength-floor-hero-background'];
 // The tour clips, and the hero wall's 540 x 960 versions: page B only, never on the real site.
 const CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4', 'dh-cardio-clip.mp4', 'dh-strength-turf-clip.mp4',
   'dh-courts-clip-hero-540.mp4', 'dh-turf-clip-hero-540.mp4', 'dh-martial-arts-clip-hero-540.mp4'];
@@ -227,8 +227,23 @@ test('test-site build: page B\'s hero has the wall: three held clips over their 
     // Phones and tablets get a blank for the panel picture (the wall is desktop only).
     assert.match(p, /<source media="\(max-width: 1023px\)" srcset="data:image\/gif;base64,/);
     assert.ok(visibleText(p).includes(label), `${label}: label`);
-    assert.match(img, i === 0 ? /loading="eager"[\s\S]*fetchpriority="high"|fetchpriority="high"[\s\S]*loading="eager"/ : /loading="lazy"/);
+    // The first panel's still eager (normal priority: the background is the main picture), the others lazy.
+    assert.match(img, i === 0 ? /loading="eager"/ : /loading="lazy"/);
+    assert.ok(!/fetchpriority="high"/.test(img), `${label}: high priority beside the background`);
   });
+  // The background (Jamal, 2026-12-18): the remodeled strength floor behind the whole hero, decorative, the main
+  // picture on desktop (eager, high), a blank on phones and tablets, never wider than 1920.
+  const bgBlock = (hero.match(/<div\b[^>]*data-hero-bg[^>]*>[\s\S]*?<\/picture>/) || [''])[0];
+  assert.ok(bgBlock, 'no hero background');
+  assert.match(bgBlock, /aria-hidden="true"/);
+  assert.ok(usesKey(bgBlock, 'dh-strength-floor-hero-background'), 'the background is not the strength floor picture');
+  const bgImg = (bgBlock.match(/<img\b[^>]*>/) || [''])[0];
+  assert.match(bgImg, /\salt=""/);
+  assert.match(bgImg, /loading="eager"/);
+  assert.match(bgImg, /fetchpriority="high"/);
+  assert.match(bgBlock, /<source media="\(max-width: 1023px\)" srcset="data:image\/gif;base64,/);
+  for (const w of [...bgBlock.matchAll(/\s(\d+)w\b/g)].map((m) => +m[1])) assert.ok(w <= 1920, `background ${w}w`);
+  assert.equal(visibleText(bgBlock), '', 'the background carries words');
   // One button for the whole wall, hidden until a clip plays, named.
   const buttons = wall.match(/<button\b[^>]*>/g) || [];
   assert.equal(buttons.length, 1);

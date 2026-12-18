@@ -16,24 +16,41 @@ import { getImage } from 'astro:assets';
 import Icon from '../Icon.astro';
 import { photo } from '../../lib/photos';
 import type { WallPanel } from '../../data/home-b';
-interface Props { panels: WallPanel[] }
-const { panels } = Astro.props;
+interface Props { panels: WallPanel[]; background?: { photo: string; position?: string } | null }
+const { panels, background = null } = Astro.props;
 // A transparent 1 x 1 GIF: what a phone or tablet "loads" for each panel picture (no request).
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 // Panels are 200 to 270 CSS px wide (clamp below); 540 covers a 2x screen. Never wider than the file.
 const WIDTHS = [270, 540];
 const SIZES = '(min-width: 1500px) 270px, 18vw';
-const built = await Promise.all(panels.map(async (p) => {
-  const img = photo(p.still);
-  const ws = WIDTHS.filter((w) => w <= img.width);
+// avif, webp and jpg srcsets of a photo for the given widths (never wider than the file), and its jpg fallback.
+const sets = async (key: string, widths: number[]) => {
+  const img = photo(key);
+  const ws = widths.filter((w) => w <= img.width);
   if (!ws.length) ws.push(img.width);
   const set = async (format: 'avif' | 'webp' | 'jpg') =>
     (await Promise.all(ws.map(async (w) => `${(await getImage({ src: img, width: w, format })).src} ${w}w`))).join(', ');
   const fallback = await getImage({ src: img, width: ws[ws.length - 1], format: 'jpg' });
-  return { ...p, avif: await set('avif'), webp: await set('webp'), jpg: await set('jpg'), src: fallback.src,
+  return { avif: await set('avif'), webp: await set('webp'), jpg: await set('jpg'), src: fallback.src,
     w: ws[ws.length - 1], h: Math.round((ws[ws.length - 1] * img.height) / img.width) };
-}));
+};
+const built = await Promise.all(panels.map(async (p) => ({ ...p, ...(await sets(p.still, WIDTHS)) })));
+// The background (Jamal, 2026-12-18: a picture of the remodeled gym rather than a black screen): the whole hero, so
+// it is the largest picture painted on desktop and the page's main picture there: eager and high priority. The first
+// panel's still stays eager at normal priority. On phones and tablets it is the 1 x 1 blank, like the panels.
+const bg = background ? { ...background, ...(await sets(background.photo, [960, 1440, 1920])) } : null;
 ---
+{bg && (
+  <div class="hero-bg" aria-hidden="true" data-hero-bg>
+    <picture>
+      <source media="(max-width: 1023px)" srcset={BLANK} />
+      <source type="image/avif" srcset={bg.avif} sizes="100vw" />
+      <source type="image/webp" srcset={bg.webp} sizes="100vw" />
+      <img src={bg.src} srcset={bg.jpg} sizes="100vw" alt="" width={bg.w} height={bg.h}
+        loading="eager" fetchpriority="high" decoding="async" style={`object-position:${bg.position ?? 'center'};`} />
+    </picture>
+  </div>
+)}
 <div class="wall" data-hero-wall>
   <div class="panels">
     {built.map((p, i) => (
@@ -43,7 +60,7 @@ const built = await Promise.all(panels.map(async (p) => {
           <source type="image/avif" srcset={p.avif} sizes={SIZES} />
           <source type="image/webp" srcset={p.webp} sizes={SIZES} />
           <img src={p.src} srcset={p.jpg} sizes={SIZES} alt="" width={p.w} height={p.h}
-            loading={i === 0 ? 'eager' : 'lazy'} fetchpriority={i === 0 ? 'high' : 'auto'} decoding="async"
+            loading={i === 0 ? 'eager' : 'lazy'} fetchpriority={i === 0 && !bg ? 'high' : 'auto'} decoding="async"
             style={`object-position:${p.pos ?? 'center'};`} />
         </picture>
         <video class="clip" data-hero-clip data-src={p.clip} muted loop playsinline preload="none"
@@ -82,8 +99,23 @@ const built = await Promise.all(panels.map(async (p) => {
 </script>
 
 <style>
-  /* The wall itself: desktop only. */
-  .wall { display: none; }
+  /* The wall and the background picture: desktop only. */
+  .wall, .hero-bg { display: none; }
+  @media (min-width: 1024px) {
+    /* The whole hero (the nearest positioned box is the hero section), behind the words and the wall. */
+    .hero-bg { display: block; position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+    .hero-bg img { width: 100%; height: 100%; object-fit: cover; filter: brightness(.62) saturate(1.05); }
+    /* Darkening for the words: near black under the words' column, clearing toward the wall; HYPE's red glow behind
+       the wall; a little shade top and bottom so the header and the marquee sit cleanly. White headline over the
+       picture's brightest part in the words' column (the white wall strip at the far left): ESTIMATE 12:1 or better
+       across the words' column, up to the headline's right end near 40% of the width (there about 28% of the
+       picture, at 62% brightness, shows through: about rgb 51 over pure white). The Chief of Staff measures it. */
+    .hero-bg::after { content: ''; position: absolute; inset: 0;
+      background:
+        radial-gradient(45% 60% at 76% 50%, color-mix(in srgb, #e1062c 26%, transparent), transparent 72%),
+        linear-gradient(90deg, rgb(10 10 10 / .92) 0%, rgb(10 10 10 / .86) 30%, rgb(10 10 10 / .55) 52%, rgb(10 10 10 / .3) 75%, rgb(10 10 10 / .35) 100%),
+        linear-gradient(180deg, rgb(10 10 10 / .5) 0%, transparent 22%, transparent 78%, rgb(10 10 10 / .6) 100%); }
+  }
   @media (min-width: 1024px) {
     .wall { display: block; position: relative; grid-column: 2; grid-row: 1 / -1; align-self: center; justify-self: end; margin: 0 !important; }
     /* Three tall panels, overlapping a little, the middle one raised and on top; a little depth. */

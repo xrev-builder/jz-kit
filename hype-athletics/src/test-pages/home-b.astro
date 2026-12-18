@@ -14,4 +14,4 @@ import TourTall from '../components/home-b/TourTall.astro';
 import HomeDesk from '../components/home-b/HomeDesk.astro';
 import { homeBPhotos } from '../data/site';
 ---
-<HomePage variant="b"><Fragment slot="hero-b"><HeroWall panels={homeBPhotos!.wall} /><TourTall /><HomeDesk /></Fragment></HomePage>
+<HomePage variant="b"><Fragment slot="hero-b"><HeroWall panels={homeBPhotos!.wall} background={homeBPhotos!.heroBackground} /><TourTall /><HomeDesk /></Fragment></HomePage>

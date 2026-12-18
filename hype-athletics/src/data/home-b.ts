@@ -37,6 +37,8 @@ export type HomeBPhotos = {
   next: NextSwap[];
   // The desktop hero wall, left to right.
   wall: WallPanel[];
+  // The desktop hero's background picture behind the words and the wall (decorative).
+  heroBackground: { photo: string; position?: string };
 };
 
 export const HOME_B_KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'] as const;
@@ -48,9 +50,9 @@ export const HOME_B_KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-
 // test site, page B only (live use, share images and ads each go back to counsel). dh-turf-camp-goal is in the repo for a one-line swap of the turf
 // still if counsel prefers it; it is used nowhere today. dh-turf-camp-run is not in the repo (a replica jersey with a
 // pro player's name and number).
-// The last two: the cardio and strength clips' stills (their first frames), counsel 2026-12-18 14:36.
-// dh-cardio-people stays in HOME_B_KEYS (preview-only) but page B no longer shows it.
-export const HOME_B_MEDIA_KEYS = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game', 'dh-cardio-clip-still', 'dh-strength-turf-clip-still'] as const;
+// Then: the cardio and strength clips' stills (their first frames), counsel 2026-12-18 14:36; and the desktop hero's
+// background picture. dh-cardio-people stays in HOME_B_KEYS (preview-only) but page B no longer shows it.
+export const HOME_B_MEDIA_KEYS = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game', 'dh-cardio-clip-still', 'dh-strength-turf-clip-still', 'dh-strength-floor-hero-background'] as const;
 // dh-martial-arts-clip.mp4 plays over dh-martial-arts-studio, which is already a site photo (not in HOME_B_MEDIA_KEYS).
 export const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4', 'dh-cardio-clip.mp4', 'dh-strength-turf-clip.mp4'] as const;
 // The desktop hero wall's lighter versions of the same three clips (Chief of Staff, 2026-12-18: 540 x 960, re-encoded
@@ -123,5 +125,11 @@ export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
         { label: 'Soccer', still: 'dh-turf-camp-wide', clip: '/video/dh-turf-clip-hero-540.mp4' },
         { label: 'Martial Arts', still: 'dh-martial-arts-studio', clip: '/video/dh-martial-arts-clip-hero-540.mp4' },
       ],
+      // Jamal, 2026-12-18: "can we get a picture of the new updated gym in the background of the hero or something
+      // other than a black screen". The remodeled strength floor under the hexagon lights: the same shot and frame
+      // counsel passed for the strength slide (source 2.14 s), full size, 1920 x 1080 (Chief of Staff's cut,
+      // md5 7d070faa). Counsel has it for the hero placement; the publish waits for the ruling. Decorative (alt ""),
+      // darkened under the words, desktop only, never a share image.
+      heroBackground: { photo: 'dh-strength-floor-hero-background', position: 'center 35%' },
     }
   : null;
