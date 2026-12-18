@@ -34,3 +34,30 @@ test('worker upload: every relative import in an uploaded module is a sibling th
     }
   }
 });
+
+// The no_agreement test seam (CTO, 2026-12-17): server/abc.js setCoveredForTests exists for tests/ only. Nothing the
+// Worker uploads, nothing under functions/ (the live Pages functions) and nothing under src/ may mention it, other than
+// its one definition in server/abc.js, so it can never be what opens live.
+test('no_agreement seam: only its definition in server/abc.js mentions setCoveredForTests outside tests/', async () => {
+  const { readdirSync, statSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const { join, relative } = await import('node:path');
+  const base = fileURLToPath(root);
+  const walk = (dir) => readdirSync(dir).flatMap((n) => { const p = join(dir, n); return statSync(p).isDirectory() ? walk(p) : [p]; });
+  const TEXT = /\.(m?js|cjs|ts|tsx|astro|json|html|py|toml|sql|sh|md)$/i;
+  const files = new Set([
+    ...uploaded.map(sourceOf).filter(Boolean).map((u) => fileURLToPath(u)),
+    ...['functions', 'src', 'server', 'deploy'].flatMap((d) => walk(join(base, d))).filter((p) => TEXT.test(p) && !p.includes('__pycache__')),
+  ]);
+  assert.ok([...files].some((p) => p.endsWith(join('server', 'abc.js'))), 'server/abc.js is read');
+  assert.ok([...files].some((p) => p.includes(`${join(base, 'functions')}`)), 'functions/ is read');
+  const found = [];
+  for (const p of files) {
+    const lines = readFileSync(p, 'utf8').split('\n');
+    lines.forEach((l, i) => { if (l.includes('setCoveredForTests')) found.push(`${relative(base, p)}:${i + 1}`); });
+  }
+  assert.equal(found.length, 1, `mentions outside tests/: ${found.join(', ')}`);
+  assert.match(found[0], /^server[\\/]abc\.js:\d+$/);
+  const line = readFileSync(join(base, 'server', 'abc.js'), 'utf8').split('\n')[Number(found[0].split(':')[1]) - 1];
+  assert.match(line, /^export function setCoveredForTests\(fn\)/);
+});

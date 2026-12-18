@@ -383,7 +383,8 @@ let calls; let realFetch;
 // the real covered() back (an empty list) and restore this afterwards.
 const ALL_COVERED = () => true;
 beforeEach(() => { calls = []; realFetch = globalThis.fetch; setCoveredForTests(ALL_COVERED); });
-afterEach(() => { globalThis.fetch = realFetch; setCoveredForTests(ALL_COVERED); });
+// Unconditional (CTO): the seam is put back first, before anything else here can throw, after every test, failed or not.
+afterEach(() => { setCoveredForTests(ALL_COVERED); globalThis.fetch = realFetch; });
 const req = (path, body) => new Request(`https://hype.test${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
 const LIVE = { JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key', JOIN_EVENT_SALT: 'test-salt' };
 
@@ -3204,6 +3205,21 @@ test('no_agreement: covered() needs an entry for this gym and plan whose version
   assert.equal(covered('9553', MTM_ID, AGR_URL, list), false);
   assert.equal(covered('9554', '52148a47fd584eebb15e7406b05cacd5', AGR_URL, list), false);
   for (const shown of ['', undefined, null, '  ']) assert.equal(covered('9554', MTM_ID, shown, list), false, String(shown));
+});
+
+test('no_agreement seam: setCoveredForTests(null), or anything that is not a function, puts the real (empty) list back', () => {
+  setCoveredForTests(() => true);
+  assert.deepEqual(priceOff(TERM12, '9554', undefined, { agreementUrl: AGR_URL }), []);
+  setCoveredForTests(null);
+  assert.deepEqual(priceOff(TERM12, '9554', undefined, { agreementUrl: AGR_URL }).map((x) => x.reason), ['no_agreement']);
+  for (const notFn of [undefined, true, 'all', {}, 1]) {
+    setCoveredForTests(() => true);
+    setCoveredForTests(notFn);
+    assert.deepEqual(priceOff(TERM12, '9554', undefined, { agreementUrl: AGR_URL }).map((x) => x.reason), ['no_agreement'], String(notFn));
+  }
+  // A seam that answers anything but exactly true does not cover.
+  setCoveredForTests(() => 'yes');
+  assert.deepEqual(priceOff(TERM12, '9554', undefined, { agreementUrl: AGR_URL }).map((x) => x.reason), ['no_agreement']);
 });
 
 test('no_agreement: off outside the preview, reported on it; the sandbox is exempt; ABC\'s own text is logged as information only', () => {
