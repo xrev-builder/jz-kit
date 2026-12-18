@@ -378,6 +378,19 @@ export type Space = {
   position?: string; positionWide?: string; video?: string; widths?: number[]; photoNote?: string;
   stat?: string; text: string; access: ('Members' | 'Programs' | 'Rentable' | 'Open to all')[];
 };
+// Women-only gym slide media. dh-womens-gym and /video/womens-gym.mp4: from HYPE's own women's gym video (Chief of
+// Staff, 2026-12-18), the face hidden. The still (1440 x 2560 portrait) is the poster; the 10 s silent clip plays over
+// it only while this slide is the one showing (src/lib/tour-video.mjs), never with reduced motion or Save-Data.
+// Facility tour only: never a share image, used nowhere else.
+// TEST SITE ONLY (counsel, 2026-12-18, a condition before any live deploy): counsel passed the clip and still for the
+// test site only, and rules on the live site after the room is confirmed against HYPE's real photos of the women-only
+// gym. So only a PUBLIC_PREVIEW build gets them; the real-site build keeps the slide as it was ("Photo coming soon"),
+// and integrations/preview-only.mjs removes both files from a real-site dist/ and fails the build on any reference.
+// Do not lift this without counsel's ruling through the Chief of Staff.
+export const womensGymMedia: Pick<Space, 'photo' | 'alt' | 'position' | 'positionWide' | 'video'> = import.meta.env.PUBLIC_PREVIEW
+  ? { photo: 'dh-womens-gym', alt: 'A woman training on a machine in the women-only gym', position: 'center 65%', positionWide: 'center 30%',
+      video: '/video/womens-gym.mp4' }
+  : {};
 export const spaces: Space[] = [
   { id: 'courts', name: 'Basketball courts', location: 'dearborn-heights', photo: 'dh-courts-flags-wide', alt: 'Hardwood basketball courts under a row of flags at HYPE Dearborn Heights', icon: 'Trophy', stat: '8 courts',
     text: 'Eight hardwood courts and an indoor track above them. Home to our leagues, camps, tournaments and open gym.', access: ['Members', 'Programs', 'Rentable'] },
@@ -389,13 +402,8 @@ export const spaces: Space[] = [
     text: 'Racks, cable machines and a turf lane for sled pushes, sprints and functional work.', access: ['Members'] },
   { id: 'machines', name: 'Machine circuit', location: 'dearborn-heights', photo: 'dh-equipment', alt: 'Strength machines on the fitness floor', icon: 'Settings2',
     text: 'A full line of selectorized strength machines for every muscle group.', access: ['Members'] },
-  // dh-womens-gym and /video/womens-gym.mp4: from HYPE's own women's gym video (Chief of Staff, 2026-12-18), the face
-  // hidden. The still (1440 x 2560 portrait) is the poster; the 10 s silent clip plays over it only while this slide
-  // is the one showing (src/lib/tour-video.mjs), never with reduced motion or Save-Data. Facility tour only: never a
-  // share image, used nowhere else. Counsel and the CTO review before anything is published.
-  { id: 'womens-gym', name: 'Women-only gym', location: 'dearborn-heights', icon: 'Users', photo: 'dh-womens-gym',
-    alt: 'A woman training on a machine in the women-only gym', position: 'center 65%', positionWide: 'center 30%',
-    video: '/video/womens-gym.mp4',
+  // Photo and clip: the test-site-only block just above the spaces list (counsel, 2026-12-18).
+  { id: 'womens-gym', name: 'Women-only gym', location: 'dearborn-heights', icon: 'Users', ...womensGymMedia,
     text: 'A private gym and group fitness classes for women only.', access: ['Members'] },
   // dh-sauna: Jamal's own photo of the sauna, AI-enhanced by him; counsel allowed it on his confirmation that the room
   // looks like this (2026-12-17). No label. 863 x 1152 portrait, so widths stop at the source. Not a share image (not

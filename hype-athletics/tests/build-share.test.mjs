@@ -465,7 +465,8 @@ test('facility tour: the stock photo always carries "Stock photo"; studio, sauna
 // Women-only gym clip (Chief of Staff, 2026-12-18; counsel PASS WITH CONDITIONS, test site only): the poster photo and
 // the clip on that slide only, the clip unchanged and not loaded at build, the pause button there, and neither file
 // used anywhere else (no other page, no share image).
-test('facility tour: the women-only gym slide has its poster, its clip (no src at build) and a pause button; no other slide has a clip', { skip }, () => {
+// Test-site builds only: the real-site build leaves the media out (next test).
+test('facility tour: the women-only gym slide has its poster, its clip (no src at build) and a pause button; no other slide has a clip', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
   const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
   assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
   let found = 0;
@@ -506,6 +507,34 @@ test('facility tour: the women-only gym slide has its poster, its clip (no src a
     for (const m of html.matchAll(/<meta[^>]*(?:og:image|twitter:image)[^>]*>/g)) assert.ok(!/womens-gym/.test(m[0]), `${rel}: share image uses the women's gym`);
     if (pages.includes(rel)) continue;
     assert.ok(!/womens-gym\.mp4|dh-womens-gym/.test(html), `${rel}: uses the women's gym clip or still outside the tour`);
+  }
+});
+
+// Real-site builds (counsel, 2026-12-18, a condition before any live deploy): the clip and still are passed for the
+// test site only, so the real-site build has neither. The slide is as it was before them ("Photo coming soon", no
+// picture, clip or button), dist/ holds neither file, and no page, script or stylesheet names them.
+test('real-site build: the women-only gym slide has no photo, clip or button; neither file is in dist/ or named anywhere', { skip: skip || (MODE !== 'live' && 'real-site build only') }, () => {
+  const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
+  assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
+  let found = 0;
+  for (const p of pages) {
+    const html = readFileSync(join(DIST, p), 'utf8');
+    for (const [, id, body] of html.matchAll(/<figure[^>]*data-slide="([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/figure>/g)) {
+      assert.ok(!/<video|clip-toggle|data-tour-video/.test(body), `${p} ${id}: a clip or its button in a real-site build`);
+      if (id !== 'womens-gym') continue;
+      found++;
+      assert.ok(/class="nophoto"/.test(body) && /Photo coming soon/.test(body), `${p}: the slide is not back to "Photo coming soon"`);
+      assert.ok(!/<picture|<img\b/.test(body), `${p}: a photo on the women-only gym slide`);
+      assert.ok(/<h3[^>]*>Women-only gym<\/h3>/.test(body) && /<p[^>]*>A private gym and group fitness classes for women only\.<\/p>/.test(body), `${p}: slide copy changed`);
+    }
+  }
+  assert.equal(found, pages.length, 'the women-only gym slide is missing on a tour page');
+  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+  const all = walk(DIST).map((f) => relative(DIST, f).split(sep).join('/'));
+  assert.ok(!all.includes('video/womens-gym.mp4'), 'dist/video/womens-gym.mp4 is in the real-site build');
+  assert.deepEqual(all.filter((f) => /dh-womens-gym/.test(f)), [], 'a built copy of the still is in the real-site build');
+  for (const f of all.filter((x) => /\.(html|js|mjs|css|json|xml|txt)$/.test(x))) {
+    assert.ok(!/womens-gym\.mp4|dh-womens-gym/.test(readFileSync(join(DIST, f), 'utf8')), `${f}: names the test-site-only clip or still`);
   }
 });
 

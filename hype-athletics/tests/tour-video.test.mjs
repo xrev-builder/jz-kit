@@ -215,19 +215,30 @@ const entry = (id) => {
   return spaces.slice(from, spaces.indexOf('] },', from) + 4);
 };
 
+// The media, test-site builds only (counsel, 2026-12-18): src/data/site.ts womensGymMedia.
+const media = site.slice(site.indexOf('export const womensGymMedia'), site.indexOf('export const spaces'));
+
 test('women-only gym slide: name, text and access unchanged byte for byte; the poster photo, alt and clip', () => {
   const e = entry('womens-gym');
   assert.ok(e.includes("name: 'Women-only gym'"));
   assert.ok(e.includes("text: 'A private gym and group fitness classes for women only.', access: ['Members'] }"));
-  assert.ok(e.includes("photo: 'dh-womens-gym'"));
-  assert.ok(e.includes("alt: 'A woman training on a machine in the women-only gym'"));
-  assert.ok(e.includes("video: '/video/womens-gym.mp4'"));
-  assert.ok(e.includes("position: 'center 65%', positionWide: 'center 30%'"));
-  assert.ok(!/photoNote|stat:/.test(e), 'a label or stat was added');
+  assert.ok(e.includes('...womensGymMedia'), 'the slide does not take its media from womensGymMedia');
+  assert.ok(media.includes("photo: 'dh-womens-gym'"));
+  assert.ok(media.includes("alt: 'A woman training on a machine in the women-only gym'"));
+  assert.ok(media.includes("video: '/video/womens-gym.mp4'"));
+  assert.ok(media.includes("position: 'center 65%', positionWide: 'center 30%'"));
+  assert.ok(!/photoNote|stat:/.test(e + media), 'a label or stat was added');
+});
+
+test('women-only gym media is test-site only: given only in a PUBLIC_PREVIEW build, nothing otherwise', () => {
+  assert.match(media, /^export const womensGymMedia: [^=]+= import\.meta\.env\.PUBLIC_PREVIEW\n\s*\? \{ photo: 'dh-womens-gym'[\s\S]*?\}\n\s*: \{\};/);
+  // Not named anywhere else in the spaces list, so no other slide or path can bring it into a real-site build.
+  assert.ok(!/dh-womens-gym|womens-gym\.mp4/.test(spaces), 'the media is named directly in the spaces list');
+  assert.equal((site.match(/womensGymMedia/g) || []).length, 2, 'womensGymMedia used somewhere else');
 });
 
 test('no other slide has a clip', () => {
-  const withVideo = [...spaces.matchAll(/\{ id: '([a-z0-9-]+)'[\s\S]*?\] \},/g)].filter((m) => /\bvideo:/.test(m[0])).map((m) => m[1]);
+  const withVideo = [...spaces.matchAll(/\{ id: '([a-z0-9-]+)'[\s\S]*?\] \},/g)].filter((m) => /\bvideo:|\.\.\.womensGymMedia/.test(m[0])).map((m) => m[1]);
   assert.deepEqual(withVideo, ['womens-gym']);
 });
 
