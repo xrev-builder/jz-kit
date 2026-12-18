@@ -18,9 +18,21 @@ const MTM_ID = 'd088fd4dbd01421ab41bedb627535d01';
 const TX = '3ea2dc8e-9537-4c1b-a1b2-0123456789ab';
 
 // A D1 stand-in that remembers nothing: no saved plan list, every counter at 0. Enough for the list read and the
-// refusal, which both come before anything is written about a sale.
-const stmt = { bind() { return stmt; }, async first() { return null; }, async run() { return { meta: { changes: 1 } }; }, async all() { return { results: [] }; } };
-const NULL_DB = { prepare() { return stmt; }, async batch() { return []; } };
+// refusal, which both come before anything is written about a sale. A counter increment (bump, and the ABC meter's
+// conditional bumpBelow) answers as SQLite does for a key with no row yet: inserted as 1, RETURNING gives that row
+// (CTO, 2026-12-18: a fresh counter table counts the first read, it never refuses it).
+const NULL_DB = {
+  prepare(sql) {
+    const stmt = {
+      bind() { return stmt; },
+      async first() { return /^\s*INSERT INTO join_counters/.test(sql) ? { n: 1 } : null; },
+      async run() { return { meta: { changes: 1 } }; },
+      async all() { return { results: [] }; },
+    };
+    return stmt;
+  },
+  async batch() { return []; },
+};
 
 const env = () => ({
   JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key', JOIN_EVENT_SALT: 'test-salt', JOIN_DB: NULL_DB,
