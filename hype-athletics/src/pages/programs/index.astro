@@ -3,10 +3,13 @@ import Base from '../../layouts/Base.astro';
 import ProgramCard from '../../components/ProgramCard.astro';
 import Icon from '../../components/Icon.astro';
 import { sports } from '../../data/site';
-import { currentPrograms, ageBuckets } from '../../data/programs';
+import { currentPrograms, ageBuckets, bucketsFor } from '../../data/programs';
 const order = sports.map((s) => s.id);
 const list = [...currentPrograms].sort((a, b) => order.indexOf(a.sport) - order.indexOf(b.sport) || (a.start ?? '9').localeCompare(b.start ?? '9'));
 const usedSports = sports.filter((s) => list.some((p) => p.sport === s.id));
+// The adults shortcut (Jamal, 2026-12-18: "there should be an adult section under programs"): it sets the Adults age
+// filter, so it shows only while some current program is open to adults (from the program list, nothing typed in).
+const adultsOpen = list.some((p) => bucketsFor(p).includes('adults'));
 const ld = {
   '@context': 'https://schema.org', '@type': 'ItemList', name: 'HYPE Athletics programs',
   itemListElement: list.map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: `https://hypeathletics.org/programs/${p.slug}/`, name: p.title })),
@@ -18,6 +21,7 @@ const ld = {
       <p class="eyebrow red">Programs</p>
       <h1 class="display h1">Find their<br />next season</h1>
 
+      {adultsOpen && <p class="for-adults">For adults: <a href="/programs/?age=adults" data-adults-shortcut>See adult programs</a></p>}
       <form class="filters" data-filters onsubmit="return false">
         <fieldset class="ages">
           <legend class="label">Age</legend>
@@ -103,6 +107,8 @@ const ld = {
   form.addEventListener('input', () => run(true));
   form.addEventListener('change', () => run(true));
   document.querySelector('[data-reset]')!.addEventListener('click', () => { form.reset(); run(); });
+  // The adults shortcut sets the Adults age filter in place (without the script it is a plain link to ?age=adults).
+  document.querySelector('[data-adults-shortcut]')?.addEventListener('click', (e) => { e.preventDefault(); set('age', 'adults'); run(true); });
   run();
 </script>
 
@@ -110,6 +116,8 @@ const ld = {
   .head { padding-block: 56px 32px; }
   @media (min-width: 900px) { .head { padding-block: 96px 40px; } }
   .head .h1 { margin-top: 16px; }
+  .for-adults { margin: 24px 0 0; font-size: var(--t-15, 15px); color: var(--fg-2); }
+  .for-adults a { color: var(--fg); font-weight: 600; text-underline-offset: 3px; }
   /* Sideways page scroll on phones (found 2026-12-17, 533 px wide at 375): a fieldset's default min-width is
      min-content, and a grid track's is too, so both grew to the full width of the one-line chip strip below and its
      own sideways scroll never took effect. min-width 0 and a minmax(0, 1fr) track keep the strip inside the page. */

@@ -178,6 +178,16 @@ test('menu: Programs has the groups Youth sports, Teams & camps, Adults, Trainin
   assert.ok(!block.includes('Teams, camps'), 'the old group title');
 });
 
+// /programs/: the adults shortcut sets the existing Adults age filter, and shows only while a listed program is open
+// to adults.
+test('/programs/: "For adults: See adult programs" links to ?age=adults exactly while a listed program is open to adults', { skip }, () => {
+  const html = read('programs/index.html');
+  const anyAdults = [...html.matchAll(/data-ages="([^"]*)"/g)].some((m) => m[1].split(' ').includes('adults'));
+  const shortcut = /<p class="for-adults"[^>]*>For adults: <a href="\/programs\/\?age=adults"[^>]*data-adults-shortcut[^>]*>See adult programs<\/a><\/p>/.test(html);
+  assert.equal(shortcut, anyAdults, anyAdults ? 'no adults shortcut' : 'an adults shortcut with no program open to adults');
+  assert.match(html, /<input type="radio" name="age" value="adults"/);
+});
+
 // Jamal, 2026-12-18 (on /join/, "space this out better"): the Senior "Just me / With partner" switch sits in its own
 // labelled, indented block that shows and hides with the switch; the block's spacing is CSS (screenshots check it).
 test('join: the Senior switch is in its own block, labelled by its visible "Senior plan for" line, hidden with the switch', { skip }, (t) => {
