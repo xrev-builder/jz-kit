@@ -19,7 +19,9 @@ const KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayn
 const UNCROPPED = { 'DSC00592': 'b545275b9274aa59a22853032dac08fb', 'A4107275': '92d9ff7711ec61c8c0e3be830052fa5b',
   'the first cut of dh-courts-clip.mp4': 'f771104e953801746573bf7e1b30f2e3',
   // And the uncropped Wayne camp frame (wayne-courts-camp-game-full-frame.jpg, for counsel only).
-  'wayne-courts-camp-game-full-frame': '0dbd5ca50cc362bedf5179ea9ee0d8cc' };
+  'wayne-courts-camp-game-full-frame': '0dbd5ca50cc362bedf5179ea9ee0d8cc',
+  // And the martial arts clip's first cut (quick cuts; counsel asked for the re-cut).
+  'the first cut of dh-martial-arts-clip.mp4': 'd5e69b299328b77d88cfbe63931ca246' };
 // Counsel's alts for the tour slides that still show the four photos. dh-courts-people's alt ('A player shooting on a
 // Dearborn Heights court during a training session') left with its tour slide on 2026-12-18: the courts slide shows
 // the camp clip's still now, and dh-courts-people is only in the hero, which has alt="" (decorative).
@@ -88,18 +90,20 @@ test('test-site build: /home-b/ has the four photos with counsel\'s alt text, no
 
 // The courts and indoor turf clips (Jamal, 2026-12-18), the camp still on the Winter Break Basketball Camp card.
 const MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'];
-const CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4'];
+const CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4'];
 const slideOf = (html, id) => {
   const i = html.indexOf(`data-slide="${id}"`);
   assert.ok(i >= 0, `no ${id} slide`);
   return html.slice(i, html.indexOf('</figure>', i));
 };
-test('test-site build: page B\'s courts and turf slides play their clips over the camp stills, as the women-only gym slide does; the home page\'s do not', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
+test('test-site build: page B\'s courts, turf and martial arts studio slides play their clips over their stills, as the women-only gym slide does; the home page\'s and /facilities/ do not', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
   const b = readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8');
   const a = readFileSync(join(DIST, 'index.html'), 'utf8');
   for (const [id, clip, still, alt] of [
     ['courts', 'dh-courts-clip.mp4', 'dh-courts-camp-wide', 'A line of kids holding basketballs on a court at HYPE Dearborn Heights'],
     ['turf', 'dh-turf-clip.mp4', 'dh-turf-camp-wide', 'Kids playing soccer on the indoor turf at HYPE Dearborn Heights'],
+    // The studio keeps its own site still under the clip.
+    ['studio', 'dh-martial-arts-clip.mp4', 'dh-martial-arts-studio', 'A student jumps to kick a pad held by a coach in the martial arts studio'],
   ]) {
     const s = slideOf(b, id);
     // The same mechanism: data-src only (nothing downloads first), muted, looped, no preload, hidden from screen
@@ -120,6 +124,11 @@ test('test-site build: page B\'s courts and turf slides play their clips over th
   }
   // An unswapped slide keeps its own clip on page B (the women-only gym).
   assert.match(slideOf(b, 'womens-gym'), /data-src="\/video\/womens-gym\.mp4"/);
+  // /facilities/ keeps the studio's still alone; no page but page B names a page B clip.
+  if (existsSync(join(DIST, 'facilities', 'index.html'))) assert.ok(!/<video\b/.test(slideOf(readFileSync(join(DIST, 'facilities', 'index.html'), 'utf8'), 'studio')), '/facilities/ studio slide has a clip');
+  // Counsel's condition for the martial arts clip (2026-12-17): the instructor is named nowhere on that slide. The slide
+  // text names no person; this pins the coach's surname out of it.
+  assert.ok(!/Zriek/i.test(slideOf(b, 'studio')), 'the instructor is named on the studio slide');
   // No alt says the footage is the winter camp (it is from spring 2026 camps).
   const tpl = (b.match(/<template data-ne-tpl="dh-courts-camp-shot"[^>]*>[\s\S]*?<\/template>/) || [''])[0];
   for (const part of [slideOf(b, 'courts'), slideOf(b, 'turf'), tpl]) {

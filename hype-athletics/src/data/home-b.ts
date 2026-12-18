@@ -45,7 +45,8 @@ export const HOME_B_KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-
 // still if counsel prefers it; it is used nowhere today. dh-turf-camp-run is not in the repo (a replica jersey with a
 // pro player's name and number).
 export const HOME_B_MEDIA_KEYS = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'] as const;
-export const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4'] as const;
+// dh-martial-arts-clip.mp4 plays over dh-martial-arts-studio, which is already a site photo (not in HOME_B_MEDIA_KEYS).
+export const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4'] as const;
 
 export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
   ? {
@@ -66,6 +67,12 @@ export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
         // The same for the indoor turf (Jamal: "if you have any videos or action shots of them on the indoor turf, use
         // that instead"). 60%: goal, players and lines in frame in both stages. Swap to 'dh-turf-camp-goal' (alt 'A
         // young player shooting at goal on the indoor turf at HYPE Dearborn Heights', 'center 50%') if counsel passes it.
+        // A clip over the studio's own still (unchanged: alt, position, widths as on site.ts spaces). From HYPE's own
+        // "May 2025/Taekwondo 1.mp4" (18.57-20.97 s and 12.64-13.63 s), cut and scaled only; the second cut, without
+        // quick cuts. Counsel passed it for page B, test site only, 2026-12-18, on the condition that the instructor is
+        // named nowhere on this slide.
+        studio: { photo: 'dh-martial-arts-studio', alt: 'A student jumps to kick a pad held by a coach in the martial arts studio',
+          position: 'center 35%', widths: [640, 960, 1080], video: '/video/dh-martial-arts-clip.mp4' },
         turf: { photo: 'dh-turf-camp-wide', alt: 'Kids playing soccer on the indoor turf at HYPE Dearborn Heights',
           position: 'center 60%', positionWide: 'center 60%', widths: [640, 960, 1080], video: '/video/dh-turf-clip.mp4' },
         fitness: { photo: 'dh-cardio-people', alt: 'People on treadmills and bikes on the Dearborn Heights cardio floor',

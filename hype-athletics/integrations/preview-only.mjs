@@ -19,7 +19,7 @@ import { isTestSiteBuildNode } from '../src/lib/build-mode.mjs';
 const HOME_B = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'];
 // Home page B's clips and stills from the photographer's reels (src/data/home-b.ts HOME_B_MEDIA_KEYS, HOME_B_CLIPS).
 const HOME_B_MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'];
-const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4'];
+const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4'];
 export const PREVIEW_ONLY = {
   files: ['video/womens-gym.mp4', ...HOME_B_CLIPS.map((c) => `video/${c}`)],
   images: ['dh-womens-gym', ...HOME_B, ...HOME_B_MEDIA],
@@ -39,6 +39,9 @@ export const PREVIEW_ONLY_MD5 = {
   '14a312d90a02052929f437fe8014cfd0': 'the home page B courts camp still', '5370f31533d6a2f17f0ee33bf777d965': 'the home page B turf camp still',
   'b377acbed659d5e12ef96c75e3fd1deb': 'the home page B turf goal still', '90e97ea70213b0d0b9e9f1e57e50a45f': 'the home page B camp card still',
   '761ffe03f2361eac661b3d878e60907f': 'the home page B Wayne camp card still',
+  // The martial arts studio clip (second cut, without quick cuts), and its first cut, which no build may hold.
+  '1f3ebc3689499cd24b48acd69969c84d': 'the home page B martial arts clip',
+  'd5e69b299328b77d88cfbe63931ca246': 'the first cut of the home page B martial arts clip (quick cuts, never use)',
   // Its uncropped frame (for counsel only): in no build at all; tests/build-home-b.test.mjs also checks test-site builds.
   '0dbd5ca50cc362bedf5179ea9ee0d8cc': 'the uncropped Wayne camp frame (never use)',
 };
