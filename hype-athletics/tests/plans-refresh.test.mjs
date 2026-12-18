@@ -318,7 +318,7 @@ test('deploy check: passes when /api/join/version and /build.txt both answer the
   assert.match(r.stdout, new RegExp(`3 tries in a row, ending try 3\\): build ${'a'.repeat(40)}`));
 });
 
-test('deploy check: version new but build.txt still old (the 2026-12-18 case) never passes; a miss resets the run', { skip: !py && 'no python3' }, () => {
+test('deploy check: the two probes disagree (version new, build.txt old) and it never passes; a miss resets the run', { skip: !py && 'no python3' }, () => {
   const r = runDeployPy([
     'out = {}',
     'try:',
