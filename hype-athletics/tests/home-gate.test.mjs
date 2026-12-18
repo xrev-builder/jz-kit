@@ -1,5 +1,8 @@
 // The home page's media gate (src/lib/home-gate.mjs; CTO, 2026-12-18), run against the real media set
 // (src/data/home-media.mjs) and chosen ledgers, without a build.
+// A site picture that is a slide's own photo (sauna, tutoring, studio) set back to 'test' fails the real-site build
+// rather than shipping a broken slide: the gate only drops swaps, the slide still names the file, and
+// integrations/preview-only.mjs strips it and fails the build on that name (tests/preview-only.test.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -29,10 +32,17 @@ test('the studio swap is no swap without its clip, whether or not its own photo 
   for (const media of [ledger((n) => SITE_PICTURES.includes(n)), ledger(() => false), MEDIA.filter((m) => !SITE_PICTURES.includes(m.name)).map((m) => ({ ...m, status: 'test' }))]) {
     assert.ok(!('studio' in gateHome(HOME_MEDIA, { testSite: false, ownPhoto, media }).tour));
   }
-  // With only its clip live, the studio swap is the only one, and it carries the clip.
-  const g = gateHome(HOME_MEDIA, { testSite: false, ownPhoto, media: ledger((n) => n === 'dh-martial-arts-clip.mp4') });
+  // With its clip and the three site pictures live, the studio swap is the only one, and it carries the clip.
+  const g = gateHome(HOME_MEDIA, { testSite: false, ownPhoto, media: ledger((n) => n === 'dh-martial-arts-clip.mp4' || SITE_PICTURES.includes(n)) });
   assert.deepEqual(Object.keys(g.tour), ['studio']);
   assert.equal(g.tour.studio.video, '/video/dh-martial-arts-clip.mp4');
+});
+
+test('the studio still held and its clip live: no studio swap (a held photo never shows, clip or not)', () => {
+  const g = gateHome(HOME_MEDIA, { testSite: false, ownPhoto, media: ledger((n) => n === 'dh-martial-arts-clip.mp4') });
+  assert.deepEqual(g.tour, {});
+  // The wall needs the studio still too.
+  assert.deepEqual(g.wall, []);
 });
 
 test('a held clip is dropped from a swap whose photo is live; the swap stays because its photo is not the slide\'s own', () => {
