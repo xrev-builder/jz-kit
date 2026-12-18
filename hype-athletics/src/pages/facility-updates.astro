@@ -1,7 +1,18 @@
 ---
 import Page from '../components/Page.astro';
 import Icon from '../components/Icon.astro';
-import { closures2026 } from '../data/site';
+import { closures2026, holidayHours, dhHolidayHoursConfirmed, locations } from '../data/site';
+import { BUILD_DAY } from '../lib/build-date.mjs';
+import { isTestSiteBuild } from '../lib/build-mode.mjs';
+
+// Holiday hours per gym (src/data/site.ts holidayHours, from HYPE's flyers, 2026-12-18). A line whose date has passed
+// is left out at build and hidden in the browser, like the closures. Dearborn Heights' lines are shown only on the test
+// site until HYPE confirms that flyer is theirs (dhHolidayHoursConfirmed; counsel, 2026-12-18).
+const gyms = (['dearborn-heights', 'wayne'] as const)
+  .filter((g) => g !== 'dearborn-heights' || dhHolidayHoursConfirmed || isTestSiteBuild())
+  .map((g) => ({ g, name: locations[g].name, rows: holidayHours[g].filter((r) => r.date >= BUILD_DAY) }))
+  .filter((x) => x.rows.length > 0);
+const day = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 ---
 <Page title="Facility updates" seoTitle="Facility Updates & Closures" description="HYPE Athletics holiday closures and facility updates for Dearborn Heights and Wayne."
   eyebrow="Visiting" lede="Holiday closures are listed here. Court closures for tournaments are posted on Instagram and at the front desk.">
@@ -23,6 +34,25 @@ import { closures2026 } from '../data/site';
         </ul>
         <p class="small muted none" data-none hidden>No closures scheduled right now.</p>
       </div>
+      {gyms.length > 0 && (
+        <div data-holiday>
+          <p class="eyebrow">Holiday hours</p>
+          {gyms.map(({ g, name, rows }) => (
+            <div class="gym" data-gym={g}>
+              <h2 class="h4 gym-name">{name}</h2>
+              <ul class="list">
+                {rows.map((r) => (
+                  <li class="card" data-date={r.date}>
+                    <span class="mono when">{day(r.date)}</span>
+                    <span class="h4">{r.label}</span>
+                    <span class="chip">{r.hours}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
       <div class="card card-pad note">
         <Icon name="Info" size={20} />
         <p class="small muted">Courts in Dearborn Heights close on some weekends for tournaments. We post court closures on <a href="https://www.instagram.com/hypeathletics/" rel="noopener" target="_blank">Instagram</a> and at the front desk. When in doubt, call <a href="tel:+13134360043">(313) 436-0043</a>.</p>
@@ -31,16 +61,27 @@ import { closures2026 } from '../data/site';
   </section>
 </Page>
 <script>
-  const today = new Date().toISOString().slice(0, 10);
+  // Today in Detroit (the UTC date turns over at 7 or 8 PM there, which hid a line the evening before its day).
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
   const items = [...document.querySelectorAll<HTMLElement>('[data-closures] li')];
   items.forEach((li) => { if (li.dataset.date! < today) li.hidden = true; });
   (document.querySelector('[data-none]') as HTMLElement).hidden = items.some((li) => !li.hidden);
+  // Holiday hours: the same rule per line; a gym with no line left, and the whole block, hide too.
+  document.querySelectorAll<HTMLElement>('[data-holiday] [data-gym]').forEach((gym) => {
+    const rows = [...gym.querySelectorAll<HTMLElement>('li[data-date]')];
+    rows.forEach((li) => { if (li.dataset.date! < today) li.hidden = true; });
+    gym.hidden = rows.every((li) => li.hidden);
+  });
+  const block = document.querySelector<HTMLElement>('[data-holiday]');
+  if (block) block.hidden = [...block.querySelectorAll<HTMLElement>('[data-gym]')].every((g) => g.hidden);
 </script>
 <style>
   .list { list-style: none; display: grid; gap: 8px; margin-top: 12px; }
   .list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 16px 20px; }
   .when { font-size: var(--t-13); color: var(--fg-3); min-width: 140px; }
   .list .h4 { font-size: var(--t-16); flex: 1; }
+  .gym + .gym { margin-top: 20px; }
+  .gym-name { margin-top: 12px; font-size: var(--t-18); }
   .note { display: flex; gap: 14px; }
   .note > :global(.icon) { color: var(--fg-3); }
 </style>

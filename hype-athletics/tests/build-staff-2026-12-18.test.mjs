@@ -62,6 +62,35 @@ test('Discover Works logo: on its own page only, as sent, with no claimed relati
   assert.deepEqual(shared, [], 'a logo became a share image');
 });
 
+// 3. Holiday hours per gym, copied exactly from the two flyers; past lines left out; Dearborn Heights (an unlabelled
+// flyer) only on the test site until HYPE confirms it (counsel, 2026-12-18).
+const HOURS = {
+  wayne: [['2026-12-24', 'Christmas Eve', 'Open until 4:00 PM'], ['2026-12-25', 'Christmas Day', 'Closed'],
+    ['2026-12-31', 'New Year’s Eve', 'Open until 6:00 PM'], ['2027-01-01', 'New Year’s Day', 'Open 8 AM to 8 PM']],
+  'dearborn-heights': [['2026-12-24', 'Christmas Eve', 'Open until 3:00 PM'], ['2026-12-25', 'Christmas Day', 'Closed'],
+    ['2026-12-31', 'New Year’s Eve', 'Open until 3:00 PM'], ['2027-01-01', 'New Year’s Day', 'Open 8 AM to 4 PM']],
+};
+test('holiday hours: each gym\'s lines exactly as the flyers, none past the build day; Dearborn Heights on the test site only', { skip }, () => {
+  const html = read('facility-updates/index.html');
+  const day = process.env.HYPE_BUILD_DATE || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
+  const unesc = (s) => s.replace(/&#39;|&#x27;/g, '\'').replace(/&amp;/g, '&');
+  const block = (g) => (html.match(new RegExp(`<div class="gym"[^>]*data-gym="${g}"[\\s\\S]*?</ul>`)) || [])[0];
+  const src = readFileSync(new URL('../src/data/site.ts', import.meta.url), 'utf8');
+  const confirmed = /export const dhHolidayHoursConfirmed = true;/.test(src);
+  for (const [g, rows] of Object.entries(HOURS)) {
+    const want = rows.filter(([d]) => d >= day);
+    const b = block(g);
+    const shown = g === 'wayne' || confirmed || MODE === 'preview';
+    if (!shown || !want.length) { assert.equal(b, undefined, `${g}: holiday hours shown`); continue; }
+    assert.ok(b, `${g}: no holiday hours block`);
+    const got = [...b.matchAll(/<li[^>]*data-date="([^"]+)"[^>]*>[\s\S]*?<span class="h4"[^>]*>([^<]*)<\/span>\s*<span class="chip"[^>]*>([^<]*)<\/span>/g)].map((m) => [m[1], unesc(m[2]), unesc(m[3])]);
+    assert.deepEqual(got, want, `${g}: lines`);
+  }
+  // On a real-site build while unconfirmed, no Dearborn Heights holiday time is anywhere on the page.
+  if (MODE === 'live' && !confirmed) assert.ok(!/Open until 3:00 PM|Open 8 AM to 4 PM/.test(html), 'Dearborn Heights holiday hours on the real site before HYPE confirmed them');
+  assert.ok(!/December 13|Dec 13/.test(html), 'the past Sunday Dec 13 line');
+});
+
 // 2. The Michigan Wolves HYPE logo ("That's their logo") on the Wolves HYPE Soccer page; the page name stays.
 test('Wolves HYPE Soccer logo: on its own page only, with its alt, no claimed relationship; the page name unchanged', { skip }, () => {
   const LOGO = /\/_astro\/michigan-wolves-hype-logo\.[A-Za-z0-9_-]+\.(jpg|jpeg|webp|avif)/;

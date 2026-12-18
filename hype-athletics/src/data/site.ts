@@ -327,6 +327,34 @@ export const closures2026 = {
   ],
 };
 
+// Holiday hours per gym, from HYPE's two holiday flyers (staff by text to Jamal, 2026-12-18: "Both facilities have
+// different hours"). Times copied exactly from the flyers; nothing else is said about the holidays. Each line drops off
+// the Hours & closures page after its date (at build and in the browser). Sunday Dec 13 on both flyers was already
+// past, so it is left out.
+export type HolidayHours = { date: string; label: string; hours: string };
+// CONFIRM WITH HYPE BEFORE THE LIVE SITE (counsel, 2026-12-18): the Dearborn Heights flyer carries no gym label; it is
+// read as Dearborn Heights only because staff said the two gyms' hours differ and the other flyer is labelled WAYNE
+// HOURS. Fine for the test site. Enforced, not only noted: until this is true, a real-site build shows no Dearborn
+// Heights holiday hours (src/pages/facility-updates.astro). Set it to true only on HYPE's word, through the Chief of
+// Staff.
+export const dhHolidayHoursConfirmed = false;
+export const holidayHours: Record<'dearborn-heights' | 'wayne', HolidayHours[]> = {
+  // CONFIRM WITH HYPE BEFORE LIVE: see dhHolidayHoursConfirmed just above.
+  'dearborn-heights': [
+    { date: '2026-12-24', label: 'Christmas Eve', hours: 'Open until 3:00 PM' },   // CONFIRM WITH HYPE BEFORE LIVE
+    { date: '2026-12-25', label: 'Christmas Day', hours: 'Closed' },               // CONFIRM WITH HYPE BEFORE LIVE
+    { date: '2026-12-31', label: 'New Year’s Eve', hours: 'Open until 3:00 PM' },  // CONFIRM WITH HYPE BEFORE LIVE
+    { date: '2027-01-01', label: 'New Year’s Day', hours: 'Open 8 AM to 4 PM' },   // CONFIRM WITH HYPE BEFORE LIVE
+  ],
+  // The flyer labelled WAYNE HOURS.
+  wayne: [
+    { date: '2026-12-24', label: 'Christmas Eve', hours: 'Open until 4:00 PM' },
+    { date: '2026-12-25', label: 'Christmas Day', hours: 'Closed' },
+    { date: '2026-12-31', label: 'New Year’s Eve', hours: 'Open until 6:00 PM' },
+    { date: '2027-01-01', label: 'New Year’s Day', hours: 'Open 8 AM to 8 PM' },
+  ],
+};
+
 // ---------------------------------------------------------------- People
 
 export const leadership = [
