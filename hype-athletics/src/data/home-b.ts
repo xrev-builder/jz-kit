@@ -25,6 +25,8 @@ export type HeroSlideSwap = { src: string; pos?: string; posTall?: string; width
 export type TourSwap = { photo: string; alt: string; position?: string; positionWide?: string; widths?: number[]; video?: string };
 // A "Next at HYPE" photo for the named programs only (by program slug), put first in their photo lists.
 export type NextSwap = { key: string; alt: string; position?: string; programs: string[] };
+// A panel of the desktop hero wall (src/components/home-b/HeroWall.astro): a 9:16 clip over its still, and a label.
+export type WallPanel = { label: string; still: string; clip: string; pos?: string };
 
 export type HomeBPhotos = {
   // Hero slides by their place in the home page's list (0 = "8 courts", 1 = "Training floor"); labels stay as they are.
@@ -33,6 +35,8 @@ export type HomeBPhotos = {
   tour: Record<string, TourSwap>;
   // "Next at HYPE" cards (src/components/NextEvent.astro).
   next: NextSwap[];
+  // The desktop hero wall, left to right.
+  wall: WallPanel[];
 };
 
 export const HOME_B_KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'] as const;
@@ -95,6 +99,14 @@ export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
         // ball in; on the 16:9 phone card the ball's lower edge is trimmed.
         { key: 'wayne-courts-camp-game', alt: 'Kids playing a basketball game on the court at HYPE Wayne',
           position: 'center 35%', programs: ['wayne-winter-break-camp'] },
+      ],
+      // The desktop hero wall (Chief of Staff's brief, 2026-12-18): the three passed clips, each over its own still.
+      // Labels are words the site already uses. The panels are 9:16 like the clips; the studio still (4:5) is cropped
+      // at its sides to fit. The current clip files are 720 x 1280; the Chief of Staff cuts lighter hero versions.
+      wall: [
+        { label: 'Basketball', still: 'dh-courts-camp-wide', clip: '/video/dh-courts-clip.mp4' },
+        { label: 'Soccer', still: 'dh-turf-camp-wide', clip: '/video/dh-turf-clip.mp4' },
+        { label: 'Martial Arts', still: 'dh-martial-arts-studio', clip: '/video/dh-martial-arts-clip.mp4' },
       ],
     }
   : null;

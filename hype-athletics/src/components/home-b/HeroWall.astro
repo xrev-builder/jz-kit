@@ -1,0 +1,132 @@
+---
+// Home page B's desktop hero (TEST SITE ONLY; Jamal, 2026-12-18: "the home page b on the desktop version needs a lot of
+// work and improvements. use videos where you can. i dont like the hero image"). From 1024 px wide the hero drops its
+// photo for HYPE's dark surface with a red glow: the existing words on the left, and on the right three tall 9:16
+// panels, staggered, each a muted looping clip over its own still. Below 1024 px this is not shown at all and the
+// hero is as before.
+//
+// Only src/test-pages/home-b.astro renders this (into HomePage's "hero-b" slot), so its markup, stylesheet and script
+// are in no real-site page. Its stylesheet also lays out the hero around it (global rules, page B only).
+//
+// Loading: the clips are held in data-src (src/lib/hero-wall.mjs starts them only on the desktop layout, after the
+// page has loaded, while the wall is on screen, never with reduced motion or Save-Data). The first panel's still is the
+// page's main picture on desktop: eager, high priority, sized. On phones and tablets every panel picture resolves to a
+// 1 x 1 blank (the first <source>), so nothing is downloaded for a wall that is not shown.
+import { getImage } from 'astro:assets';
+import Icon from '../Icon.astro';
+import { photo } from '../../lib/photos';
+import type { WallPanel } from '../../data/home-b';
+interface Props { panels: WallPanel[] }
+const { panels } = Astro.props;
+// A transparent 1 x 1 GIF: what a phone or tablet "loads" for each panel picture (no request).
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+// Panels are 200 to 270 CSS px wide (clamp below); 540 covers a 2x screen. Never wider than the file.
+const WIDTHS = [270, 540];
+const SIZES = '(min-width: 1500px) 270px, 18vw';
+const built = await Promise.all(panels.map(async (p) => {
+  const img = photo(p.still);
+  const ws = WIDTHS.filter((w) => w <= img.width);
+  if (!ws.length) ws.push(img.width);
+  const set = async (format: 'avif' | 'webp' | 'jpg') =>
+    (await Promise.all(ws.map(async (w) => `${(await getImage({ src: img, width: w, format })).src} ${w}w`))).join(', ');
+  const fallback = await getImage({ src: img, width: ws[ws.length - 1], format: 'jpg' });
+  return { ...p, avif: await set('avif'), webp: await set('webp'), jpg: await set('jpg'), src: fallback.src,
+    w: ws[ws.length - 1], h: Math.round((ws[ws.length - 1] * img.height) / img.width) };
+}));
+---
+<div class="wall" data-hero-wall>
+  <div class="panels">
+    {built.map((p, i) => (
+      <figure class="panel" aria-hidden="true" style={`--i:${i}`}>
+        <picture>
+          <source media="(max-width: 1023px)" srcset={BLANK} />
+          <source type="image/avif" srcset={p.avif} sizes={SIZES} />
+          <source type="image/webp" srcset={p.webp} sizes={SIZES} />
+          <img src={p.src} srcset={p.jpg} sizes={SIZES} alt="" width={p.w} height={p.h}
+            loading={i === 0 ? 'eager' : 'lazy'} fetchpriority={i === 0 ? 'high' : 'auto'} decoding="async"
+            style={`object-position:${p.pos ?? 'center'};`} />
+        </picture>
+        <video class="clip" data-hero-clip data-src={p.clip} muted loop playsinline preload="none"
+          disablepictureinpicture disableremoteplayback aria-hidden="true" tabindex="-1"
+          style={`object-position:${p.pos ?? 'center'};`}></video>
+        <span class="tag">{p.label}</span>
+      </figure>
+    ))}
+  </div>
+  <button type="button" class="wall-toggle" data-hero-wall-toggle data-state="playing" aria-label="Pause video" hidden>
+    <span class="when-playing"><Icon name="Pause" size={18} /></span>
+    <span class="when-paused"><Icon name="Play" size={18} /></span>
+  </button>
+</div>
+
+<script>
+  import { heroWall } from '../../lib/hero-wall.mjs';
+  const root = document.querySelector<HTMLElement>('[data-hero-wall]');
+  if (root) {
+    const videos = [...root.querySelectorAll<HTMLVideoElement>('video[data-hero-clip]')];
+    const button = root.querySelector<HTMLButtonElement>('[data-hero-wall-toggle]');
+    const mm = (q: string) => (window.matchMedia ? window.matchMedia(q) : null);
+    const wide = mm('(min-width: 1024px)');
+    const motion = mm('(prefers-reduced-motion: reduce)');
+    const wall = heroWall(videos, button, { wide, reducedMotion: motion, saveData: Boolean((navigator as any).connection?.saveData) });
+    button?.addEventListener('click', () => wall.toggle());
+    wide?.addEventListener?.('change', () => wall.sync());
+    motion?.addEventListener?.('change', () => wall.sync());
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver((es) => wall.seen(es[es.length - 1].isIntersecting), { threshold: 0.25 }).observe(root);
+    } else wall.seen(true);
+    // After the first paint and the page's own loading, so the clips never compete with the main picture.
+    if (document.readyState === 'complete') wall.start();
+    else window.addEventListener('load', () => wall.start(), { once: true });
+  }
+</script>
+
+<style>
+  /* The wall itself: desktop only. */
+  .wall { display: none; }
+  @media (min-width: 1024px) {
+    .wall { display: block; position: relative; grid-column: 2; grid-row: 1 / -1; align-self: center; justify-self: end; margin: 0 !important; }
+    /* Three tall panels, overlapping a little, the middle one raised and on top; a little depth. */
+    .panels { display: flex; align-items: center; padding-block: 56px; }
+    .panel { position: relative; flex: none; width: clamp(200px, 18vw, 270px); aspect-ratio: 9 / 16; margin: 0; border-radius: var(--r-18);
+      overflow: hidden; background: #151515; border: 1px solid rgb(255 255 255 / .1); box-shadow: 0 24px 60px rgb(0 0 0 / .55); isolation: isolate; }
+    .panel + .panel { margin-left: -36px; }
+    .panel:nth-child(1) { transform: translateY(40px); z-index: 1; }
+    .panel:nth-child(2) { transform: translateY(-40px); z-index: 2; }
+    .panel:nth-child(3) { transform: translateY(24px); z-index: 1; }
+    .panel picture, .panel img, .clip { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    /* The clip stays invisible until it really plays, so the still shows while it loads and if it fails. */
+    .clip { opacity: 0; transition: opacity var(--d-enter, 400ms) var(--ease, ease); }
+    .clip:global(.playing) { opacity: 1; }
+    .panel::after { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, transparent 62%, rgb(0 0 0 / .6)); pointer-events: none; }
+    .tag { position: absolute; left: 14px; bottom: 14px; z-index: 2; font-size: var(--t-12); font-weight: 600; letter-spacing: .08em;
+      text-transform: uppercase; color: #fff; }
+    /* One pause control for the whole wall: 44 px, at the wall's top right, the same look as the tour's. */
+    .wall-toggle { position: absolute; right: 0; top: 8px; z-index: 3; width: 44px; height: 44px; display: grid; place-items: center;
+      border-radius: 50%; border: 1px solid rgb(255 255 255 / .3); background: rgb(0 0 0 / .55); color: #fff; cursor: pointer;
+      backdrop-filter: blur(8px); transition: background-color var(--d-micro) var(--ease); }
+    .wall-toggle[hidden] { display: none; }
+    .wall-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    .wall-toggle span { display: grid; }
+    .wall-toggle[data-state='playing'] .when-paused, .wall-toggle[data-state='paused'] .when-playing { display: none; }
+    @media (hover: hover) { .wall-toggle:hover { background: var(--accent); border-color: var(--accent); } }
+    /* Reduced motion: stills only, no clip and no button (the script never loads one either). */
+    @media (prefers-reduced-motion: reduce) { .clip, .wall-toggle { display: none !important; } }
+
+    /* The hero around the wall (page B only, desktop only). .hero.hero.hero outweighs HomePage's scoped rules
+       (.hero[data-astro-cid-…]) whatever order the two stylesheets load in. */
+    :global(.hero.hero.hero) { align-items: center;
+      background: radial-gradient(50% 65% at 76% 50%, color-mix(in srgb, #e1062c 30%, transparent), transparent 72%), #0a0a0a; }
+    :global(.hero.hero.hero .slides), :global(.hero.hero.hero::after) { display: none; }
+    :global(.hero.hero.hero .hero-in) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 48px;
+      grid-template-rows: 1fr repeat(5, auto) 1fr; padding-block: 48px; }
+    :global(.hero.hero.hero .hero-in > :not(.wall)) { grid-column: 1; }
+    :global(.hero.hero.hero .hero-in > :nth-child(1)) { grid-row: 2; }
+    :global(.hero.hero.hero .hero-in > :nth-child(2)) { grid-row: 3; }
+    :global(.hero.hero.hero .hero-in > :nth-child(3)) { grid-row: 4; }
+    :global(.hero.hero.hero .hero-in > :nth-child(4)) { grid-row: 5; }
+    :global(.hero.hero.hero .hero-in > :nth-child(5)) { grid-row: 6; }
+    /* The headline shares the width with the wall: smaller than the full-width hero's, still the largest type. */
+    :global(.hero.hero.hero .hero-h) { font-size: clamp(4.75rem, 7.2vw, 6.5rem); }
+  }
+</style>

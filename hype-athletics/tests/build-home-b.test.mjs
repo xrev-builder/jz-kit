@@ -172,10 +172,62 @@ for (const c of CAMP_STILLS) {
   });
 }
 
+// The desktop hero wall (src/components/home-b/HeroWall.astro, Chief of Staff's brief 2026-12-18).
+const WALL = [
+  ['Basketball', 'dh-courts-camp-wide', 'dh-courts-clip.mp4'],
+  ['Soccer', 'dh-turf-camp-wide', 'dh-turf-clip.mp4'],
+  ['Martial Arts', 'dh-martial-arts-studio', 'dh-martial-arts-clip.mp4'],
+];
+const wallOf = (html) => (html.match(/<div\b[^>]*data-hero-wall[^>]*>[\s\S]*?<button\b[^>]*data-hero-wall-toggle[\s\S]*?<\/button>\s*<\/div>/) || [''])[0];
+
+test('test-site build: page B\'s hero has the wall: three held clips over their stills with their labels, one pause button, the first still eager; no other page has it', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
+  const b = readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8');
+  const wall = wallOf(b);
+  assert.ok(wall, '/home-b/ has no hero wall');
+  // Inside the hero section.
+  const hero = (b.match(/<section\b[^>]*class="hero"[\s\S]*?<\/section>/) || [''])[0];
+  assert.ok(hero.includes('data-hero-wall'), 'the wall is outside the hero');
+  const panels = wall.match(/<figure\b[\s\S]*?<\/figure>/g) || [];
+  assert.equal(panels.length, 3);
+  WALL.forEach(([label, still, clip], i) => {
+    const p = panels[i];
+    assert.match(p, /<figure\b[^>]*aria-hidden="true"/);
+    // Held: data-src only, no src, so nothing downloads until the script allows it.
+    const v = (p.match(/<video\b[^>]*>/) || [''])[0];
+    assert.ok(v.includes(`data-src="/video/${clip}"`), `${label}: clip`);
+    assert.ok(!/\ssrc=/.test(v), `${label}: the clip has a src in the HTML`);
+    assert.ok(!/<source\b/.test(p), `${label}: a <source> would download the clip`);
+    for (const a of ['data-hero-clip', 'muted', 'loop', 'playsinline', 'preload="none"', 'aria-hidden="true"', 'tabindex="-1"']) assert.ok(v.includes(a), `${label}: ${a}`);
+    assert.ok(!/\sautoplay\b/.test(v), `${label}: autoplay`);
+    // Its own still under it, decorative, sized; never wider than 540.
+    assert.ok(usesKey(p, still), `${label}: still ${still}`);
+    const img = (p.match(/<img\b[^>]*>/) || [''])[0];
+    assert.match(img, /\salt=""/);
+    assert.match(img, /\swidth="\d+"/); assert.match(img, /\sheight="\d+"/);
+    for (const w of [...p.matchAll(/\s(\d+)w\b/g)].map((m) => +m[1])) assert.ok(w <= 540, `${label}: ${w}w`);
+    // Phones and tablets get a blank for the panel picture (the wall is desktop only).
+    assert.match(p, /<source media="\(max-width: 1023px\)" srcset="data:image\/gif;base64,/);
+    assert.ok(visibleText(p).includes(label), `${label}: label`);
+    assert.match(img, i === 0 ? /loading="eager"[\s\S]*fetchpriority="high"|fetchpriority="high"[\s\S]*loading="eager"/ : /loading="lazy"/);
+  });
+  // One button for the whole wall, hidden until a clip plays, named.
+  const buttons = wall.match(/<button\b[^>]*>/g) || [];
+  assert.equal(buttons.length, 1);
+  assert.match(buttons[0], /data-hero-wall-toggle/);
+  assert.match(buttons[0], /aria-label="Pause video"/);
+  assert.match(buttons[0], /\shidden\b/);
+  // The rotating slide labels stay in the markup for phones; the wall adds no other words.
+  assert.equal(visibleText(wall).replace(/\s+/g, ' ').trim(), WALL.map((w) => w[0]).join(' '));
+  // No other page has the wall.
+  const others = allFiles(DIST).filter((f) => f.endsWith('.html') && rel(f) !== 'home-b/index.html' && readFileSync(f, 'utf8').includes('data-hero-wall')).map(rel);
+  assert.deepEqual(others, []);
+});
+
 test('test-site build: the two home pages are the same page but for the photos (same visible text), and the strip links each to the other', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
   const a = readFileSync(join(DIST, 'index.html'), 'utf8');
   const b = readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8');
-  assert.equal(visibleText(b), visibleText(a));
+  // Page B's desktop hero wall adds only its three panel labels (tested above); compared without it.
+  assert.equal(visibleText(b.replace(wallOf(b), '')), visibleText(a));
   // [^>]*: the built tags also carry the component's scoped data-astro-cid attribute.
   assert.match(a, /<strong aria-current="page"[^>]*>Home page A: current photos<\/strong><a href="\/home-b\/"[^>]*>Home page B: photos with people<\/a>/);
   assert.match(b, /<a href="\/"[^>]*>Home page A: current photos<\/a><strong aria-current="page"[^>]*>Home page B: photos with people<\/strong>/);
@@ -191,7 +243,7 @@ test('real-site build: no /home-b/, no file of the four photos and no reference 
   const sums = KEYS.map((k) => createHash('md5').update(readFileSync(new URL(`../src/assets/photos/${k}.jpg`, import.meta.url))).digest('hex'));
   const copies = files.filter((f) => sums.includes(createHash('md5').update(readFileSync(f)).digest('hex'))).map(rel);
   assert.deepEqual(copies, []);
-  const named = files.filter((f) => TEXT.test(f)).flatMap((f) => { const t = readFileSync(f, 'utf8'); return [...KEYS, ...MEDIA, ...CLIPS, 'home-b', 'Home page A', 'Home page B'].filter((k) => t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
+  const named = files.filter((f) => TEXT.test(f)).flatMap((f) => { const t = readFileSync(f, 'utf8'); return [...KEYS, ...MEDIA, ...CLIPS, 'home-b', 'Home page A', 'Home page B', 'data-hero-wall', 'hero-wall'].filter((k) => t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
   assert.deepEqual(named, []);
 });
 

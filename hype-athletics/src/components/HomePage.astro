@@ -60,7 +60,7 @@ const ld = {
     <div class="slides" aria-hidden="true">
       {heroSlides.map((h, i) => (
         <div class="slide" style={h.posTall ? `--i:${i};--pos-tall:${h.posTall}` : `--i:${i}`} data-pos-tall={h.posTall ? '' : undefined}>
-          <Photo src={h.src} alt="" eager={i === 0} sizes="100vw" widths={h.widths ?? (h.src === 'dh-courts-flags' ? [750, 1200, 1800, 2048] : [640, 960, 1400])} position={h.pos} />
+          <Photo src={h.src} alt="" eager={i === 0} sizes={b ? '(min-width: 1024px) 1px, 100vw' : '100vw'} widths={h.widths ?? (h.src === 'dh-courts-flags' ? [750, 1200, 1800, 2048] : [640, 960, 1400])} position={h.pos} />
           <span class="slide-tag mono">{h.label}</span>
         </div>
       ))}
@@ -92,7 +92,7 @@ const ld = {
         <li><Icon name="Check" size={14} />Free child care</li>
         <li class="hide-xs"><Icon name="Check" size={14} />Nonprofit, founded {org.founded}</li>
       </ul>
-    </div>
+    {b && <slot name="hero-b" />}</div>
   </section>
 
   <div class="marquee" aria-hidden="true">
