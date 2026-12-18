@@ -61,3 +61,15 @@ test('Discover Works logo: on its own page only, as sent, with no claimed relati
   const shared = Object.entries(ogRecord().pages).filter(([, v]) => /logo/.test(v.key));
   assert.deepEqual(shared, [], 'a logo became a share image');
 });
+
+// 2. The Michigan Wolves HYPE logo ("That's their logo") on the Wolves HYPE Soccer page; the page name stays.
+test('Wolves HYPE Soccer logo: on its own page only, with its alt, no claimed relationship; the page name unchanged', { skip }, () => {
+  const LOGO = /\/_astro\/michigan-wolves-hype-logo\.[A-Za-z0-9_-]+\.(jpg|jpeg|webp|avif)/;
+  const page = read('hype-wolves-soccer/index.html');
+  assert.ok(LOGO.test(page), 'the logo is not on /hype-wolves-soccer/');
+  assert.match(page, /<img [^>]*alt="Michigan Wolves HYPE logo"/);
+  assert.match(page, /<h1[^>]*>[\s\S]*?Wolves HYPE Soccer[\s\S]*?<\/h1>/);
+  assert.ok(!CLAIM.test(page.replace(/<[^>]*>/g, ' ')), 'a relationship claim on the page');
+  const elsewhere = htmlPages().filter((f) => rel(f) !== 'hype-wolves-soccer/index.html' && LOGO.test(readFileSync(f, 'utf8'))).map(rel);
+  assert.deepEqual(elsewhere, [], 'the logo is on another page');
+});

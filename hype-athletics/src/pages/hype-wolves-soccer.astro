@@ -1,13 +1,23 @@
 ---
+// Logo: the team's logo as HYPE staff sent it (Bassam to Jamal, 2026-12-18: "That's their logo"),
+// src/assets/logos/michigan-wolves-hype-logo.jpg. Counsel, 2026-12-18: used exactly as sent (resized only, never
+// recolored, cropped or redrawn), on this page only (no menu, card, home page, footer or share image), and with no
+// wording that claims any relationship beyond what the page already states. The page name stays Wolves HYPE Soccer
+// (Jamal, 2026-12-18).
+import { Image } from 'astro:assets';
 import Page from '../components/Page.astro';
 import Icon from '../components/Icon.astro';
+import logo from '../assets/logos/michigan-wolves-hype-logo.jpg';
 ---
 <Page title="Wolves HYPE Soccer" seoTitle="Wolves HYPE Travel Soccer (Michigan Wolves)" description="Wolves HYPE travel soccer with Michigan Wolves: tryouts, licensed elite coaches, indoor and outdoor facilities and regional and statewide tournaments."
   eyebrow="Teams · Soccer" lede="A competitive, supportive soccer family. Indoor and outdoor facilities, licensed elite coaches and high-level competition across Michigan."
   photo="dh-turf" photoAlt="The indoor turf soccer field at HYPE Dearborn Heights">
-  <div slot="hero" class="btn-row">
-    <a href="https://hypedearborn.leagueapps.com/events/5018229-hype-wolves-soccer-tryouts" class="btn btn-primary btn-lg" rel="noopener" target="_blank">Tryout registration<Icon name="ArrowUpRight" size={16} /></a>
-    <a href="https://docs.google.com/forms/d/e/1FAIpQLSdxjfFizz2Jbs3xYL7JAuOz6NF-RWH77OvjZnH87HiUFkloPA/viewform" class="btn btn-secondary btn-lg" rel="noopener" target="_blank">Interest form</a>
+  <div slot="hero" class="stack-16">
+    <Image src={logo} alt="Michigan Wolves HYPE logo" widths={[180, 360]} sizes="180px" format="jpg" quality={90} class="team-logo" />
+    <div class="btn-row">
+      <a href="https://hypedearborn.leagueapps.com/events/5018229-hype-wolves-soccer-tryouts" class="btn btn-primary btn-lg" rel="noopener" target="_blank">Tryout registration<Icon name="ArrowUpRight" size={16} /></a>
+      <a href="https://docs.google.com/forms/d/e/1FAIpQLSdxjfFizz2Jbs3xYL7JAuOz6NF-RWH77OvjZnH87HiUFkloPA/viewform" class="btn btn-secondary btn-lg" rel="noopener" target="_blank">Interest form</a>
+    </div>
   </div>
   <section class="section">
     <div class="wrap grid grid-3">
@@ -17,4 +27,8 @@ import Icon from '../components/Icon.astro';
     </div>
   </section>
 </Page>
-<style>.grid :global(.icon) { color: var(--accent-text); }</style>
+<style>
+  .grid :global(.icon) { color: var(--accent-text); }
+  /* The logo as sent, only resized; its own light square background stays (never recolored or cropped). */
+  .team-logo { display: block; width: 180px; max-width: 100%; height: auto; border-radius: var(--r-8); }
+</style>
