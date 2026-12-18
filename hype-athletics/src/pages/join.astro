@@ -449,7 +449,7 @@ const clubs = clubIds.map((id) => {
     const d = firstDues(p); const n = nextPayments(p);
     const rows: string[][] = [['Today', money(p.dueToday.total), '']];
     if (n) {
-      if (n.fee) rows.push([n.fee.on, `${money(n.fee.amount)} yearly fee`, `then every ${n.fee.on}`]);
+      if (n.fee) rows.push([n.fee.on, `${money(n.fee.amount)} yearly fee`, n.fee.when ? n.fee.when : `then every ${n.fee.on}`]);   // June 1: counsel's words
       rows.push([n.firstDue, `${money(n.monthly)}, then every month`, '']);
     } else if (d) rows.push(['Then', `${money(d.amount)} a month`, '']);
     else if (Number(p.termMonths) > 1) rows.push(['Covers', months(Number(p.termMonths)), '']);
@@ -586,7 +586,7 @@ const clubs = clubIds.map((id) => {
     const parts = p.dueToday.lines.filter((l: Json) => (l.total || 0) > 0).map((l: Json) => `${money(l.total)} ${plainLine(l.name, p)}`);
     const n = nextPayments(p);
     const rows: string[][] = [['Today', money(p.dueToday.total), parts.join(', ')]];
-    if (n && n.fee) rows.push([n.fee.on, money(n.fee.amount), `yearly fee each ${n.fee.day}, while you’re a member`]);
+    if (n && n.fee) rows.push([n.fee.on, money(n.fee.amount), n.fee.when ? `yearly fee, ${n.fee.when}` : `yearly fee each ${n.fee.day}, while you’re a member`]);
     if (n) rows.push([n.firstDue, money(n.monthly), 'then every month']);
     const items = [
       feeIncluded(p),

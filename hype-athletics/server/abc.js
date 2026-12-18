@@ -110,10 +110,19 @@ const truthy = (v) => v === true || String(v).toLowerCase() === 'true';
 // feeAmount, feeDueDate, feeApply, feeRecurring, research/abc-inclub-plans-2026-12-16.json), and it is checked against
 // the list. Any other name (even a spacing or case change) or a date that doesn't match takes the plan OFF online
 // (hidden on the page, refused on the sale, reported in the plans reply as feeOff) until it is reviewed.
+//
+// June 1 (HYPE, 2026-12-17 meeting; CTO and General Counsel the same day): the $40 is charged to everybody, normally
+// January 1; anyone who joins on or after December 1 is charged June 1 instead, and HYPE switched on "Annual Fee -
+// June 1st" in ABC for that. Both names stay; each plan's own ABC fee says which applies. Same shown name (counsel:
+// same fee, different date). Rule 'first': the page names the FIRST charge with ABC's own year ("first charged June 1,
+// 2027, then once a year"), never "each June 1" (ABC's recurring flag doesn't promise the date in later years).
 export const FEE_RULES = Object.freeze({
   'Enhancement Fee - January 1': Object.freeze({ rule: 'jan1', shownName: 'Annual maintenance fee', month: 1, day: 1, dayLabel: 'January 1' }),
+  'Annual Fee - June 1st': Object.freeze({ rule: 'first', shownName: 'Annual maintenance fee', month: 6, day: 1, dayLabel: 'June 1' }),
   'PIF ANNUAL FEE': Object.freeze({ rule: 'anniversary' }),   // the join date each year; pay in full stays off online
 });
+// The yearly fees a monthly or 12-month plan is expected to carry (EXPECTED yearly: true): either dated rule.
+export const YEARLY_FEE_RULES = Object.freeze(['jan1', 'first']);
 const ABC_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
 export function feeShown(f) {
   const r = Object.prototype.hasOwnProperty.call(FEE_RULES, f.name) ? FEE_RULES[f.name] : null;
@@ -122,9 +131,12 @@ export function feeShown(f) {
   // rests on it.
   const m = ABC_DATE.exec(String(f.due || ''));
   if (!m) return { ...f, off: 'fee_date' };
-  if (r.rule === 'jan1') {
+  if (r.rule === 'jan1' || r.rule === 'first') {
     if (Number(m[1]) !== r.month || Number(m[2]) !== r.day) return { ...f, off: 'fee_date' };   // ABC's date must agree
-    return { ...f, name: r.shownName, abcName: f.name, rule: 'jan1', month: r.month, day: r.day, dayLabel: r.dayLabel, due: `Due ${r.dayLabel}` };
+    if (r.rule === 'jan1') return { ...f, name: r.shownName, abcName: f.name, rule: 'jan1', month: r.month, day: r.day, dayLabel: r.dayLabel, due: `Due ${r.dayLabel}` };
+    // The year is ABC's own (feeDueDate), never a fixed one.
+    const year = Number(m[3]); const dateLabel = `${r.dayLabel}, ${year}`;
+    return { ...f, name: r.shownName, abcName: f.name, rule: 'first', month: r.month, day: r.day, year, dayLabel: r.dayLabel, dateLabel, due: `Due ${dateLabel}` };
   }
   return { ...f, rule: 'anniversary' };   // kept as ABC sends it; the page names no date for it
 }
@@ -767,32 +779,32 @@ export const ALLOWED_PLANS = {
 const NO_TYPED_PRICE = 'no price printed on the site';
 export const EXPECTED = {
   '9554': {
-    d088fd4dbd01421ab41bedb627535d01: { tier: 'Individual' },      // Individual MTM
-    '52148a47fd584eebb15e7406b05cacd5': { tier: 'Individual' },     // individual - 12 Month Term
+    d088fd4dbd01421ab41bedb627535d01: { yearly: true, tier: 'Individual' },      // Individual MTM
+    '52148a47fd584eebb15e7406b05cacd5': { yearly: true, tier: 'Individual' },     // individual - 12 Month Term
     ea7670c254c646068e9b641c197f3cc0: { none: NO_TYPED_PRICE },    // Individual 1 Year PIF
     // Veteran: guard-only (CTO, 2026-12-17). ABC read 2026-12-16, before the 12-17 test change; confirm with HYPE.
-    '47ef7942120d4c12812bfcfdcb4afb63': { monthly: 3200 },          // Veteran Individual - 12 Months Term
+    '47ef7942120d4c12812bfcfdcb4afb63': { yearly: true, monthly: 3200 },          // Veteran Individual - 12 Months Term
     '70175f9996d440ef96e903305cc96e16': { none: NO_TYPED_PRICE },  // Individual - One Month
-    '4b6afc41172043bba62f3908097a35ca': { tier: 'Senior (59+)' },   // Senior - 12 Months Term
-    '29181d62d3da4e20bd8c3ca1b9f12dc6': { tier: 'Senior (59+)' },   // Senior MTM
+    '4b6afc41172043bba62f3908097a35ca': { yearly: true, tier: 'Senior (59+)' },   // Senior - 12 Months Term
+    '29181d62d3da4e20bd8c3ca1b9f12dc6': { yearly: true, tier: 'Senior (59+)' },   // Senior MTM
     '510e63b5c47d4d31b992ed3bb484a437': { none: NO_TYPED_PRICE },  // Senior - Paid In Full
-    f3cbe1005c3c405eb6b2f0794b501e29: { tier: 'Senior Couple' },   // Senior Couple - 12 Months Term
-    '67b9788f0dc844bc92d2ec3aba3feea4': { tier: 'Senior Couple' },  // Senior Couple MTM
+    f3cbe1005c3c405eb6b2f0794b501e29: { yearly: true, tier: 'Senior Couple' },   // Senior Couple - 12 Months Term
+    '67b9788f0dc844bc92d2ec3aba3feea4': { yearly: true, tier: 'Senior Couple' },  // Senior Couple MTM
     '7fefbf1a84f64bcabb6454b939f865d5': { none: NO_TYPED_PRICE },  // Senior Couple - Paid In Full
-    '29174b883efe4ceb8a7e1c5a10f37c18': { tier: 'Adult Couple' },   // Couple - 12 Months Term
-    d8351cb661544f1d828c695b55cc5ab9: { tier: 'Adult Couple' },    // Couple MTM
+    '29174b883efe4ceb8a7e1c5a10f37c18': { yearly: true, tier: 'Adult Couple' },   // Couple - 12 Months Term
+    d8351cb661544f1d828c695b55cc5ab9: { yearly: true, tier: 'Adult Couple' },    // Couple MTM
     '0c15892cb5754468abb81c794eef58d4': { none: NO_TYPED_PRICE },  // Couple - Paid In Full
-    '5be264942bb1471c8dbb35f548b82790': { tier: 'Family' },         // Family - 12 Months Term
-    '92aa717568f0424cb62070335daf0a14': { tier: 'Family' },         // Family MTM
+    '5be264942bb1471c8dbb35f548b82790': { yearly: true, tier: 'Family' },         // Family - 12 Months Term
+    '92aa717568f0424cb62070335daf0a14': { yearly: true, tier: 'Family' },         // Family MTM
     '83d30f303d4e48979f7416035c95b87a': { none: NO_TYPED_PRICE },  // Family - Paid In Full
   },
   '9553': {
-    '93e8f8d6052c42bc9c45f8cd637407df': { tier: 'Individual' },     // Wayne Only Individual - 12 Month Term
-    dbfe1592a94946ac9d1409cc9528ee27: { tier: 'Individual' },      // Wayne Only Individual - MTM
+    '93e8f8d6052c42bc9c45f8cd637407df': { yearly: true, tier: 'Individual' },     // Wayne Only Individual - 12 Month Term
+    dbfe1592a94946ac9d1409cc9528ee27: { yearly: true, tier: 'Individual' },      // Wayne Only Individual - MTM
     d678bbe4525c438d84f1841fd2b48f1c: { none: NO_TYPED_PRICE },    // Wayne Only Individual - PIF
-    af7ef0b9a58e4b748e3ca99a5c948207: { tier: 'Adult Couple' },    // Wayne Only Couple - 12 Months Term
-    '94dc5725d95247d091682782050089f1': { tier: 'Family' },         // Wayne Only Family - 12 Months Term
-    c39dee8a27a3438abee810b7b06bf67a: { tier: 'Senior (59+)' },    // Wayne Only Senior - 12 Months Term
+    af7ef0b9a58e4b748e3ca99a5c948207: { yearly: true, tier: 'Adult Couple' },    // Wayne Only Couple - 12 Months Term
+    '94dc5725d95247d091682782050089f1': { yearly: true, tier: 'Family' },         // Wayne Only Family - 12 Months Term
+    c39dee8a27a3438abee810b7b06bf67a: { yearly: true, tier: 'Senior (59+)' },    // Wayne Only Senior - 12 Months Term
   },
 };
 export const PRICE_FLOOR_CENTS = 500;   // under $5 a month: never offered online (CTO)
@@ -810,28 +822,86 @@ export function expectedCents(club, planId) {
   return t && Number.isInteger(t.eft) ? t.eft * 100 : null;
 }
 
-// Why a plan's prices keep it off online ([] when they pass). Reads the parsed plan only (normalizePlan).
-export function priceOff(p, club, promo = NEW_YEAR_2027) {
+// Fee date range (General Counsel, 2026-12-17): a yearly fee whose ABC date is already past, or more than 12 months
+// after the sign-up day (Detroit time, the real day, never the preview's test date), is stale data, not a real next
+// charge: the plan is off, reason fee_date_range. Checked on every fee whose saved shape keeps ABC's year: the June 1
+// rule ('first', its year) and pay in full's anniversary fee (ABC's date as sent). The January 1 rule keeps no year in
+// the saved plan shape (adding one would change the plan cache version), so its range is checked on the sale's fresh
+// read instead (feeDateRangeOffRaw, server/join.js), before any POST.
+const ABC_YMD = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+const ymdNum = (y, m, d) => y * 10000 + m * 100 + d;
+function outOfRange(y, m, d, today) {
+  const t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(today || ''));
+  if (!t) return true;   // no readable day: can't say the date is a real next charge
+  const due = ymdNum(y, m, d); const lo = ymdNum(+t[1], +t[2], +t[3]); const hi = ymdNum(+t[1] + 1, +t[2], +t[3]);
+  return due < lo || due > hi;
+}
+export function feeDateRangeOff(p, today) {
+  return ((p && p.fees) || []).some((f) => {
+    if (f.off) return false;   // already off by name or date (feeOff)
+    if (f.rule === 'first') return outOfRange(f.year, f.month, f.day, today);
+    if (f.rule === 'anniversary') { const m = ABC_YMD.exec(String(f.due || '')); return !m || outOfRange(+m[3], +m[1], +m[2], today); }
+    return false;
+  });
+}
+// The same rule on ABC's raw plan (the sale's fresh read): every applied club fee, any name.
+export function feeDateRangeOffRaw(raw, today) {
+  return (Array.isArray(raw && raw.clubFees) ? raw.clubFees : []).filter((f) => f && f.feeApply !== false).some((f) => {
+    const m = ABC_YMD.exec(String(f.feeDueDate || '')); return !m || outOfRange(+m[3], +m[1], +m[2], today);
+  });
+}
+
+// Is this request the test site (preview)? The same signal the sandbox lock uses: the preview flag AND the test
+// site's own host. The live site has neither, so nothing set on live can make it count as the preview (CTO).
+export function previewSite(env, request) {
+  if (!env || env.JOIN_PREVIEW !== 'true' || !request) return false;
+  let host = ''; try { host = new URL(request.url).hostname; } catch { return false; }
+  return PREVIEW_HOST.test(host);
+}
+
+// Every reason a plan's prices or yearly fee keep it off online, each { reason, report? }. report: true marks a
+// reason that only reports (on the preview) and does not take the plan off. opts: { preview, today }.
+function priceChecks(p, club, promo = NEW_YEAR_2027, opts = {}) {
   if (!p) return [{ reason: 'no_plan' }];
   if (CLUBS[club] && CLUBS[club].sandbox) return [];
+  const today = (opts && opts.today) || detroitDate(new Date());
+  const range = feeDateRangeOff(p, today) ? [{ reason: 'fee_date_range' }] : [];
   const dues = (p.dues || []).map((d) => d.amount);
   const floor = dues.some((a) => !Number.isInteger(a) || a < PRICE_FLOOR_CENTS) ? [{ reason: 'floor' }] : [];
-  if (isPromoPlan(p, promo)) return floor;
+  if (isPromoPlan(p, promo)) return [...floor, ...range];
+  const e = (EXPECTED[club] || {})[p.planId];
   const want = expectedCents(club, p.planId);
-  if (want === null) return [{ reason: (EXPECTED[club] || {})[p.planId] ? 'no_typed_price' : 'no_expected' }];
+  if (want === null) return [{ reason: e ? 'no_typed_price' : 'no_expected' }];
   const out = [];
   if (!dues.length) out.push({ reason: 'no_dues' });
   if (dues.some((a) => a !== want)) out.push({ reason: 'monthly' });
   const first = ((p.dueToday && p.dueToday.lines) || []).filter((l) => FIRST_MONTH_LINE.test(String((l && l.name) || '').trim()));
   if (first.some((l) => l.total !== want)) out.push({ reason: 'first_month' });
-  return [...out, ...floor];
+  // fee_missing (CTO and counsel, 2026-12-17): a plan expected to carry the yearly fee shows none under a known name.
+  // On live it is off (never shown fee-free); on the preview it is only reported, so the test site keeps working
+  // while HYPE finishes its ABC edits.
+  if (e && e.yearly) {
+    const known = (f) => YEARLY_FEE_RULES.includes(f.rule) || YEARLY_FEE_RULES.includes((FEE_RULES[f.name] || {}).rule);
+    if (!((p.fees || []).some((f) => f && known(f) && Number.isInteger(f.amount) && f.amount > 0))) {
+      out.push(opts && opts.preview === true ? { reason: 'fee_missing', report: true } : { reason: 'fee_missing' });
+    }
+  }
+  return [...out, ...floor, ...range];
 }
 
-// The log entry for a plan off on price: ids and numbers only (cents), never personal data.
-export function priceOffLog(p, club) {
+// Why a plan is off online ([] when it passes). Report-only reasons don't count. Reads the parsed plan only.
+export function priceOff(p, club, promo = NEW_YEAR_2027, opts = {}) {
+  return priceChecks(p, club, promo, opts).filter((x) => !x.report);
+}
+
+// The log entry: ids and numbers only (cents), never personal data. reasons: what takes it off; report: what is only
+// reported (the key is there only when something is).
+export function priceOffLog(p, club, opts = {}) {
   const first = ((p && p.dueToday && p.dueToday.lines) || []).find((l) => FIRST_MONTH_LINE.test(String((l && l.name) || '').trim()));
+  const all = priceChecks(p, club, NEW_YEAR_2027, opts);
+  const report = all.filter((x) => x.report).map((x) => x.reason);
   return {
-    planId: String((p && p.planId) || ''), reasons: priceOff(p, club).map((x) => x.reason),
+    planId: String((p && p.planId) || ''), reasons: all.filter((x) => !x.report).map((x) => x.reason), ...(report.length ? { report } : {}),
     abc: { first: first ? first.total : null, monthly: ((p && p.dues) || []).map((d) => d.amount) }, typed: expectedCents(club, p && p.planId),
   };
 }
@@ -933,7 +1003,8 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, 
   if (feeOff(p).length) return null;   // a fee name or date not on counsel's list: off until reviewed
   if (freqOff(p).length) return null;  // billed anything but Monthly: off at every club
   if (kindOff(p).length) return null;  // the name's kind disagrees with ABC's open-or-fixed term
-  if (priceOff(p, club, promo).length) return null;   // ABC's dues differ from the site's typed price, or under $5
+  // ABC's dues differ from the site's typed price, under $5, no yearly fee (off outside the preview), or a stale fee date.
+  if (priceOff(p, club, promo, { preview: opts && opts.preview === true, today: opts && opts.feeToday }).length) return null;
   // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
   // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
   if (!isPromoPlan(p, promo)) return clubAllows(club, p) ? p : null;

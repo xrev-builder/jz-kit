@@ -15,8 +15,16 @@ import { handleJoin, agreementBlockers, reconcileStale } from '../server/join.js
 import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, metaName, metaCity, metaState, metaZip, metaExternalId } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 
-const MTM = normalizePlan(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01);
-const TERM12 = normalizePlan(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']);
+// The built-in sample plans carry no yearly fee, and a monthly or 12-month plan with none is off outside the preview
+// (fee_missing, CTO 2026-12-17). The tests give the sample MTM and 12-month plans the yearly fee ABC shows on HYPE's
+// Individual MTM in the 2026-12-17 19:39 read ("Annual Fee - June 1st", $40, 06/01/2027). The built-in SAMPLE itself
+// is unchanged (it is part of the plan shape hash). The fee date must stay within 12 months of the real day
+// (fee_date_range), so this date needs moving forward before June 2027.
+const YEARLY = { feeDueDate: '06/01/2027', feeName: 'Annual Fee - June 1st', feeAmount: '$40.00', feeApply: true, feeRecurring: true };
+const withYearly = (raw) => ({ ...raw, clubFees: [YEARLY] });
+
+const MTM = normalizePlan(withYearly(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01));
+const TERM12 = normalizePlan(withYearly(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']));
 const PIF = normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0);
 const TX = '3ea2dc8e-9537-4c1b-a1b2-0123456789ab';
 const TX32 = '3ea2dc8e95374c1ba1b20123456789ab';
@@ -92,7 +100,8 @@ test('emergency contact goes to ABC when given, and is checked', () => {
 test('each gym sells only the plan ids on its own list', () => {
   const shared = { planId: '52148a47fd584eebb15e7406b05cacd5', name: 'individual - 12 Month Term', term: 'Installment' };   // DH online single
   // dues: Wayne's typed Couple price ($45), which the price guard requires (CTO, 2026-12-17).
-  const wOnly = { planId: 'af7ef0b9a58e4b748e3ca99a5c948207', name: 'Wayne Only Couple - 12 Months Term', term: 'Installment', frequency: 'Monthly', dues: [{ amount: 4500 }] };
+  const wOnly = { planId: 'af7ef0b9a58e4b748e3ca99a5c948207', name: 'Wayne Only Couple - 12 Months Term', term: 'Installment', frequency: 'Monthly', dues: [{ amount: 4500 }],
+    fees: [{ name: 'Annual maintenance fee', rule: 'jan1', month: 1, day: 1, amount: 4000 }] };   // the yearly fee (fee_missing)
   const wFamMtm = { planId: '20fbbad02ae748d7ad732e73c8f9e058', name: 'Family MTM' };   // $1,090 setup error
   const promo = { planId: '051ac7060ba9489b86813d991822f8b6', name: 'New Years Couple 20.26' };
   const dhSenior = { planId: '4b6afc41172043bba62f3908097a35ca', name: 'Senior - 12 Months Term' };
@@ -275,7 +284,7 @@ test('buildAgreementBody: the two test-join switches change only what they name'
 });
 
 test('New Year plans are sellable only inside the dates and only when matched', () => {
-  const ny = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'a'.repeat(32), planName: 'New Year Individual',
+  const ny = normalizePlan({ ...withYearly(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01), planId: 'a'.repeat(32), planName: 'New Year Individual',
     agreementTerm: 'Installment', downPaymentTotalAmount: '27.00', termInMonths: 12, schedules: [{ profitCenter: 'Dues', scheduleAmount: '27.00', recurring: true, addon: false }] });
   const plans = [MTM, ny];
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05', ON).planId, ny.planId);
@@ -318,7 +327,7 @@ test('New Year dates use Detroit time and include Jan 1 to Jan 10', () => {
 test('offer cards never fall back to a regular plan, and need exact flyer amounts', () => {
   const s = promoState([MTM, TERM12, PIF], '9554', '2027-01-05', ON);
   assert.deepEqual(s.offers.map((o) => o.planId), [null, null, null]);
-  const ny = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'f'.repeat(32), agreementTerm: 'Installment', downPaymentTotalAmount: '27.00', termInMonths: 12,
+  const ny = normalizePlan({ ...withYearly(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01), planId: 'f'.repeat(32), agreementTerm: 'Installment', downPaymentTotalAmount: '27.00', termInMonths: 12,
     schedules: [{ profitCenter: 'Dues', scheduleAmount: '27.00', recurring: true, addon: false }] });
   const promo = { ...ON, planIds: { '9554': { individual: ny.planId, couple: MTM.planId }, '9553': {} } };
   const s2 = promoState([ny, MTM], '9554', '2027-01-05', promo);
@@ -327,7 +336,7 @@ test('offer cards never fall back to a regular plan, and need exact flyer amount
 });
 
 test('offer cards switch over by name when ABC shows only some of the New Year plans', () => {
-  const mk = (id, name, monthly) => normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: id.repeat(32), planName: name,
+  const mk = (id, name, monthly) => normalizePlan({ ...withYearly(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01), planId: id.repeat(32), planName: name,
     agreementTerm: 'Installment', downPaymentTotalAmount: '27.00', termInMonths: 12, additionalMembersAllowed: name.includes('Family') ? '4' : name.includes('Couple') ? '1' : '0',
     schedules: [{ profitCenter: 'Dues', scheduleAmount: monthly, recurring: true, addon: false }] });
   const couple = mk('c', 'New Year Couple 2027', '60.00');
@@ -341,14 +350,14 @@ test('offer cards switch over by name when ABC shows only some of the New Year p
   const wCouple = mk('d', 'New Year Couple Wayne', '35.00');
   assert.equal(promoState([wCouple], '9553', '2027-01-02', ON).offers[1].planId, wCouple.planId);
   // "Requires a 12-month installment plan": a month-to-month plan at the right price still doesn't match.
-  const mtmCouple = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planId: 'b'.repeat(32), planName: 'New Year Couple', downPaymentTotalAmount: '27.00', termInMonths: 1,
+  const mtmCouple = normalizePlan({ ...withYearly(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01), planId: 'b'.repeat(32), planName: 'New Year Couple', downPaymentTotalAmount: '27.00', termInMonths: 1,
     schedules: [{ profitCenter: 'Dues', scheduleAmount: '60.00', recurring: true, addon: false }] });
   assert.equal(promoState([mtmCouple], '9554', '2027-01-02', ON).offers[1].planId, null);
   assert.equal(s.finePrint.length, 5);
 });
 
 test('extra people go in secondaryMembers, never more than the plan allows', () => {
-  const fam = normalizePlan({ ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, additionalMembersAllowed: '2' });
+  const fam = normalizePlan({ ...withYearly(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01), additionalMembersAllowed: '2' });
   assert.equal(fam.additionalMembers, 2);
   const ok = validateSecondaries([{ firstName: 'Ann', lastName: 'Person' }, { firstName: '', lastName: '' }], fam);
   assert.equal(ok.ok, true);
@@ -468,7 +477,7 @@ const MTM_ID = 'd088fd4dbd01421ab41bedb627535d01';
 const routes = (agreement, hash = 5) => [
   [/challenges\.cloudflare\.com/, { success: true }],
   [/api\.resend\.com/, { id: 'email' }],
-  [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail[MTM_ID], planValidation: hash } }],
+  [/\/clubs\/plans\/d088/, { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), planValidation: hash } }],
   [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: MTM_ID }] }],
   [/\/clubs$/, { status: { message: 'success' }, club: {} }],
   [/\/members\/agreements$/, agreement],
@@ -499,9 +508,15 @@ test('plans: sample data without keys, Wayne open, no hash in the answer', async
   const r = await handleJoin(req('/api/join/plans?club=dearborn-heights'), { JOIN_ENABLED: 'true' }, 'plans');
   const d = await r.json();
   assert.equal(d.sample, true);
-  // The sample's 3 plans: MTM and 12-month at the typed $40; pay in full is held by the price guard (no price on the site).
-  assert.deepEqual(d.plans.map((p) => p.planId).sort(), ['d088fd4dbd01421ab41bedb627535d01', '52148a47fd584eebb15e7406b05cacd5'].sort());
-  assert.deepEqual(d.priceOff, [{ planId: 'ea7670c254c646068e9b641c197f3cc0', reasons: ['no_typed_price'] }]);
+  // The sample's 3 plans: pay in full is held by the price guard (no price on the site); the MTM and 12-month plans,
+  // at the typed $40, carry no yearly fee in the built-in sample, so outside the test site they are off (fee_missing).
+  const S_MTM = 'd088fd4dbd01421ab41bedb627535d01'; const S_TERM = '52148a47fd584eebb15e7406b05cacd5'; const S_PIF = 'ea7670c254c646068e9b641c197f3cc0';
+  assert.deepEqual(d.plans.map((p) => p.planId), []);
+  assert.deepEqual(d.priceOff, [{ planId: S_MTM, reasons: ['fee_missing'] }, { planId: S_TERM, reasons: ['fee_missing'] }, { planId: S_PIF, reasons: ['no_typed_price'] }]);
+  // On the test site (preview flag and host) they stay listed and fee_missing is only reported.
+  const pv = await (await handleJoin(new Request('https://hypeathletics.xrev.co/api/join/plans?club=dearborn-heights'), { JOIN_ENABLED: 'true', JOIN_PREVIEW: 'true' }, 'plans')).json();
+  assert.deepEqual(pv.plans.map((p) => p.planId).sort(), [S_MTM, S_TERM].sort());
+  assert.deepEqual(pv.priceOff, [{ planId: S_MTM, reasons: [], report: ['fee_missing'] }, { planId: S_TERM, reasons: [], report: ['fee_missing'] }, { planId: S_PIF, reasons: ['no_typed_price'] }]);
   assert.equal(JSON.stringify(d).includes('planValidation'), false);
   const w = await (await handleJoin(req('/api/join/plans?club=9553'), { JOIN_ENABLED: 'true' }, 'plans')).json();
   assert.equal(w.blocked, undefined);       // Wayne open, but it sells only its own "Wayne Only" plans
@@ -514,7 +529,7 @@ test('plans: sample data without keys, Wayne open, no hash in the answer', async
 });
 
 test('plans: live mode sends keys only as headers to ABC', async () => {
-  mockAbc([[/\/clubs\/plans\/[0-9a-f]{32}$/, { paymentPlan: { ...SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01, planValidation: 7 } }],
+  mockAbc([[/\/clubs\/plans\/[0-9a-f]{32}$/, { paymentPlan: { ...withYearly(SAMPLE.detail.d088fd4dbd01421ab41bedb627535d01), planValidation: 7 } }],
     [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: 'd088fd4dbd01421ab41bedb627535d01' }] }],
     [/\/clubs$/, { status: { message: 'success' }, club: {} }]]);
   const env = { ...LIVE, JOIN_DB: new FakeD1() };
@@ -764,7 +779,7 @@ test('agreement: the ABC budget is taken before the record and lock (CTO), not b
 test('agreement: Senior plan refused under 59, before anything reaches ABC', async () => {
   const SENIOR = '4b6afc41172043bba62f3908097a35ca';
   // Senior's typed $29 on every dues schedule and the first-month line, so the price guard passes and the age rule decides.
-  const base = SAMPLE.detail[MTM_ID];
+  const base = withYearly(SAMPLE.detail[MTM_ID]);
   const detail = { ...base, planId: SENIOR, planName: 'Senior - 12 Months Term', agreementTerm: 'Installment', planValidation: 5,
     downPayments: base.downPayments.map((d) => (/^first month/i.test(d.name) ? { ...d, total: '29.00' } : d)),
     schedules: base.schedules.map((s) => (s.profitCenter === 'Dues' ? { ...s, scheduleAmount: '29.00' } : s)),
@@ -1004,7 +1019,7 @@ test('minors: anyone on the agreement under 18 skips Meta (skipped:minor), has_m
 });
 
 test('minors: a parent buying for a child sends nothing to Meta, not even the parent\'s details', async () => {
-  const fam = { ...SAMPLE.detail[MTM_ID], additionalMembersAllowed: '1' };
+  const fam = { ...withYearly(SAMPLE.detail[MTM_ID]), additionalMembersAllowed: '1' };
   mockAbc([[/\/clubs\/plans\/d088/, { paymentPlan: { ...fam, planValidation: 5 } }], ...META_ROUTES()]);
   const env = { ...READY(), ...META_ENV };
   const kid = { firstName: 'Kid', lastName: 'Person', birthday: `${new Date().getFullYear() - 10}-01-01` };
@@ -1473,7 +1488,7 @@ test('plan kind: every saved real HYPE plan passes; the sandbox plans agree with
 });
 
 test('plan kind: a disagreeing plan is hidden, named in kindOff, and refused with no ABC write', async () => {
-  const fixed = { ...SAMPLE.detail[MTM_ID], agreementTerm: 'Installment' };
+  const fixed = { ...withYearly(SAMPLE.detail[MTM_ID]), agreementTerm: 'Installment' };
   const rts = routes(OK).map(([re, v]) => (String(re) === String(/\/clubs\/plans\/d088/) ? [re, { paymentPlan: { ...fixed, planValidation: 5 } }] : [re, v]));
   mockAbc(rts);
   const d = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
@@ -1573,7 +1588,7 @@ test('one month: the switch lifts only its own lock; the price guard (fail close
 
 test('agreement: ABC requiring a salesperson the site can\'t fill gives its own 409 needs_staff on a plan that passes the price guard, before any POST', async () => {
   // Individual MTM at the typed $40, so only the salesperson rule can refuse it.
-  const sp = { ...SAMPLE.detail[MTM_ID], fieldOption: [{ fieldOptionCode: 'firstName', state: 'required' }, { fieldOptionCode: 'salesPersonId', state: 'required' }], planValidation: 5 };
+  const sp = { ...withYearly(SAMPLE.detail[MTM_ID]), fieldOption: [{ fieldOptionCode: 'firstName', state: 'required' }, { fieldOptionCode: 'salesPersonId', state: 'required' }], planValidation: 5 };
   assert.deepEqual(priceOff(normalizePlan(sp), '9554'), []);
   mockAbc([[/\/clubs\/plans\/d088/, { paymentPlan: sp }], ...routes(OK)]);
   const r = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: planSummary(normalizePlan(sp)) }), READY(), 'agreement');
@@ -1617,7 +1632,7 @@ test('one month wording (counsel): rows, end date, 3-day line, label; the fee ro
 
 const DAY = new Date('2026-12-16T17:00:00Z');
 test('monthly only: Weekly, Biweekly, empty, missing or lowercase frequency take a plan off, on the plan or its renewal', () => {
-  const base = SAMPLE.detail[MTM_ID];
+  const base = withYearly(SAMPLE.detail[MTM_ID]);
   assert.deepEqual(freqOff(normalizePlan(base)), []);
   for (const f of ['Weekly', 'Biweekly', 'Bi-Weekly', '', undefined, 'monthly', 'Monthly ']) {
     const d = { ...base }; if (f === undefined) delete d.scheduleFrequency; else d.scheduleFrequency = f;
@@ -1626,7 +1641,7 @@ test('monthly only: Weekly, Biweekly, empty, missing or lowercase frequency take
     assert.equal(sellablePlan([p], MTM_ID, '9554', DAY), null);
   }
   // The renewal is checked too: a 12-month plan renewing weekly, or with no renewal frequency, is off.
-  const term = SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5'];
+  const term = withYearly(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']);
   assert.deepEqual(freqOff(normalizePlan(term)), []);
   for (const rf of ['Weekly', 'monthly', '', undefined]) {
     const ri = { ...term.renewalInformation }; if (rf === undefined) delete ri.renewalFrequency; else ri.renewalFrequency = rf;
@@ -1647,7 +1662,7 @@ test('monthly only: every saved real HYPE plan passes', async () => {
 });
 
 test('monthly only: a weekly plan is hidden, named in freqOff, and refused on the sale and the card step with no ABC write', async () => {
-  const weekly = { ...SAMPLE.detail[MTM_ID], scheduleFrequency: 'Weekly' };
+  const weekly = { ...withYearly(SAMPLE.detail[MTM_ID]), scheduleFrequency: 'Weekly' };
   const rts = routes(OK).map(([re, v]) => (String(re) === String(/\/clubs\/plans\/d088/) ? [re, { paymentPlan: { ...weekly, planValidation: 5 } }] : [re, v]));
   mockAbc(rts);
   const d = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
@@ -1663,7 +1678,7 @@ test('monthly only: a weekly plan is hidden, named in freqOff, and refused on th
 // ---------------------------------------------------------------- Yearly fee date: counsel's exact-name list (2026-12-16)
 
 const abcFee = (feeName, feeDueDate = '01/01/2027') => ({ feeDueDate, feeName, feeAmount: '$40.00', feeApply: true, feeRecurring: true });
-const withFee = (fee) => ({ ...SAMPLE.detail[MTM_ID], clubFees: [fee] });
+const withFee = (fee) => ({ ...withYearly(SAMPLE.detail[MTM_ID]), clubFees: [fee] });
 
 test('fee rule: only the exact ABC names pass; a trailing space, a shortened name, a case change or an unknown name take the plan off', () => {
   const jan = normalizePlan(withFee(abcFee('Enhancement Fee - January 1')));
@@ -1690,7 +1705,7 @@ test('fee rule: only the exact ABC names pass; a trailing space, a shortened nam
     assert.deepEqual(feeOff(normalizePlan(withFee(noField))), [{ name, reason: 'fee_date' }]);
   }
   // No ABC fee: no fee line, still sellable.
-  const none = normalizePlan({ ...SAMPLE.detail[MTM_ID], clubFees: [] });
+  const none = normalizePlan({ ...withYearly(SAMPLE.detail[MTM_ID]), clubFees: [] });
   assert.deepEqual([feeOff(none), none.fees], [[], []]);
 });
 
@@ -1708,7 +1723,7 @@ test('fee rule: every saved real ABC plan passes, so no plan drops off the page,
 });
 
 test('fee rule: a renamed fee in ABC hides the plan, is named in feeOff, and the sale is refused with no ABC write', async () => {
-  const renamed = { ...SAMPLE.detail[MTM_ID], clubFees: [abcFee('Enhancement Fee - January 1 ')] };
+  const renamed = { ...withYearly(SAMPLE.detail[MTM_ID]), clubFees: [abcFee('Enhancement Fee - January 1 ')] };
   const rts = routes(OK).map(([re, v]) => (String(re) === String(/\/clubs\/plans\/d088/) ? [re, { paymentPlan: { ...renamed, planValidation: 5 } }] : [re, v]));
   mockAbc(rts);
   const d = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
@@ -1808,7 +1823,7 @@ test('audit 5: a second sign-up with another email is allowed, and the staff ale
 
 test('audit 8 (CTO): a due date that moved at midnight is a changed plan (dates are disclosed terms); so is an amount', async () => {
   mockAbc(routes({ ...OK, result: { agreementNumber: '1', memberId: 'e'.repeat(32) } }));
-  const plan = normalizePlan(SAMPLE.detail[MTM_ID]);
+  const plan = normalizePlan(withYearly(SAMPLE.detail[MTM_ID]));
   const yesterday = JSON.parse(planSummary(plan));
   yesterday[10] = '01/01/2020';                                  // the first due date the page showed yesterday
   const env = READY();
@@ -2186,8 +2201,8 @@ test('counsel final wording: cancel line on every plan; yearly fee each January 
     assert.equal(shownFees(p).find((f) => f.amount > 0).due, 'Due January 1', k);
   }
   // The 50% line: 12-month plans billed monthly only.
-  const term = { ...normalizePlan(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']), tab: 'single' };
-  const mtm = { ...normalizePlan(SAMPLE.detail[MTM_ID]), tab: 'single' };
+  const term = { ...normalizePlan(withYearly(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5'])), tab: 'single' };
+  const mtm = { ...normalizePlan(withYearly(SAMPLE.detail[MTM_ID])), tab: 'single' };
   const pif = { ...normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0), tab: 'single' };
   assert.equal(earlyEndLine(term), 'Ending the 12 months early costs 50% of your remaining dues.');
   assert.equal(earlyEndLine(mtm), ''); assert.equal(earlyEndLine(pif), '');
@@ -2198,9 +2213,9 @@ test('counsel final wording: cancel line on every plan; yearly fee each January 
 
 test('pay in full is off online (JOIN_PIF_ENABLED): off, refused for the switch; on, the price guard still refuses it before any POST', async () => {
   const { pifRenewalMonthly, offerable } = await import('../src/lib/join-flow.mjs');
-  const mtm = { ...normalizePlan(SAMPLE.detail[MTM_ID]), tab: 'single' };
+  const mtm = { ...normalizePlan(withYearly(SAMPLE.detail[MTM_ID])), tab: 'single' };
   const pif = { ...normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0), tab: 'single' };
-  const term = { ...normalizePlan(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']), tab: 'single' };
+  const term = { ...normalizePlan(withYearly(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5'])), tab: 'single' };
   // Off (the default): never offered, even with its month-to-month price known.
   assert.deepEqual(offerable([mtm, pif, term]).map((p) => p.planId).sort(), [mtm, term].map((p) => p.planId).sort());
   assert.deepEqual(offerable([mtm, pif, term], { pif: 'true' }).map((p) => p.planId).sort(), [mtm, term].map((p) => p.planId).sort());
@@ -2215,7 +2230,7 @@ test('pay in full is off online (JOIN_PIF_ENABLED): off, refused for the switch;
   const pifRoutes = () => [
     [/challenges\.cloudflare\.com/, { success: true }],
     [/api\.resend\.com/, { id: 'email' }],
-    [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail[MTM_ID], planValidation: 5 } }],
+    [/\/clubs\/plans\/d088/, { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), planValidation: 5 } }],
     [/\/clubs\/plans\/ea76/, { paymentPlan: { ...SAMPLE.detail[PIF_ID], planValidation: 5 } }],
     [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: MTM_ID }, { planId: PIF_ID }] }],
     [/\/clubs$/, { status: { message: 'success' }, club: {} }],
@@ -2266,7 +2281,7 @@ test('lockers (CTO and Jamal, 2026-12-17, no lockers available): a locker line d
   }
   assert.deepEqual(lockerOff(normalizePlan(saved['9553 Wayne Only Individual - PIF'])), [{ name: 'Lockers Paid In Full', reason: 'locker_line' }]);
   // A plan without any locker line is untouched.
-  assert.deepEqual(lockerOff(normalizePlan(SAMPLE.detail[MTM_ID])), []);
+  assert.deepEqual(lockerOff(normalizePlan(withYearly(SAMPLE.detail[MTM_ID]))), []);
   // Above $0, the server: pay in full switched ON, the plan is left out of /plans (named in feeOff) and the sale is
   // refused before anything reaches ABC.
   const PIF_ID = 'ea7670c254c646068e9b641c197f3cc0';
@@ -2277,7 +2292,7 @@ test('lockers (CTO and Jamal, 2026-12-17, no lockers available): a locker line d
   const lockerRoutes = () => [
     [/challenges\.cloudflare\.com/, { success: true }],
     [/api\.resend\.com/, { id: 'email' }],
-    [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail[MTM_ID], planValidation: 5 } }],
+    [/\/clubs\/plans\/d088/, { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), planValidation: 5 } }],
     [/\/clubs\/plans\/ea76/, { paymentPlan: { ...locker, planValidation: 5 } }],
     [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: MTM_ID }, { planId: PIF_ID }] }],
     [/\/clubs$/, { status: { message: 'success' }, club: {} }],
@@ -2341,7 +2356,7 @@ test('next payments in date order (counsel C1): the yearly fee first when its Ja
   assert.deepEqual(real.fee, { amount: 4000, on: 'Jan 1', day: 'January 1' });
 });
 
-test('yearly fee date is ABC\'s January 1 whatever the join month (no join-month switch, no June 1)', async () => {
+test('yearly fee date is ABC\'s own whatever the join month (no join-month switch in the site; January 1 here, June 1 only from ABC\'s own fee)', async () => {
   const mod = await import('../src/lib/join-flow.mjs');
   assert.equal(mod.YEARLY_FEE_DAY, undefined);   // no fixed date (counsel, 2026-12-16): it comes from the plan's own fee
   assert.equal(mod.yearlyFeeDay, undefined);
@@ -2366,17 +2381,17 @@ test('the checkbox gates payment: main button and sticky bar both go through the
 
 test('a 12-month plan with no ABC renewal amount is not sold online (page and server)', async () => {
   const { joinable, termEndKnown } = await import('../src/lib/join-flow.mjs');
-  const term = normalizePlan(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']);
+  const term = normalizePlan(withYearly(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']));
   assert.equal(termEndKnown(term), true); assert.equal(joinable(term), true);
   const bare = { ...term, renewal: null };
   assert.equal(termEndKnown(bare), false); assert.equal(joinable(bare), false);
   assert.equal(termEndKnown({ ...term, renewal: { term: 'None', amount: null } }), false);
   // Month to month and pay in full don't need one (pay in full says it ends unless renewed).
-  assert.equal(termEndKnown(normalizePlan(SAMPLE.detail[MTM_ID])), true);
+  assert.equal(termEndKnown(normalizePlan(withYearly(SAMPLE.detail[MTM_ID]))), true);
   assert.equal(termEndKnown(normalizePlan(SAMPLE.detail.ea7670c254c646068e9b641c197f3cc0)), true);
   // The server refuses one too, before anything reaches ABC.
   const ID = '4b6afc41172043bba62f3908097a35ca';
-  const detail = { ...SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5'], planId: ID, planName: 'Senior - 12 Months Term', planValidation: 5, renewalInformation: undefined };
+  const detail = { ...withYearly(SAMPLE.detail['52148a47fd584eebb15e7406b05cacd5']), planId: ID, planName: 'Senior - 12 Months Term', planValidation: 5, renewalInformation: undefined };
   mockAbc([[/challenges\.cloudflare\.com/, { success: true }], [/\/clubs\/plans\/4b6afc/, { paymentPlan: detail }], [/\/clubs$/, { status: { message: 'success' }, club: {} }], [/\/members\/agreements$/, OK]]);
   const r = await handleJoin(req('/api/join/agreement', { ...SALE(), planId: ID, shownSummary: planSummary(normalizePlan(detail)) }), READY(), 'agreement');
   assert.equal(r.status, 409);
@@ -2702,12 +2717,12 @@ const VET_ID = '47ef7942120d4c12812bfcfdcb4afb63';
 const priced = (raw, amount, extra = {}) => ({ ...raw, ...extra,
   downPayments: raw.downPayments.map((d) => (/^first month/i.test(d.name) ? { ...d, total: amount } : d)),
   schedules: raw.schedules.map((s) => (s.profitCenter === 'Dues' ? { ...s, scheduleAmount: amount } : s)) });
-const TERM_RAW = SAMPLE.detail[TERM_ID];
+const TERM_RAW = withYearly(SAMPLE.detail[TERM_ID]);
 const VET_RAW = priced(TERM_RAW, '32.00', { planId: VET_ID, planName: 'Veteran Individual - 12 Months Term' });
 const guardRoutes = (termRaw) => [
   [/challenges\.cloudflare\.com/, { success: true }],
   [/api\.resend\.com/, { id: 'email' }],
-  [/\/clubs\/plans\/d088/, { paymentPlan: { ...SAMPLE.detail[MTM_ID], planValidation: 5 } }],
+  [/\/clubs\/plans\/d088/, { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), planValidation: 5 } }],
   [/\/clubs\/plans\/5214/, { paymentPlan: { ...termRaw, planValidation: 5 } }],
   [/\/clubs\/plans\/47ef/, { paymentPlan: { ...VET_RAW, planValidation: 5 } }],
   [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: MTM_ID }, { planId: TERM_ID }, { planId: VET_ID }] }],
@@ -2772,7 +2787,7 @@ test('price guard: exact match only; a different monthly or first-month amount, 
 });
 
 test('price guard: New Year plans skip the typed check but keep the $5 floor; the sandbox skips both', () => {
-  const ny = (amount) => normalizePlan({ ...SAMPLE.detail[MTM_ID], planId: 'a'.repeat(32), planName: 'New Year Individual', agreementTerm: 'Installment', termInMonths: 12,
+  const ny = (amount) => normalizePlan({ ...withYearly(SAMPLE.detail[MTM_ID]), planId: 'a'.repeat(32), planName: 'New Year Individual', agreementTerm: 'Installment', termInMonths: 12,
     schedules: [{ profitCenter: 'Dues', scheduleAmount: amount, recurring: true, addon: false }] });
   assert.deepEqual(priceOff(ny('27.00'), '9554'), []);
   assert.deepEqual(priceOff(ny('5.00'), '9554'), []);
@@ -2833,4 +2848,142 @@ test('price guard, layer 2: shown $89 today and $40 a month, a fresh ABC read of
   assert.deepEqual([r.status, body.error], [409, 'plan_unavailable']);
   assert.equal('plan' in body, false);   // the changed price is never put in front of the person
   assert.equal(abcPosts().length, 0);
+});
+
+// ---------------------------------------------------------------- June 1 yearly fee (HYPE, CTO and counsel, 2026-12-17)
+
+const JUNE = 'Annual Fee - June 1st';
+const JUNE_LINE = '$40 yearly fee, first charged June 1, 2027, then once a year while you’re a member';   // counsel, exact
+const preq = (path, body) => new Request(`https://hypeathletics.xrev.co${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+
+test('yearly fee: "Annual Fee - June 1st" is accepted with ABC\'s own date and year; a wrong date is fee_date; an unknown name is still fee_name', async () => {
+  const { feeShort, nextPayments, thenRows, plusRow } = await import('../src/lib/join-flow.mjs');
+  const june = normalizePlan(withFee(abcFee(JUNE, '06/01/2027')));
+  assert.deepEqual(feeOff(june), []);
+  const f = june.fees[0];
+  assert.deepEqual([f.name, f.abcName, f.rule, f.month, f.day, f.year, f.dateLabel, f.due, f.amount],
+    ['Annual maintenance fee', JUNE, 'first', 6, 1, 2027, 'June 1, 2027', 'Due June 1, 2027', 4000]);
+  assert.equal(feeShort(june), JUNE_LINE);
+  // The year is ABC's, never fixed.
+  assert.equal(feeShort(normalizePlan(withFee(abcFee(JUNE, '06/01/2028')))), '$40 yearly fee, first charged June 1, 2028, then once a year while you’re a member');
+  // January 1 plans keep their line.
+  assert.equal(feeShort(normalizePlan(withFee(abcFee('Enhancement Fee - January 1')))), '$40 yearly fee each January 1, while you’re a member');
+  // The June fee after the first monthly payment: the card's Plus row carries counsel's line.
+  const dec = new Date('2026-12-17T17:00:00Z');
+  assert.equal(nextPayments(june, dec).fee, null);
+  assert.deepEqual(plusRow(june, dec), ['Plus', JUNE_LINE]);
+  // Before it (a first monthly payment after June 1): a dated row with the same words, never "each June 1".
+  const late = { ...june, dues: june.dues.map((d) => ({ ...d, firstDue: '07/01/2027' })) };
+  assert.deepEqual(nextPayments(late, dec).fee, { amount: 4000, on: 'Jun 1', day: 'June 1', when: 'first charged June 1, 2027, then once a year while you’re a member' });
+  assert.deepEqual(thenRows(late, dec)[0], ['Jun 1', JUNE_LINE]);
+  assert.equal(thenRows(late, dec).some(([, t]) => /each June 1/.test(t)), false);
+  // A wrong date for the June name, or missing: fee_date. A near miss of the name: fee_name.
+  for (const due of ['01/01/2027', '06/02/2027', '', '6/1/2027']) assert.deepEqual(feeOff(normalizePlan(withFee(abcFee(JUNE, due)))), [{ name: JUNE, reason: 'fee_date' }], due);
+  for (const name of ['Annual Fee - June 1', 'Annual Fee - June 1st ', 'annual fee - june 1st', 'Annual Fee']) {
+    assert.deepEqual(feeOff(normalizePlan(withFee(abcFee(name, '06/01/2027')))), [{ name, reason: 'fee_name' }], name);
+  }
+});
+
+test('yearly fee date range (counsel): a fee date already past, or more than 12 months after the sign-up day, takes the plan off; exactly in range passes', async () => {
+  const { feeDateRangeOff, feeDateRangeOffRaw } = await import('../server/abc.js');
+  const june = normalizePlan(withFee(abcFee(JUNE, '06/01/2027')));
+  const off = (today) => priceOff(june, '9554', undefined, { today }).map((x) => x.reason);
+  assert.deepEqual(off('2026-12-17'), []);
+  assert.deepEqual(off('2027-06-01'), []);                    // due today: in range
+  assert.deepEqual(off('2027-06-02'), ['fee_date_range']);     // past
+  assert.deepEqual(off('2026-06-01'), []);                    // exactly 12 months out: in range
+  assert.deepEqual(off('2026-05-31'), ['fee_date_range']);     // more than 12 months out
+  assert.equal(feeDateRangeOff(june, '2027-06-02'), true);
+  // Pay in full's anniversary fee, from ABC's date as sent (12/18/2026 in the 19:39 read): in range today.
+  assert.equal(feeDateRangeOff(normalizePlan(withFee(abcFee('PIF ANNUAL FEE', '12/18/2026'))), '2026-12-17'), false);
+  assert.equal(feeDateRangeOff(normalizePlan(withFee(abcFee('PIF ANNUAL FEE', '12/16/2026'))), '2026-12-17'), true);
+  // January 1 (its year isn't kept in the saved plan shape): checked on ABC's raw plan, used by the sale's fresh read.
+  assert.equal(feeDateRangeOffRaw(withFee(abcFee('Enhancement Fee - January 1', '01/01/2027')), '2026-12-17'), false);
+  assert.equal(feeDateRangeOffRaw(withFee(abcFee('Enhancement Fee - January 1', '01/01/2026')), '2026-12-17'), true);
+  assert.equal(feeDateRangeOffRaw(withFee(abcFee('Enhancement Fee - January 1', '01/01/2028')), '2026-12-17'), true);
+  assert.equal(feeDateRangeOffRaw(withFee(abcFee('Enhancement Fee - January 1', '')), '2026-12-17'), true);
+});
+
+test('yearly fee date range on the sale: a January 1 fee dated in the past is refused on the fresh read, 0 POSTs', async () => {
+  // A date a year back from the real day, so the test never goes stale.
+  const y = Number(detroitDate().slice(0, 4)) - 1;
+  const stale = { ...withFee(abcFee('Enhancement Fee - January 1', `01/01/${y}`)), planValidation: 5 };
+  mockAbc([[/\/clubs\/plans\/d088/, { paymentPlan: stale }], ...routes(OK)]);
+  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: planSummary(normalizePlan(stale)) }), READY(), 'agreement');
+  const body = await r.json();
+  assert.deepEqual([r.status, body.error, 'plan' in body], [409, 'plan_unavailable', false]);
+  assert.equal(abcPosts().length, 0);
+});
+
+test('fee_missing on live: a plan expected to carry the yearly fee and showing none is plan_unavailable at /plans, the pay page and the fresh read, 0 POSTs, even with every preview setting set', async () => {
+  const noFee = { ...SAMPLE.detail[MTM_ID], planValidation: 5 };   // the built-in sample: no clubFees
+  assert.deepEqual(priceOff(normalizePlan(noFee), '9554').map((x) => x.reason), ['fee_missing']);
+  const rts = () => [[/\/clubs\/plans\/d088/, { paymentPlan: noFee }], ...routes(OK)];
+  const env = () => ({ ...READY(), JOIN_PREVIEW: 'true', JOIN_SANDBOX: 'true', JOIN_SANDBOX_WRITES: 'true', JOIN_TEST_DATE: '2027-01-03', ABC_PPS_ID: 'pps' });
+  const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));
+  let d;
+  try { mockAbc(rts()); d = await (await handleJoin(req('/api/join/plans?club=9554'), env(), 'plans')).json(); } finally { console.log = orig; }
+  assert.deepEqual(d.plans.map((p) => p.planId), []);
+  assert.deepEqual(d.priceOff, [{ planId: MTM_ID, reasons: ['fee_missing'] }]);
+  assert.ok(logs.some((l) => l.startsWith('join-price-off') && l.includes('fee_missing')));
+  mockAbc(rts());
+  assert.equal((await handleJoin(req('/api/join/paypage', { club: '9554', planId: MTM_ID }), env(), 'paypage')).status, 409);
+  mockAbc(rts());
+  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), shownSummary: planSummary(normalizePlan(noFee)) }), env(), 'agreement');
+  assert.deepEqual([r.status, (await r.json()).error], [409, 'plan_unavailable']);
+  assert.equal(abcPosts().length, 0);
+  // The fresh read itself: the saved list still has the fee, ABC's fresh plan has none.
+  const e = env();
+  mockAbc(routes(OK));
+  await handleJoin(req('/api/join/plans?club=9554'), e, 'plans');
+  mockAbc(rts());
+  const fresh = await handleJoin(req('/api/join/agreement', SALE()), e, 'agreement');
+  assert.deepEqual([fresh.status, (await fresh.json()).error], [409, 'plan_unavailable']);
+  assert.equal(abcPosts().length, 0);
+});
+
+test('fee_missing on the test site (preview flag and host): the plan stays listed and the pay page opens; fee_missing is reported, not enforced', async () => {
+  const noFee = { ...SAMPLE.detail[MTM_ID], planValidation: 5 };
+  const rts = () => [[/\/clubs\/plans\/d088/, { paymentPlan: noFee }], ...routes(OK)];
+  const env = { ...READY(), JOIN_PREVIEW: 'true', ABC_PPS_ID: 'pps' };
+  mockAbc(rts());
+  const d = await (await handleJoin(preq('/api/join/plans?club=9554'), env, 'plans')).json();
+  assert.deepEqual(d.plans.map((p) => p.planId), [MTM_ID]);
+  assert.deepEqual(d.priceOff, [{ planId: MTM_ID, reasons: [], report: ['fee_missing'] }]);
+  mockAbc(rts());
+  assert.notEqual((await handleJoin(preq('/api/join/paypage', { club: '9554', planId: MTM_ID }), env, 'paypage')).status, 409);
+  // The flag alone (live host) is not the preview: enforced.
+  mockAbc(rts());
+  assert.deepEqual((await (await handleJoin(req('/api/join/plans?club=9554'), { ...env, JOIN_DB: new FakeD1() }, 'plans')).json()).plans, []);
+  // The host alone (no flag) is not the preview either.
+  mockAbc(rts());
+  assert.deepEqual((await (await handleJoin(preq('/api/join/plans?club=9554'), { ...READY() }, 'plans')).json()).plans, []);
+});
+
+test('ABC read 2026-12-17 19:39: exactly these six plans are missing the yearly fee (fee_missing); every fee date is in range', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { feeDateRangeOffRaw } = await import('../server/abc.js');
+  const read = JSON.parse(readFileSync(new URL('./fixtures/abc-allowed-plans-2026-12-17T1939.json', import.meta.url), 'utf8'));
+  const missing = []; let checked = 0;
+  for (const [key, v] of Object.entries(read.results)) {
+    const [club, id] = key.split('/'); const raw = v.body.paymentPlan;
+    const p = normalizePlan(raw);
+    if (EXPECTED[club][id].yearly) {
+      checked++;
+      if (priceOffLog(p, club, { today: '2026-12-17' }).reasons.includes('fee_missing')) missing.push(`${club} ${id}`);
+    }
+    assert.equal(feeDateRangeOffRaw(raw, '2026-12-17'), false, `${key} fee date out of range`);
+    // No fee name or date in the read takes a plan off (the June 1 name is known); only Wayne PIF's locker line does.
+    assert.deepEqual(feeOff(p).filter((x) => x.reason !== 'locker_line'), [], key);
+  }
+  assert.equal(checked, 16);   // the monthly and 12-month plans on both gyms' lists
+  // When HYPE finishes its ABC edits, a new read flips these off this list.
+  assert.deepEqual(missing.sort(), [
+    '9554 29174b883efe4ceb8a7e1c5a10f37c18',   // Couple - 12 Months Term
+    '9554 29181d62d3da4e20bd8c3ca1b9f12dc6',   // Senior MTM
+    '9554 52148a47fd584eebb15e7406b05cacd5',   // individual - 12 Month Term
+    '9554 5be264942bb1471c8dbb35f548b82790',   // Family - 12 Months Term
+    '9554 67b9788f0dc844bc92d2ec3aba3feea4',   // Senior Couple MTM
+    '9554 d8351cb661544f1d828c695b55cc5ab9',   // Couple MTM
+  ]);
 });

@@ -108,11 +108,16 @@ export const todayFeeLine = (p) => ((p && p.dueToday && p.dueToday.lines) || [])
 export const feeInToday = (p) => Boolean(todayFeeLine(p));
 export const shownFees = (p) => (feeInToday(p) ? [] : ((p && p.fees) || []).filter((f) => !f.off));
 
+// The June 1 fee's own words after "yearly fee," (counsel): the first charge with ABC's year, then once a year.
+export const firstChargeWords = (f) => `first charged ${f.dateLabel}, then once a year while you’re a member`;
 // The fee in plain words, for the card and the key terms: "$40 yearly fee each January 1, while you’re a member"
 // (General Counsel final wording), the day from the fee's own rule. An anniversary fee names no date.
 export function feeShort(p) {
   const f = shownFees(p).find((x) => (x.amount || 0) > 0); if (!f) return '';
   if (f.rule === 'jan1' && f.dayLabel) return `${money(f.amount)} yearly fee each ${f.dayLabel}, while you’re a member`;
+  // June 1 (General Counsel, 2026-12-17, exact): "$40 yearly fee, first charged June 1, 2027, then once a year while
+  // you’re a member" (the page adds the period). Day and year from ABC's own feeDueDate; never "each June 1".
+  if (f.rule === 'first' && f.dateLabel) return `${money(f.amount)} yearly fee, ${firstChargeWords(f)}`;
   if (f.rule) return `${money(f.amount)} yearly fee, while you’re a member`;   // never a raw ABC date
   return `${money(f.amount)} ${String(f.name).toLowerCase()}`;   // not reachable online: such a plan is off
 }
@@ -136,15 +141,18 @@ export function nextPayments(p, now = new Date()) {
   const d = ((p && p.dues) || []).find((x) => (x.amount || 0) > 0); if (!d) return null;
   const first = abcYMD(d.firstDue || p.firstDueDate); if (!first) return null;
   // The yearly fee with a fixed day (rule 'jan1' from counsel's list); its next date strictly after today, Detroit time.
-  const fee = shownFees(p).find((f) => f.rule === 'jan1' && f.month && f.day && (f.amount || 0) > 0);
+  // The June 1 fee ('first'): its date is ABC's own, year included (General Counsel, 2026-12-17).
+  const fee = shownFees(p).find((f) => (f.rule === 'jan1' || (f.rule === 'first' && f.year)) && f.month && f.day && (f.amount || 0) > 0);
   let feeDay = null;
-  if (fee) {
+  if (fee && fee.rule === 'first') feeDay = { y: fee.year, m: fee.month, d: fee.day };
+  else if (fee) {
     const t = detroitToday(now);
     const y = (fee.month * 100 + fee.day) > (t.m * 100 + t.d) ? t.y : t.y + 1;
     feeDay = { y, m: fee.month, d: fee.day };
   }
+  // when: the words after the amount on a dated fee row. Only the June 1 fee carries it (January 1 rows keep theirs).
   return { monthly: d.amount, firstDue: shortDate(first),
-    fee: fee && ymdKey(feeDay) < ymdKey(first) ? { amount: fee.amount, on: shortDate(feeDay), day: fee.dayLabel } : null };
+    fee: fee && ymdKey(feeDay) < ymdKey(first) ? { amount: fee.amount, on: shortDate(feeDay), day: fee.dayLabel, ...(fee.rule === 'first' ? { when: firstChargeWords(fee) } : {}) } : null };
 }
 // One Month pass (General Counsel, 2026-12-17), shown only with JOIN_ONE_MONTH_ENABLED, which stays off until ABC is
 // shown not to bill the recurring $40 after the pass expires, HYPE says whether a one-month buyer owes the $40 at all,
@@ -158,11 +166,11 @@ export function oneMonthTerms(p, now = new Date()) {
   if (!p || payOf(p) !== 'onemonth') return null;
   const end = abcYMD(p.expirationDate); if (!end) return null;
   const today = (p.dueToday && p.dueToday.total) || 0;
-  const fee = shownFees(p).find((f) => f.rule === 'jan1' && f.month && f.day && (f.amount || 0) > 0);
+  const fee = shownFees(p).find((f) => (f.rule === 'jan1' || (f.rule === 'first' && f.year)) && f.month && f.day && (f.amount || 0) > 0);
   let feeRow = null;
   if (fee) {
     const t = detroitToday(now);
-    const y = (fee.month * 100 + fee.day) > (t.m * 100 + t.d) ? t.y : t.y + 1;
+    const y = fee.rule === 'first' ? fee.year : (fee.month * 100 + fee.day) > (t.m * 100 + t.d) ? t.y : t.y + 1;
     const on = { y, m: fee.month, d: fee.day };
     // TODO(General Counsel): a fee date AFTER the pass ends (e.g. a July buyer) is unruled; nothing is printed about
     // the fee in that case rather than a guess.
@@ -188,7 +196,7 @@ export function nextPaymentLine(p, now = new Date()) {
 // then ["Then", "$69 a month from Jan 16"]. Otherwise only the Then row.
 export function thenRows(p, now = new Date()) {
   const n = nextPayments(p, now); if (!n) return [];
-  return [...(n.fee ? [[n.fee.on, `${money(n.fee.amount)} yearly fee, then each ${n.fee.day} while you’re a member`]] : []),
+  return [...(n.fee ? [[n.fee.on, n.fee.when ? `${money(n.fee.amount)} yearly fee, ${n.fee.when}` : `${money(n.fee.amount)} yearly fee, then each ${n.fee.day} while you’re a member`]] : []),
     ['Then', `${money(n.monthly)} a month from ${n.firstDue}`]];
 }
 // The card's "Plus" fee row: only when the yearly fee isn't already its own dated row (the $40 shows once).
