@@ -9,7 +9,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, hoursToday, hoursLine, telHref, detroitDay,
-  readPlansReply, attempts, PLANS_TIMEOUT_MS, TRY_AGAIN,
+  readPlansReply, attempts, PLANS_TIMEOUT_MS, TRY_AGAIN, PLANS_SLOW_MS, slowLine, slowLineText,
   FRONT_DESK_TITLE, FRONT_DESK_LINE, CALL_TO_JOIN, frontDeskGymTitle, kindAtDeskTitle, callPhone, HOURS_TODAY_LABEL, HOURS_WEEK_LABEL,
 } from '../src/lib/front-desk.mjs';
 import { checkPrices } from '../server/join-flow.mjs';
@@ -199,15 +199,84 @@ test('plans read: a late reply is ignored, and a Try again that succeeds shows t
 
 test('plans read: /join/ wires the timeout, the attempt number and Try again', () => {
   assert.match(JOIN, /const planReads = attempts\(\);/);
-  assert.match(JOIN, /const got = await readPlansReply\(fetch, `\/api\/join\/plans\?club=\$\{n\}`\);/);
+  assert.match(JOIN, /const got = await readPlansReply\(fetch, `\/api\/join\/plans\?club=\$\{n\}`, undefined, \{ onSlow \}\);/);
   assert.match(JOIN, /if \(!planReads\.current\(mine\) \|\| st\.club !== n\) return;/);
-  assert.match(JOIN, /frontDeskHere\('join_front_desk_timeout', \{ retry: true \}\);/);
+  // The slow line: only for this attempt and gym, once; removed as soon as the answer is in.
+  assert.match(JOIN, /if \(!planReads\.current\(mine\) \|\| st\.club !== n \|\| box\.querySelector\('\[data-fd-slow\]'\)\) return;/);
+  assert.match(JOIN, /box\.insertAdjacentHTML\('beforeend', slowLine\(clubInfo\(\)\)\);/);
+  assert.match(JOIN, /box\.querySelector\('\[data-fd-slow\]'\)\?\.remove\(\);/);
   assert.match(JOIN, /\$\('\[data-fd-retry\]', box\)\?\.addEventListener\('click', \(\) => \{ if \(st\.club === n\) loadClubPlans\(n\); \}\);/);
   const card = frontDeskCard(DH, { place: 'join', retry: true, date: MONDAY });
   assert.ok(card.includes(`data-fd-retry>${TRY_AGAIN}</button>`) && TRY_AGAIN === 'Try again');
   assert.ok(JOIN.includes('data-terms-retry>Try again</button>'), 'the same label the agreement panel uses');
-  assert.ok(!frontDeskCard(DH, { place: 'join', date: MONDAY }).includes('data-fd-retry'), 'no Try again unless it timed out');
+  assert.ok(!frontDeskCard(DH, { place: 'join', date: MONDAY }).includes('data-fd-retry'), 'no Try again unless the read failed');
   clean(card, 'timeout card');
+});
+
+test('plans read: the 10 s slow line (placeholder words), its phone from site.ts', () => {
+  assert.equal(PLANS_SLOW_MS, 10000);
+  assert.equal(slowLineText('(313) 436-0043'), 'Taking longer than usual. You can also call (313) 436-0043 to join.');
+  for (const g of [DH, WAYNE]) {
+    const html = slowLine(g);
+    assert.equal(html.replace(/<[^>]+>/g, ''), slowLineText(g.phone), g.id);
+    assert.ok(html.includes(`href="tel:${g.phoneHref}"`), `${g.id}: tel digits`);
+    clean(html, `${g.id} slow line`);
+  }
+});
+
+// The page's rule for one gym pick, as in loadClubPlans: the slow line appears at slowMs if no answer, the answer
+// (or the timeout card) replaces it, and only the latest attempt counts.
+function pagePlans() {
+  const reads = attempts(); const screen = [];
+  const load = async (fetchFn, { ms, slowMs }) => {
+    const mine = reads.next();
+    screen.length = 0; screen.push('loading');
+    const got = await readPlansReply(fetchFn, '/api/join/plans?club=9554', ms, { slowMs, onSlow: () => { if (reads.current(mine) && !screen.includes('slow')) screen.push('slow'); } });
+    if (!reads.current(mine)) return 'ignored';
+    screen.length = 0;
+    if (got.state === 'ok') screen.push(`plans:${got.data.plans.length}`);
+    else screen.push('front-desk', 'Try again');   // timeout, 502 or network
+    return got.state;
+  };
+  return { load, screen };
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('plans read: the slow line shows, then clears when the plans arrive', async () => {
+  const p = pagePlans();
+  const run = p.load(after(80, { plans: [{ planId: 'a' }] }), { ms: 400, slowMs: 20 });
+  await wait(50);
+  assert.deepEqual(p.screen, ['loading', 'slow'], 'the line under the placeholder, the read still going');
+  assert.equal(await run, 'ok');
+  assert.deepEqual(p.screen, ['plans:1'], 'the line went, the plans show');
+});
+
+test('plans read: the slow line is replaced by the card at the timeout', async () => {
+  const p = pagePlans();
+  const run = p.load(after(300, { plans: [] }), { ms: 60, slowMs: 20 });
+  await wait(40);
+  assert.deepEqual(p.screen, ['loading', 'slow']);
+  assert.equal(await run, 'timeout');
+  assert.deepEqual(p.screen, ['front-desk', 'Try again']);
+});
+
+test('plans read: a 502 gives the card with Try again; Try again that then succeeds shows the plans', async () => {
+  const p = pagePlans();
+  assert.equal(await p.load(after(0, {}, 502), { ms: 200, slowMs: 100 }), 'failed');
+  assert.deepEqual(p.screen, ['front-desk', 'Try again']);
+  assert.equal(await p.load(after(0, { plans: [{ planId: 'a' }, { planId: 'b' }] }), { ms: 200, slowMs: 100 }), 'ok');
+  assert.deepEqual(p.screen, ['plans:2']);
+});
+
+test('plans read: a slow line from an older attempt never shows on a newer one', async () => {
+  const p = pagePlans();
+  const old = p.load(after(200, { plans: [] }), { ms: 400, slowMs: 30 });   // would go slow at 30 ms
+  const fresh = p.load(after(5, { plans: [{ planId: 'x' }] }), { ms: 400, slowMs: 300 });
+  assert.equal(await fresh, 'ok');
+  await wait(60);   // past the old attempt's slow mark
+  assert.deepEqual(p.screen, ['plans:1'], 'no stale slow line');
+  assert.equal(await old, 'ignored');
+  assert.deepEqual(p.screen, ['plans:1']);
 });
 
 test('front desk: no "coming soon" anywhere in the join page, join-flow or the front-desk sources', () => {
@@ -235,13 +304,16 @@ test('front desk: /join/ shows the card for 0 plans, a blocked gym or a failed l
   assert.match(JOIN, /const nothing = plans\.length === 0 && !st\.promo;/);
   assert.match(JOIN, /if \(nothing\) \{ frontDeskHere\('join_front_desk'\); return; \}/);
   assert.match(JOIN, /if \(data\.blocked\) \{ frontDeskHere\(/);
-  assert.match(JOIN, /if \(!data\) \{[^\n]*frontDeskHere\(/);
+  assert.match(JOIN, /if \(got\.state === 'timeout' \|\| !data\) \{/);
   assert.match(JOIN, /\(\$\('\[data-who-wrap\]'\) as HTMLElement\)\.hidden = true;/);
   assert.match(JOIN, /\$\('\[data-sample\]'\)\.hidden = true;/);          // no sample-price note beside it
   assert.match(JOIN, /box\.innerHTML = frontDeskCard\(c, \{ place: 'join', retry: Boolean\(opts\.retry\) \}\);/);
-  // Try again only on the timeout path: exactly one frontDeskHere call passes retry, and it is the timeout one.
+  // Try again only when the read itself failed (timeout, 502, network): exactly this one call passes retry (CTO).
   const retryCalls = JOIN.match(/frontDeskHere\([^)]*retry: true[^)]*\)/g) || [];
-  assert.deepEqual(retryCalls, ["frontDeskHere('join_front_desk_timeout', { retry: true })"]);
+  assert.deepEqual(retryCalls, ["frontDeskHere(got.state === 'timeout' ? 'join_front_desk_timeout' : 'join_front_desk_load_error', { retry: true })"]);
+  // 0 plans and a blocked gym: no Try again.
+  const all = JOIN.match(/frontDeskHere\([^)]*\)/g) || [];
+  assert.deepEqual(all.filter((c) => !c.includes('retry')).sort(), ["frontDeskHere('join_front_desk')", "frontDeskHere('join_front_desk_blocked')"]);
   assert.match(JOIN, /box\.innerHTML = kindAtDeskCard\(whoLabel\(\), c\);/);
   assert.match(JOIN, /if \(st\.club \|\| !all\.every\(\(p\) => frontDeskOn\(p\)\)\) return;/);
   assert.match(JOIN, /both\.innerHTML = frontDeskBoth\(/);

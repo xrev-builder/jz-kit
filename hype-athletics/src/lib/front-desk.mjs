@@ -21,9 +21,12 @@ export const HOURS_WEEK_LABEL = 'Hours';
 // the page waits a little longer than that, so it never gives up on a reply that is about to arrive.
 export const PLANS_TIMEOUT_MS = 45000;
 // Reads the plans once. { state: 'ok', data } | { state: 'failed' } (not 200, bad JSON, network) | { state: 'timeout' }.
-export async function readPlansReply(fetchFn, url, ms = PLANS_TIMEOUT_MS) {
+// onSlow: called once if there is no answer after slowMs (the "taking longer" line); never after the read has ended.
+export const PLANS_SLOW_MS = 10000;
+export async function readPlansReply(fetchFn, url, ms = PLANS_TIMEOUT_MS, { onSlow = null, slowMs = PLANS_SLOW_MS } = {}) {
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   let timer;
+  const slow = onSlow && slowMs < ms ? setTimeout(() => onSlow(), slowMs) : null;
   const late = new Promise((res) => { timer = setTimeout(() => { ctl?.abort(); res({ state: 'timeout' }); }, ms); });
   const read = (async () => {
     try {
@@ -32,7 +35,14 @@ export async function readPlansReply(fetchFn, url, ms = PLANS_TIMEOUT_MS) {
       return { state: 'ok', data: await r.json() };
     } catch { return { state: 'failed' }; }
   })();
-  try { return await Promise.race([read, late]); } finally { clearTimeout(timer); }
+  try { return await Promise.race([read, late]); } finally { clearTimeout(timer); if (slow) clearTimeout(slow); }
+}
+// The slow line (CTO's draft, a placeholder until counsel's exact words): under the loading placeholder, the read
+// keeps going. The phone comes from site.ts.
+export const slowLineText = (phone) => `Taking longer than usual. You can also call ${phone} to join.`;
+export function slowLine(gym) {
+  const [before, after] = slowLineText('\u0000').split('\u0000');
+  return `<p class="fd-slow" data-fd-slow>${esc(before)}<a href="${esc(telHref(gym))}" data-fd-call>${esc(gym.phone)}</a>${esc(after)}</p>`;
 }
 // One number per attempt (as the tour photos do): a reply is used only if it belongs to the latest attempt, so a late
 // answer can never swap the card while someone is reading it.
