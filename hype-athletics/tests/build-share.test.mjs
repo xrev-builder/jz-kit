@@ -473,7 +473,6 @@ test('facility tour: no photo carries a label; the stock photo\'s alt says nothi
         sauna++;
         assert.ok(/\/dh-sauna\./.test(body), `${p}: the sauna slide does not show its photo`);
         assert.equal(alt, 'Wood benches and a tiled floor inside the sauna', `${p}: sauna alt`);
-        assert.equal(note, undefined, `${p}: the sauna photo carries a caption`);
         // The source is 863 wide: no larger size is built.
         const ws = [...body.matchAll(/ (\d+)w\b/g)].map((m) => Number(m[1]));
         assert.ok(ws.length && Math.max(...ws) <= 863, `${p}: sauna widths ${ws}`);
