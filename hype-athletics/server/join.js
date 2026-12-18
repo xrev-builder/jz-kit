@@ -8,7 +8,7 @@
 //   ABC_MOCK                force the sample plans even when keys are set
 //   ABC_PPS_ID              HYPE's Pay Page id (default in server/abc.js); ABC_PAYPAGE_OFF="true" hides the Pay Page
 //   ABC_AGREEMENTS_ENABLED  create real agreements (a real sale on a real card; needs Jamal's go). Refused unless
-//                           JOIN_DB, TURNSTILE_SECRET, JOIN_ALERT_TO and the Resend key are all set.
+//                           JOIN_DB, TURNSTILE_SECRET, JOIN_ALERT_TO and the Resend key (LEAD_RESEND_API_KEY) are all set.
 //   ABC_PROSPECTS_ENABLED   "start your membership" without paying online (needs Jamal's go)
 //   ABC_CAMPAIGN_ID         ABC campaign id for web sign-ups with no better match (lead source)
 //   JOIN_CAMPAIGN_MAP       JSON: visitor channel -> ABC campaign id, e.g. {"google_ads":"...","meta_ads":"..."}
@@ -37,7 +37,7 @@ import {
 import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
-  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
+  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, saveEmailResult, cleanTracking, sourceNote } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -255,7 +255,7 @@ export function agreementBlockers(env) {
   if (!live(env)) miss.push('abc_keys');
   if (!env.JOIN_DB) miss.push('join_db');
   if (!env.TURNSTILE_SECRET) miss.push('turnstile');
-  if (!env.JOIN_ALERT_TO || !(env.LEAD_RESEND_API_KEY || env.RESEND_API_KEY)) miss.push('staff_alerts');
+  if (!env.JOIN_ALERT_TO || !env.LEAD_RESEND_API_KEY) miss.push('staff_alerts');   // one key name (CTO, 2026-12-18)
   if (!env.JOIN_EVENT_SALT) miss.push('event_salt');   // never hash an IP or a sale id unsalted (CTO)
   return miss;
 }
@@ -627,12 +627,19 @@ async function route(request, env, action, ctx) {
       if (['created', 'queued', 'check', 'error'].includes(outcome.state)) {
         let similar = 0;
         try { similar = await recentSimilar(env.JOIN_DB, { tx, phone: v.member.cellPhone, firstName: v.member.firstName, lastName: v.member.lastName }); } catch { similar = 0; }
+        let alert = { sent: 0, status: 0 };
         try {
-          await alertStaff(env, {
+          alert = await alertStaff(env, {
             state: outcome.state, club, clubName: CLUBS[club].name, planName: plan.name, member: v.member,
             code: outcome.code, tx, sourceLabel: source.label, heard: heard ? heard.text : '', similar,
           });
-        } catch { /* the follow-up check still finds an unsettled row */ }
+        } catch { alert = { sent: 0, status: 0 }; }   // the follow-up check still finds an unsettled row
+        // A failed alert is recorded (CTO, 2026-12-18): alert_sent 0 and Resend's status on our row, and one log line
+        // with no personal data. Never retried, and it never changes the sale's outcome.
+        if (!alert || alert.sent !== 1) {
+          try { console.log('join-alert-failed', JSON.stringify({ club, state: outcome.state, status: (alert && alert.status) || 0 })); } catch { /* logging only */ }
+        }
+        try { await saveEmailResult(env.JOIN_DB, tx, 'alert', alert || { sent: 0, status: 0 }); } catch { /* column missing until the migration: the log line stands */ }
       }
       return outcome;
     })();

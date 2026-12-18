@@ -36,7 +36,7 @@ const NULL_DB = {
 
 const env = () => ({
   JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key', JOIN_EVENT_SALT: 'test-salt', JOIN_DB: NULL_DB,
-  ABC_AGREEMENTS_ENABLED: 'true', TURNSTILE_SECRET: 's', JOIN_ALERT_TO: 'staff@example.com', RESEND_API_KEY: 'r', JOIN_MIN_AGE: '16',
+  ABC_AGREEMENTS_ENABLED: 'true', TURNSTILE_SECRET: 's', JOIN_ALERT_TO: 'staff@example.com', LEAD_RESEND_API_KEY: 'r', JOIN_MIN_AGE: '16',
   JOIN_AGREEMENT_URL: 'https://example.com/hype-agreement.pdf', ABC_PPS_ID: 'pps',
   JOIN_PREVIEW: 'true', JOIN_SANDBOX_WRITES: 'true',   // every preview setting on; the host below is still live
 });

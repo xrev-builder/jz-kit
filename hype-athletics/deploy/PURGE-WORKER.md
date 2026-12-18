@@ -25,12 +25,12 @@ Without it the live site has no follow-up check: a sign-up cut off mid-call woul
 ## Setup (only once the live site and its D1 database exist, and with Jamal's go)
 1. **Database.** In `deploy/purge-worker.wrangler.toml`, replace `LIVE_D1_NAME` and `LIVE_D1_ID` with the live
    database. It must be the same database the Pages project binds as JOIN_DB. Bring it up to date first:
-   `deploy/join-migrate.sh <live-db-name> --remote` (adds `recon_at`, `recon_result` and their index).
+   `deploy/join-migrate.sh <live-db-name> --remote` (adds `recon_at`, `recon_result`, `alert_sent`, `alert_status` and the index).
 2. **Secrets** (from `hype-athletics/deploy/`; each prompts for the value, which is typed by Jamal, never pasted in chat):
    - `npx wrangler secret put ABC_APP_ID -c purge-worker.wrangler.toml`
    - `npx wrangler secret put ABC_APP_KEY -c purge-worker.wrangler.toml`
    - `npx wrangler secret put JOIN_ALERT_TO -c purge-worker.wrangler.toml` (the same staff address list as the Pages project)
-   - `npx wrangler secret put RESEND_API_KEY -c purge-worker.wrangler.toml`
+   - `npx wrangler secret put LEAD_RESEND_API_KEY -c purge-worker.wrangler.toml` (the site's one Resend key name)
    - Optional, as on the Pages project: `LEAD_FROM` (the verified sender). Without it the email comes from Resend's
      default sender.
    - Do NOT set `JOIN_PREVIEW` here: on the live Worker staff emails must not carry the `[TEST]` prefix.

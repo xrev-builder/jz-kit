@@ -5,6 +5,7 @@ import BrandLogo from '../components/BrandLogo.astro';
 import { membership, locations, dayPassEnabled, joinHref } from '../data/site';
 import { joinCheckoutShown } from '../data/site';
 import AbcPriceFill from '../components/AbcPriceFill.astro';
+import LeadTurnstile from '../components/LeadTurnstile.astro';
 import { insurancePrograms, picks, pickGroups } from '../data/insurance';
 
 const centers = (['dearborn-heights', 'wayne'] as const).map((id) => locations[id]);
@@ -85,6 +86,7 @@ const ld = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: f
             </div>
             <input type="hidden" name="insurer" data-insurer />
             <div class="hp" aria-hidden="true"><input name="company" tabindex="-1" autocomplete="off" /></div>
+            <LeadTurnstile />
             <p class="err" data-err hidden role="alert"></p>
             <button class="btn btn-primary btn-lg go" type="submit" data-go>Call me to confirm<Icon name="ArrowRight" size={18} /></button>
             <p class="fine">No member ID needed. By sending this, you agree HYPE may call or text you about this request only.</p>
@@ -132,7 +134,8 @@ const ld = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: f
 </Base>
 
 <script>
-  type Pick = { id: string; group: string; label: string; programs: string[]; answer: string };
+  import { postLead } from '../lib/lead-post';
+  type Pick ={ id: string; group: string; label: string; programs: string[]; answer: string };
   const root = document.querySelector<HTMLElement>('[data-picker]')!;
   const { picks, programs } = JSON.parse(root.dataset.json!) as { picks: Pick[]; programs: Record<string, { name: string; how: string; url: string }> };
   const vPick = root.querySelector<HTMLElement>('[data-view="pick"]')!;
@@ -183,7 +186,7 @@ const ld = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: f
     go.disabled = true;
     const payload = { kind: 'insurance', name, phone, insurer: fd.get('insurer'), company: fd.get('company'), page: location.pathname };
     let ok = false;
-    try { ok = (await fetch('/api/lead', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })).ok; } catch {}
+    try { ok = (await postLead(form, payload)).ok; } catch {}   // adds the spam check's token (src/lib/lead-post.ts)
     go.disabled = false;
     const doneText = root.querySelector('[data-done-text]')!;
     if (ok) {

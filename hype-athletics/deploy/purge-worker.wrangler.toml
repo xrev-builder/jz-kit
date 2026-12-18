@@ -9,7 +9,7 @@ crons = ["0 9 * * 1", "*/15 * * * *"]   # Mondays 09:00 UTC: purge. Every 15 min
 
 [vars]
 ABC_DAILY_CAP = "1500"         # the same cap as the live site; the follow-up check counts against it
-# Secrets (set with wrangler secret put, never in this file): ABC_APP_ID, ABC_APP_KEY, JOIN_ALERT_TO, RESEND_API_KEY.
+# Secrets (set with wrangler secret put, never in this file): ABC_APP_ID, ABC_APP_KEY, JOIN_ALERT_TO, LEAD_RESEND_API_KEY.
 # JOIN_ALERT_TO is a secret only to keep staff addresses out of the repo.
 
 [[d1_databases]]

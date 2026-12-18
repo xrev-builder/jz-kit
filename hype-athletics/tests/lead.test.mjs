@@ -1,0 +1,110 @@
+// Lead forms server (server/lead.js): the per-visitor limit, the spam check and the one Resend key name
+// (CTO, 2026-12-18). Mocks only: nothing is sent. Run: npm test
+import { test, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { handleLead, leadOverLimit, LEAD_LIMITS } from '../server/lead.js';
+import { visitorKey } from '../server/joinstore.js';
+
+// Only what the lead limit uses: the counter bump and the 24-hour sum, as SQLite would answer them.
+class CountD1 {
+  constructor() { this.m = new Map(); }
+  prepare(sql) {
+    const db = this;
+    return { bind: (...a) => ({
+      async first() {
+        if (/^INSERT INTO join_counters \(k, n\) VALUES \(\?1, 1\) ON CONFLICT\(k\) DO UPDATE SET n = n \+ 1 RETURNING n$/.test(sql)) {
+          const n = (db.m.get(a[0]) || 0) + 1; db.m.set(a[0], n); return { n };
+        }
+        if (/^SELECT SUM\(n\) AS n FROM join_counters WHERE k >= \?1 AND k <= \?2$/.test(sql)) {
+          let s = 0; let any = false;
+          for (const [k, v] of db.m) if (k >= a[0] && k <= a[1]) { s += v; any = true; }
+          return { n: any ? s : null };
+        }
+        throw new Error('unexpected sql ' + sql);
+      },
+    }) };
+  }
+}
+
+let calls; let realFetch;
+beforeEach(() => {
+  calls = []; realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url); calls.push({ url: u, body: init.body });
+    if (u.includes('challenges.cloudflare.com')) return new Response(JSON.stringify({ success: String(init.body).includes('response=good') }), { status: 200 });
+    return new Response('{}', { status: 200 });
+  };
+});
+afterEach(() => { globalThis.fetch = realFetch; });
+
+const IP = '203.0.113.9';
+const lead = (extra = {}, ip = IP) => new Request('https://hypeathletics.xrev.co/api/lead', {
+  method: 'POST', headers: { 'content-type': 'application/json', 'CF-Connecting-IP': ip },
+  body: JSON.stringify({ kind: 'tour', name: 'Test Person', phone: '3135550100', location: 'dearborn-heights', ...extra }),
+});
+const ENV = () => ({ LEAD_RESEND_API_KEY: 'k', LEAD_ALERT_TO: 'ops@example.com', LEAD_TEST: 'true', JOIN_DB: new CountD1(), JOIN_EVENT_SALT: 'salt' });
+const resends = () => calls.filter((c) => c.url.includes('api.resend.com'));
+const H = 3600 * 1000;
+
+test('lead limit: at most LEAD_LIMITS.hour a visitor an hour; the next is 429 before the spam check or any email', async () => {
+  const env = { ...ENV(), TURNSTILE_SECRET: 's' };
+  const t0 = new Date('2026-12-18T15:10:00Z');
+  for (let i = 0; i < LEAD_LIMITS.hour; i++) assert.equal(await leadOverLimit(lead(), env, t0), false, `lead ${i + 1}`);
+  assert.equal(await leadOverLimit(lead(), env, t0), true);
+  assert.equal(await leadOverLimit(lead({}, '198.51.100.7'), env, t0), false, 'another visitor is counted apart');
+  // Through the endpoint: this visitor's current hour (and the next, in case the clock turns) already at the limit.
+  const env2 = { ...ENV(), TURNSTILE_SECRET: 's' };
+  for (const d of [new Date(), new Date(Date.now() + H)]) env2.JOIN_DB.m.set(await visitorKey(lead(), 'lead', d, 'salt'), LEAD_LIMITS.hour);
+  const r = await handleLead(lead({ 'cf-turnstile-response': 'good' }), env2);
+  assert.equal(r.status, 429);
+  assert.equal((await r.json()).error, 'slow_down');
+  assert.equal(calls.length, 0, 'no spam check, no email, no webhook');
+});
+
+test('lead limit: at most LEAD_LIMITS.day in any 24 hours, across hours', async () => {
+  const env = ENV();
+  const t0 = new Date('2026-12-18T00:30:00Z');
+  // Two an hour for the first five hours: 10, all allowed.
+  for (let h = 0; h < 5; h++) for (let j = 0; j < 2; j++) assert.equal(await leadOverLimit(lead(), env, new Date(t0.getTime() + h * H)), false, `hour ${h}`);
+  assert.equal(await leadOverLimit(lead(), env, new Date(t0.getTime() + 6 * H)), true, 'the 11th within 24 hours');
+  // 24 hours after the first ones, those have left the window.
+  assert.equal(await leadOverLimit(lead(), env, new Date(t0.getTime() + 25 * H)), false);
+});
+
+test('lead limit rows are the purge\'s ip: rows: salted hash, hour at the end of the key', async () => {
+  const now = new Date('2026-12-18T15:10:00Z');
+  const key = await visitorKey(lead(), 'lead', now, 'salt');
+  assert.match(key, /^ip:[0-9a-f]{24}:lead:\d{4}-\d{2}-\d{2}T\d{2}$/);
+  assert.equal(key.slice(-13), '2026-12-18T15');   // purgeOldCounters reads substr(k, -13): gone after 2 days
+  assert.equal(key.includes(IP), false);
+});
+
+test('lead limit without the database or the salt: not counted, the lead still goes', async () => {
+  for (const drop of ['JOIN_DB', 'JOIN_EVENT_SALT']) {
+    const env = ENV(); delete env[drop];
+    for (let i = 0; i < LEAD_LIMITS.hour + 1; i++) assert.equal(await leadOverLimit(lead(), env), false, drop);
+    assert.equal((await handleLead(lead(), env)).status, 200, drop);
+  }
+});
+
+test('spam check on: no token or a bad one is 403 and nothing is sent; a good one goes', async () => {
+  const env = { ...ENV(), TURNSTILE_SECRET: 's' };
+  for (const extra of [{}, { 'cf-turnstile-response': 'bad' }]) {
+    calls = [];
+    assert.equal((await handleLead(lead(extra), env)).status, 403);
+    assert.equal(resends().length, 0);
+  }
+  calls = [];
+  assert.equal((await handleLead(lead({ 'cf-turnstile-response': 'good' }), env)).status, 200);
+  assert.equal(resends().length, 1);
+});
+
+test('one key name: RESEND_API_KEY alone sends nothing (503); LEAD_RESEND_API_KEY sends the alert to LEAD_ALERT_TO, [TEST] on the preview', async () => {
+  const env = ENV(); delete env.LEAD_RESEND_API_KEY;
+  assert.equal((await handleLead(lead(), { ...env, RESEND_API_KEY: 'k' })).status, 503);
+  assert.equal(calls.length, 0);
+  assert.equal((await handleLead(lead({ email: 'visitor@example.com' }), ENV())).status, 200);
+  const [mail] = resends().map((c) => JSON.parse(c.body));
+  assert.deepEqual(mail.to, ['ops@example.com']);
+  assert.match(mail.subject, /^\[TEST\] /);
+});

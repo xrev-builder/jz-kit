@@ -1,0 +1,10 @@
+---
+// The spam check for EVERY form that posts to /api/lead (CTO, 2026-12-18). Put it inside the <form>, and send with
+// postLead() from src/lib/lead-post.ts, which reads the widget's token and sends it as cf-turnstile-response.
+// With TURNSTILE_SECRET set, server/lead.js refuses a lead without a good token (403), so a form without both would
+// always fail (tests/lead-forms.test.mjs and tests/build-lead-forms.test.mjs check every form has them).
+// Without PUBLIC_TURNSTILE_SITE_KEY at build, nothing is rendered and no token is sent.
+const siteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? '';
+---
+{siteKey && <div class="cf-turnstile" data-sitekey={siteKey} data-theme="auto" data-lead-turnstile></div>}
+{siteKey && <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>}

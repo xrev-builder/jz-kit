@@ -469,6 +469,11 @@ class FakeD1 {
           return { meta: { changes: 0 } };
         }
         if (/UPDATE join_attempts SET note_state/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.note_state = a[1]; return {}; }
+        // saveEmailResult (the staff alert's record); 'alert' is the only name with columns today.
+        if (/^UPDATE join_attempts SET alert_sent = \?2, alert_status = \?3 WHERE tx = \?1$/.test(sql)) {
+          db.log.push(`email:alert:${a[1]}:${a[2]}`);
+          const r = db.attempts.get(a[0]); if (r) Object.assign(r, { alert_sent: a[1], alert_status: a[2] }); return {};
+        }
         if (/UPDATE join_attempts SET recon_at/.test(sql)) {   // markReconciled: once per row
           const r = db.attempts.get(a[0]);
           if (!r || r.recon_at) return { meta: { changes: 0 } };
@@ -488,7 +493,7 @@ class FakeD1 {
 }
 // Everything real agreements need, with the switch on.
 // JOIN_MIN_AGE '16' here is only a test value; the real number is Jamal's to set.
-const READY = () => ({ ...LIVE, ABC_AGREEMENTS_ENABLED: 'true', JOIN_DB: new FakeD1(), TURNSTILE_SECRET: 's', JOIN_ALERT_TO: 'staff@example.com', RESEND_API_KEY: 'r', JOIN_MIN_AGE: '16',
+const READY = () => ({ ...LIVE, ABC_AGREEMENTS_ENABLED: 'true', JOIN_DB: new FakeD1(), TURNSTILE_SECRET: 's', JOIN_ALERT_TO: 'staff@example.com', LEAD_RESEND_API_KEY: 'r', JOIN_MIN_AGE: '16',
   JOIN_AGREEMENT_URL: 'https://example.com/agreement' });
 const MTM_ID = 'd088fd4dbd01421ab41bedb627535d01';
 // ABC plan list + detail, Turnstile and Resend. `agreement` is the reply to POST /members/agreements.
@@ -630,7 +635,7 @@ test('paypage: HYPE ppsId on ABC host, no ABC call, can be switched off', async 
 
 test('agreement: refused unless the database, Turnstile and staff alerts are all set', async () => {
   mockAbc(routes(OK));
-  for (const drop of ['JOIN_DB', 'TURNSTILE_SECRET', 'JOIN_ALERT_TO', 'RESEND_API_KEY', 'JOIN_MIN_AGE']) {
+  for (const drop of ['JOIN_DB', 'TURNSTILE_SECRET', 'JOIN_ALERT_TO', 'LEAD_RESEND_API_KEY', 'JOIN_MIN_AGE']) {
     const env = READY(); delete env[drop];
     const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
     assert.equal(r.status, 503, drop);
@@ -650,6 +655,50 @@ test('agreement: no transactiondetails call; the POST result confirms the sign-u
   assert.ok(alert);
   assert.equal(JSON.stringify(JSON.parse(alert.body).to), '["staff@example.com"]');
   assert.equal(alert.body.includes(TX32), false);   // only the last 8 characters of the transaction id
+  // The alert's record (CTO, 2026-12-18): sent, with Resend's status.
+  const row = env.JOIN_DB.attempts.get(TX32);
+  assert.equal(row.alert_sent, 1);
+  assert.equal(row.alert_status, 200);
+});
+
+test('agreement: a staff alert Resend refuses (4xx or 5xx) or never answers is recorded; the sale stays created, nothing is retried', async () => {
+  for (const [label, resend, status] of [['422', { status: 422, body: { message: 'domain not verified' } }, 422], ['503', { status: 503, body: {} }, 503],
+    ['no answer', () => { throw new Error('network'); }, 0]]) {
+    calls = [];
+    mockAbc(routes(OK).map(([re, reply]) => [re, String(re).includes('resend') ? resend : reply]));
+    const env = READY();
+    const logs = []; const realLog = console.log;
+    console.log = (...a) => logs.push(a.join(' '));
+    let d;
+    try { d = await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json(); } finally { console.log = realLog; }
+    assert.equal(d.state, 'created', label);
+    const row = env.JOIN_DB.attempts.get(TX32);
+    assert.equal(row.state, 'created', label);
+    assert.equal(row.alert_sent, 0, label);
+    assert.equal(row.alert_status, status, label);
+    assert.equal(abcPosts().length, 1, `${label}: one ABC sale call, never a second`);
+    assert.equal(calls.filter((c) => c.url.includes('api.resend.com')).length, 1, `${label}: the alert is tried once, never retried`);
+    const line = logs.filter((l) => l.startsWith('join-alert-failed'));
+    assert.equal(line.length, 1, label);
+    assert.deepEqual(JSON.parse(line[0].slice('join-alert-failed '.length)), { club: '9554', state: 'created', status }, label);
+    for (const v of [MEMBER.firstName, MEMBER.lastName, MEMBER.email, MEMBER.cellPhone, TX32, 'domain not verified']) assert.equal(line[0].includes(v), false, `${label}: ${v}`);
+  }
+});
+
+test('saveEmailResult: only named email records have columns; Resend status only, never a body', async () => {
+  const { saveEmailResult, EMAIL_RECORDS } = await import('../server/joinstore.js');
+  assert.deepEqual([...EMAIL_RECORDS], ['alert']);
+  const db = new FakeD1(); db.attempts.set('t1', { tx: 't1', state: 'created' });
+  await saveEmailResult(db, 't1', 'alert', { sent: 1, status: 202 });
+  assert.deepEqual([db.attempts.get('t1').alert_sent, db.attempts.get('t1').alert_status], [1, 202]);
+  await saveEmailResult(db, 't1', 'alert', { sent: 'yes', status: 'oops' });
+  assert.deepEqual([db.attempts.get('t1').alert_sent, db.attempts.get('t1').alert_status], [0, 0]);
+  await assert.rejects(saveEmailResult(db, 't1', 'state', { sent: 1, status: 200 }), /no email record/);
+  // The columns exist in the schema and the migration adds them.
+  const schema = readFileSync(new URL('../deploy/join-schema.sql', import.meta.url), 'utf8');
+  assert.match(schema, /alert_sent INTEGER, alert_status INTEGER/);
+  const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
+  assert.match(migrate, /alert_sent alert_status"/);
 });
 
 test('agreement: every source field saved, hashes for Data Manager, one source note to ABC; junk dropped', async () => {

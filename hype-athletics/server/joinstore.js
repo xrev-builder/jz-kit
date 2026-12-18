@@ -412,10 +412,12 @@ export const visitorKey = async (request, action, now = new Date(), salt = '') =
 // can be matched against ABC. Fixed wording, no new copy. Goes only to JOIN_ALERT_TO, which needs Jamal's go
 // (who receives it). Sent through Resend, the same service the lead forms use.
 // No ABC agreement number in the email (CTO): staff find the sign-up in ABC by name, email and the Pay Page reference.
+// Returns { sent: 1 | 0, status }: status is Resend's HTTP status, 0 when there was no answer (or nothing was tried for
+// want of a key or a recipient). Resend's reply body is never read or kept. One key name: LEAD_RESEND_API_KEY.
 export async function alertStaff(env, { state, club, clubName, planName, member, code, tx, sourceLabel, heard, similar = 0 }) {
   const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const key = env.LEAD_RESEND_API_KEY || env.RESEND_API_KEY;
-  if (!to.length || !key) return false;
+  const key = env.LEAD_RESEND_API_KEY;
+  if (!to.length || !key) return { sent: 0, status: 0 };
   const what = {
     created: 'New online membership. Please match it in ABC.',
     queued: 'Online sign-up waiting in ABC for staff to finish (name on card did not match, or a minor).',
@@ -443,6 +445,18 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
       body: JSON.stringify({ from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, subject: `${test}Online sign-up: ${state}`, text: lines.join('\n') }),
     });
-    return res.ok;
-  } catch { return false; }
+    const status = Number(res.status) || 0;
+    return { sent: res.ok ? 1 : 0, status };
+  } catch { return { sent: 0, status: 0 }; }
+}
+
+// What became of an email about one sign-up (CTO, 2026-12-18): <which>_sent 1 or 0 and Resend's HTTP status, never its
+// body. Only the names on this list have columns (deploy/join-schema.sql); the member's confirmation email will be the
+// next ('confirm', with its own two columns and a migration).
+export const EMAIL_RECORDS = Object.freeze(['alert']);
+export async function saveEmailResult(db, tx, which, { sent, status } = {}) {
+  if (!EMAIL_RECORDS.includes(which)) throw new Error(`no email record named ${which}`);
+  const s = Number(status);
+  await db.prepare(`UPDATE join_attempts SET ${which}_sent = ?2, ${which}_status = ?3 WHERE tx = ?1`)
+    .bind(tx, sent === 1 ? 1 : 0, Number.isInteger(s) && s >= 0 && s < 1000 ? s : 0).run();
 }

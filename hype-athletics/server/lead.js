@@ -7,7 +7,8 @@
 //   3. Optionally emails the person a confirmation. OFF unless LEAD_AUTOREPLY = "true".
 //
 // Environment
-//   LEAD_RESEND_API_KEY (or RESEND_API_KEY)   Resend.com key that sends the email
+//   LEAD_RESEND_API_KEY  Resend.com key that sends the email. The ONE key name for every email the site sends (lead
+//                        forms, join alerts, day pass); there is no other name (CTO, 2026-12-18).
 //   LEAD_FROM            verified sender, e.g. "HYPE Website <web@hypeathletics.org>"
 //   LEAD_ALERT_TO        comma list. When set, EVERY alert goes to these addresses and nowhere else.
 //                        Use it for testing and for the standing alert list.
@@ -16,10 +17,43 @@
 //   LEAD_WEBHOOK_URL     optional JSON webhook
 //   LEAD_AUTOREPLY       "true" sends the confirmation email to the person. Leave unset until the copy is approved.
 //   LEAD_TEST            "true" marks every email "TEST" (preview)
-//   TURNSTILE_SECRET     optional spam check (pair with PUBLIC_TURNSTILE_SITE_KEY at build)
+//   TURNSTILE_SECRET     optional spam check (pair with PUBLIC_TURNSTILE_SITE_KEY at build). Every form that posts here
+//                        gets the widget and sends its token through src/components/LeadTurnstile.astro and
+//                        src/lib/lead-post.ts.
 //   SITE_URL             used for the logo and links in emails (default https://hypeathletics.org)
+//   JOIN_DB, JOIN_EVENT_SALT  the per-visitor limit below: counted in the join database's join_counters (one row per
+//                        salted visitor hash and UTC hour, key ip:<hash>:lead:<YYYY-MM-DDTHH>; the counter purge deletes
+//                        ip: rows after 2 days). Without both, leads are not counted (logged as lead-limit-off).
 //
 // With no key and no webhook the endpoint answers 503 and the form shows call/email buttons instead.
+
+import { bump, visitorKey } from './joinstore.js';
+
+// Leads per visitor (CTO, 2026-12-18): at most this many an hour, and this many in any 24 hours. Over either: 429,
+// before the spam check and before any email or webhook.
+export const LEAD_LIMITS = Object.freeze({ hour: 5, day: 10 });
+const HOUR_MS = 3600 * 1000;
+
+// true when this visitor is over a limit. Counts this request first (so refused tries count too). The day total is
+// the sum of this visitor's hourly rows for the last 24 hours (the current hour and the 23 before it).
+export async function leadOverLimit(request, env, now = new Date()) {
+  const db = env && env.JOIN_DB;
+  if (!db || !env.JOIN_EVENT_SALT) {   // never an unsalted IP hash (CTO); not counted, and said so in the log
+    try { console.log('lead-limit-off', JSON.stringify({ db: Boolean(db), salt: Boolean(env && env.JOIN_EVENT_SALT) })); } catch { /* logging only */ }
+    return false;
+  }
+  try {
+    const key = await visitorKey(request, 'lead', now, env.JOIN_EVENT_SALT);
+    const n = await bump(db, key);
+    if (n > LEAD_LIMITS.hour) return true;
+    const from = key.slice(0, -13) + new Date(now.getTime() - 23 * HOUR_MS).toISOString().slice(0, 13);
+    const row = await db.prepare('SELECT SUM(n) AS n FROM join_counters WHERE k >= ?1 AND k <= ?2').bind(from, key).first();
+    return Number(row && row.n) > LEAD_LIMITS.day;
+  } catch {
+    try { console.log('lead-limit-error', '{}'); } catch { /* logging only */ }
+    return false;   // a database error never stops a lead
+  }
+}
 
 const DEFAULT_TO = {
   tour: (env) => env.LEAD_TO_TOUR,
@@ -204,7 +238,7 @@ function recipients(lead, env) {
 }
 
 async function sendEmail(env, { to, subject, html, text, replyTo }) {
-  const key = env.LEAD_RESEND_API_KEY || env.RESEND_API_KEY;
+  const key = env.LEAD_RESEND_API_KEY;
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
@@ -229,6 +263,8 @@ export async function handleLead(request, env) {
   const rawSrc = data.source && typeof data.source === 'object' ? data.source : {};
   for (const k of SOURCE_FIELDS) if (rawSrc[k] != null && rawSrc[k] !== '') src[k] = String(rawSrc[k]).slice(0, 300).trim();
 
+  if (await leadOverLimit(request, env)) return json(429, { error: 'slow_down' });
+
   if (env.TURNSTILE_SECRET) {
     const token = data['cf-turnstile-response'];
     const v = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
@@ -237,7 +273,7 @@ export async function handleLead(request, env) {
     if (!v.success) return json(403, { error: 'challenge_failed' });
   }
 
-  const key = env.LEAD_RESEND_API_KEY || env.RESEND_API_KEY;
+  const key = env.LEAD_RESEND_API_KEY;
   const to = recipients(lead, env);
   const canEmail = !!key && to.length > 0;
   if (!canEmail && !env.LEAD_WEBHOOK_URL) return json(503, { error: 'not_configured' });

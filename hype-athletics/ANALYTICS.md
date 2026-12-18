@@ -10,8 +10,9 @@ environment variables, so nothing loads until an ID is set and nothing slows the
 | `PUBLIC_GA4_ID` | Google Analytics 4 (e.g. `G-XXXXXXX`). LeagueApps already uses `G-P0KVHGTCFC` for registrations; using the **same** ID here gives one funnel from site visit to paid registration. |
 | `PUBLIC_META_PIXEL_ID` | Meta (Facebook/Instagram) Pixel for ad attribution and retargeting. |
 | `PUBLIC_CF_BEACON_TOKEN` | Cloudflare Web Analytics (free, cookie-free page views and Core Web Vitals). |
-| `PUBLIC_TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET` | Spam protection on the tour and rental forms. |
-| `RESEND_API_KEY` and/or `LEAD_WEBHOOK_URL` | Delivers form submissions (see `functions/api/lead.js`). |
+| `PUBLIC_TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET` | Spam protection on every lead form (tour, rentals, insurance) through `src/components/LeadTurnstile.astro`, and on /join/. |
+| `LEAD_RESEND_API_KEY` and/or `LEAD_WEBHOOK_URL` | Delivers form submissions (see `server/lead.js`). `LEAD_RESEND_API_KEY` is the site's one Resend key name. |
+| `JOIN_DB` + `JOIN_EVENT_SALT` | The per-visitor limit on lead forms (5 an hour, 10 a day; `server/lead.js`). Without both, leads are not counted. |
 
 Rebuild after changing `PUBLIC_*` variables (they're read at build time).
 

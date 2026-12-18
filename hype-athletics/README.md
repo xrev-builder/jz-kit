@@ -83,8 +83,9 @@ To send real codes, set these in Cloudflare (encrypted):
 |---|---|
 | `DAYPASS` | KV namespace binding (stores pending codes and issued passes) |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` (or `TWILIO_MESSAGING_SERVICE_SID`) | Text-message codes |
-| `RESEND_API_KEY`, `LEAD_FROM` | Email codes and pass confirmations |
-| `DAYPASS_NOTIFY_TO` | Front-desk inbox for issued passes (default info@hypeathletics.org) |
+| `LEAD_RESEND_API_KEY`, `LEAD_FROM` | Email codes and pass confirmations (the site's one Resend key name: lead forms, join alerts and day pass) |
+| `DAYPASS_NOTIFY_TO` | Front-desk inbox for issued passes. Required, no default: unset, the day pass answers "not available" |
+| `LEAD_TEST` | `true` on the preview: every day pass email goes only to `LEAD_ALERT_TO`, marked `[TEST]` |
 
 The preview at hypeathletics.xrev.co runs in demo mode (`DAYPASS_DEMO=true`): codes are shown on screen
 instead of being sent, so the flow can be tried without SMS/email accounts. Never set it in production.
@@ -121,7 +122,7 @@ Pages Function: `functions/api/join/[action].js`. Tests (mocked, no ABC calls): 
   currently use club 9554 from the old site), in `portals` / `joinUrl` in `src/data/site.ts`
 - **Member app**: if members use a mobile app, add store links in `portals`
 - **Wayne Senior Couple price**: old site lists $38 for both bank draft and card
-- **Form delivery**: choose an inbox/webhook and set `RESEND_API_KEY` or `LEAD_WEBHOOK_URL`
+- **Form delivery**: choose an inbox/webhook and set `LEAD_RESEND_API_KEY` or `LEAD_WEBHOOK_URL`
 - **Insurance page (`/insurance/`)**: for each program in `src/data/insurance.ts`, fill `hype.centers`, `hype.covers`
   and `hype.cost` (cards show "details coming soon" until then); confirm the carrier shortcuts in `carriers`;
   confirm activation steps at the front desk; insurance check requests go to `LEAD_TO_INSURANCE` (default info@)

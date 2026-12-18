@@ -43,7 +43,11 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   email_sha256 TEXT, phone_sha256 TEXT,
   -- Reconciliation (server/join.js reconcileStale): when the follow-up check looked this sign-up up at ABC, and what it
   -- found (found, none, unknown). Set once; a row is never looked up twice. Existing databases: deploy/join-migrate.sh
-  recon_at TEXT, recon_result TEXT
+  recon_at TEXT, recon_result TEXT,
+  -- Emails about this sign-up, one pair per email (server/joinstore.js saveEmailResult): <name>_sent is 1 when Resend
+  -- accepted it, 0 when it did not; <name>_status is Resend's HTTP status (0: no answer). NULL: never tried. Only the
+  -- staff alert today ('alert'); the member's confirmation email will add its own pair the same way.
+  alert_sent INTEGER, alert_status INTEGER
 );
 CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at);
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);
@@ -56,6 +60,6 @@ CREATE TABLE IF NOT EXISTS join_plan_cache (
 );
 
 CREATE TABLE IF NOT EXISTS join_counters (
-  k TEXT PRIMARY KEY,                  -- ip:<hash>:<action>:<hour> or abc:<YYYY-MM-DD>
+  k TEXT PRIMARY KEY,                  -- ip:<hash>:<action>:<hour> (join steps, and 'lead' for the lead forms) or abc:<YYYY-MM-DD>
   n INTEGER NOT NULL
 );

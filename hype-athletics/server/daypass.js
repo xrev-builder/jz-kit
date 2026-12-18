@@ -10,8 +10,14 @@
 // Environment
 //   DAYPASS (KV binding)       required: pending verifications, issued passes, one-per-person markers
 //   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM (or TWILIO_MESSAGING_SERVICE_SID)   SMS codes
-//   RESEND_API_KEY, LEAD_FROM                                                             email codes
-//   DAYPASS_NOTIFY_TO          front-desk email for each issued pass (default info@hypeathletics.org)
+//   LEAD_RESEND_API_KEY, LEAD_FROM                                                        email codes (the site's one
+//                              Resend key name, shared with server/lead.js and server/joinstore.js; no other name)
+//   DAYPASS_NOTIFY_TO          front-desk email(s) for each issued pass, comma list. REQUIRED: no default address;
+//                              unset, the day pass refuses (503 not_configured) like a missing SMS or email setting.
+//   LEAD_TEST = "true"         as in server/lead.js (the preview): EVERY day pass email (codes, the pass, the front-desk
+//                              notice) goes only to LEAD_ALERT_TO, never to the typed address or DAYPASS_NOTIFY_TO, and
+//                              its subject starts "[TEST] ". With LEAD_TEST on and LEAD_ALERT_TO empty, no email can go,
+//                              so the day pass refuses (503 not_configured).
 //   DAYPASS_DEMO = "true"      preview only: when SMS/email aren't configured, return the codes in the
 //                              response so the flow can be demonstrated. Never set in production.
 
@@ -60,8 +66,14 @@ function addDays(iso, n) {
 }
 
 const canSms = (env) => env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && (env.TWILIO_FROM || env.TWILIO_MESSAGING_SERVICE_SID);
-const canEmail = (env) => !!env.RESEND_API_KEY;
-const demo = (env) => env.DAYPASS_DEMO === 'true' && !(canSms(env) && canEmail(env));
+const list = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
+const testMail = (env) => env.LEAD_TEST === 'true';
+const notifyTo = (env) => list(env.DAYPASS_NOTIFY_TO);
+// Email can go: the key, and on the preview (LEAD_TEST) somewhere for it to go instead of the typed address.
+const canEmail = (env) => Boolean(env.LEAD_RESEND_API_KEY) && (!testMail(env) || list(env.LEAD_ALERT_TO).length > 0);
+// Everything a real day pass needs: SMS, email and the front-desk address.
+export const dayPassReady = (env) => Boolean(canSms(env)) && canEmail(env) && notifyTo(env).length > 0;
+const demo = (env) => env.DAYPASS_DEMO === 'true' && !dayPassReady(env);
 
 async function sendSms(env, to, body) {
   const form = new URLSearchParams({ To: to, Body: body });
@@ -73,11 +85,15 @@ async function sendSms(env, to, body) {
   });
   if (!r.ok) throw new Error(`sms_${r.status}`);
 }
+// to: one address or a list. On the preview (LEAD_TEST) it is replaced by LEAD_ALERT_TO, whatever was asked.
 async function sendEmail(env, to, subject, html) {
+  const test = testMail(env);
+  const recipients = test ? list(env.LEAD_ALERT_TO) : (Array.isArray(to) ? to : [to]).filter(Boolean);
+  if (!recipients.length) throw new Error('email_no_recipient');
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ from: env.LEAD_FROM || 'HYPE Athletics <onboarding@resend.dev>', to: [to], subject, html }),
+    headers: { authorization: `Bearer ${env.LEAD_RESEND_API_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ from: env.LEAD_FROM || 'HYPE Athletics <onboarding@resend.dev>', to: recipients, subject: (test ? '[TEST] ' : '') + subject, html }),
   });
   if (!r.ok) throw new Error(`email_${r.status}`);
 }
@@ -121,7 +137,7 @@ async function start(request, env) {
   if (b.adult !== true) errors.adult = 'Day passes are for adults 18 and over.';
   if (Object.keys(errors).length) return json(422, { error: 'invalid', fields: errors });
 
-  if (!demo(env) && !(canSms(env) && canEmail(env))) return json(503, { error: 'not_configured' });
+  if (!demo(env) && !dayPassReady(env)) return json(503, { error: 'not_configured' });
   if (!(await rateLimit(env, request.headers.get('CF-Connecting-IP')))) return json(429, { error: 'too_many' });
 
   const [ph, eh] = await Promise.all([sha(`p:${phone}`), sha(`e:${email}`)]);
@@ -179,7 +195,7 @@ async function verify(request, env) {
         <p><b>${esc(day)}</b><br>${esc(where)}</p>
         <p>Show this pass and a photo ID at the front desk. You’ll sign a quick liability waiver before your workout.</p>
         <p><a href="https://hypeathletics.org/membership/">Ready to join? See membership plans</a></p></div>`),
-      sendEmail(env, env.DAYPASS_NOTIFY_TO || 'info@hypeathletics.org', `Day pass ${passId}: ${p.name}, ${day}`,
+      sendEmail(env, notifyTo(env), `Day pass ${passId}: ${p.name}, ${day}`,
         `<div style="font-family:sans-serif;font-size:14px"><p><b>${passId}</b> · ${esc(day)} · ${esc(where)}</p>
         <p>${esc(p.name)}<br>${esc(fmtPhone(p.phone))} (verified)<br>${esc(p.email)} (verified)</p>
         <p>Follow up after their visit to offer a membership.</p></div>`),
