@@ -1327,6 +1327,9 @@ const clubs = clubIds.map((id) => {
       const both = $('[data-fd-both]');
       both.innerHTML = frontDeskBoth(CLUBS.filter((c) => c.id === 'dearborn-heights' || c.id === 'wayne'));
       both.hidden = false;
+      // Nothing to continue to: no "Next: your info" here or on the phone bar (as after a pick).
+      ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = true;
+      const go = document.querySelector<HTMLElement>('[data-mbar]'); if (go) go.hidden = true;
       $$('[data-fd-call]', both).forEach((a) => a.addEventListener('click', () => track('phone_click', { placement: 'join_front_desk_both' })));
     });
   }
@@ -1435,6 +1438,10 @@ const clubs = clubIds.map((id) => {
   /* Front-desk card (src/lib/front-desk.mjs): the normal heading color, never error red. */
   .join-page .front-desk { display: grid; gap: 8px; padding: 20px; border: 1px solid var(--line); border-radius: var(--r-10, 10px); background: var(--surface); overflow-wrap: anywhere; }
   .join-page .front-desk > * { margin: 0; }
+  /* Inside the plans box (.offer: small, accent text) the card keeps the body size and color, as in the both-gyms state. */
+  .join-page .front-desk { font-size: var(--t-16, 1rem); color: var(--fg); }
+  .join-page .front-desk .fd-line { font-size: var(--t-16, 1rem); color: var(--fg); }
+  .join-page .front-desk .fd-hours { font-size: var(--t-14, .875rem); color: var(--fg-2); }
   .join-page .front-desk .fd-title { color: var(--fg); }
   .join-page .front-desk .fd-gym { font-weight: 400; color: var(--fg-3); }
   .join-page .front-desk .fd-phone a { font-size: var(--t-21, 1.3rem); font-weight: 600; }

@@ -176,6 +176,16 @@ test('front desk: /join/ shows the card for 0 plans, a blocked gym or a failed l
   assert.match(JOIN, /\$\('\[data-fd-both\]'\)\.hidden = true;/);       // a gym picked: the two cards go
 });
 
+test('front desk: /join/ looks the same picked or not (not error red), and the both-gyms state has no Next button', () => {
+  // The plans box (.offer) is small accent text; the card overrides both for itself and its lines.
+  assert.match(JOIN, /\.join-page \.front-desk \{ font-size: var\(--t-16, 1rem\); color: var\(--fg\); \}/);
+  assert.match(JOIN, /\.join-page \.front-desk \.fd-line \{ font-size: var\(--t-16, 1rem\); color: var\(--fg\); \}/);
+  assert.match(JOIN, /\.join-page \.front-desk \.fd-hours \{[^}]*color: var\(--fg-2\)/);
+  const both = JOIN.slice(JOIN.indexOf('both.hidden = false;'), JOIN.indexOf('both.hidden = false;') + 400);
+  assert.match(both, /\(\$\('\[data-primary="plan"\]'\)\.closest\('\.actions'\) as HTMLElement\)\.hidden = true;/);
+  assert.match(both, /\[data-mbar\]/);
+});
+
 // After a build only: the built join page and every script it can load carry no "coming soon".
 const MODE = process.env.HYPE_BUILD; const DIST = process.env.HYPE_DIST || 'dist';
 test('built site: no "coming soon" in /join/ or any script', { skip: !MODE && 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' }, () => {
