@@ -7,9 +7,10 @@ import Icon from './Icon.astro';
 import PlanPicker from './PlanPicker.astro';
 import FacilityTour from './FacilityTour.astro';
 import NextEvent from './NextEvent.astro';
-import { org, membership, locations, dayPassEnabled, joinHref, joinCheckoutShown } from '../data/site';
-import { homeBPhotos } from '../data/home-b';
-import { isTestSiteBuild } from '../lib/build-mode.mjs';
+// homeBPhotos and isTestSiteBuild come through '../data/site' (re-exported there), not imports of their own: Astro
+// orders a page's stylesheet links by import order, and two more import lines reordered the real-site home page's
+// links (Chief of Staff, 2026-12-18). Do not split this line.
+import { org, membership, locations, dayPassEnabled, joinHref, joinCheckoutShown, homeBPhotos, isTestSiteBuild } from '../data/site';
 
 // variant 'b': home page B (/home-b/, test site only), the same page with the photo set in src/data/home-b.ts.
 interface Props { variant?: 'a' | 'b' }
@@ -17,6 +18,9 @@ const { variant = 'a' } = Astro.props;
 const b = variant === 'b' ? homeBPhotos : null;
 if (variant === 'b' && !b) throw new Error('Home page B is test-site only (src/data/home-b.ts)');
 // Test site only: a strip at the top of both home pages linking one to the other, for comparing them on a phone.
+// In the markup the strip and page B's style rule sit after the hero comment with <section class="hero"> written
+// straight after the last ")}": that form leaves the real-site home page byte for byte as before (proven by the Chief
+// of Staff, 2026-12-18). Do not add whitespace or move them.
 const compareStrip = isTestSiteBuild();
 
 const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.name === 'Individual')?.eft ?? Infinity));
@@ -41,8 +45,10 @@ const ld = {
 <Base bare
   title="HYPE Athletics | Gym, Courts & Youth Sports in Dearborn Heights & Wayne, MI"
   description={`Gym memberships with free child care and group classes, plus youth leagues, camps and court rentals at HYPE Athletics in Dearborn Heights and Wayne, MI.${dayPassEnabled ? ' Your first visit is free.' : ' See plans and join online.'}`}
-  jsonLd={ld} noindex={variant === 'b'}>{/* Test-site strip and page B's one style rule: written straight after the tag,
-  with no whitespace of their own, so a real-site home page is byte for byte what it was before them. */}{compareStrip && (
+  jsonLd={ld} noindex={variant === 'b'}>
+
+  <!-- 1 · Hero: one promise, one action -->
+  {compareStrip && (
     <nav aria-label="Home page versions" style="display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;padding:8px 16px;font-size:14px;line-height:1.4;background:#111;color:#fff;text-align:center;">
       {variant === 'b'
         ? <><a href="/" style="color:#fff;">Home page A: current photos</a><strong aria-current="page">Home page B: photos with people</strong></>
@@ -50,10 +56,7 @@ const ld = {
     </nav>
   )}{b && (
     <style is:inline set:html={'@media (max-aspect-ratio: 1/1) { .hero .slide[data-pos-tall] img { object-position: var(--pos-tall) !important; } }'} />
-  )}
-
-  <!-- 1 · Hero: one promise, one action -->
-  <section class="hero">
+  )}<section class="hero">
     <div class="slides" aria-hidden="true">
       {heroSlides.map((h, i) => (
         <div class="slide" style={h.posTall ? `--i:${i};--pos-tall:${h.posTall}` : `--i:${i}`} data-pos-tall={h.posTall ? '' : undefined}>

@@ -512,3 +512,7 @@ export function joinHref(gym?: 'dearborn-heights' | 'wayne'): string {
   if (joinCheckoutShown) return gym ? `/join/?club=${gym}` : '/join/';
   return gym ? joinUrl[gym] : '/membership/#plans';
 }
+
+// For src/components/HomePage.astro only, so it needs no import lines of its own (see the note there).
+export { homeBPhotos } from './home-b';
+export { isTestSiteBuild } from '../lib/build-mode.mjs';
