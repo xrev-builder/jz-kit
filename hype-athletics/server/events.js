@@ -42,7 +42,8 @@ export const FIELDS = {
 // (src/lib/events-shape.mjs), and no built file may contain this id (counsel, 2026-12-18). Applied when a list is read
 // and again when a saved list is served, so a list saved before this change cannot bring it back.
 export const HIDDEN_LA_IDS = Object.freeze(['5259743']);
-const shown = (it) => Boolean(it) && !HIDDEN_LA_IDS.includes(it.id);
+// String(): a saved list or a future parse that keeps the id as a number (5259743) is dropped the same (CTO, 2026-12-18).
+export const shown = (it) => Boolean(it) && !HIDDEN_LA_IDS.includes(String(it.id));
 
 // The response's list of programs: the body itself, or one of these fields.
 export const LIST_FIELDS = ['programs', 'results', 'data'];

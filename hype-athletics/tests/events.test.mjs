@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseProgram, priceText, cleanText, startDay, readSite, runEvents, serveEvents, programList,
-  TIMEOUT_MS, STALE_MS, EVENTS_CRON, LA_API, HIDDEN_LA_IDS,
+  TIMEOUT_MS, STALE_MS, EVENTS_CRON, LA_API, HIDDEN_LA_IDS, shown,
 } from '../server/events.js';
 import { readFileSync } from 'node:fs';
 import { SITES, laLink, checkEvents, checkItem, MAX_ITEMS, laIdOf, laIdFor, mergeEvents, priceMismatches } from '../server/events-shape.mjs';
@@ -126,6 +126,13 @@ test('hidden listings: 5259743 (still the cooking class) is dropped when read an
     { id: '7', kind: 'camps', title: 'Camp', start: '2027-01-05', fee: '$125' }] } }) });
   const body = await (await serveEvents(get(), e, { now: NOW })).json();
   assert.deepEqual(body.sites['dearborn-heights'].map((x) => x.id), ['7']);
+  // The id as a number is hidden the same (CTO, 2026-12-18). Checked on shown() itself: the saved-list check
+  // (checkItem) already refuses a numeric id, so a serve test would pass without it.
+  assert.equal(shown({ id: 5259743, title: 'x' }), false);
+  assert.equal(shown({ id: '5259743' }), false);
+  assert.equal(shown({ id: 7 }), true);
+  assert.equal(shown({ id: '52597430' }), true, 'only the exact id');
+  assert.equal(shown(null), false);
   // Kept out of the module the page bundles (src/lib/events-shape.mjs re-exports server/events-shape.mjs).
   const shared = readFileSync(new URL('../server/events-shape.mjs', import.meta.url), 'utf8');
   assert.ok(!shared.includes('5259743'), 'the hidden id is in the module bundled into the page');
