@@ -37,8 +37,8 @@ export async function readPlansReply(fetchFn, url, ms = PLANS_TIMEOUT_MS, { onSl
   })();
   try { return await Promise.race([read, late]); } finally { clearTimeout(timer); if (slow) clearTimeout(slow); }
 }
-// The slow line (CTO's draft, a placeholder until counsel's exact words): under the loading placeholder, the read
-// keeps going. The phone comes from site.ts.
+// The slow line, counsel's exact words (2026-12-17, the CTO's draft passed as written): under the loading placeholder,
+// the read keeps going. The phone comes from site.ts, shown as printed, with a tel: link of digits only.
 export const slowLineText = (phone) => `Taking longer than usual. You can also call ${phone} to join.`;
 export function slowLine(gym) {
   const [before, after] = slowLineText('\u0000').split('\u0000');

@@ -213,7 +213,7 @@ test('plans read: /join/ wires the timeout, the attempt number and Try again', (
   clean(card, 'timeout card');
 });
 
-test('plans read: the 10 s slow line (placeholder words), its phone from site.ts', () => {
+test('plans read: the 10 s slow line, counsel\'s exact words, its phone from site.ts', () => {
   assert.equal(PLANS_SLOW_MS, 10000);
   assert.equal(slowLineText('(313) 436-0043'), 'Taking longer than usual. You can also call (313) 436-0043 to join.');
   for (const g of [DH, WAYNE]) {
