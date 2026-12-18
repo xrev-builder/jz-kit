@@ -238,7 +238,10 @@ test('front desk: /join/ shows the card for 0 plans, a blocked gym or a failed l
   assert.match(JOIN, /if \(!data\) \{[^\n]*frontDeskHere\(/);
   assert.match(JOIN, /\(\$\('\[data-who-wrap\]'\) as HTMLElement\)\.hidden = true;/);
   assert.match(JOIN, /\$\('\[data-sample\]'\)\.hidden = true;/);          // no sample-price note beside it
-  assert.match(JOIN, /box\.innerHTML = frontDeskCard\(c, \{ place: 'join' \}\);/);
+  assert.match(JOIN, /box\.innerHTML = frontDeskCard\(c, \{ place: 'join', retry: Boolean\(opts\.retry\) \}\);/);
+  // Try again only on the timeout path: exactly one frontDeskHere call passes retry, and it is the timeout one.
+  const retryCalls = JOIN.match(/frontDeskHere\([^)]*retry: true[^)]*\)/g) || [];
+  assert.deepEqual(retryCalls, ["frontDeskHere('join_front_desk_timeout', { retry: true })"]);
   assert.match(JOIN, /box\.innerHTML = kindAtDeskCard\(whoLabel\(\), c\);/);
   assert.match(JOIN, /if \(st\.club \|\| !all\.every\(\(p\) => frontDeskOn\(p\)\)\) return;/);
   assert.match(JOIN, /both\.innerHTML = frontDeskBoth\(/);
