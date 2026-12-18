@@ -16,6 +16,8 @@
     .split.split.split { width: min(100% - 2 * var(--gutter), var(--max)); margin: 96px auto 0; gap: 20px; }
     .split.split .split-card { border-radius: var(--r-18); min-height: 400px; }
     .split.split .split-card > div { padding: 40px; }
-    .story .quote.quote { font-size: clamp(var(--t-40), 4.6vw, 4.5rem); max-width: 15ch; }
+    /* No width cap of its own (15ch still forced five lines, 390 to 465 px wide: Chief of Staff, 2026-12-18); the
+       story column, about 600 px wide, sets the line length. */
+    .story .quote.quote { font-size: clamp(var(--t-40), 4.6vw, 4.5rem); max-width: none; }
   }
 </style>
