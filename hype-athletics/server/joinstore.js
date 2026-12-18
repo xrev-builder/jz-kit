@@ -385,6 +385,17 @@ export async function finishAttempt(db, tx, outcome, now = new Date()) {
   ).bind(tx, outcome.state, outcome.code || '', outcome.agreementNumber || '', outcome.memberId || '', now.toISOString()).run();
 }
 
+// +1 only while the count is under limit (the ABC meter's read count, CTO 2026-12-18). Returns the new count, or null
+// at the limit: the DO UPDATE's WHERE fails, nothing is counted and RETURNING gives no row. A first row (no conflict) is
+// inserted as 1, so a limit under 1 is refused before the statement.
+export async function bumpBelow(db, key, limit) {
+  if (!(Number(limit) >= 1)) return null;
+  const row = await db.prepare(
+    'INSERT INTO join_counters (k, n) VALUES (?1, 1) ON CONFLICT(k) DO UPDATE SET n = n + 1 WHERE n < ?2 RETURNING n',
+  ).bind(key, Number(limit)).first();
+  return row ? Number(row.n) : null;
+}
+
 // Counters: per visitor per hour, and ABC requests per Detroit day. Returns the new count.
 export async function bump(db, key) {
   const row = await db.prepare(

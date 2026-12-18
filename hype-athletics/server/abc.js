@@ -48,7 +48,32 @@ export const OFFER_LABELS = {
 const READ_TIMEOUT_MS = 20000;
 const WRITE_TIMEOUT_MS = 60000;   // ABC create-agreement calls have taken 45 s (prep/54 section 1)
 
+// The daily ABC cap was reached (or a read could not be counted): no fetch. server/join.js turns it into a stale copy
+// or "busy".
+export class CapReached extends Error {}
+
+// THE ONE PLACE an ABC request is counted (CTO, 2026-12-18): charge() runs right before every real fetch in call(),
+// reads, abcGet's retry and writes alike, so the daily cap counts every billed hit. The meter (server/join.js
+// meterAbc, registered once with setAbcMeter) only does the D1 increment:
+//   read  -> a conditional +1 that stops at the full cap; at the cap it counts nothing and the read never fetches.
+//   write -> an unconditional +1; a write is never refused here (the sale's gate ran before its lock).
+// Failure modes (CTO): no meter, or the increment fails -> a READ fails closed (CapReached, the same as a cap stop); a
+// WRITE goes ahead and logs "uncounted ABC write", because cutting a sale after its lock is worse than one uncounted hit.
+let meter = null;
+export function setAbcMeter(fn) { meter = typeof fn === 'function' ? fn : null; }
+
+async function charge(env, write) {
+  let counted = false;
+  try { counted = Boolean(meter) && (await meter(env, { write })) === true; } catch { counted = false; }
+  if (!counted) {
+    if (!write) throw new CapReached();
+    try { console.log('uncounted ABC write'); } catch { /* logging only */ }
+  }
+}
+
 async function call(env, club, path, init, timeoutMs) {
+  // Counted before the fetch and outside the try below, so a refused read reaches the caller as CapReached.
+  await charge(env, String(init.method || 'GET').toUpperCase() !== 'GET');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -67,7 +92,8 @@ async function call(env, club, path, init, timeoutMs) {
   }
 }
 
-// Reads may be retried once (network error or 5xx). A 200 can still carry an error, so check status.message too.
+// Reads may be retried once (network error or 5xx); the retry is counted and held to the cap like any read (charge).
+// A 200 can still carry an error, so check status.message too. Only reads retry: no POST is ever retried, anywhere.
 export async function abcGet(env, club, path) {
   let r = await call(env, club, path, { method: 'GET' }, READ_TIMEOUT_MS);
   if (!r.ok && (r.http === 0 || r.http >= 500)) r = await call(env, club, path, { method: 'GET' }, READ_TIMEOUT_MS);

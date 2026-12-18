@@ -52,15 +52,19 @@ test('refresh: the Worker calls it only for PLANS_REFRESH_CRON, checked before t
 
 // ---------------------------------------------------------------- the handler
 // A D1 stand-in for the counters and the saved plan lists (the only tables the refresh touches).
-// jump: other visitors' ABC reads landing during this one; added once, on the first ABC count bump.
+// jump: other visitors' ABC reads landing during this one; added once, just before the first ABC count bump.
+// The conditional bump (joinstore bumpBelow: ON CONFLICT DO UPDATE SET n = n + 1 WHERE n < ?2 RETURNING n) is honored
+// exactly as SQLite does it: a new key is inserted as 1; an existing key at or over the limit is left alone and
+// RETURNING gives no row (null).
 function memDb({ jump = 0 } = {}) {
   const counters = new Map(); const plans = new Map(); let pending = jump;
   const prepare = (sql) => ({
     bind: (...a) => ({
       async first() {
         if (/INSERT INTO join_counters/.test(sql)) {
-          let n = (counters.get(a[0]) || 0) + 1;
-          if (pending && /^abc:/.test(a[0])) { n += pending; pending = 0; }
+          if (pending && /^abc:/.test(a[0])) { counters.set(a[0], (counters.get(a[0]) || 0) + pending); pending = 0; }
+          if (/WHERE n < \?2 RETURNING n/.test(sql) && counters.has(a[0]) && !(counters.get(a[0]) < a[1])) return null;
+          const n = (counters.get(a[0]) || 0) + 1;
           counters.set(a[0], n); return { n };
         }
         if (/FROM join_counters/.test(sql)) return counters.has(a[0]) ? { n: counters.get(a[0]) } : null;

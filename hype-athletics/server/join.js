@@ -32,12 +32,12 @@ import {
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
-  priceOff, priceOffLog, previewSite, feeDateRangeOffRaw,
+  priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter,
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
-  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
+  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, cleanTracking, sourceNote } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -48,8 +48,6 @@ const CACHE_SECONDS = 600;   // every ABC request is a billed hit (prep/54); pla
 const MAX_BODY = 20000;
 // Requests per visitor per hour, by step.
 const VISITOR_LIMITS = { plans: 60, terms: 60, paypage: 20, agreement: 5, prospect: 5 };
-
-class CapReached extends Error {}
 
 // The sandbox club (9003) exists only when sandboxOn(env, request): the test site's host, JOIN_PREVIEW and
 // JOIN_SANDBOX. Otherwise it's unknown.
@@ -76,15 +74,32 @@ function todayFor(env) {
   return detroitDate();
 }
 
-// Counts one ABC request against the daily cap before it is made.
+// The ABC daily cap (a spend ceiling: every ABC request is billed).
 const abcCap = (env) => Number(env.ABC_DAILY_CAP) || 1500;
-// The last calls of the day's cap kept for sales (CTO: 200 of 1500); plan refreshes stop before them.
+// The last calls of the day's cap kept for sales (CTO: 200 of 1500); plan refreshes stop before them (the step-level
+// checks in loadPlansCached and refreshPlanLists).
 const saleReserve = (env) => Math.min(Number(env.ABC_SALE_RESERVE) || 200, abcCap(env));
-async function abcBudget(env) {
-  const n = await bump(env.JOIN_DB, `abc:${detroitDate()}`);
-  if (n > abcCap(env)) throw new CapReached();
+const abcKey = () => `abc:${detroitDate()}`;
+
+// The count itself (CTO, 2026-12-18): server/abc.js calls this right before every real ABC fetch, retries included,
+// so the cap counts every billed hit, once. A read is a conditional +1 held to the full cap (no row at the cap: not
+// counted, not fetched); a write is an unconditional +1 and is never refused here. No database: not counted (abc.js
+// then refuses a read and lets a write through with a log line).
+export async function meterAbc(env, { write }) {
+  const db = env && env.JOIN_DB;
+  if (!db) return false;
+  if (write) { await bump(db, abcKey()); return true; }
+  return (await bumpBelow(db, abcKey(), abcCap(env))) !== null;
 }
-const get = async (env, club, path) => { await abcBudget(env); return abcGet(env, club, path); };
+setAbcMeter(meterAbc);
+
+// The step-level gate (counts nothing; the fetch counts): today's cap already reached, so stop before the step starts.
+// For a sale this runs before any record or lock exists (CTO).
+async function abcBudget(env) {
+  const used = await readCounter(env.JOIN_DB, abcKey());
+  if (used >= abcCap(env)) throw new CapReached();
+}
+const get = (env, club, path) => abcGet(env, club, path);
 
 async function cached(key, fn) {
   const cache = typeof caches !== 'undefined' ? caches.default : null;
@@ -546,7 +561,9 @@ async function route(request, env, action, ctx) {
       throw e;
     }
 
-    // ABC budget first (CTO): if today's cap is reached, stop here, before any record or lock exists.
+    // ABC budget first (CTO): if today's cap is reached, stop here, before any record or lock exists. A gate read
+    // only: the agreement POST below counts itself (server/abc.js), and a write is never refused at the fetch, so
+    // nothing between the lock and the POST counts or can stop the sale.
     // No separate token check: ABC retired GET paypage/transactiondetails ("no longer active", 2026-12-16).
     await abcBudget(env);
 
@@ -670,7 +687,7 @@ async function route(request, env, action, ctx) {
 
 // ---------------------------------------------------------------- follow-up check (audit item 2, CTO's first version)
 // Every 15 minutes (Worker cron): sign-ups still 'pending', 'check' or 'queued' after 10 minutes, one per run, each looked up
-// at ABC with exactly ONE read (GET /members, members created around the time of the sign-up, inside abcBudget), then
+// at ABC with exactly ONE read (GET /members, members created around the time of the sign-up, held to the cap), then
 // marked and sent to staff. Never re-sends the sign-up. Never releases a lock: whatever it finds, the row stays
 // locked ('created' when found, 'check' otherwise) and staff decide. A row is looked up once (recon_at).
 // The match is done here in memory, on email and last name; nothing about other members is kept or logged.
@@ -685,8 +702,13 @@ export async function reconcileStale(env, now = new Date(), limit = 1) {
     // ABC's time zone for this filter isn't stated in its docs, so the window is a full day either side.
     const t = Date.parse(row.created_at);
     const range = `${tsAbc(new Date(t - 24 * 3600e3))},${tsAbc(new Date(t + 24 * 3600e3))}`;
-    try { await abcBudget(env); } catch (e) { if (e instanceof CapReached) break; throw e; }   // next run tries again
-    const r = await abcGetOnce(env, row.club, `/members?createdTimestampRange=${encodeURIComponent(range)}&size=${RECON_PAGE}`);
+    // Cap reached at the gate, or at the fetch itself (another request used the last call in between): stop; the next
+    // run tries again.
+    let r;
+    try {
+      await abcBudget(env);
+      r = await abcGetOnce(env, row.club, `/members?createdTimestampRange=${encodeURIComponent(range)}&size=${RECON_PAGE}`);
+    } catch (e) { if (e instanceof CapReached) break; throw e; }
     const members = r.ok && r.body && Array.isArray(r.body.members) ? r.body.members : null;
     const low = (s) => String(s || '').trim().toLowerCase();
     const hit = members && members.find((m) => m && m.personal && row.email && low(m.personal.email) === low(row.email)
@@ -714,7 +736,7 @@ export async function reconcileStale(env, now = new Date(), limit = 1) {
 // ---------------------------------------------------------------- scheduled plan refresh (CTO, 2026-12-17)
 // Keeps both gyms' saved plan lists fresh, so /api/join/prices (which never calls ABC and quotes nothing from a list
 // over 24 hours old) doesn't fall to the front-desk card while plans are sellable. Same path as /plans
-// (loadPlansCached, force: skip the saved copy), same budget (abcBudget per call).
+// (loadPlansCached, force: skip the saved copy), same budget (every ABC fetch counted and held to the cap).
 // BUILT, NOT SCHEDULED. Every ABC request is billed and Jamal has not approved scheduled reads: no cron runs this.
 // deploy/worker.js calls it only for PLANS_REFRESH_CRON, which is in NO schedule list (tests/plans-refresh.test.mjs
 // pins that). The CTO's recommended schedule, once Jamal approves one: once a day about 5 AM Detroit on the real site

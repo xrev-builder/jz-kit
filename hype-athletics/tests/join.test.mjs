@@ -9,10 +9,10 @@ import {
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
   onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff, freqOff, kindOff,
   kindSwitchedOff, priceOff, priceOffLog, expectedCents, EXPECTED, PRICE_FLOOR_CENTS, CLUBS,
-  covered, COVERED_PLANS, setCoveredForTests,
+  covered, COVERED_PLANS, setCoveredForTests, abcGet, abcGetOnce, abcPost, CapReached, setAbcMeter,
 } from '../server/abc.js';
 import { abcField, payOf, termEndKnown } from '../server/join-flow.mjs';
-import { handleJoin, agreementBlockers, reconcileStale } from '../server/join.js';
+import { handleJoin, agreementBlockers, reconcileStale, meterAbc } from '../server/join.js';
 import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, metaName, metaCity, metaState, metaZip, metaExternalId } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -400,9 +400,16 @@ class FakeD1 {
           return [...db.attempts.values()].some((r) => r.email_hash === eh && r.club === club && r.plan_id === plan && r.created_at > since
             && ['pending', 'created', 'queued', 'check'].includes(r.state)) ? { 1: 1 } : null;
         }
+        // The conditional bump (joinstore bumpBelow, the ABC meter's read count) as SQLite does it: a new key is
+        // inserted as 1; an existing key at or over the limit (a[1]) is left alone and RETURNING gives no row.
+        // Logged as 'meter:<key>' (counted) or 'meter-refused:<key>'; the unconditional bump as 'bump:<key>'.
+        if (/INSERT INTO join_counters/.test(sql) && /WHERE n < \?2 RETURNING n/.test(sql)) {
+          if (db.counters.has(a[0]) && !(db.counters.get(a[0]) < a[1])) { db.log.push(`meter-refused:${a[0]}`); return null; }
+          db.log.push(`meter:${a[0]}`); const n = (db.counters.get(a[0]) || 0) + 1; db.counters.set(a[0], n); return { n };
+        }
         if (/INSERT INTO join_counters/.test(sql)) { db.log.push(`bump:${a[0]}`); const n = (db.counters.get(a[0]) || 0) + 1; db.counters.set(a[0], n); return { n }; }
         if (/FROM join_plan_cache/.test(sql)) return db.planCache.get(a[0]) || null;
-        if (/^SELECT n FROM join_counters/.test(sql)) return db.counters.has(a[0]) ? { n: db.counters.get(a[0]) } : null;   // readCounter
+        if (/^SELECT n FROM join_counters/.test(sql)) { db.log.push(`read:${a[0]}`); return db.counters.has(a[0]) ? { n: db.counters.get(a[0]) } : null; }   // readCounter
         if (/SELECT COUNT\(\*\) AS n FROM join_attempts/.test(sql)) {   // recentSimilar
           const [tx, since, phone, fn, ln] = a;
           const n = [...db.attempts.values()].filter((r) => r.tx !== tx && r.created_at > since
@@ -775,16 +782,206 @@ test('agreement: the sale report has an opaque id and report names only (CTO GA4
   assert.equal(d.memberId, undefined);
 });
 
-test('agreement: the ABC budget is taken before the record and lock (CTO), not between lock and sale', async () => {
+// Restated by the CTO (2026-12-18), the count now at the fetch: a gate READ right before the record and lock, and
+// between the lock and the POST no count except the POST's own.
+test('agreement: the ABC budget gate is read before the record and lock (CTO); after it, only the POST counts', async () => {
   mockAbc(routes(OK));
   const env = READY();
   const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
   assert.equal((await r.json()).state, 'created');
-  const log = env.JOIN_DB.log;
+  const log = env.JOIN_DB.log; const key = `abc:${detroitDate()}`;
   const insertAt = log.indexOf('insert');
   assert.ok(insertAt > 0);
-  assert.ok(log[insertAt - 1].startsWith('bump:abc:'));                       // budget right before the lock
-  assert.equal(log.slice(insertAt + 1).some((x) => x.startsWith('bump:abc:')), false);   // nothing between lock and POST
+  assert.equal(log[insertAt - 1], `read:${key}`);                              // the gate, right before the lock
+  const after = log.slice(insertAt + 1).filter((x) => x.endsWith(`:${key}`));
+  assert.deepEqual(after, [`bump:${key}`]);                                    // the POST's own count, nothing else
+  assert.equal(abcPosts().length, 1);
+  const abcFetches = calls.filter((c) => c.url.startsWith('https://api.abcfinancial.com/')).length;
+  assert.equal(env.JOIN_DB.counters.get(key), abcFetches);                     // every ABC fetch counted once
+});
+
+test('agreement: the cap reached at the gate stops the sale before any record or lock, with no POST', async () => {
+  mockAbc(routes(OK));
+  const env = { ...READY(), ABC_DAILY_CAP: '300' };
+  const key = `abc:${detroitDate()}`;
+  const abcFetches = () => calls.filter((c) => c.url.startsWith('https://api.abcfinancial.com/')).length;
+  await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');   // the plan list saved, so the sale reads it from D1
+  // The sale's fresh plan read (a sale read: the full cap) takes the count to the cap exactly; the gate then refuses.
+  env.JOIN_DB.counters.set(key, 299);
+  const before = abcFetches();
+  const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+  assert.equal(r.status, 503);
+  assert.equal((await r.json()).error, 'busy');
+  assert.equal(env.JOIN_DB.log.includes('insert'), false);
+  assert.equal(env.JOIN_DB.attempts.size, 0);
+  assert.equal(abcPosts().length, 0);
+  assert.equal(abcFetches(), before + 1);                                      // the fresh plan read only
+  assert.equal(env.JOIN_DB.counters.get(key), 300);
+});
+
+// ---------------------------------------------------------------- the ABC meter (CTO, 2026-12-18)
+// Every real ABC fetch is counted once, in server/abc.js call(): reads held to the full cap by a conditional +1, writes
+// counted and never refused there. Fakes only: no request here reaches ABC.
+const AKEY = () => `abc:${detroitDate()}`;
+const meterEnv = (n, extra = {}) => { const e = { ...LIVE, JOIN_DB: new FakeD1(), ABC_DAILY_CAP: '300', ...extra }; if (n !== null) e.JOIN_DB.counters.set(AKEY(), n); return e; };
+// A fetch that answers from a list in order (a number is an HTTP status with an empty body; 'net' throws).
+function seqFetch(seq) {
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method || 'GET', body: init.body });
+    const s = seq.length ? seq.shift() : 200;
+    if (s === 'net') throw new TypeError('network');
+    return new Response(JSON.stringify({ status: { message: 'success' } }), { status: s });
+  };
+}
+
+test('meter: a read that fails once then succeeds counts 2 (the retry is a billed hit)', async () => {
+  seqFetch([503, 200]);
+  const env = meterEnv(10);
+  const r = await abcGet(env, '9554', '/clubs');
+  assert.equal(r.ok, true);
+  assert.equal(calls.length, 2);
+  assert.equal(env.JOIN_DB.counters.get(AKEY()), 12);   // cap count +2
+  // A network failure retries the same way.
+  calls = []; seqFetch(['net', 200]);
+  assert.equal((await abcGet(env, '9554', '/clubs')).ok, true);
+  assert.equal(calls.length, 2);
+  assert.equal(env.JOIN_DB.counters.get(AKEY()), 14);
+});
+
+test('meter: a read at the cap never fetches; a retry that would pass the cap is refused', async () => {
+  seqFetch([]);
+  const at = meterEnv(300);
+  await assert.rejects(abcGet(at, '9554', '/clubs'), CapReached);
+  await assert.rejects(abcGetOnce(at, '9554', '/members'), CapReached);
+  assert.equal(calls.length, 0);
+  assert.equal(at.JOIN_DB.counters.get(AKEY()), 300);
+  assert.ok(at.JOIN_DB.log.includes(`meter-refused:${AKEY()}`));
+  // One call left: the first try is counted (300) and fetched; its retry is refused, not fetched.
+  seqFetch([503, 200]);
+  const edge = meterEnv(299);
+  await assert.rejects(abcGet(edge, '9554', '/clubs'), CapReached);
+  assert.equal(calls.length, 1);
+  assert.equal(edge.JOIN_DB.counters.get(AKEY()), 300);
+  // A first count of the day (no row yet) is a read like any other.
+  calls = []; seqFetch([200]);
+  const first = meterEnv(null);
+  assert.equal((await abcGet(first, '9554', '/clubs')).ok, true);
+  assert.equal(first.JOIN_DB.counters.get(AKEY()), 1);
+});
+
+test('meter: only a write can push the count past the cap; a write is counted and never refused', async () => {
+  seqFetch([200]);
+  const env = meterEnv(300);
+  const r = await abcPost(env, '9554', '/members/agreements', { x: 1 });
+  assert.equal(r.ok, true);
+  assert.equal(calls.length, 1);
+  assert.equal(env.JOIN_DB.counters.get(AKEY()), 301);
+  // And a read after it still never fetches.
+  await assert.rejects(abcGet(env, '9554', '/clubs'), CapReached);
+  assert.equal(calls.length, 1);
+  assert.equal(env.JOIN_DB.counters.get(AKEY()), 301);
+});
+
+test('meter: no POST is ever retried; a failing POST makes exactly one fetch', async () => {
+  for (const fail of [500, 503, 'net']) {
+    calls = []; seqFetch([fail, 200, 200]);
+    const env = meterEnv(0);
+    const r = await abcPost(env, '9554', '/members/agreements', { x: 1 });
+    assert.equal(r.ok, false, String(fail));
+    assert.equal(calls.length, 1, `${fail}: one fetch`);
+    assert.equal(env.JOIN_DB.counters.get(AKEY()), 1, `${fail}: counted once`);
+  }
+  // A failing sale end to end: one agreement POST, no second.
+  calls = [];
+  mockAbc([...routes({ status: 500, body: {} })]);
+  await handleJoin(req('/api/join/agreement', SALE()), READY(), 'agreement');
+  assert.equal(abcPosts().length, 1);
+  // In the source: only abcGet retries, and abcPost is one call().
+  const src = readFileSync(new URL('../server/abc.js', import.meta.url), 'utf8');
+  assert.match(src, /export function abcPost\(env, club, path, body, timeoutMs = WRITE_TIMEOUT_MS\) \{\n  return call\(env, club, path, \{ method: 'POST', body: JSON\.stringify\(body\) \}, timeoutMs\);\n\}/);
+  assert.equal((src.match(/await call\(/g) || []).length, 3, 'abcGet (try and retry) and abcGetOnce');
+});
+
+test('meter: the count increment failing makes a read fail closed (no fetch) and lets a write through, logged', async () => {
+  const failing = () => {
+    const db = new FakeD1(); const orig = db.prepare.bind(db);
+    db.prepare = (sql) => (/INSERT INTO join_counters/.test(sql) ? { bind: (...a) => (/^abc:/.test(String(a[0])) ? { first: async () => { throw new Error('D1 down'); } } : orig(sql).bind(...a)) } : orig(sql));
+    return db;
+  };
+  seqFetch([200]);
+  const env = { ...LIVE, JOIN_DB: failing() };
+  await assert.rejects(abcGet(env, '9554', '/clubs'), CapReached);
+  assert.equal(calls.length, 0);
+  const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));
+  try { assert.equal((await abcPost(env, '9554', '/members/agreements', { x: 1 })).ok, true); } finally { console.log = orig; }
+  assert.equal(calls.length, 1);
+  assert.deepEqual(logs, ['uncounted ABC write']);
+});
+
+test('meter: a sale after its lock goes ahead when its count fails, with "uncounted ABC write"', async () => {
+  mockAbc(routes(OK));
+  const env = READY(); const db = env.JOIN_DB; const orig = db.prepare.bind(db);
+  // Only the write's unconditional abc count fails; the gate read and the fresh read's conditional count work.
+  db.prepare = (sql) => (/INSERT INTO join_counters/.test(sql) && !/WHERE n < \?2/.test(sql)
+    ? { bind: (...a) => (/^abc:/.test(String(a[0])) ? { first: async () => { throw new Error('D1 down'); } } : orig(sql).bind(...a)) } : orig(sql));
+  const logs = []; const origLog = console.log; console.log = (...a) => logs.push(a.join(' '));
+  let d;
+  try { d = await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json(); } finally { console.log = origLog; }
+  assert.equal(d.state, 'created');
+  assert.equal(abcPosts().length, 1);
+  assert.ok(logs.includes('uncounted ABC write'));
+});
+
+test('meter: no meter registered makes a read fail closed and lets a write through, logged', async () => {
+  seqFetch([200]);
+  const env = meterEnv(0);
+  const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));
+  setAbcMeter(null);
+  try {
+    await assert.rejects(abcGet(env, '9554', '/clubs'), CapReached);
+    assert.equal(calls.length, 0);
+    assert.equal((await abcPost(env, '9554', '/members/agreements', { x: 1 })).ok, true);
+    assert.equal(calls.length, 1);
+  } finally { setAbcMeter(meterAbc); console.log = orig; }
+  assert.deepEqual(logs, ['uncounted ABC write']);
+  assert.equal(env.JOIN_DB.counters.get(AKEY()), 0);
+  // server/join.js registers its meter once, at load.
+  assert.match(readFileSync(new URL('../server/join.js', import.meta.url), 'utf8'), /\nsetAbcMeter\(meterAbc\);\n/);
+});
+
+test('meter: the count failing on a plan read gives the saved list as stale (the budget answer), no ABC call', async () => {
+  mockAbc(routes(OK));
+  const env = READY();
+  await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');     // saved
+  env.JOIN_DB.planCache.get(planCacheKey('9554')).saved_at = new Date(Date.now() - 3 * 24 * 3600e3).toISOString();
+  const db = env.JOIN_DB; const orig = db.prepare.bind(db);
+  db.prepare = (sql) => (/WHERE n < \?2/.test(sql) ? { bind: () => ({ first: async () => { throw new Error('D1 down'); } }) } : orig(sql));
+  const before = calls.length;
+  const r = await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.equal(d.stale, true);
+  assert.ok(d.plans.length > 0);
+  assert.equal(calls.length, before);
+  assert.ok([...db.counters.keys()].some((k) => k.startsWith('plancache_stale:cap:')));
+});
+
+test('meter: a plan read starting at cap - reserve - 1 finishes and runs into the reserve (pinned, CTO)', async () => {
+  mockAbc(routes(OK));
+  const env = { ...READY(), ABC_DAILY_CAP: '300', ABC_SALE_RESERVE: '200' };
+  env.JOIN_DB.counters.set(AKEY(), 99);                                 // one under the step check's 100
+  const d = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+  assert.equal(d.stale, undefined);                                    // a fresh read, not the saved copy
+  const abcFetches = calls.filter((c) => c.url.startsWith('https://api.abcfinancial.com/')).length;
+  assert.ok(abcFetches > 1);
+  assert.equal(env.JOIN_DB.counters.get(AKEY()), 99 + abcFetches);    // every fetch counted
+  assert.ok(env.JOIN_DB.counters.get(AKEY()) > 300 - 200, 'into the reserve');
+  // At 100 the step check stops it: no ABC call.
+  const env2 = { ...READY(), ABC_DAILY_CAP: '300', ABC_SALE_RESERVE: '200' };
+  env2.JOIN_DB.counters.set(AKEY(), 100);
+  const before = calls.length;
+  assert.equal((await handleJoin(req('/api/join/plans?club=9554'), env2, 'plans')).status, 503);
+  assert.equal(calls.length, before);
 });
 
 test('agreement: Senior plan refused under 59, before anything reaches ABC', async () => {
