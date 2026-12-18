@@ -140,7 +140,9 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
                 <div class="ne-body">
                   <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{s.e.dateLabel}</span><span class="ne-short">{s.short}</span></p>
                   <h3 class="ne-title"><a href="/events/">{s.e.title}</a></h3>
-                  <p class="ne-meta small"><span class="ne-soonlabel">{COMING_SOON_LABEL}</span></p>
+                  {/* "Event": an event reads as an event, a program as a program (Jamal, 2026-12-18: "separate events and
+                      programs"). Program cards keep their sport word and their Register and Details buttons. */}
+                  <p class="ne-meta small"><span class="ne-kind">Event</span><span class="ne-soonlabel">{COMING_SOON_LABEL}</span></p>
                   {s.e.note && <p class="ne-note">{s.e.note}</p>}
                   <div class="ne-actions">
                     <a href="/events/" class="btn btn-secondary">Details<span class="sr-only"> about {s.e.title}</span></a>
@@ -414,6 +416,10 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
   /* Coming-soon rows (src/data/site.ts events): the label in the meta line, the note always shown (it is the card's
      registration line, never hidden like the blurb). */
   .ne-soonlabel { color: var(--accent-text); font-weight: 600; }
+  /* The kind tag on event cards: a small outlined tag, then "Coming soon" (no dot between: the outline separates them). */
+  .ne-kind { display: inline-flex; align-items: center; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: var(--r-full); font-size: var(--t-12); font-weight: 600; letter-spacing: .02em; color: var(--fg-2); line-height: 1.6; }
+  .ne-meta > .ne-kind + span::before { content: none; }
+  .ne-kind { margin-right: 8px; }
   .ne-note { margin: 0; color: var(--fg-2); }
   .ne.is-row .ne-note { grid-column: 1; }
   .ne-short { display: none; }

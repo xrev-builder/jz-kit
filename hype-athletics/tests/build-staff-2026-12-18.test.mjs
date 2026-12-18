@@ -188,6 +188,18 @@ test('/programs/: "For adults: See adult programs" links to ?age=adults exactly 
   assert.match(html, /<input type="radio" name="age" value="adults"/);
 });
 
+// Home "Next at HYPE": each event card carries the "Event" tag; no program card does.
+test('home Next at HYPE: every event card is tagged Event; no program card is', { skip }, () => {
+  const html = read('index.html');
+  const items = [...html.matchAll(/<li\b[^>]*class="[^"]*\bne\b[^"]*"[\s\S]*?<\/li>\s*(?=<li\b[^>]*class="[^"]*\bne\b|<\/ol>)/g)].map((m) => m[0]);
+  assert.ok(items.length > 0, 'no Next at HYPE items');
+  for (const li of items) {
+    const isEvent = /class="[^"]*\bne-soon\b/.test(li);
+    const tagged = /<span class="ne-kind"[^>]*>Event<\/span>/.test(li);
+    assert.equal(tagged, isEvent, `${(li.match(/data-slug="([^"]*)"/) || [])[1]}: ${isEvent ? 'an event without' : 'a program with'} the Event tag`);
+  }
+});
+
 // Jamal, 2026-12-18 (on /join/, "space this out better"): the Senior "Just me / With partner" switch sits in its own
 // labelled, indented block that shows and hides with the switch; the block's spacing is CSS (screenshots check it).
 test('join: the Senior switch is in its own block, labelled by its visible "Senior plan for" line, hidden with the switch', { skip }, (t) => {
