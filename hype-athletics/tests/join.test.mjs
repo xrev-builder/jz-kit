@@ -2430,7 +2430,11 @@ test('join page copy (prep/64): ID name line, trust line, key terms, steps named
   assert.ok(!/secure ABC/.test(src));
   // General Counsel, 2026-12-16: the consent label word for word, never pre-ticked; "until you cancel" on ongoing
   // charges. (The fee and cancel wording is tested through join-flow.mjs, in 'counsel final wording' below.)
-  assert.ok(src.includes('<input type="checkbox" data-agree /> <span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span>'));
+  // Since 2026-12-17 (counsel) the box also starts disabled until the agreement loads, with its reason linked.
+  assert.ok(src.includes('<input type="checkbox" data-agree disabled aria-describedby="j-agree-why" /> <span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span>'));
+  const agreeTags = src.match(/<input[^>]*\bdata-agree\b[^>]*>/g) || [];
+  assert.equal(agreeTags.length, 1);
+  assert.doesNotMatch(agreeTags[0], /\bchecked\b/);   // never pre-ticked
   assert.match(src, /a month until you cancel\./);
   assert.match(src, /a month, until you cancel\./);
   assert.ok(!src.includes('unless you renew'));
