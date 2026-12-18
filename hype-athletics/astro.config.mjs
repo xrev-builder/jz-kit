@@ -3,6 +3,7 @@ import sitemap from '@astrojs/sitemap';
 import { readFileSync } from 'node:fs';
 import ogImages from './integrations/og-images.mjs';
 import previewOnly from './integrations/preview-only.mjs';
+import testPages from './integrations/test-pages.mjs';
 
 const dayPassOn = /export const dayPassEnabled = true/.test(readFileSync(new URL('./src/data/site.ts', import.meta.url), 'utf8'));
 
@@ -30,7 +31,9 @@ export default defineConfig({
   // so it stays out of the sitemap. Flipping the switch back puts it in again with no change here.
   // The temporary sandbox agreement page (src/pages/join-test-agreement.astro) is never listed either, nor home page B
   // (/home-b/, test site only).
-  integrations: [sitemap({ filter: (page) => (dayPassOn || !page.includes('/day-pass/')) && !page.includes('/join/') && !page.includes('/join-test-agreement/') && !page.includes('/home-b/') }), ogImages(), previewOnly()],
+  // testPages: adds the test-site-only pages (src/test-pages/, today /home-b/) in a test-site build only, so they are
+  // never among a real-site build's inputs (CTO, 2026-12-18; integrations/test-pages.mjs).
+  integrations: [testPages(), sitemap({ filter: (page) => (dayPassOn || !page.includes('/day-pass/')) && !page.includes('/join/') && !page.includes('/join-test-agreement/') && !page.includes('/home-b/') }), ogImages(), previewOnly()],
   // previewOnly: a real-site build (no PUBLIC_PREVIEW) drops the test-site-only media and fails on any reference to it
   // (counsel, 2026-12-18; integrations/preview-only.mjs).
   image: { responsiveStyles: false },

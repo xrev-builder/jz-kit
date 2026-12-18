@@ -1,0 +1,10 @@
+---
+// Home page B, /home-b/: TEST SITE ONLY (Chief of Staff and counsel, 2026-12-18). The home page with the photo set in
+// src/data/home-b.ts, for comparing with / side by side. noindex; not in the sitemap (astro.config.mjs), llms.txt or
+// the menus. Only the test-site strip at the top of the two home pages links to it.
+// Kept OUT of src/pages on purpose (CTO, 2026-12-18): integrations/test-pages.mjs adds this route only in a test-site
+// build, so a real-site build never sees the file. A page in src/pages, even with no paths, renamed the real site's
+// shared stylesheets; a test-only page must not be able to change real-site output in any way.
+import HomePage from '../components/HomePage.astro';
+---
+<HomePage variant="b" />

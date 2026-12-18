@@ -14,7 +14,7 @@
 //   with third parties' names, a face, a phone number and a numbered jersey. The built-site tests fail on their md5s.
 //
 // Enforced in the build: only a PUBLIC_PREVIEW build gets this set (null otherwise), only a PUBLIC_PREVIEW build has
-// the /home-b/ page (src/pages/home-b/[...b].astro), and integrations/preview-only.mjs removes the four files from a
+// the /home-b/ page (src/test-pages/home-b.astro, added by integrations/test-pages.mjs), and integrations/preview-only.mjs removes the four files from a
 // real-site dist/ and fails the build on any reference to them or any copy of them (md5).
 // Do not change or reuse these without counsel's ruling through the Chief of Staff.
 import { isTestSiteBuild } from '../lib/build-mode.mjs';

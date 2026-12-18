@@ -67,7 +67,7 @@ test('every build-mode check goes through the helper', () => {
     'src/pages/join.astro': /const preview = isTestSiteBuild\(\);/,
     'integrations/preview-only.mjs': /if \(isTestSiteBuildNode\(\)\) return;/,
     'src/data/home-b.ts': /homeBPhotos: HomeBPhotos \| null = isTestSiteBuild\(\)/,
-    'src/pages/home-b/[...b].astro': /return isTestSiteBuild\(\) \? \[\{ params: \{ b: undefined \} \}\] : \[\];/,
+    'integrations/test-pages.mjs': /if \(!isTestSiteBuildNode\(\)\) return;/,
     'src/components/HomePage.astro': /const compareStrip = isTestSiteBuild\(\);/,
   };
   for (const [p, re] of Object.entries(uses)) assert.match(readFileSync(new URL(p, ROOT), 'utf8'), re, p);
