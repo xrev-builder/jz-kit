@@ -12,8 +12,8 @@ export const kindAtDeskTitle = (kind, name) => `${kind} memberships at HYPE ${na
 export const FRONT_DESK_LINE = 'Visit or call our front desk to join.';
 export const CALL_TO_JOIN = 'Call to join';                           // picker button and sticky bar
 export const callPhone = (phone) => `Call ${phone}`;                  // /join/ buttons
-// Not on counsel's list yet (the Chief of Staff asked): the labels for the hours line.
-export const HOURS_TODAY_LABEL = 'Open today';
+// The hours line labels (counsel, 2026-12-17): "usual", because with no holiday data the site can't claim it's open.
+export const HOURS_TODAY_LABEL = "Today's usual hours";
 export const HOURS_WEEK_LABEL = 'Hours';
 
 // prices: what checkPrices gave for the gym (null when unreadable, failed or timed out). No prices: the front-desk state.

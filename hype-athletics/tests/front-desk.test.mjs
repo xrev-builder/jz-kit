@@ -47,8 +47,9 @@ test('front desk: counsel\'s exact words', () => {
   assert.equal(CALL_TO_JOIN, 'Call to join');
   assert.equal(kindAtDeskTitle('Couple', 'Wayne'), 'Couple memberships at HYPE Wayne are sold at the front desk');
   assert.ok(!/today/i.test(FRONT_DESK_LINE), 'no "today" in the line (the gym may be closed)');
-  // Labels counsel has not answered yet: named constants, asked about.
-  assert.equal(HOURS_TODAY_LABEL, 'Open today');
+  // Hours labels (counsel, 2026-12-17): "usual", never a claim that the gym is open today.
+  assert.equal(HOURS_TODAY_LABEL, "Today's usual hours");
+  assert.ok(!/open today/i.test(read('../src/lib/front-desk.mjs').replace(/\/\/.*$/gm, '')));
   assert.equal(HOURS_WEEK_LABEL, 'Hours');
 });
 
@@ -105,7 +106,7 @@ test('front desk: the membership card has counsel\'s line, phone, address, map l
     assert.ok(html.includes(`>${FRONT_DESK_TITLE}<`) && html.includes(`>${FRONT_DESK_LINE}<`), g.id);
     assert.ok(html.includes(g.phone) && html.includes(g.street) && html.includes(g.zip), `${g.id}: phone and address`);
     assert.ok(html.includes(`href="${g.mapsUrl.replace(/&/g, '&amp;')}"`), `${g.id}: map link`);
-    assert.ok(html.includes(`${HOURS_TODAY_LABEL}: 6:00 AM – 11:00 PM`), `${g.id}: today's hours`);
+    assert.ok(html.includes('Today&#39;s usual hours: 6:00 AM – 11:00 PM'), `${g.id}: today's hours (the apostrophe escaped in HTML)`);
     assert.ok(!html.includes(FEE_LINE));
     clean(html, `${g.id} picker card`);
   }
@@ -136,7 +137,7 @@ test('front desk: today\'s hours, falling back to the weekly hours when today is
   assert.equal(hoursToday(h, new Date(2026, 11, 20, 9)), '8:00 AM – 8:00 PM');    // Sunday
   const weekdaysOnly = [{ days: 'Monday – Friday', time: '6:00 AM – 10:00 PM' }];
   assert.equal(hoursLine(weekdaysOnly, new Date(2026, 11, 19, 9)), 'Hours: Monday – Friday: 6:00 AM – 10:00 PM');   // Saturday unknown
-  assert.equal(hoursLine(h, new Date(2026, 11, 19, 9)), 'Open today: 8:00 AM – 8:00 PM');
+  assert.equal(hoursLine(h, new Date(2026, 11, 19, 9)), "Today's usual hours: 8:00 AM – 8:00 PM");
   assert.equal(hoursLine([], new Date()), '');
   assert.ok(frontDeskCard({ ...DH, hours: weekdaysOnly }, { date: new Date(2026, 11, 19, 9) }).includes('Hours: Monday – Friday'));
 });
