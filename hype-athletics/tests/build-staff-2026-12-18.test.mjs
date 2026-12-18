@@ -143,7 +143,13 @@ test('Wolves HYPE Soccer logo: on its own page only, with its alt, no claimed re
 test('join: the Senior switch is in its own block, labelled by its visible "Senior plan for" line, hidden with the switch', { skip }, (t) => {
   if (!existsSync(join(DIST, 'join', 'index.html'))) { t.skip('no /join/ page in this build'); return; }
   const html = read('join/index.html');
-  const wrap = (html.match(/<div class="partner-wrap"[^>]*data-partner-wrap[^>]*hidden[^>]*>[\s\S]*?<\/div>\s*<\/div>/) || [])[0];
+  // The real-site /join/ carries no checkout (no "Who is it for?" block): nothing to check there.
+  if (!html.includes('id="q-who"')) {
+    assert.ok(!html.includes('data-partner-wrap') && !html.includes('Senior plan for'), 'a Senior block without its "Who is it for?" block');
+    t.skip('this build\'s /join/ has no checkout ("Who is it for?" block)');
+    return;
+  }
+  const wrap =(html.match(/<div class="partner-wrap"[^>]*data-partner-wrap[^>]*hidden[^>]*>[\s\S]*?<\/div>\s*<\/div>/) || [])[0];
   assert.ok(wrap, 'no hidden partner block');
   assert.match(wrap, /<p class="partner-label" id="q-partner"[^>]*>Senior plan for<\/p>/);
   assert.match(wrap, /role="radiogroup" aria-labelledby="q-partner" data-seg="partner"/);
