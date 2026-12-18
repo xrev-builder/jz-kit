@@ -91,6 +91,23 @@ test('holiday hours: each gym\'s lines exactly as the flyers, none past the buil
   assert.ok(!/December 13|Dec 13/.test(html), 'the past Sunday Dec 13 line');
 });
 
+// 4. Events is its own top-level tab, no longer under About (staff: "Events needs to be in it's own tab at the top").
+test('menu: Events is a top-level tab linking /events/, and no longer a link inside the About menu', { skip }, () => {
+  const html = read('index.html');
+  const header = (html.match(/<header\b[\s\S]*?<\/header>/) || [])[0];
+  assert.ok(header, 'no header');
+  const primary = (header.match(/<nav class="primary"[\s\S]*?<\/nav>/) || [])[0];
+  assert.ok(primary, 'no primary nav');
+  // Exactly one link to /events/ in the desktop menu, and it is a top-level tab (class nav-link), so none in a dropdown.
+  const links = [...primary.matchAll(/<a [^>]*href="\/events\/"[^>]*>([\s\S]*?)<\/a>/g)];
+  assert.equal(links.length, 1, `${links.length} links to /events/ in the desktop menu`);
+  assert.match(links[0][0], /class="nav-link/);
+  assert.equal(links[0][1].replace(/<[^>]*>/g, '').trim(), 'Events');
+  // Seven top-level items, About last.
+  const tops = [...primary.matchAll(/<(?:button|a) [^>]*class="nav-link[^"]*"[^>]*>([\s\S]*?)<\/(?:button|a)>/g)].map((m) => m[1].replace(/<[^>]*>/g, '').trim());
+  assert.deepEqual(tops, ['Membership', 'Programs', 'Facilities', 'Rentals', 'Locations', 'Events', 'About']);
+});
+
 // 2. The Michigan Wolves HYPE logo ("That's their logo") on the Wolves HYPE Soccer page; the page name stays.
 test('Wolves HYPE Soccer logo: on its own page only, with its alt, no claimed relationship; the page name unchanged', { skip }, () => {
   const LOGO = /\/_astro\/michigan-wolves-hype-logo\.[A-Za-z0-9_-]+\.(jpg|jpeg|webp|avif)/;

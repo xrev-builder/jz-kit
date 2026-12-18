@@ -76,6 +76,9 @@ const navAll: NavItem[] = [
       },
     ],
   },
+  // Its own tab (HYPE staff by text to Jamal, 2026-12-18: "I think Events needs to be in it's own tab at the top");
+  // it was a link under About.
+  { label: 'Events', href: '/events/' },
   {
     label: 'About',
     href: '/about-us/',
@@ -84,7 +87,6 @@ const navAll: NavItem[] = [
         title: 'HYPE',
         links: [
           { label: 'Our story', href: '/about-us/' },
-          { label: 'Events', href: '/events/' },
           { label: 'Community services', href: '/social-services/' },
           { label: 'Leadership', href: '/meet-the-team/' },
           { label: 'Trainers & coaches', href: '/our-trainers/' },
