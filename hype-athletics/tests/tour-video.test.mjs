@@ -263,7 +263,9 @@ test('reduced motion: the stylesheet hides the clip and its button, and the scri
   const at = style.indexOf(rm);
   const after = style.slice(at + rm.length);
   assert.ok(!/\.clip-toggle|\.tour-video/.test(after), 'a .clip-toggle or .tour-video rule after the reduced-motion rule');
-  assert.ok(style.lastIndexOf('.clip-toggle {') < at && style.lastIndexOf('.tour-video {') < at, 'the reduced-motion rule is not last');
+  // The rules it must beat exist, and come before it (the rule itself contains ".clip-toggle {", so look before it).
+  const before = style.slice(0, at);
+  assert.ok(/\n\s*\.clip-toggle \{/.test(before) && /\n\s*\.tour-video \{/.test(before), 'no .clip-toggle or .tour-video rule before the reduced-motion rule');
   assert.match(tour, /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/);
   assert.match(tour, /\.tour-video \{[^}]*opacity: 0;/, 'the clip is visible before it plays');
   assert.match(tour, /\.tour-video\.playing \{ opacity: 1; \}/);
