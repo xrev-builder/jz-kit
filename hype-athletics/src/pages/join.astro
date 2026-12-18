@@ -474,7 +474,7 @@ const clubs = clubIds.map((id) => {
     const all = [{ pay: payOf(main), plan: main }, ...others].sort((a, b) => PAY_ORDER.indexOf(a.pay) - PAY_ORDER.indexOf(b.pay));
     const c = cmpOf(main);
     const sub = (o: Json) => (o.pay === 'pif' && c.pif ? `<small class="save">Save ${money(c.pif)}</small>`
-      : o.pay === 'mtm' && (c.mtmToday || c.mtmMonthly) ? `<small class="warn">${[c.mtmToday ? `+${money(c.mtmToday)} to start` : '', c.mtmMonthly ? `+${money(c.mtmMonthly)} a month` : ''].filter(Boolean).join(', ')}</small>`
+      : o.pay === 'mtm' && (c.mtmToday || c.mtmMonthly) ? `<small class="warn">${[c.mtmToday ? `${money(c.mtmToday)} more to start` : '', c.mtmMonthly ? `+${money(c.mtmMonthly)} a month` : ''].filter(Boolean).join(', ')}</small>`
       : o.pay === 'term' ? '<small>commitment</small>' : '');
     const opt = (o: Json) => { const on = o.plan.planId === main.planId;
       return `<button type="button" role="radio" aria-checked="${on}" data-pay="${esc(o.pay)}"><span>${esc(payShort(o))}</span>${sub(o)}</button>`; };

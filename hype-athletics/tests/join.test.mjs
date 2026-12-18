@@ -14,6 +14,7 @@ import { abcField, payOf, termEndKnown } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale } from '../server/join.js';
 import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, metaName, metaCity, metaState, metaZip, metaExternalId } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 // The built-in sample plans carry no yearly fee, and a monthly or 12-month plan with none is off outside the preview
 // (fee_missing, CTO 2026-12-17). The tests give the sample MTM and 12-month plans the yearly fee ABC shows on HYPE's
@@ -2589,9 +2590,12 @@ test('prices: a reply of the wrong shape shows no price at all (checkPrices)', a
     assert.equal(fees(e, y), `Plus an enrollment fee and a yearly fee. ${T}`, `${e} ${y}`);
   assert.equal(fees(null, 0), `Plus an enrollment fee. ${T}`);
   assert.equal(fees(0, 'x'), `Plus a yearly fee. ${T}`);
-  // Family: who it covers from ABC's count, or nothing.
+  // Family: who it covers from ABC's count, or nothing. Exactly 5 more: counsel's short rule line (ruling 4,
+  // 2026-12-17); another count (Wayne's Family reads 6 in ABC): the old line.
   const fam = (x) => checkPrices({ prices: [{ ...ok, key: 'family', extra: x }] }).family.covers;
-  assert.equal(fam(5), 'You and up to 5 more (6 people)');
+  assert.equal(fam(5), '2 adults + up to 4 kids under 18, same address');
+  assert.equal(fam(6), 'You and up to 6 more (7 people)');
+  assert.equal(fam(4), 'You and up to 4 more (5 people)');
   for (const x of [null, 0, -1, 2.5, '5', 99]) assert.equal(fam(x), '', String(x));
   assert.equal(checkPrices({ prices: [{ ...ok, key: 'couple', extra: 1 }] }).couple.covers, '');
   assert.deepEqual(checkPrices({ club: '9553', prices: [] }), {});
@@ -3068,7 +3072,7 @@ test('wording: month to month, "$99 enrollment fee instead of $49 ($50 more to s
   const of = (who, pay) => dh.find((p) => whoOf(p) === who && payOf(p) === pay);
   const mtm = of('me', 'mtm'); const term = of('me', 'term');
   assert.equal(mtmStartLine(mtm, term), 'Month to month: $99 enrollment fee instead of $49 ($50 more to start). No cancellation fee. Billed every month until you cancel.');
-  // The same difference the switch shows as "+$50 to start".
+  // The same difference the switch shows as "$50 more to start".
   assert.equal(payCompare(dh, 'me').mtmToday, 5000);
   // Every group with both plans in the read: counsel's shape, and the difference is exactly today's difference.
   for (const club of ['9554', '9553']) {

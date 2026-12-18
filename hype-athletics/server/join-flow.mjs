@@ -376,7 +376,11 @@ export function mtmStartLine(mtm, term) {
 // Family: who counts (HYPE's rule; counsel's words). Shown only when ABC's plan allows exactly 5 more people (6 in all,
 // 2 adults and 4 kids); another count means the rule and the plan disagree, so nothing is said. The extra adult is not
 // sold online ("Add them at the front desk").
+// "$10 a month more" for another adult is a TYPED price, not from ABC (CTO, 2026-12-17). Source: Jamal's meeting with
+// HYPE on 2026-12-17 (prep/meeting-2026-12-17-ali-faraj-what-was-decided.md). HYPE confirms it before launch.
 export const FAMILY_RULE_LINE = 'For 2 adults and up to 4 kids under 18 who live at the same address. Another adult at the same address is $10 a month more. Add them at the front desk.';
+// The in-page price picker's short form (counsel ruling 4, 2026-12-17), same guard: ABC allows exactly 5 more.
+export const FAMILY_PICKER_LINE = '2 adults + up to 4 kids under 18, same address';
 export const familyRuleLine = (p) => (p && whoOf(p) === 'family' && p.additionalMembers === 5 ? FAMILY_RULE_LINE : '');
 
 // Who a plan covers, as the checkout's summary says it (join.astro): Family "You and up to N more (N+1 people)".
@@ -417,7 +421,7 @@ export function checkPrices(d) {
     const enroll = r.enroll === 0 || cents(r.enroll, 100, 100000) ? r.enroll : null;
     const yearly = r.yearly === 0 || cents(r.yearly, 100, 100000) ? r.yearly : null;
     const extra = Number.isInteger(r.extra) && r.extra >= 0 && r.extra <= 20 ? r.extra : null;
-    out[r.key] = { price: r.price, per: r.per, term: r.term, fees: feeSentence(enroll, yearly), covers: r.key === 'family' ? familyCovers(extra) : '' };
+    out[r.key] = { price: r.price, per: r.per, term: r.term, fees: feeSentence(enroll, yearly), covers: r.key === 'family' ? (extra === 5 ? FAMILY_PICKER_LINE : familyCovers(extra)) : '' };
   }
   return out;
 }

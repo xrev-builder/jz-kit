@@ -11,7 +11,7 @@ const locs = membership.locations.map((m) => ({ id: m.id as 'dearborn-heights' |
 const WHO_ROWS: [string, string, string][] = [
   ['me', 'Just me', 'One adult'],
   ['couple', 'Couple', 'Two adults'],
-  ['family', 'Family', ''],   // the note comes from ABC's plan (counsel): "You and up to N more (N+1 people)", or none
+  ['family', 'Family', ''],   // the note comes from ABC's plan (counsel): exactly 5 more gives "2 adults + up to 4 kids under 18, same address"; any other count "You and up to N more (N+1 people)", or none
   ['senior', 'Senior 59+', 'One adult, 59+'],
   ['senior2', 'Senior couple', 'Two adults, 59+'],
 ];
