@@ -339,8 +339,14 @@ test('deploy build id: HYPE_BUILD_ID must be the full 40-character hash; the bin
   const dp = read('deploy/deploy-preview.py');
   assert.match(dp, /\{'type': 'plain_text', 'name': 'JOIN_BUILD_ID', 'text': build\}/);
   // The id is settled before anything is uploaded.
-  assert.ok(dp.indexOf('build = build_id()') > 0 && dp.indexOf('build = build_id()') < dp.indexOf('upload_files()\n'));
-  assert.ok(dp.indexOf('build = build_id()') < dp.indexOf('upload_worker(build)'));
+  // In main(): the calls, not the definitions (def upload_worker(build) comes earlier in the file).
+  const main = dp.slice(dp.indexOf('\ndef main():'));
+  assert.ok(main.length > 20, 'main() found');
+  const at = main.indexOf('    build = build_id()\n');
+  assert.ok(at > 0, 'main settles the build id');
+  assert.ok(at < main.indexOf('    n = upload_files()\n'), 'before the files upload');
+  assert.ok(at < main.indexOf('    upload_worker(build)\n'), 'before the Worker upload');
+  assert.ok(main.indexOf('    upload_worker(build)\n') > 0);
 });
 
 test('plans reply: a saved copy carries savedAt (the warm-up prints it); /prices still reads by age only', () => {
