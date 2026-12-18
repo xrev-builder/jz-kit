@@ -89,12 +89,13 @@ export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
         // Wide clips from HYPE's only landscape reel (Chief of Staff's cuts, 2026-12-18; counsel passed both 14:36, test
         // site and live on the page B terms; alts must not say "member"). The camera slides, so each plays forward then
         // backward (no jump where it loops); the plain 2 s loops are never used. Each still is its clip's first frame,
-        // 1920 x 1080, full-bleed as before. The cardio clip replaces dh-cardio-people on this slide. Phone crop 56%: the
-        // man on the treadmill stays in frame.
+        // 1920 x 1080, full-bleed as before. The cardio clip replaces dh-cardio-people on this slide. Phone crops (checked
+        // on the 375 px screenshots): 56% keeps the man on the treadmill in frame; 55% keeps both the seated person and
+        // the man with the kettlebell (45% cut him off the right edge).
         fitness: { photo: 'dh-cardio-clip-still', alt: 'A man walking on a treadmill on the Dearborn Heights cardio floor',
           position: '56% center', positionWide: 'center', widths: [640, 960, 1400, 1920], video: '/video/dh-cardio-clip.mp4' },
         strength: { photo: 'dh-strength-turf-clip-still', alt: 'People training on the turf lane of the Dearborn Heights strength floor',
-          position: '45% center', positionWide: 'center', widths: [640, 960, 1400, 1920], video: '/video/dh-strength-turf-clip.mp4' },
+          position: '55% center', positionWide: 'center', widths: [640, 960, 1400, 1920], video: '/video/dh-strength-turf-clip.mp4' },
         // photographer-picks-2026-12-18/A4100775.jpg. BEFORE ANY LIVE USE Jamal or HYPE confirms this gym is Wayne
         // (counsel's condition, 2026-12-18). Phone crop 60%: the players in the middle of the court stay in frame.
         'wayne-courts': { photo: 'wayne-gym-people', alt: 'A youth basketball session on the court at HYPE Wayne',
