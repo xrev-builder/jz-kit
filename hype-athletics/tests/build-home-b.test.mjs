@@ -15,7 +15,9 @@ const skip = !MODE ? 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' :
 
 const KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'];
 // The uncropped originals (data/drive-media/photographer-picks-2026-12-18/): never in any build, by name or by bytes.
-const UNCROPPED = { 'DSC00592': 'b545275b9274aa59a22853032dac08fb', 'A4107275': '92d9ff7711ec61c8c0e3be830052fa5b' };
+// The first cut of the courts clip (sponsor banners; re-cut 2026-12-18 13:22) the same way: never in any build.
+const UNCROPPED = { 'DSC00592': 'b545275b9274aa59a22853032dac08fb', 'A4107275': '92d9ff7711ec61c8c0e3be830052fa5b',
+  'the first cut of dh-courts-clip.mp4': 'f771104e953801746573bf7e1b30f2e3' };
 const ALTS = [
   'A player shooting on a Dearborn Heights court during a training session',
   'People on treadmills and bikes on the Dearborn Heights cardio floor',
@@ -69,13 +71,77 @@ test('test-site build: /home-b/ has the four photos with counsel\'s alt text, no
   const hero = part('<section class="hero');
   const tour = part('id="home-tour"');
   assert.ok(usesKey(hero, 'dh-courts-people') && usesKey(hero, 'dh-weights-people'), 'the hero does not use the two new photos');
-  assert.ok(['dh-courts-people', 'dh-cardio-people', 'wayne-gym-people'].every((k) => usesKey(tour, k)), 'the tour does not use the three new photos');
+  // The courts slide moved on to the camp clip's still (2026-12-18), so the tour uses the other two of the four.
+  assert.ok(['dh-cardio-people', 'wayne-gym-people', 'dh-courts-camp-wide', 'dh-turf-camp-wide'].every((k) => usesKey(tour, k)), 'the tour does not use its page B photos');
   for (const old of ['dh-courts-flags', 'dh-weight-room']) assert.ok(!usesKey(hero, old), `the hero still uses ${old}`);
-  for (const old of ['dh-courts-flags-wide', 'dh-fitness', 'wayne-courts']) assert.ok(!usesKey(tour, old), `the tour still uses ${old}`);
-  // No other page uses any of the four (the home page, /facilities/, every other page and script).
+  for (const old of ['dh-courts-flags-wide', 'dh-fitness', 'wayne-courts', 'dh-soccer-field']) assert.ok(!usesKey(tour, old), `the tour still uses ${old}`);
+  // No other page uses any of them, nor the clips (the home page, /facilities/, every other page and script).
   const others = allFiles(DIST).filter((f) => TEXT.test(f) && rel(f) !== 'home-b/index.html');
-  const hits = others.flatMap((f) => { const t = readFileSync(f, 'utf8'); return KEYS.filter((k) => usesKey(t, k) || t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
+  const hits = others.flatMap((f) => { const t = readFileSync(f, 'utf8'); return [...KEYS, ...MEDIA, ...CLIPS].filter((k) => usesKey(t, k) || t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
   assert.deepEqual(hits, []);
+});
+
+// The courts and indoor turf clips (Jamal, 2026-12-18), the camp still on the Winter Break Basketball Camp card.
+const MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot'];
+const CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4'];
+const slideOf = (html, id) => {
+  const i = html.indexOf(`data-slide="${id}"`);
+  assert.ok(i >= 0, `no ${id} slide`);
+  return html.slice(i, html.indexOf('</figure>', i));
+};
+test('test-site build: page B\'s courts and turf slides play their clips over the camp stills, as the women-only gym slide does; the home page\'s do not', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
+  const b = readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8');
+  const a = readFileSync(join(DIST, 'index.html'), 'utf8');
+  for (const [id, clip, still, alt] of [
+    ['courts', 'dh-courts-clip.mp4', 'dh-courts-camp-wide', 'A line of kids holding basketballs on a court at HYPE Dearborn Heights'],
+    ['turf', 'dh-turf-clip.mp4', 'dh-turf-camp-wide', 'Kids playing soccer on the indoor turf at HYPE Dearborn Heights'],
+  ]) {
+    const s = slideOf(b, id);
+    // The same mechanism: data-src only (nothing downloads first), muted, looped, no preload, hidden from screen
+    // readers, and the pause control.
+    const v = (s.match(/<video\b[^>]*>/) || [])[0];
+    assert.ok(v, `${id}: no clip`);
+    assert.ok(v.includes(`data-src="/video/${clip}"`) && !/\ssrc=/.test(v), `${id}: the clip is not held in data-src`);
+    for (const attr of ['data-tour-video', 'muted', 'loop', 'playsinline', 'preload="none"', 'aria-hidden="true"', 'tabindex="-1"']) assert.ok(v.includes(attr), `${id}: ${attr}`);
+    assert.match(s, /data-tour-video-toggle[^>]*aria-label="Pause video"[^>]*hidden/);
+    assert.ok(usesKey(s, still), `${id}: the still is not ${still}`);
+    assert.ok(s.includes(`alt="${alt}"`), `${id}: alt`);
+    // Never upscaled: no built width over the 1080 px source.
+    const ws = [...s.matchAll(/(\d+)w\b/g)].map((m) => Number(m[1]));
+    assert.ok(ws.length && Math.max(...ws) <= 1080, `${id}: widths ${ws.join(', ')}`);
+    assert.ok(existsSync(join(DIST, 'video', clip)), `dist/video/${clip} missing`);
+    // The home page's same slide is as before: its own photo, no clip.
+    assert.ok(!/<video\b/.test(slideOf(a, id)), `the home page's ${id} slide has a clip`);
+  }
+  // An unswapped slide keeps its own clip on page B (the women-only gym).
+  assert.match(slideOf(b, 'womens-gym'), /data-src="\/video\/womens-gym\.mp4"/);
+  // No alt says the footage is the winter camp (it is from spring 2026 camps).
+  const tpl = (b.match(/<template data-ne-tpl="dh-courts-camp-shot">[\s\S]*?<\/template>/) || [''])[0];
+  for (const part of [slideOf(b, 'courts'), slideOf(b, 'turf'), tpl]) {
+    for (const alt of [...part.matchAll(/alt="([^"]*)"/g)].map((m) => m[1])) assert.ok(!/winter|camp/i.test(alt), `alt "${alt}"`);
+  }
+});
+
+test('test-site build: page B\'s Dearborn Heights Winter Break Basketball Camp cards get the camp still first; the Wayne camp and the home page do not', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
+  const b = readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8');
+  const a = readFileSync(join(DIST, 'index.html'), 'utf8');
+  const li = (html, slug) => (html.match(new RegExp(`<li\\b[^>]*data-slug="${slug}"[^>]*>`)) || [])[0];
+  const dh = ['winter-break-basketball-camp-1', 'winter-break-basketball-camp-2'].filter((s) => li(b, s));
+  if (!dh.length) return;   // both sessions already started on the build day: nothing to check
+  for (const s of dh) {
+    assert.match(li(b, s), /data-pics="dh-courts-camp-shot /, `${s}: the camp still is not first`);
+    assert.match(li(b, s), /data-pics-big="dh-courts-camp-shot /, `${s}: the camp still is not first for the big card`);
+    assert.ok(!li(a, s).includes('dh-courts-camp-shot'), `${s}: the home page uses the camp still`);
+  }
+  const w = li(b, 'wayne-winter-break-camp');
+  if (w) assert.ok(!w.includes('dh-courts-camp-shot'), 'the Wayne camp uses the Dearborn Heights still');
+  // Its template has its own alt and position.
+  const t = (b.match(/<template data-ne-tpl="dh-courts-camp-shot">[\s\S]*?<\/template>/) || [])[0];
+  assert.ok(t, 'no template for the camp still');
+  assert.ok(t.includes('alt="A boy watching his shot drop toward the hoop on a court at HYPE Dearborn Heights"'));
+  assert.ok(t.includes('object-position:center 72%'));
+  // The home page's section has no camp still at all.
+  assert.ok(!a.includes('dh-courts-camp-shot'));
 });
 
 test('test-site build: the two home pages are the same page but for the photos (same visible text), and the strip links each to the other', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
@@ -97,6 +163,14 @@ test('real-site build: no /home-b/, no file of the four photos and no reference 
   const sums = KEYS.map((k) => createHash('md5').update(readFileSync(new URL(`../src/assets/photos/${k}.jpg`, import.meta.url))).digest('hex'));
   const copies = files.filter((f) => sums.includes(createHash('md5').update(readFileSync(f)).digest('hex'))).map(rel);
   assert.deepEqual(copies, []);
-  const named = files.filter((f) => TEXT.test(f)).flatMap((f) => { const t = readFileSync(f, 'utf8'); return [...KEYS, 'home-b', 'Home page A', 'Home page B'].filter((k) => t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
+  const named = files.filter((f) => TEXT.test(f)).flatMap((f) => { const t = readFileSync(f, 'utf8'); return [...KEYS, ...MEDIA, ...CLIPS, 'home-b', 'Home page A', 'Home page B'].filter((k) => t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
   assert.deepEqual(named, []);
+});
+
+test('real-site build: no file of the two clips or the camp stills, by name or by bytes', { skip: skip || (MODE !== 'live' && 'real-site build only') }, () => {
+  const files = allFiles(DIST);
+  assert.deepEqual(files.map(rel).filter((p) => [...MEDIA, ...CLIPS].some((k) => p.split('/').pop().startsWith(k.replace(/\.mp4$/, '')))), []);
+  const sums = [...MEDIA.map((k) => `../src/assets/photos/${k}.jpg`), ...CLIPS.map((c) => `../public/video/${c}`)]
+    .map((u) => createHash('md5').update(readFileSync(new URL(u, import.meta.url))).digest('hex'));
+  assert.deepEqual(files.filter((f) => sums.includes(createHash('md5').update(readFileSync(f)).digest('hex'))).map(rel), []);
 });

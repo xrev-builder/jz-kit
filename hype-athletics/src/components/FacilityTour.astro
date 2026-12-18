@@ -5,7 +5,8 @@ import { photo } from '../lib/photos';
 import { spaces, locations, type LocationId } from '../data/site';
 import type { TourSwap } from '../data/home-b';
 // swap: other photos for some slides, by space id (only home page B on the test site passes it, src/data/home-b.ts).
-// A swapped slide takes the given photo, alt, positions and widths and drops any clip or photo label; nothing else moves.
+// A swapped slide takes the given photo, alt, positions and widths and drops the slide's own clip and photo label; a
+// swap that names its own clip (video) plays that one over its photo, the same way. Nothing else moves.
 interface Props { only?: LocationId[]; id?: string; deepLink?: boolean; swap?: Record<string, TourSwap> | null }
 const { only = ['dearborn-heights', 'wayne', 'belle-isle'], id = 'tour', deepLink = false, swap = null } = Astro.props;
 const swapped = (s: (typeof spaces)[number]) => {

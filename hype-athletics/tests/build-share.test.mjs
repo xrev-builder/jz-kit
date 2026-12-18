@@ -494,7 +494,11 @@ test('facility tour: the women-only gym slide has its poster, its clip (no src a
     const html = readFileSync(join(DIST, p), 'utf8');
     for (const [, id, body] of html.matchAll(/<figure[^>]*data-slide="([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/figure>/g)) {
       if (id !== 'womens-gym') {
-        assert.ok(!/<video|clip-toggle|womens-gym\.mp4/.test(body), `${p} ${id}: a clip on another slide`);
+        // Home page B's courts and turf slides play their own clips (2026-12-18; tests/build-home-b.test.mjs checks
+        // them); never the women's gym clip, and no other slide or page has one.
+        const ownClip = p === 'home-b/index.html' && (id === 'courts' || id === 'turf');
+        assert.ok(!/womens-gym\.mp4/.test(body), `${p} ${id}: the women's gym clip on another slide`);
+        if (!ownClip) assert.ok(!/<video|clip-toggle/.test(body), `${p} ${id}: a clip on another slide`);
         continue;
       }
       found++;

@@ -17,10 +17,13 @@ import { isTestSiteBuildNode } from '../src/lib/build-mode.mjs';
 // public files (path in dist/) and built image names (the key before Astro's hash: /_astro/<key>.<hash>.<ext>).
 // Home page B (counsel, 2026-12-18, src/data/home-b.ts): its four photos, and any link to /home-b/, the same way.
 const HOME_B = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'];
+// Home page B's clips and stills from the photographer's reels (src/data/home-b.ts HOME_B_MEDIA_KEYS, HOME_B_CLIPS).
+const HOME_B_MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot'];
+const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4'];
 export const PREVIEW_ONLY = {
-  files: ['video/womens-gym.mp4'],
-  images: ['dh-womens-gym', ...HOME_B],
-  names: ['womens-gym.mp4', 'dh-womens-gym', ...HOME_B, '/home-b/'],
+  files: ['video/womens-gym.mp4', ...HOME_B_CLIPS.map((c) => `video/${c}`)],
+  images: ['dh-womens-gym', ...HOME_B, ...HOME_B_MEDIA],
+  names: ['womens-gym.mp4', 'dh-womens-gym', ...HOME_B, '/home-b/', ...HOME_B_MEDIA, ...HOME_B_CLIPS],
 };
 // md5 of public/video/womens-gym.mp4 and src/assets/photos/dh-womens-gym.jpg as counsel saw them, and of the four
 // home page B photos in src/assets/photos/ (the files counsel passed, copied unchanged).
@@ -28,6 +31,13 @@ export const PREVIEW_ONLY_MD5 = {
   '14fb5852e17273846d8ae8b8fe7f9c62': 'the women-only gym clip', '69eeb3463a6ccf0dbf481302be17fff4': 'the women-only gym still',
   '19e7a6f1c99f83fe27a4535c636ac4c5': 'the home page B courts photo', '57802dbef8c42e0912b58da4e2ebfc37': 'the home page B weight room photo',
   '7e079127b51df9339987792893d81bb1': 'the home page B cardio photo', '30504e282f7ca6a02ecec51ae46bcb54': 'the home page B Wayne gym photo',
+  // The Chief of Staff's cuts, 2026-12-18 (photographer-video-picks-2026-12-18/cuts-for-home-b/), copied unchanged.
+  // The courts clip is the second cut (13:22, a shot with sponsor banners taken out).
+  'df64bb9e4dcce2017b601f3550a0c388': 'the home page B courts clip', '343235b2e0df0af29187b0ab0ae59a19': 'the home page B turf clip',
+  // Its first cut (sponsor banners): in no build at all; tests/build-home-b.test.mjs also fails the test-site build on it.
+  'f771104e953801746573bf7e1b30f2e3': 'the first cut of the home page B courts clip (sponsor banners, never use)',
+  '14a312d90a02052929f437fe8014cfd0': 'the home page B courts camp still', '5370f31533d6a2f17f0ee33bf777d965': 'the home page B turf camp still',
+  'b377acbed659d5e12ef96c75e3fd1deb': 'the home page B turf goal still', '90e97ea70213b0d0b9e9f1e57e50a45f': 'the home page B camp card still',
 };
 
 // Every file under d.

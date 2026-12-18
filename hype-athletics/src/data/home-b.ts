@@ -20,16 +20,30 @@
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
 
 export type HeroSlideSwap = { src: string; pos?: string; posTall?: string; widths?: number[] };
-export type TourSwap = { photo: string; alt: string; position?: string; positionWide?: string; widths?: number[] };
+// video: a clip played over the photo the way the women-only gym slide plays its own (src/lib/tour-video.mjs); the
+// photo is its still. Left out: the slide has no clip.
+export type TourSwap = { photo: string; alt: string; position?: string; positionWide?: string; widths?: number[]; video?: string };
+// A "Next at HYPE" photo for the named programs only (by program slug), put first in their photo lists.
+export type NextSwap = { key: string; alt: string; position?: string; programs: string[] };
 
 export type HomeBPhotos = {
   // Hero slides by their place in the home page's list (0 = "8 courts", 1 = "Training floor"); labels stay as they are.
   hero: Record<number, HeroSlideSwap>;
   // Tour slides by space id (src/data/site.ts spaces); name, text and everything else stay as they are.
   tour: Record<string, TourSwap>;
+  // "Next at HYPE" cards (src/components/NextEvent.astro).
+  next: NextSwap[];
 };
 
 export const HOME_B_KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'] as const;
+// Clips and stills from HYPE's photographer's reels (Chief of Staff's cuts, 2026-12-18, data/drive-media/
+// photographer-video-picks-2026-12-18/cuts-for-home-b/), all filmed at HYPE Dearborn Heights during spring 2026
+// camps, so no alt says winter camp. Counsel is reviewing them; same rules as the four photos above (test site, page B
+// only; never a share image, never on another page). dh-turf-camp-goal is in the repo for a one-line swap of the turf
+// still if counsel prefers it; it is used nowhere today. dh-turf-camp-run is not in the repo (a replica jersey with a
+// pro player's name and number).
+export const HOME_B_MEDIA_KEYS = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot'] as const;
+export const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4'] as const;
 
 export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
   ? {
@@ -41,8 +55,17 @@ export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
         1: { src: 'dh-weights-people', pos: 'center 60%' },
       },
       tour: {
-        courts: { photo: 'dh-courts-people', alt: 'A player shooting on a Dearborn Heights court during a training session',
-          position: '12% center', positionWide: 'center 70%' },
+        // A clip (Jamal, 2026-12-18: "if you have videos or something that you can use for that card"), its still under
+        // it. The 1080 x 1920 still gives the 16:10 stage a 1080 px band, softer on a big screen; never upscaled
+        // (widths stop at 1080). 55%: the camp line and the wall stay in frame in both stages (Chief of Staff's crop
+        // check). The clip takes the same positions.
+        courts: { photo: 'dh-courts-camp-wide', alt: 'A line of kids holding basketballs on a court at HYPE Dearborn Heights',
+          position: 'center 55%', positionWide: 'center 55%', widths: [640, 960, 1080], video: '/video/dh-courts-clip.mp4' },
+        // The same for the indoor turf (Jamal: "if you have any videos or action shots of them on the indoor turf, use
+        // that instead"). 60%: goal, players and lines in frame in both stages. Swap to 'dh-turf-camp-goal' (alt 'A
+        // young player shooting at goal on the indoor turf at HYPE Dearborn Heights', 'center 50%') if counsel passes it.
+        turf: { photo: 'dh-turf-camp-wide', alt: 'Kids playing soccer on the indoor turf at HYPE Dearborn Heights',
+          position: 'center 60%', positionWide: 'center 60%', widths: [640, 960, 1080], video: '/video/dh-turf-clip.mp4' },
         fitness: { photo: 'dh-cardio-people', alt: 'People on treadmills and bikes on the Dearborn Heights cardio floor',
           position: '85% center', positionWide: 'center' },
         // photographer-picks-2026-12-18/A4100775.jpg. BEFORE ANY LIVE USE Jamal or HYPE confirms this gym is Wayne
@@ -50,5 +73,13 @@ export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
         'wayne-courts': { photo: 'wayne-gym-people', alt: 'A youth basketball session on the court at HYPE Wayne',
           position: '60% center', positionWide: 'center' },
       },
+      // The Winter Break Basketball Camp cards (Jamal: "And same for the winter basketball camp card"): an action still
+      // from the camp footage. Filmed at Dearborn Heights, so only its two Dearborn Heights sessions; the Wayne camp keeps
+      // its picture. Only one card at a time gets it (no photo repeats among the shown cards; the second session takes
+      // its next photo). 72%: the boy stays in frame on the wide big card and the square row picture.
+      next: [
+        { key: 'dh-courts-camp-shot', alt: 'A boy watching his shot drop toward the hoop on a court at HYPE Dearborn Heights',
+          position: 'center 72%', programs: ['winter-break-basketball-camp-1', 'winter-break-basketball-camp-2'] },
+      ],
     }
   : null;

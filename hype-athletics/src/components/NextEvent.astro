@@ -22,6 +22,13 @@ import { BUILD_DAY } from '../lib/build-date.mjs';
 import { laIdFor } from '../lib/events-shape.mjs';
 import { feeParts } from '../lib/fee-text.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
+import type { NextSwap } from '../data/home-b';
+// extra: home page B only (test site, src/data/home-b.ts `next`): photos put first for the programs each names, with
+// their own alt and position. Without it (every other use) the section is built exactly as before.
+interface Props { extra?: NextSwap[] | null }
+const { extra = null } = Astro.props;
+const extraFor = (slug: string) => (extra ?? []).filter((x) => x.programs.includes(slug)).map((x) => x.key);
+const meta = (k: string): { key: string; alt: string; position?: string } => (extra ?? []).find((x) => x.key === k) ?? photoByKey[k];
 
 const SHOW = 5, KEEP = 24;
 const approved = ON_SITE_APPROVED;
@@ -42,8 +49,8 @@ const items = kept.map((p) => {
   const sport = sportById[p.sport];
   const range = ageRange(p);
   const prog = { slug: p.slug, sport: p.sport, location: p.location, range };
-  const pics: string[] = candidates(prog, approved);
-  const bigPics: string[] = bigCandidates(prog, approved);
+  const pics: string[] = [...extraFor(p.slug), ...candidates(prog, approved)];
+  const bigPics: string[] = [...extraFor(p.slug), ...bigCandidates(prog, approved)];
   return {
     p, loc: locations[p.location], sport, range, pics, bigPics, ages: bucketsFor(p).join(' '),
     // Drop the sport word when the title already says it.
@@ -115,7 +122,7 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
           const s = soonBySlug.get(entry.slug);
           if (s) {
             const key = buildPic.get(s.slug) ?? null;
-            const ph = key ? photoByKey[key] : null;
+            const ph = key ? meta(key) : null;
             return (
               <li class:list={['ne', 'ne-soon', s.slug === bigSlug ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
                 data-start={s.e.date} data-featured="1" data-ages="" data-slug={s.slug} data-sport="" data-loc="" data-range=""
@@ -123,8 +130,8 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
                 <div class="ne-media" data-ne-media>
                   {ph ? (
                     <>
-                      <div class="ne-pic"><Photo src={ph.key} alt={ph.alt} widths={[480, 800, 1200]} sizes="(min-width: 720px) 460px, calc(100vw - 40px)" /></div>
-                      <div class="ne-thumb"><Photo src={ph.key} alt={ph.alt} widths={[200]} sizes="96px" /></div>
+                      <div class="ne-pic"><Photo src={ph.key} alt={ph.alt} widths={[480, 800, 1200]} sizes="(min-width: 720px) 460px, calc(100vw - 40px)" position={ph.position} /></div>
+                      <div class="ne-thumb"><Photo src={ph.key} alt={ph.alt} widths={[200]} sizes="96px" position={ph.position} /></div>
                     </>
                   ) : (
                     <div class="ne-thumb ne-ph" aria-hidden="true"><Icon name="CalendarDays" size={20} /></div>
@@ -144,7 +151,7 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
           }
           const { p, loc, sport, range, pics, bigPics, ages, sportWord, short, when } = itemBySlug.get(entry.slug)!;
           const key = buildPic.get(p.slug) ?? null;
-          const ph = key ? photoByKey[key] : null;
+          const ph = key ? meta(key) : null;
           const fee = feeParts(p.fee, p.feeNote, p.txFee, p.frontDesk);   // src/lib/fee-text.mjs
           return (
             <li class:list={['ne', p.slug === bigSlug ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
@@ -157,8 +164,8 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
               <div class="ne-media" data-ne-media>
                 {ph ? (
                   <>
-                    <div class="ne-pic"><Photo src={ph.key} alt={ph.alt} widths={[480, 800, 1200]} sizes="(min-width: 720px) 460px, calc(100vw - 40px)" /></div>
-                    <div class="ne-thumb"><Photo src={ph.key} alt={ph.alt} widths={[200]} sizes="96px" /></div>
+                    <div class="ne-pic"><Photo src={ph.key} alt={ph.alt} widths={[480, 800, 1200]} sizes="(min-width: 720px) 460px, calc(100vw - 40px)" position={ph.position} /></div>
+                    <div class="ne-thumb"><Photo src={ph.key} alt={ph.alt} widths={[200]} sizes="96px" position={ph.position} /></div>
                   </>
                 ) : (
                   <div class="ne-thumb ne-ph" aria-hidden="true"><Icon name="CalendarDays" size={20} /></div>
@@ -188,8 +195,8 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
       </ol>
       {usedKeys.map((k) => (
         <template data-ne-tpl={k}>
-          <div class="ne-pic"><Photo src={k} alt={photoByKey[k].alt} widths={[480, 800, 1200]} sizes="(min-width: 720px) 460px, calc(100vw - 40px)" /></div>
-          <div class="ne-thumb"><Photo src={k} alt={photoByKey[k].alt} widths={[200]} sizes="96px" /></div>
+          <div class="ne-pic"><Photo src={k} alt={meta(k).alt} widths={[480, 800, 1200]} sizes="(min-width: 720px) 460px, calc(100vw - 40px)" position={meta(k).position} /></div>
+          <div class="ne-thumb"><Photo src={k} alt={meta(k).alt} widths={[200]} sizes="96px" position={meta(k).position} /></div>
         </template>
       ))}
       <template data-ne-tpl="">
