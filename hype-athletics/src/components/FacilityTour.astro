@@ -207,8 +207,10 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
   .panel { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
   @media (min-width: 1100px) { .panel { grid-template-columns: minmax(0, 1fr) 260px; gap: 20px; } }
   /* touch-action: a sideways swipe goes to the script (next or previous slide), not to the page, even when zoomed in;
-     vertical scroll and pinch zoom stay with the browser; no double-tap zoom. */
-  .stage { position: relative; aspect-ratio: 4 / 5; border-radius: var(--r-18); overflow: hidden; background: var(--surface); isolation: isolate; touch-action: pan-y pinch-zoom; }
+     vertical scroll and pinch zoom stay with the browser; no double-tap zoom. pan-y first as a fallback (CTO,
+     2026-12-18): a browser that does not know pinch-zoom drops the second line and keeps pan-y, instead of falling back
+     to manipulation from html, which would give a sideways swipe to the browser. Keep the two lines in this order. */
+  .stage { position: relative; aspect-ratio: 4 / 5; border-radius: var(--r-18); overflow: hidden; background: var(--surface); isolation: isolate; touch-action: pan-y; touch-action: pan-y pinch-zoom; }
   @media (min-width: 640px) { .stage { aspect-ratio: 16 / 10; } }
   .stage:focus-visible { outline-offset: 4px; }
   .slide { position: absolute; inset: 0; margin: 0; opacity: 0; transition: opacity var(--d-enter) var(--ease); pointer-events: none; }
@@ -225,7 +227,6 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
      the photo shows while it loads, if it fails, and when it is not allowed. Reduced motion: no clip at all. */
   .tour-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--d-enter) var(--ease); pointer-events: none; }
   .tour-video.playing { opacity: 1; }
-  @media (prefers-reduced-motion: reduce) { .tour-video, .clip-toggle { display: none; } }
   /* The clip's pause control: 44 px, top left (the arrows are top right, the caption at the bottom). Same look as the
      arrows; fixed colors because it sits on the picture. */
   .clip-toggle { position: absolute; left: 16px; top: 16px; z-index: 2; width: 44px; height: 44px; display: grid; place-items: center;
@@ -235,6 +236,8 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
   .clip-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .clip-toggle span { display: grid; }
   .clip-toggle[data-state='playing'] .when-paused, .clip-toggle[data-state='paused'] .when-playing { display: none; }
+  /* Reduced motion: no clip and no button. After every .clip-toggle rule, so it wins over their display: grid. */
+  @media (prefers-reduced-motion: reduce) { .tour-video, .clip-toggle { display: none; } }
   .slide::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(0 0 0 / 0) 35%, rgb(0 0 0 / .85) 100%); }
   .nophoto { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--fg-3);
     background: repeating-linear-gradient(-55deg, var(--surface) 0 18px, var(--surface-2) 18px 36px); }

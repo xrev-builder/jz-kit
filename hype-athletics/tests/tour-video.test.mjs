@@ -177,6 +177,30 @@ test('pause control: hidden with reduced motion, with Save-Data, and once the cl
   assert.equal(b.hidden, true);
 });
 
+test('pause control: if the button had focus when it hides, focus moves to the stage without scrolling the page', () => {
+  const v = new Video(), b = new Button(), s = slideWith(v, b);
+  const calls = [];
+  const stage = { focus: (opts) => calls.push(opts) };
+  b.closest = (sel) => (sel === '[data-stage]' ? stage : null);
+  const before = globalThis.document;
+  globalThis.document = { activeElement: b };
+  try {
+    const c = tourVideo({ reducedMotion: mq(false) });
+    c.set(s, true);
+    c.set(s, false);
+  } finally { if (before === undefined) delete globalThis.document; else globalThis.document = before; }
+  assert.equal(b.hidden, true);
+  assert.deepEqual(calls, [{ preventScroll: true }]);
+});
+
+test('the tour never calls focus() without preventScroll, nor scrollIntoView', () => {
+  for (const p of ['src/components/FacilityTour.astro', 'src/lib/tour-video.mjs', 'src/lib/tour-photos.mjs']) {
+    const code = readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
+    assert.ok(!/scrollIntoView/.test(code), `${p}: scrollIntoView`);
+    for (const m of code.matchAll(/\.focus\??\.?\(([^)]*)\)/g)) assert.match(m[1], /preventScroll:\s*true/, `${p}: focus(${m[1]})`);
+  }
+});
+
 test('slides without a clip are left alone', () => {
   assert.doesNotThrow(() => tourVideo({ reducedMotion: mq(false) }).set(plain, true));
 });
@@ -222,14 +246,24 @@ test('pause control markup: a real button, named, hidden at build, 44 px, top le
   assert.ok(tag, 'no pause button in FacilityTour.astro');
   for (const a of ['data-tour-video-toggle', 'aria-label="Pause video"', ' hidden']) assert.ok(tag.includes(a), `missing ${a}`);
   assert.ok(!/tabindex="-1"|aria-hidden/.test(tag), 'the button is taken out of reach');
-  const css = (tour.match(/\.clip-toggle \{([^}]*)\}/) || [])[1];
+  // The button's own rule: a line starting with ".clip-toggle {" (not the reduced-motion rule, which lists two selectors).
+  const css = (tour.match(/\n\s*\.clip-toggle \{([^}]*)\}/) || [])[1];
+  assert.ok(css, 'no .clip-toggle rule');
   assert.match(css, /width: 44px; height: 44px;/);
   assert.match(css, /left: 16px; top: 16px;/);
   assert.match(tour, /clips\.toggle\(s\)/, 'the button is not wired');
 });
 
 test('reduced motion: the stylesheet hides the clip and its button, and the script never loads it', () => {
-  assert.match(tour, /@media \(prefers-reduced-motion: reduce\) \{ \.tour-video, \.clip-toggle \{ display: none; \} \}/);
+  const style = tour.slice(tour.indexOf('<style>'));
+  const rm = '@media (prefers-reduced-motion: reduce) { .tour-video, .clip-toggle { display: none; } }';
+  assert.ok(style.includes(rm), 'no reduced-motion rule for the clip and its button');
+  // Same specificity, so the later rule wins: the reduced-motion rule must come after every other .clip-toggle and
+  // .tour-video rule, or their display: grid would show the button again.
+  const at = style.indexOf(rm);
+  const after = style.slice(at + rm.length);
+  assert.ok(!/\.clip-toggle|\.tour-video/.test(after), 'a .clip-toggle or .tour-video rule after the reduced-motion rule');
+  assert.ok(style.lastIndexOf('.clip-toggle {') < at && style.lastIndexOf('.tour-video {') < at, 'the reduced-motion rule is not last');
   assert.match(tour, /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/);
   assert.match(tour, /\.tour-video \{[^}]*opacity: 0;/, 'the clip is visible before it plays');
   assert.match(tour, /\.tour-video\.playing \{ opacity: 1; \}/);

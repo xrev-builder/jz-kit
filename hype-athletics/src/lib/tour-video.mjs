@@ -31,13 +31,14 @@ export function tourVideo(env = {}) {
     b.setAttribute('aria-label', paused ? PLAY_LABEL : PAUSE_LABEL);
     b.dataset.state = paused ? 'paused' : 'playing';
   };
-  // Hide the button; if it had focus, focus moves to the tour stage instead of being lost.
+  // Hide the button; if it had focus, focus moves to the tour stage instead of being lost. preventScroll: on a zoomed
+  // page a plain focus() pans the view (CTO, 2026-12-18).
   const hide = (b) => {
     if (!b || b.hidden) return;
     const doc = typeof document !== 'undefined' ? document : null;
     const had = doc && doc.activeElement === b;
     b.hidden = true;
-    if (had && b.closest) b.closest('[data-stage]')?.focus?.();
+    if (had && b.closest) b.closest('[data-stage]')?.focus?.({ preventScroll: true });
   };
 
   const play = (v, b) => {

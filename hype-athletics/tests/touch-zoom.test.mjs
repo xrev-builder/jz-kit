@@ -29,7 +29,10 @@ test('html has touch-action: manipulation (no double-tap zoom; pan and pinch zoo
 test('the tour stage keeps vertical scroll and pinch zoom, and gives a sideways swipe to the script', () => {
   const tour = stripComments(read('src/components/FacilityTour.astro'));
   const stage = (tour.match(/\.stage \{([^}]*)\}/) || [])[1];
-  assert.match(stage, /touch-action:\s*pan-y pinch-zoom;/);
+  // Two lines, in this order (CTO, 2026-12-18): a browser that does not know pinch-zoom drops the second and keeps
+  // pan-y, instead of falling back to manipulation from html.
+  const lines = [...stage.matchAll(/touch-action:\s*([^;]+);/g)].map((m) => m[1].trim());
+  assert.deepEqual(lines, ['pan-y', 'pan-y pinch-zoom']);
 });
 
 test('no other touch-action in the source: nothing turns pinch zoom or panning off', () => {
@@ -37,7 +40,7 @@ test('no other touch-action in the source: nothing turns pinch zoom or panning o
   for (const f of SRC) {
     for (const m of stripComments(read(f)).matchAll(/touch-action:\s*([^;}"']+)/g)) found.push(`${f}: ${m[1].trim()}`);
   }
-  assert.deepEqual(found.sort(), ['src/components/FacilityTour.astro: pan-y pinch-zoom', 'src/styles/global.css: manipulation']);
+  assert.deepEqual(found.sort(), ['src/components/FacilityTour.astro: pan-y', 'src/components/FacilityTour.astro: pan-y pinch-zoom', 'src/styles/global.css: manipulation']);
 });
 
 test('viewport meta: device width, scale 1, no maximum-scale, no user-scalable', () => {
