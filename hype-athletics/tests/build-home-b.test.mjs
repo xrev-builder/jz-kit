@@ -21,14 +21,19 @@ const UNCROPPED = { 'DSC00592': 'b545275b9274aa59a22853032dac08fb', 'A4107275': 
   // And the uncropped Wayne camp frame (wayne-courts-camp-game-full-frame.jpg, for counsel only).
   'wayne-courts-camp-game-full-frame': '0dbd5ca50cc362bedf5179ea9ee0d8cc',
   // And the martial arts clip's first cut (quick cuts; counsel asked for the re-cut).
-  'the first cut of dh-martial-arts-clip.mp4': 'd5e69b299328b77d88cfbe63931ca246' };
+  'the first cut of dh-martial-arts-clip.mp4': 'd5e69b299328b77d88cfbe63931ca246',
+  // And the cardio and strength clips' plain 2 s loops (the camera slides, so the loop snapped back).
+  'the first cut of dh-cardio-clip.mp4': 'e73021460b0e6f21694c45332ff369f1',
+  'the first cut of dh-strength-turf-clip.mp4': 'cef16217f2497010593c27bcbe0caaef' };
 // Counsel's alts for the tour slides that still show the four photos. dh-courts-people's alt ('A player shooting on a
 // Dearborn Heights court during a training session') left with its tour slide on 2026-12-18: the courts slide shows
 // the camp clip's still now, and dh-courts-people is only in the hero, which has alt="" (decorative).
+// dh-cardio-people's alt left with it on 2026-12-18: the fitness slide shows the cardio clip's still now, and page B
+// no longer shows dh-cardio-people (still listed in KEYS: it must stay off every other page and the real site).
 const ALTS = [
-  'People on treadmills and bikes on the Dearborn Heights cardio floor',
   'A youth basketball session on the court at HYPE Wayne',
 ];
+const SHOWN_KEYS = KEYS.filter((k) => k !== 'dh-cardio-people');
 const TEXT = /\.(html|js|mjs|css|json|xml|txt|webmanifest)$/;
 
 function allFiles(dir) {
@@ -59,16 +64,18 @@ test('either build: the uncropped originals are in no file (name or md5); /home-
   for (const f of files.filter((x) => /sitemap[^/]*\.xml$/.test(x))) assert.ok(!readFileSync(f, 'utf8').includes('home-b'), `${rel(f)} lists /home-b/`);
   if (existsSync(join(DIST, 'llms.txt'))) assert.ok(!readFileSync(join(DIST, 'llms.txt'), 'utf8').includes('home-b'), 'llms.txt names /home-b/');
   const rec = JSON.parse(readFileSync(new URL('../.astro/og-sources.json', import.meta.url), 'utf8'));
-  const shared = Object.entries(rec.pages).filter(([, v]) => KEYS.includes(v.key));
+  // Also the clips' stills, the hero wall's included (counsel, 2026-12-18 14:36: the hero never becomes the share image).
+  const shared = Object.entries(rec.pages).filter(([, v]) => [...KEYS, ...MEDIA].includes(v.key));
   assert.deepEqual(shared, [], 'a share image is made from a home page B photo');
-  for (const f of files.filter((x) => rel(x).startsWith('og/'))) assert.ok(!KEYS.some((k) => rel(f).includes(k)), rel(f));
+  for (const f of files.filter((x) => rel(x).startsWith('og/'))) assert.ok(![...KEYS, ...MEDIA].some((k) => rel(f).includes(k)), rel(f));
 });
 
 test('test-site build: /home-b/ has the four photos with counsel\'s alt text, noindex; no other page uses them', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
   const b = join(DIST, 'home-b', 'index.html');
   assert.ok(existsSync(b), '/home-b/ was not built');
   const html = readFileSync(b, 'utf8');
-  for (const k of KEYS) assert.ok(usesKey(html, k), `/home-b/ does not use ${k}`);
+  for (const k of SHOWN_KEYS) assert.ok(usesKey(html, k), `/home-b/ does not use ${k}`);
+  assert.ok(!usesKey(html, 'dh-cardio-people'), '/home-b/ still shows dh-cardio-people');
   for (const a of ALTS) assert.ok(html.includes(`alt="${a}"`), `/home-b/ lacks the alt "${a}"`);
   assert.match(html, /<meta name="robots" content="noindex, nofollow"/);
   // The photos it replaced are gone from the hero (its first two slides) and the tour (four slides: courts and turf now
@@ -79,9 +86,9 @@ test('test-site build: /home-b/ has the four photos with counsel\'s alt text, no
   const tour = part('id="home-tour"');
   assert.ok(usesKey(hero, 'dh-courts-people') && usesKey(hero, 'dh-weights-people'), 'the hero does not use the two new photos');
   // The courts slide moved on to the camp clip's still (2026-12-18), so the tour uses the other two of the four.
-  assert.ok(['dh-cardio-people', 'wayne-gym-people', 'dh-courts-camp-wide', 'dh-turf-camp-wide'].every((k) => usesKey(tour, k)), 'the tour does not use its page B photos');
+  assert.ok(['wayne-gym-people', 'dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-cardio-clip-still', 'dh-strength-turf-clip-still'].every((k) => usesKey(tour, k)), 'the tour does not use its page B photos');
   for (const old of ['dh-courts-flags', 'dh-weight-room']) assert.ok(!usesKey(hero, old), `the hero still uses ${old}`);
-  for (const old of ['dh-courts-flags-wide', 'dh-fitness', 'wayne-courts', 'dh-soccer-field']) assert.ok(!usesKey(tour, old), `the tour still uses ${old}`);
+  for (const old of ['dh-courts-flags-wide', 'dh-fitness', 'dh-gym', 'wayne-courts', 'dh-soccer-field']) assert.ok(!usesKey(tour, old), `the tour still uses ${old}`);
   // No other page uses any of them, nor the clips (the home page, /facilities/, every other page and script).
   const others = allFiles(DIST).filter((f) => TEXT.test(f) && rel(f) !== 'home-b/index.html');
   const hits = others.flatMap((f) => { const t = readFileSync(f, 'utf8'); return [...KEYS, ...MEDIA, ...CLIPS].filter((k) => usesKey(t, k) || t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
@@ -89,9 +96,9 @@ test('test-site build: /home-b/ has the four photos with counsel\'s alt text, no
 });
 
 // The courts and indoor turf clips (Jamal, 2026-12-18), the camp still on the Winter Break Basketball Camp card.
-const MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'];
+const MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game', 'dh-cardio-clip-still', 'dh-strength-turf-clip-still'];
 // The tour clips, and the hero wall's 540 x 960 versions: page B only, never on the real site.
-const CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4',
+const CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4', 'dh-cardio-clip.mp4', 'dh-strength-turf-clip.mp4',
   'dh-courts-clip-hero-540.mp4', 'dh-turf-clip-hero-540.mp4', 'dh-martial-arts-clip-hero-540.mp4'];
 const slideOf = (html, id) => {
   const i = html.indexOf(`data-slide="${id}"`);
@@ -101,11 +108,14 @@ const slideOf = (html, id) => {
 test('test-site build: page B\'s courts, turf and martial arts studio slides play their clips over their stills, as the women-only gym slide does; the home page\'s and /facilities/ do not', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
   const b = readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8');
   const a = readFileSync(join(DIST, 'index.html'), 'utf8');
-  for (const [id, clip, still, alt] of [
+  for (const [id, clip, still, alt, maxW = 1080] of [
     ['courts', 'dh-courts-clip.mp4', 'dh-courts-camp-wide', 'A line of kids holding basketballs on a court at HYPE Dearborn Heights'],
     ['turf', 'dh-turf-clip.mp4', 'dh-turf-camp-wide', 'Kids playing soccer on the indoor turf at HYPE Dearborn Heights'],
     // The studio keeps its own site still under the clip.
     ['studio', 'dh-martial-arts-clip.mp4', 'dh-martial-arts-studio', 'A student jumps to kick a pad held by a coach in the martial arts studio'],
+    // The two wide clips (counsel 2026-12-18 14:36; alts never say "member"), 1920 x 1080 stills.
+    ['fitness', 'dh-cardio-clip.mp4', 'dh-cardio-clip-still', 'A man walking on a treadmill on the Dearborn Heights cardio floor', 1920],
+    ['strength', 'dh-strength-turf-clip.mp4', 'dh-strength-turf-clip-still', 'People training on the turf lane of the Dearborn Heights strength floor', 1920],
   ]) {
     const s = slideOf(b, id);
     // The same mechanism: data-src only (nothing downloads first), muted, looped, no preload, hidden from screen
@@ -117,9 +127,10 @@ test('test-site build: page B\'s courts, turf and martial arts studio slides pla
     assert.match(s, /data-tour-video-toggle[^>]*aria-label="Pause video"[^>]*hidden/);
     assert.ok(usesKey(s, still), `${id}: the still is not ${still}`);
     assert.ok(s.includes(`alt="${alt}"`), `${id}: alt`);
-    // Never upscaled: no built width over the 1080 px source.
+    // Never upscaled: no built width over the source's.
     const ws = [...s.matchAll(/(\d+)w\b/g)].map((m) => Number(m[1]));
-    assert.ok(ws.length && Math.max(...ws) <= 1080, `${id}: widths ${ws.join(', ')}`);
+    assert.ok(ws.length && Math.max(...ws) <= maxW, `${id}: widths ${ws.join(', ')}`);
+    assert.ok(!/member/i.test(alt), `${id}: the alt says member`);
     assert.ok(existsSync(join(DIST, 'video', clip)), `dist/video/${clip} missing`);
     // The home page's same slide is as before: its own photo, no clip.
     assert.ok(!/<video\b/.test(slideOf(a, id)), `the home page's ${id} slide has a clip`);
@@ -133,9 +144,13 @@ test('test-site build: page B\'s courts, turf and martial arts studio slides pla
   assert.ok(!/Zriek/i.test(slideOf(b, 'studio')), 'the instructor is named on the studio slide');
   // No alt says the footage is the winter camp (it is from spring 2026 camps).
   const tpl = (b.match(/<template data-ne-tpl="dh-courts-camp-shot"[^>]*>[\s\S]*?<\/template>/) || [''])[0];
-  for (const part of [slideOf(b, 'courts'), slideOf(b, 'turf'), tpl]) {
+  for (const part of [slideOf(b, 'courts'), slideOf(b, 'turf'), slideOf(b, 'fitness'), slideOf(b, 'strength'), tpl]) {
     for (const alt of [...part.matchAll(/alt="([^"]*)"/g)].map((m) => m[1])) assert.ok(!/winter|camp/i.test(alt), `alt "${alt}"`);
   }
+  // The hero wall (counsel, 2026-12-18 14:36): nothing in it calls the footage the winter camp, nor names the instructor.
+  const wall = wallOf(b);
+  assert.ok(!/winter|camp/i.test(visibleText(wall)) && !/alt="[^"]*(winter|camp)/i.test(wall), 'the hero wall calls the footage camp');
+  assert.ok(!/Zriek/i.test(wall), 'the hero wall names the instructor');
 });
 
 // Each camp still goes first only on its own gym's camp cards on page B (counsel: a Wayne-only card never shows the

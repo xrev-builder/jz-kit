@@ -48,12 +48,15 @@ export const HOME_B_KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-
 // test site, page B only (live use, share images and ads each go back to counsel). dh-turf-camp-goal is in the repo for a one-line swap of the turf
 // still if counsel prefers it; it is used nowhere today. dh-turf-camp-run is not in the repo (a replica jersey with a
 // pro player's name and number).
-export const HOME_B_MEDIA_KEYS = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'] as const;
+// The last two: the cardio and strength clips' stills (their first frames), counsel 2026-12-18 14:36.
+// dh-cardio-people stays in HOME_B_KEYS (preview-only) but page B no longer shows it.
+export const HOME_B_MEDIA_KEYS = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game', 'dh-cardio-clip-still', 'dh-strength-turf-clip-still'] as const;
 // dh-martial-arts-clip.mp4 plays over dh-martial-arts-studio, which is already a site photo (not in HOME_B_MEDIA_KEYS).
-export const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4'] as const;
+export const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4', 'dh-cardio-clip.mp4', 'dh-strength-turf-clip.mp4'] as const;
 // The desktop hero wall's lighter versions of the same three clips (Chief of Staff, 2026-12-18: 540 x 960, re-encoded
 // frame for frame, 2.8 MB together against 5.7 MB; the panels are at most 270 CSS px wide, 540 on a 2x screen).
-// Counsel has them; the Chief of Staff holds the publish for the ruling.
+// Counsel passed them for the hero, labels "Basketball", "Soccer", "Martial Arts" (2026-12-18 14:36): never a share
+// image, the instructor never named, nothing calls the footage the winter camp.
 export const HOME_B_HERO_CLIPS = ['dh-courts-clip-hero-540.mp4', 'dh-turf-clip-hero-540.mp4', 'dh-martial-arts-clip-hero-540.mp4'] as const;
 
 export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
@@ -83,8 +86,15 @@ export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
           position: 'center 35%', widths: [640, 960, 1080], video: '/video/dh-martial-arts-clip.mp4' },
         turf: { photo: 'dh-turf-camp-wide', alt: 'Kids playing soccer on the indoor turf at HYPE Dearborn Heights',
           position: 'center 60%', positionWide: 'center 60%', widths: [640, 960, 1080], video: '/video/dh-turf-clip.mp4' },
-        fitness: { photo: 'dh-cardio-people', alt: 'People on treadmills and bikes on the Dearborn Heights cardio floor',
-          position: '85% center', positionWide: 'center' },
+        // Wide clips from HYPE's only landscape reel (Chief of Staff's cuts, 2026-12-18; counsel passed both 14:36, test
+        // site and live on the page B terms; alts must not say "member"). The camera slides, so each plays forward then
+        // backward (no jump where it loops); the plain 2 s loops are never used. Each still is its clip's first frame,
+        // 1920 x 1080, full-bleed as before. The cardio clip replaces dh-cardio-people on this slide. Phone crop 56%: the
+        // man on the treadmill stays in frame.
+        fitness: { photo: 'dh-cardio-clip-still', alt: 'A man walking on a treadmill on the Dearborn Heights cardio floor',
+          position: '56% center', positionWide: 'center', widths: [640, 960, 1400, 1920], video: '/video/dh-cardio-clip.mp4' },
+        strength: { photo: 'dh-strength-turf-clip-still', alt: 'People training on the turf lane of the Dearborn Heights strength floor',
+          position: '45% center', positionWide: 'center', widths: [640, 960, 1400, 1920], video: '/video/dh-strength-turf-clip.mp4' },
         // photographer-picks-2026-12-18/A4100775.jpg. BEFORE ANY LIVE USE Jamal or HYPE confirms this gym is Wayne
         // (counsel's condition, 2026-12-18). Phone crop 60%: the players in the middle of the court stay in frame.
         'wayne-courts': { photo: 'wayne-gym-people', alt: 'A youth basketball session on the court at HYPE Wayne',

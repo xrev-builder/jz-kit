@@ -18,8 +18,8 @@ import { isTestSiteBuildNode } from '../src/lib/build-mode.mjs';
 // Home page B (counsel, 2026-12-18, src/data/home-b.ts): its four photos, and any link to /home-b/, the same way.
 const HOME_B = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'];
 // Home page B's clips and stills from the photographer's reels (src/data/home-b.ts HOME_B_MEDIA_KEYS, HOME_B_CLIPS).
-const HOME_B_MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game'];
-const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4'];
+const HOME_B_MEDIA = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot', 'wayne-courts-camp-game', 'dh-cardio-clip-still', 'dh-strength-turf-clip-still'];
+const HOME_B_CLIPS = ['dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4', 'dh-cardio-clip.mp4', 'dh-strength-turf-clip.mp4'];
 // The hero wall's 540 x 960 versions of the same clips (HOME_B_HERO_CLIPS).
 const HOME_B_HERO_CLIPS = ['dh-courts-clip-hero-540.mp4', 'dh-turf-clip-hero-540.mp4', 'dh-martial-arts-clip-hero-540.mp4'];
 export const PREVIEW_ONLY = {
@@ -47,6 +47,12 @@ export const PREVIEW_ONLY_MD5 = {
   // The hero wall's 540 x 960 versions of the three clips (cuts-for-home-b/, copied unchanged).
   '91897e6ec83b162d5b51caff4e81bcdf': 'the home page B hero courts clip', 'a773faf0aecdd25ab30b64acaa4bb025': 'the home page B hero turf clip',
   '8a256d8459853034648a9ea681bd16bc': 'the home page B hero martial arts clip',
+  // The cardio and strength clips (forward then backward) and their stills; their plain 2 s first cuts, which no build
+  // may hold (the loop snaps back).
+  '20e604135351188d3a054fc42064e6ea': 'the home page B cardio clip', '471799e8da12420712d6ac8066a0d280': 'the home page B strength clip',
+  '8a171b432e55c83609da06b3461e893e': 'the home page B cardio still', '9c81a9c9a416592afbb930c9ea1bbb36': 'the home page B strength still',
+  'e73021460b0e6f21694c45332ff369f1': 'the first cut of the home page B cardio clip (plain loop, never use)',
+  'cef16217f2497010593c27bcbe0caaef': 'the first cut of the home page B strength clip (plain loop, never use)',
   // The Wayne camp still's uncropped frame (for counsel only): in no build at all; tests/build-home-b.test.mjs also checks test-site builds.
   '0dbd5ca50cc362bedf5179ea9ee0d8cc': 'the uncropped Wayne camp frame (never use)',
 };
