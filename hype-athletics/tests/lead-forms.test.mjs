@@ -16,7 +16,13 @@ function files(dir, out = []) {
   }
   return out;
 }
-const SRC = files(join(ROOT, 'src')).map((f) => ({ f: relative(ROOT, f), s: readFileSync(f, 'utf8') }));
+// Code only: block comments, HTML comments and // line comments removed, so a comment can never count as a use.
+// A // inside a string or URL ("https://…") is kept: only one that starts a line or follows a space, ; , { } ( or ).
+export const stripComments = (s) => String(s)
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/<!--[\s\S]*?-->/g, '')
+  .replace(/(^|[\s;,{}()])\/\/.*$/gm, '$1');
+const SRC = files(join(ROOT, 'src')).map((f) => { const raw = readFileSync(f, 'utf8'); return { f: relative(ROOT, f), raw, s: stripComments(raw) }; });
 
 test('only src/lib/lead-post.ts names the lead endpoint; it sends the widget\'s token as cf-turnstile-response', () => {
   const naming = SRC.filter(({ s }) => /['"`]\/api\/lead\b/.test(s)).map(({ f }) => f);
@@ -27,7 +33,9 @@ test('only src/lib/lead-post.ts names the lead endpoint; it sends the widget\'s 
 });
 
 test('every file that sends a lead also renders LeadTurnstile; the widget lives only in LeadTurnstile.astro', () => {
-  const senders = SRC.filter(({ s }) => /\bpostLead\s*\(/.test(s) && !/export async function postLead/.test(s)).map(({ f }) => f).sort();
+  // A sender imports postLead from lead-post AND calls it, in code (comments stripped).
+  const senders = SRC.filter(({ s }) => /import\s*\{[^}]*\bpostLead\b[^}]*\}\s*from\s*['"][^'"]*\/lib\/lead-post(?:\.ts)?['"]/.test(s)
+    && /\bpostLead\s*\(/.test(s)).map(({ f }) => f).sort();
   assert.deepEqual(senders, ['src/components/LeadForm.astro', 'src/pages/insurance.astro']);
   for (const f of senders) assert.match(SRC.find((x) => x.f === f).s, /<LeadTurnstile \/>/, f);
   const widget = SRC.filter(({ s }) => /class="cf-turnstile"/.test(s)).map(({ f }) => f);
@@ -35,6 +43,24 @@ test('every file that sends a lead also renders LeadTurnstile; the widget lives 
   // The pages that use LeadForm are the other lead pages.
   const leadForm = SRC.filter(({ f, s }) => f.startsWith('src/pages/') && /<LeadForm\b/.test(s)).map(({ f }) => f).sort();
   assert.deepEqual(leadForm, ['src/pages/facilities.astro', 'src/pages/rentals.astro']);
+});
+
+test('stripComments: a comment never counts as a call or a widget; code and URLs stay', () => {
+  const src = [
+    '// postLead() from src/lib/lead-post.ts',
+    '/* postLead(form) */',
+    '<!-- <div class="cf-turnstile"> -->',
+    "const u = 'https://challenges.cloudflare.com/x'; // postLead(",
+    'await postLead(form, payload);',
+  ].join('\n');
+  const out = stripComments(src);
+  assert.equal((out.match(/\bpostLead\s*\(/g) || []).length, 1);
+  assert.equal(out.includes('cf-turnstile'), false);
+  assert.ok(out.includes("'https://challenges.cloudflare.com/x'"));
+  // The comment that tripped the first version of this test is gone from LeadTurnstile.astro's code.
+  const lt = SRC.find(({ f }) => f === 'src/components/LeadTurnstile.astro');
+  assert.match(lt.raw, /postLead\(\)/);
+  assert.equal(/\bpostLead\s*\(/.test(lt.s), false);
 });
 
 test('the production _headers: on every page with a form, any CSP lets challenges.cloudflare.com load in script-src and frame-src', () => {
