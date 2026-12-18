@@ -1,0 +1,21 @@
+---
+// Home page B's desktop pass (TEST SITE ONLY; Chief of Staff's brief Part 4, 2026-12-18, from the section screenshots
+// of 9e16bc6 at 1280, 1440 and 1920): no markup, only page B's stylesheet for layout fixes from 1024 px wide. No
+// wording, prices or offers change. Rendered only by src/test-pages/home-b.astro, so no other page has these rules.
+// Each selector repeats a class so it outweighs HomePage's scoped rule whichever stylesheet loads first.
+//
+// 1. The AAU / Wolves HYPE cards ran edge to edge while every other section sits in the 1240 px content width, so on
+//    a 1920 screen their words started 77 px from the edge against 340 px for everything else. They now sit in the
+//    content width, two rounded cards with a gap, their words lined up with the rest, and space above them (they
+//    touched the end of the plans section).
+// 2. "Built in 2001 to keep Metro Detroit kids on the court. Still here." ran to five lines of 86 px type at 1440 and
+//    outweighed every heading above it, including the hero's. Capped so it sets in about four lines.
+---
+<style is:global>
+  @media (min-width: 1024px) {
+    .split.split.split { width: min(100% - 2 * var(--gutter), var(--max)); margin: 96px auto 0; gap: 20px; }
+    .split.split .split-card { border-radius: var(--r-18); min-height: 400px; }
+    .split.split .split-card > div { padding: 40px; }
+    .story .quote.quote { font-size: clamp(var(--t-40), 4.6vw, 4.5rem); max-width: 15ch; }
+  }
+</style>

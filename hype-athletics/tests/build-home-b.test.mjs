@@ -271,6 +271,23 @@ test('test-site build: page B\'s tall tour slides carry the desktop card layout 
   }
 });
 
+// Page B's desktop stylesheets (HeroWall, TourTall, HomeDesk): linked or inlined by /home-b/ only.
+const cssOf = (html) => {
+  const links = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map((m) => readFileSync(join(DIST, m[1]), 'utf8'));
+  const inline = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]);
+  return [...links, ...inline].join('\n');
+};
+test('test-site build: page B\'s desktop layout rules (cards in the content width, the story headline capped) reach /home-b/ and no other page', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
+  const b = cssOf(readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8'));
+  assert.match(b, /\.split\.split\.split\{[^}]*var\(--max\)/, '/home-b/ lacks the split card rule');
+  assert.match(b, /\.quote\.quote\{[^}]*4\.6vw/, '/home-b/ lacks the story headline cap');
+  for (const p of ['index.html', 'facilities/index.html']) {
+    if (!existsSync(join(DIST, p))) continue;
+    const css = cssOf(readFileSync(join(DIST, p), 'utf8'));
+    assert.ok(!/\.split\.split\.split|\.quote\.quote|\.tour\.tour|data-hero-wall/.test(css), `${p} carries page B's desktop rules`);
+  }
+});
+
 test('test-site build: the two home pages are the same page but for the photos (same visible text), and the strip links each to the other', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
   const a = readFileSync(join(DIST, 'index.html'), 'utf8');
   const b = readFileSync(join(DIST, 'home-b', 'index.html'), 'utf8');

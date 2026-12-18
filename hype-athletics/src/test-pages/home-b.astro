@@ -6,11 +6,12 @@
 // build, so a real-site build never sees the file. A page in src/pages, even with no paths, renamed the real site's
 // shared stylesheets; a test-only page must not be able to change real-site output in any way.
 // Page B's own desktop parts are passed in here (HomePage's "hero-b" slot), so HomePage.astro imports nothing new and
-// no real-site page carries their markup, stylesheets or scripts: the hero wall, and the tour's tall-slide stylesheet
-// (TourTall renders no markup).
+// no real-site page carries their markup, stylesheets or scripts: the hero wall, the tour's tall-slide stylesheet
+// and the desktop layout pass (TourTall and HomeDesk render no markup).
 import HomePage from '../components/HomePage.astro';
 import HeroWall from '../components/home-b/HeroWall.astro';
 import TourTall from '../components/home-b/TourTall.astro';
+import HomeDesk from '../components/home-b/HomeDesk.astro';
 import { homeBPhotos } from '../data/site';
 ---
-<HomePage variant="b"><Fragment slot="hero-b"><HeroWall panels={homeBPhotos!.wall} /><TourTall /></Fragment></HomePage>
+<HomePage variant="b"><Fragment slot="hero-b"><HeroWall panels={homeBPhotos!.wall} /><TourTall /><HomeDesk /></Fragment></HomePage>

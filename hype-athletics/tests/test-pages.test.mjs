@@ -22,7 +22,7 @@ test('the list: /home-b from src/test-pages/home-b.astro, which exists and rende
   const pageB = readFileSync(new URL('src/test-pages/home-b.astro', ROOT), 'utf8');
   const slot = (pageB.match(/<HomePage variant="b">([\s\S]*?)<\/HomePage>/) || [])[1];
   assert.ok(slot !== undefined, 'home-b.astro does not render <HomePage variant="b">');
-  assert.match(slot, /<Fragment slot="hero-b">[\s\S]*<HeroWall\b[^>]*\/>[\s\S]*<TourTall\s*\/>[\s\S]*<\/Fragment>/);
+  assert.match(slot, /<Fragment slot="hero-b">[\s\S]*<HeroWall\b[^>]*\/>[\s\S]*<TourTall\s*\/>[\s\S]*<HomeDesk\s*\/>[\s\S]*<\/Fragment>/);
 });
 
 test('the routes are injected in a test-site build only (PUBLIC_PREVIEW exactly "1")', () => {
