@@ -151,6 +151,33 @@ test('events out of programs: /family-events/ forwards to /events/; no page link
   for (const f of allFiles(DIST).filter((x) => /sitemap[^/]*\.xml$/.test(x))) assert.ok(!readFileSync(f, 'utf8').includes('/family-events/'), `${rel(f)} lists /family-events/`);
 });
 
+// Jamal, 2026-12-18: "there should be an adult section under programs for any adult leagues etc." The Programs menu:
+// Youth sports, Teams & camps, Adults, Training; Adults holds only links with something behind them.
+test('menu: Programs has the groups Youth sports, Teams & camps, Adults, Training; Adults links only to what is open', { skip }, () => {
+  const html = read('index.html');
+  const primary = (html.match(/<nav class="primary"[\s\S]*?<\/nav>/) || [])[0];
+  assert.ok(primary, 'no primary nav');
+  const btn = primary.search(/>\s*Programs\s*<svg/);
+  assert.ok(btn > 0, 'no Programs menu');
+  // From the Programs button to the next top-level tab (Facilities).
+  const next = primary.indexOf('class="nav-link', btn + 20);
+  const block = primary.slice(btn, next > 0 ? next : undefined);
+  const titles = [...block.matchAll(/<p class="eyebrow plain"[^>]*>([^<]*)<\/p>/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+  // Adults drops out only when none of its links has anything behind it; the programs list today has Tae Kwon Do 17+.
+  const adults = (block.match(/>Adults<\/p>\s*<ul[^>]*>([\s\S]*?)<\/ul>/) || [])[1];
+  if (adults) {
+    assert.deepEqual(titles, ['Youth sports', 'Teams & camps', 'Adults', 'Training']);
+    const links = [...adults.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+    assert.ok(links.length > 0);
+    for (const h of links) assert.ok(['/programs/?age=adults', '/adult-leagues/', '/programs/tae-kwon-do-adults/'].includes(h), `Adults links ${h}`);
+    // A link to a program page only while that page is built; the sport page only while it is linked by the rule.
+    if (links.includes('/programs/tae-kwon-do-adults/')) assert.ok(existsSync(join(DIST, 'programs', 'tae-kwon-do-adults', 'index.html')));
+  } else {
+    assert.deepEqual(titles, ['Youth sports', 'Teams & camps', 'Training']);
+  }
+  assert.ok(!block.includes('Teams, camps'), 'the old group title');
+});
+
 // Jamal, 2026-12-18 (on /join/, "space this out better"): the Senior "Just me / With partner" switch sits in its own
 // labelled, indented block that shows and hides with the switch; the block's spacing is CSS (screenshots check it).
 test('join: the Senior switch is in its own block, labelled by its visible "Senior plan for" line, hidden with the switch', { skip }, (t) => {

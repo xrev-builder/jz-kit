@@ -1,9 +1,28 @@
 // Order follows the revenue model: memberships first, then programs, facilities (which sell both), rentals.
 import { dayPassEnabled } from './site';
 import { isEmptySportLink } from './open-sports';
+import { currentPrograms, bucketsFor, ageRange } from './programs';
 export type NavLink ={ label: string; href: string; desc?: string };
 export type NavGroup = { title: string; links: NavLink[] };
 export type NavItem = { label: string; href: string; groups?: NavGroup[] };
+
+// The Programs menu's Adults group: which programs count (General Counsel is ruling, 2026-12-18; one switch):
+//   'open-to-adults' (default until counsel answers): the group shows while any link has something behind it, so a
+//     program whose ages include adults (today Tae Kwon Do, ages 17+) is enough.
+//   'adults-only': the group shows only while at least one current program is entirely 18 and over.
+export const ADULTS_GROUP_RULE: 'open-to-adults' | 'adults-only' = 'open-to-adults';
+const TKD_ADULTS = 'tae-kwon-do-adults';
+export function adultLinks(programs = currentPrograms, rule: typeof ADULTS_GROUP_RULE = ADULTS_GROUP_RULE): NavLink[] {
+  const openToAdults = programs.filter((p) => bucketsFor(p).includes('adults'));
+  const adultsOnly = programs.filter((p) => { const r = ageRange(p); return !!r && r[0] >= 18; });
+  if (rule === 'adults-only' && !adultsOnly.length) return [];
+  return [
+    ...(openToAdults.length ? [{ label: 'Adult programs', href: '/programs/?age=adults', desc: 'Every program open to adults' }] : []),
+    // Dropped by the empty-sport rule below while nothing is open (today).
+    { label: 'Adult Leagues', href: '/adult-leagues/' },
+    ...(programs.some((p) => p.slug === TKD_ADULTS) ? [{ label: 'Tae Kwon Do, ages 17+', href: `/programs/${TKD_ADULTS}/` }] : []),
+  ];
+}
 
 const navAll: NavItem[] = [
   {
@@ -39,15 +58,18 @@ const navAll: NavItem[] = [
         ],
       },
       {
-        title: 'Teams, camps & adults',
+        title: 'Teams & camps',
         links: [
           { label: 'All programs', href: '/programs/', desc: 'Filter by age, sport and location' },
           { label: 'Travel Basketball (AAU)', href: '/travel-basketball-aau/' },
           { label: 'Wolves HYPE Soccer', href: '/hype-wolves-soccer/' },
           { label: 'Discover Works', href: '/discover-works/', desc: 'Free summer program' },
-          { label: 'Adult Leagues', href: '/adult-leagues/' },
         ],
       },
+      // Its own group (Jamal, 2026-12-18: "there should be an adult section under programs for any adult leagues etc.").
+      // Only what the site's own program list holds: each link shows only while it has something behind it (see
+      // adultLinks below), and the group drops out when none does.
+      { title: 'Adults', links: adultLinks() },
       {
         title: 'Training',
         links: [
