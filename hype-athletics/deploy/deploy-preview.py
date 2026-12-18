@@ -307,6 +307,8 @@ def main():
     # Weekly purge of year-old contact details (deploy/worker.js scheduled): Mondays 09:00 UTC.
     # Every 15 minutes: the follow-up check of unsettled sign-ups (server/join.js reconcileStale; CTO, audit item 2).
     # Daily 10:00 UTC: the LeagueApps reader (server/events.js EVENTS_CRON; must match it exactly).
+    # NOT here, on purpose: the plan refresh (server/join.js PLANS_REFRESH_CRON). Every ABC read is billed and Jamal
+    # has not approved scheduled reads; tests/plans-refresh.test.mjs fails if it is added.
     api('PUT', f'{API}/workers/scripts/{SCRIPT}/schedules', '-H', 'content-type: application/json',
         '--data', json.dumps([{'cron': '0 9 * * 1'}, {'cron': '*/15 * * * *'}, {'cron': '0 10 * * *'}]))
     api('POST', f'{API}/workers/scripts/{SCRIPT}/subdomain', '-H', 'content-type: application/json', '--data', '{"enabled": true}')
@@ -317,7 +319,17 @@ def main():
             json.dumps({'environment': 'production', 'hostname': HOSTNAME, 'service': SCRIPT, 'zone_id': ZONE}))
         print(f'Custom domain: https://{HOSTNAME}/')
     print('Checking the new Worker answers…')
-    check_new_worker(f'https://{HOSTNAME}' if '--skip-domain' not in sys.argv else f'https://{SCRIPT}.{sub}.workers.dev')
+    base = f'https://{HOSTNAME}' if '--skip-domain' not in sys.argv else f'https://{SCRIPT}.{sub}.workers.dev'
+    check_new_worker(base)
+    # Warm-up (CTO): both gyms' saved plan lists, so /api/join/prices has them before visitors arrive. Billed only when
+    # a saved list is cold or its format version moved (about 23 ABC calls for both gyms); 0 when fresh. Each gym's line
+    # says which (deploy/warm_plans.py). A failure is reported and fails the run, after the upload (which stands).
+    print('Warming both gyms\' plan lists…')
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from warm_plans import warm
+    bad = [c for c, _, ok in warm(base) if not ok]
+    if bad:
+        raise SystemExit(f'Uploaded and live, but the warm-up read FAILED for {", ".join(bad)}: those gyms show the front-desk card until /join/ reads them. Check by hand.')
 
 
 if __name__ == '__main__':

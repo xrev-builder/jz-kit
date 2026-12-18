@@ -49,6 +49,8 @@ PUBLIC_PREVIEW=1 npm run build
 python3 deploy/deploy-preview.py
 ```
 
+The deploy ends by warming both gyms' saved plan lists (`deploy/warm_plans.py`), so the membership picker has prices before visitors arrive. After a live publish, run it against the real site: `python3 deploy/warm_plans.py https://hypeathletics.org`. Each gym's line says whether ABC was read (billed, about 23 ABC calls for both gyms when the lists are cold) or the saved copy answered (free); a failed read is reported and exits non-zero.
+
 ## Going live on hypeathletics.org (recommended: Cloudflare Pages)
 
 1. Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git → `xrev-builder/jz-kit`

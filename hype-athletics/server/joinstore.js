@@ -177,7 +177,9 @@ export const planCacheKey = (club) => `${club}:v${PLAN_CACHE_VERSION}`;
 export async function readPlanCache(db, club, now = new Date(), { anyAge = false } = {}) {
   const row = await db.prepare('SELECT saved_at, data FROM join_plan_cache WHERE club = ?1').bind(planCacheKey(club)).first();
   if (!row || (!anyAge && now.getTime() - Date.parse(row.saved_at) > PLAN_CACHE_MS)) return null;
-  try { return JSON.parse(row.data); } catch { return null; }
+  // savedAt: when this copy was saved (the deploy warm-up prints it, so a deploy's ABC cost is visible). A fresh ABC
+  // read has none. Never written back: only a fresh read is saved.
+  try { const d = JSON.parse(row.data); return d && typeof d === 'object' && !Array.isArray(d) ? { ...d, savedAt: String(row.saved_at || '') } : d; } catch { return null; }
 }
 // The saved plan list only if it is no older than maxAgeMs (the in-page join tools' prices; server/join.js /prices).
 // Fail-closed (CTO): a missing or unreadable save time, or one more than 5 minutes in the future, means no list.
