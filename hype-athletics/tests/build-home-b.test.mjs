@@ -18,8 +18,10 @@ const KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayn
 // The first cut of the courts clip (sponsor banners; re-cut 2026-12-18 13:22) the same way: never in any build.
 const UNCROPPED = { 'DSC00592': 'b545275b9274aa59a22853032dac08fb', 'A4107275': '92d9ff7711ec61c8c0e3be830052fa5b',
   'the first cut of dh-courts-clip.mp4': 'f771104e953801746573bf7e1b30f2e3' };
+// Counsel's alts for the tour slides that still show the four photos. dh-courts-people's alt ('A player shooting on a
+// Dearborn Heights court during a training session') left with its tour slide on 2026-12-18: the courts slide shows
+// the camp clip's still now, and dh-courts-people is only in the hero, which has alt="" (decorative).
 const ALTS = [
-  'A player shooting on a Dearborn Heights court during a training session',
   'People on treadmills and bikes on the Dearborn Heights cardio floor',
   'A youth basketball session on the court at HYPE Wayne',
 ];
@@ -65,7 +67,8 @@ test('test-site build: /home-b/ has the four photos with counsel\'s alt text, no
   for (const k of KEYS) assert.ok(usesKey(html, k), `/home-b/ does not use ${k}`);
   for (const a of ALTS) assert.ok(html.includes(`alt="${a}"`), `/home-b/ lacks the alt "${a}"`);
   assert.match(html, /<meta name="robots" content="noindex, nofollow"/);
-  // The photos it replaced are gone from the hero (its first two slides) and the tour (three slides). Only there: the
+  // The photos it replaced are gone from the hero (its first two slides) and the tour (four slides: courts and turf now
+  // show the camp clips' stills, fitness and the Wayne gym two of the four photos). Only there: the
   // "Next at HYPE" rows may still show dh-weight-room or wayne-courts, as on the home page.
   const part = (start) => { const i = html.indexOf(start); assert.ok(i >= 0, start); return html.slice(i, html.indexOf('</section>', i)); };
   const hero = part('<section class="hero');
@@ -116,7 +119,7 @@ test('test-site build: page B\'s courts and turf slides play their clips over th
   // An unswapped slide keeps its own clip on page B (the women-only gym).
   assert.match(slideOf(b, 'womens-gym'), /data-src="\/video\/womens-gym\.mp4"/);
   // No alt says the footage is the winter camp (it is from spring 2026 camps).
-  const tpl = (b.match(/<template data-ne-tpl="dh-courts-camp-shot">[\s\S]*?<\/template>/) || [''])[0];
+  const tpl = (b.match(/<template data-ne-tpl="dh-courts-camp-shot"[^>]*>[\s\S]*?<\/template>/) || [''])[0];
   for (const part of [slideOf(b, 'courts'), slideOf(b, 'turf'), tpl]) {
     for (const alt of [...part.matchAll(/alt="([^"]*)"/g)].map((m) => m[1])) assert.ok(!/winter|camp/i.test(alt), `alt "${alt}"`);
   }
@@ -136,7 +139,8 @@ test('test-site build: page B\'s Dearborn Heights Winter Break Basketball Camp c
   const w = li(b, 'wayne-winter-break-camp');
   if (w) assert.ok(!w.includes('dh-courts-camp-shot'), 'the Wayne camp uses the Dearborn Heights still');
   // Its template has its own alt and position.
-  const t = (b.match(/<template data-ne-tpl="dh-courts-camp-shot">[\s\S]*?<\/template>/) || [])[0];
+  // [^>]*: the built template also carries the component's scoped data-astro-cid attribute.
+  const t = (b.match(/<template data-ne-tpl="dh-courts-camp-shot"[^>]*>[\s\S]*?<\/template>/) || [])[0];
   assert.ok(t, 'no template for the camp still');
   assert.ok(t.includes('alt="A boy watching his shot drop toward the hoop on a court at HYPE Dearborn Heights"'));
   assert.ok(t.includes('object-position:center 72%'));

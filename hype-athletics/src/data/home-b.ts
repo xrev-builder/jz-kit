@@ -38,8 +38,10 @@ export type HomeBPhotos = {
 export const HOME_B_KEYS = ['dh-courts-people', 'dh-weights-people', 'dh-cardio-people', 'wayne-gym-people'] as const;
 // Clips and stills from HYPE's photographer's reels (Chief of Staff's cuts, 2026-12-18, data/drive-media/
 // photographer-video-picks-2026-12-18/cuts-for-home-b/), all filmed at HYPE Dearborn Heights during spring 2026
-// camps, so no alt says winter camp. Counsel is reviewing them; same rules as the four photos above (test site, page B
-// only; never a share image, never on another page). dh-turf-camp-goal is in the repo for a one-line swap of the turf
+// camps, so no alt says winter camp. General Counsel passed both clips (the courts clip is the second cut, md5
+// df64bb9e..., confirmed) and all seven stills for page B on the test site, 2026-12-18, with conditions: the same pause
+// control and stills as the women-only gym clip; the camp still never on a Wayne-only card; nothing says winter camp;
+// test site, page B only (live use, share images and ads each go back to counsel). dh-turf-camp-goal is in the repo for a one-line swap of the turf
 // still if counsel prefers it; it is used nowhere today. dh-turf-camp-run is not in the repo (a replica jersey with a
 // pro player's name and number).
 export const HOME_B_MEDIA_KEYS = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-turf-camp-goal', 'dh-courts-camp-shot'] as const;
