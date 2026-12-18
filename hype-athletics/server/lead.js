@@ -16,7 +16,8 @@
 //                        per-kind recipients, used only when LEAD_ALERT_TO is not set
 //   LEAD_WEBHOOK_URL     optional JSON webhook
 //   LEAD_AUTOREPLY       "true" sends the confirmation email to the person. Leave unset until the copy is approved.
-//   LEAD_TEST            "true" marks every email "TEST" (preview)
+//   LEAD_TEST            "true" marks every email "TEST" (preview), and sends every email only to LEAD_ALERT_TO. With
+//                        LEAD_TEST on and LEAD_ALERT_TO empty, every lead is refused (503 not_configured), nothing sent.
 //   TURNSTILE_SECRET     optional spam check (pair with PUBLIC_TURNSTILE_SITE_KEY at build). Every form that posts here
 //                        gets the widget and sends its token through src/components/LeadTurnstile.astro and
 //                        src/lib/lead-post.ts.
@@ -230,6 +231,9 @@ export function confirmEmail(lead, env = {}) {
   return { subject: (test ? '[TEST] ' : '') + COPY.subject, html, text: [COPY.head, COPY.body, ...COPY.next.map((n) => '- ' + n), `Call ${phone[1]}`].join('\n') };
 }
 
+// LEAD_TEST on and nowhere test email may go: every lead is refused (handleLead).
+export const testWithoutInbox = (env) => env.LEAD_TEST === 'true' && list(env.LEAD_ALERT_TO).length === 0;
+
 function recipients(lead, env) {
   const all = list(env.LEAD_ALERT_TO);
   if (all.length) return all;
@@ -262,6 +266,11 @@ export async function handleLead(request, env) {
   const src = {};
   const rawSrc = data.source && typeof data.source === 'object' ? data.source : {};
   for (const k of SOURCE_FIELDS) if (rawSrc[k] != null && rawSrc[k] !== '') src[k] = String(rawSrc[k]).slice(0, 300).trim();
+
+  // The preview (LEAD_TEST) with no LEAD_ALERT_TO: refused before anything is counted or sent (CTO, 2026-12-18), the
+  // same rule as server/daypass.js. Otherwise the alert would fall back to the LEAD_TO_* addresses and the confirmation
+  // to the typed address. Same answer as an unconfigured endpoint, so the form shows its call/email fallback.
+  if (testWithoutInbox(env)) return json(503, { error: 'not_configured' });
 
   if (await leadOverLimit(request, env)) return json(429, { error: 'slow_down' });
 

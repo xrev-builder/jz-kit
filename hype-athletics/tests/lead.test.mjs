@@ -99,6 +99,38 @@ test('spam check on: no token or a bad one is 403 and nothing is sent; a good on
   assert.equal(resends().length, 1);
 });
 
+test('preview (LEAD_TEST) with LEAD_ALERT_TO empty: the staff alert never falls back to LEAD_TO_*; 503 not_configured, nothing sent', async () => {
+  for (const LEAD_ALERT_TO of [undefined, '', ' , ']) {
+    calls = [];
+    const env = { ...ENV(), LEAD_ALERT_TO, LEAD_TO_TOUR: 'desk@example.com', LEAD_TO_INSURANCE: 'desk@example.com', LEAD_WEBHOOK_URL: 'https://hook.example.com/x' };
+    const r = await handleLead(lead(), env);
+    assert.equal(r.status, 503, String(LEAD_ALERT_TO));
+    assert.equal((await r.json()).error, 'not_configured');
+    assert.equal(calls.length, 0, `${LEAD_ALERT_TO}: no email, no webhook, no spam check`);
+    assert.equal(env.JOIN_DB.m.size, 0, 'not even counted');
+  }
+});
+
+test('preview (LEAD_TEST) with LEAD_ALERT_TO empty and LEAD_AUTOREPLY on: no confirmation to the typed address; 503, nothing sent', async () => {
+  for (const LEAD_ALERT_TO of [undefined, '']) {
+    calls = [];
+    const env = { ...ENV(), LEAD_ALERT_TO, LEAD_AUTOREPLY: 'true', LEAD_TO_TOUR: 'desk@example.com' };
+    const r = await handleLead(lead({ email: 'visitor@example.com' }), env);
+    assert.equal(r.status, 503);
+    assert.equal(calls.length, 0);
+  }
+  // With LEAD_ALERT_TO set, the confirmation goes there, never to the typed address.
+  calls = [];
+  assert.equal((await handleLead(lead({ email: 'visitor@example.com' }), { ...ENV(), LEAD_AUTOREPLY: 'true' })).status, 200);
+  const to = resends().map((c) => JSON.parse(c.body).to);
+  assert.deepEqual(to, [['ops@example.com'], ['ops@example.com']]);
+  // Off the preview, the per-kind address still works as before.
+  calls = [];
+  const live = { ...ENV(), LEAD_TEST: undefined, LEAD_ALERT_TO: undefined, LEAD_TO_TOUR: 'desk@example.com' };
+  assert.equal((await handleLead(lead(), live)).status, 200);
+  assert.deepEqual(resends().map((c) => JSON.parse(c.body).to), [['desk@example.com']]);
+});
+
 test('one key name: RESEND_API_KEY alone sends nothing (503); LEAD_RESEND_API_KEY sends the alert to LEAD_ALERT_TO, [TEST] on the preview', async () => {
   const env = ENV(); delete env.LEAD_RESEND_API_KEY;
   assert.equal((await handleLead(lead(), { ...env, RESEND_API_KEY: 'k' })).status, 503);
