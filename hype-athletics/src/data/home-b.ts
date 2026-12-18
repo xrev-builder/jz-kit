@@ -68,7 +68,8 @@ export const HOME_B_HERO_CLIPS = ['dh-courts-clip-hero-540.mp4', 'dh-turf-clip-h
 // below names its media; a build uses an item only where the media ledger allows it (src/data/media-approvals.mjs:
 // everything on the test site, only 'live' items on the real site), and otherwise keeps today's home page photo:
 // - a hero swap or "Next at HYPE" photo drops out (the slide or card keeps its own photo);
-// - a tour swap drops out when its photo may not show; when only its clip may not, it keeps the photo without a clip;
+// - a tour swap drops out when its photo may not show; when only its clip may not, it keeps the photo without a clip,
+//   unless that leaves nothing from the ledger (then it drops out too);
 // - the hero wall shows only with all three panels' stills and clips allowed (never a half-filled wall), and the hero
 //   background only with the wall.
 // A photo the ledger does not list is an ordinary site photo (the studio's dh-martial-arts-studio) and always allowed.
@@ -79,7 +80,12 @@ function gate(all: HomeBPhotos): HomeBPhotos {
   const tour: Record<string, TourSwap> = {};
   for (const [id, t] of Object.entries(all.tour)) {
     if (!may(t.photo)) continue;
-    if (t.video && !may(clipName(t.video))) { const { video: _drop, ...rest } = t; tour[id] = rest; } else tour[id] = t;
+    const swap: TourSwap = t.video && !may(clipName(t.video)) ? (({ video: _drop, ...rest }) => rest)(t) : t;
+    // Kept only when it shows something from the ledger: a swap left with just the slide's own site photo (the studio
+    // without its clip) is no swap. Any swap turns on the tour's tall-slide layout (FacilityTour marks every tall slide
+    // once a swap is passed), so with nothing live the real tour stays exactly as before (CoS's real-site diff of
+    // 1073908: the studio swap alone marked sauna, studio, cafe and Wayne track tall).
+    if (inLedger(swap.photo) || (swap.video && inLedger(clipName(swap.video)))) tour[id] = swap;
   }
   const wall = all.wall.every((p) => may(p.still) && may(clipName(p.clip))) ? all.wall : [];
   return {

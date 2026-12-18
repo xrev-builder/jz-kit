@@ -51,6 +51,14 @@ const liAttr = (li, name) => { const v = (li.match(new RegExp(`^<li[^>]*\\s${nam
 const isHidden = (li) => /^<li[^>]*\shidden(=|\s|>)/.test(li);
 const detailsSlug = (li) => (li.match(/<h3 class="ne-title"[^>]*><a href="\/programs\/([^/"]+)\/"/) || [])[1];
 const imgKey = (img) => ((img.match(/\ssrc="([^"]+)"/) || [])[1] || '').match(/\/_astro\/([a-z0-9-]+)\.[A-Za-z0-9_-]+\./)?.[1];
+// The home page's camp card stills (page B's, src/data/home-b.ts `next`; Jamal chose page B, 2026-12-18), shown where
+// the media ledger allows (everything on the test site, 'live' entries on the real site). Counsel's rule: each only on
+// its own gym's basketball camp cards, never a Wayne-only card for the Dearborn Heights still or the reverse. Not on
+// the share list (never a share image), so they are checked against this table instead.
+const CAMP = {
+  'dh-courts-camp-shot': { gym: 'dearborn-heights', sport: 'basketball', alt: 'A boy watching his shot drop toward the hoop on a court at HYPE Dearborn Heights' },
+  'wayne-courts-camp-game': { gym: 'wayne', sport: 'basketball', alt: 'Kids playing a basketball game on the court at HYPE Wayne' },
+};
 const progOf = (li) => {
   const r = liAttr(li, 'data-range');
   return { slug: liAttr(li, 'data-slug'), sport: liAttr(li, 'data-sport'), location: liAttr(li, 'data-loc'), range: r ? r.split('-').map(Number) : null };
@@ -93,11 +101,11 @@ test('home: every photo is on the on-site list, lazy, with real alt text, and ne
   assert.ok(imgs.length > 0, 'no photos in the section');
   for (const img of imgs) {
     const key = imgKey(img);
-    assert.ok(key && ok.has(key), `photo not on the on-site list: ${img.slice(0, 120)}`);
+    assert.ok(key && (ok.has(key) || CAMP[key]), `photo not on the on-site list: ${img.slice(0, 120)}`);
     assert.ok(!HELD.includes(key), `held photo placed: ${key}`);
     assert.match(img, /\sloading="lazy"/, `not lazy: ${key}`);
     const alt = (img.match(/\salt="([^"]*)"/) || [])[1] || '';
-    assert.equal(alt, photoByKey[key]?.alt, `alt text for ${key} is not the table's`);
+    assert.equal(alt, (CAMP[key] ?? photoByKey[key])?.alt, `alt text for ${key} is not the table's`);
     assert.ok(!/program|camp|league|class|session/i.test(alt), `alt text names a program: "${alt}"`);
   }
   for (const li of items(sec)) assert.ok(/data-ne-media/.test(li), `item without a photo box: ${detailsSlug(li)}`);
@@ -118,7 +126,11 @@ test('home: no item may ever be paired with a photo against counsel\'s rules (ag
     const prog = progOf(li);
     assert.ok(prog.slug && prog.sport && prog.location, `item without its data: ${detailsSlug(li)}`);
     const pics = (liAttr(li, 'data-pics') || '').split(' ').filter(Boolean);
-    for (const k of pics) assert.ok(allowed(photoByKey[k], prog), `${prog.slug}: may not use ${k}`);
+    for (const k of pics) {
+      // A camp still: only on its own gym's basketball cards (counsel).
+      if (CAMP[k]) assert.ok(prog.location === CAMP[k].gym && prog.sport === CAMP[k].sport, `${prog.slug}: may not use ${k}`);
+      else assert.ok(allowed(photoByKey[k], prog), `${prog.slug}: may not use ${k}`);
+    }
     const pic = liAttr(li, 'data-pic');
     if (pic) assert.ok(pics.includes(pic), `${prog.slug}: shows ${pic}, not one of its allowed photos`);
     // The photos inside the item are its assigned photo.
@@ -131,7 +143,8 @@ test('home: the big card shows only a photo allowed on the big card (never a row
   for (const li of items(section(home()))) {
     const all = (liAttr(li, 'data-pics') || '').split(' ').filter(Boolean);
     const big = (liAttr(li, 'data-pics-big') || '').split(' ').filter(Boolean);
-    assert.ok(big.every((k) => all.includes(k) && photoByKey[k].big !== false), `${liAttr(li, 'data-slug')}: big list ${big}`);
+    // The camp stills are allowed on the big card (they were chosen for it).
+    assert.ok(big.every((k) => all.includes(k) && (CAMP[k] ? true : photoByKey[k].big !== false)), `${liAttr(li, 'data-slug')}: big list ${big}`);
     const pic = liAttr(li, 'data-pic');
     if (BIG.test(li) && pic) assert.ok(big.includes(pic), `big card shows ${pic}, not on its big-card list`);
   }

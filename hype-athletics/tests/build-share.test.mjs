@@ -646,7 +646,8 @@ test('facility tour: one slide per tour has real image sources at build; the res
         // No file wider than its source, or than 1400 (held or not).
         const key = (pic.match(/\/_astro\/([a-z0-9-]+)\.[^.\s"]+\.(?:avif|webp|jpg)/) || [])[1];
         assert.ok(key, `${where}: no built image name`);
-        const max = Math.min(1400, await widthOf(key));
+        // The home page's two 1920 x 1080 clip stills (page B's, PROMOTED above) may build to 1920; every other photo 1400.
+        const max = Math.min(p === 'index.html' && PROMOTED.test(pic) ? 1920 : 1400, await widthOf(key));
         const ws = [...pic.matchAll(/ (\d+)w\b/g)].map((m) => Number(m[1]));
         assert.ok(ws.length && Math.max(...ws) <= max, `${where}: widths ${ws}, max ${max}`);
       }

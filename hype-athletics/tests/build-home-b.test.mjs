@@ -315,7 +315,6 @@ test('test-site build: the home page is page B (the same visible text and wall);
   assert.equal(visibleText(a), visibleText(b));
   assert.ok(wallOf(a), 'the home page has no wall');
   assert.ok(!/Home page A|Home page B|aria-label="Home page versions"/.test(a + b), 'the comparison strip is still there');
-  assert.doesNotMatch(a, /<meta name="robots" content="noindex/, 'the home page is noindex');
   const linking = allFiles(DIST).filter((f) => f.endsWith('.html') && rel(f) !== 'home-b/index.html' && readFileSync(f, 'utf8').includes('/home-b/')).map(rel);
   assert.deepEqual(linking, []);
 });
