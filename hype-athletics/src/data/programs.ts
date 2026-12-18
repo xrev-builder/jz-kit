@@ -250,7 +250,9 @@ export const ageBuckets = [
   { id: 'tots', label: 'Ages 3–6', min: 0, max: 6 },
   { id: 'kids', label: 'Ages 7–9', min: 7, max: 9 },
   { id: 'tweens', label: 'Ages 10–13', min: 10, max: 13 },
-  { id: 'teens', label: 'Teens', min: 14, max: 17 },
+  // The age range, like the three above (Jamal, 2026-12-18: "Instead of saying teens show the next age range"). The id
+  // stays 'teens' so ?age=teens links keep working.
+  { id: 'teens', label: 'Ages 14–17', min: 14, max: 17 },
   { id: 'adults', label: 'Adults', min: 18, max: 99 },
 ] as const;
 

@@ -16,6 +16,7 @@ import Icon from './Icon.astro';
 import Photo from './Photo.astro';
 import { locations, sportById, events, COMING_SOON_LABEL } from '../data/site';
 import { currentPrograms, ageBuckets, bucketsFor, ageRange } from '../data/programs';
+import { adultLinks } from '../data/nav';
 import { ON_SITE_APPROVED } from '../data/share-photos';
 import { candidates, bigCandidates, assign, photoByKey } from '../lib/program-photos.mjs';
 import { BUILD_DAY } from '../lib/build-date.mjs';
@@ -99,8 +100,16 @@ const locShort = autoEvents ? JSON.stringify(Object.fromEntries(autoGyms.map((g)
 const laKnown = autoEvents
   ? JSON.stringify(Object.fromEntries(autoGyms.map((g) => [g, currentPrograms.filter((p) => p.location === g).map((p) => laIdFor(p, g)).filter(Boolean)])))
   : undefined;
-// Only the age chips that match at least one kept program.
-const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').includes(b.id)));
+// The age chips that match at least one kept program, in age order. The Adults chip (Jamal, 2026-12-18: "then have one
+// for adults") ends the row whenever the Programs menu shows "Adult programs" (src/data/nav.ts adultLinks, the same
+// rule): it filters in place when a kept program is open to adults, else it is a plain link to the programs page's
+// adult filter (link: true, no data-age, so the script leaves it alone and no empty state shows). Its label is
+// "Adults", never "18+" (counsel: the Tae Kwon Do 17+ class is never called "18+" or "adults-only").
+const inBlock = (id: string) => items.some((x) => x.ages.split(' ').includes(id));
+const adultsOpen = adultLinks().some((l) => l.href === '/programs/?age=adults');
+const chips = ageBuckets
+  .filter((b) => (b.id === 'adults' ? adultsOpen : inBlock(b.id)))
+  .map((b) => ({ id: b.id, label: b.label, link: b.id === 'adults' && !inBlock('adults') }));
 ---
 {entries.length > 0 && (
   <section class="section next-event" data-next-event aria-labelledby="next-event-h" data-auto-events={autoEvents ? '1' : undefined} data-loc-short={locShort} data-la-known={laKnown}>
@@ -114,7 +123,7 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
       {chips.length > 1 && (
         <div class="ne-ages" aria-label="Find programs by age">
           <span class="small muted">Find by age</span>
-          {chips.map((b) => <a href={`/programs/?age=${b.id}`} data-age={b.id} data-track="age_shortcut" data-placement={b.id}>{b.label}</a>)}
+          {chips.map((b) => <a href={`/programs/?age=${b.id}`} data-age={b.link ? undefined : b.id} data-age-link={b.link ? b.id : undefined} data-track="age_shortcut" data-placement={b.id}>{b.label}</a>)}
         </div>
       )}
       <ol class="ne-list" aria-live="polite">

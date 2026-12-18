@@ -148,6 +148,50 @@ test('home: among the items shown at build time, no photo repeats while an unuse
   }
 });
 
+// CTO, 2026-12-18: an age label must say its bucket's real range in programs.ts (the youngest bucket starts at 0 but
+// reads "Ages 3–6", the programs' youngest age; adults end at 99 and read "Adults": those two are checked by name).
+test('age buckets: each label matches its range in programs.ts', () => {
+  const src = readFileSync(new URL('../src/data/programs.ts', import.meta.url), 'utf8');
+  const rows = [...src.matchAll(/\{ id: '([a-z]+)', label: '([^']+)', min: (\d+), max: (\d+) \}/g)]
+    .map((m) => ({ id: m[1], label: m[2], min: +m[3], max: +m[4] }));
+  assert.deepEqual(rows.map((r) => r.id), ['tots', 'kids', 'tweens', 'teens', 'adults']);
+  for (const r of rows) {
+    if (r.id === 'tots') assert.equal(r.label, 'Ages 3–6');
+    else if (r.id === 'adults') assert.equal(r.label, 'Adults');
+    else assert.equal(r.label, `Ages ${r.min}–${r.max}`, `${r.id}`);
+  }
+});
+
+// Jamal, 2026-12-18: "Instead of saying teens show the next age range and then have one for adults or 18+". The row
+// reads by age range in order and ends with "Adults" (never "18+": counsel's rule for the Tae Kwon Do 17+ class)
+// exactly while a current program is open to adults (the programs page lists those with "adults" in data-ages). The
+// Adults chip filters in place when the block holds an adult program, else it is a plain link (data-age-link).
+test('home: age row reads Ages 3–6 … Ages 14–17, then Adults while a program is open to adults; Adults links out when the block has none', { skip }, () => {
+  const sec = section(home());
+  const row = (sec.match(/<div class="ne-ages"[^>]*>[\s\S]*?<\/div>/) || [''])[0];
+  assert.ok(row, 'no age row');
+  const chips = [...row.matchAll(/<a\b([^>]*)>([^<]*)<\/a>/g)].map((m) => ({ attrs: m[1], label: m[2].trim() }));
+  const ORDER = ['Ages 3–6', 'Ages 7–9', 'Ages 10–13', 'Ages 14–17', 'Adults'];
+  const labels = chips.map((c) => c.label);
+  for (const l of labels) assert.ok(ORDER.includes(l), `unexpected age chip "${l}"`);
+  assert.deepEqual(labels, ORDER.filter((l) => labels.includes(l)), `out of order: ${labels}`);
+  assert.ok(!/Teens|18\+|adults-only/i.test(row), 'Teens, 18+ or adults-only in the age row');
+  const programs = page('programs/index.html');
+  const adultsOpen = [...programs.matchAll(/data-ages="([^"]*)"/g)].some((m) => m[1].split(' ').includes('adults'));
+  const adult = chips.find((c) => c.label === 'Adults');
+  assert.equal(Boolean(adult), adultsOpen, adultsOpen ? 'no Adults chip while a program is open to adults' : 'an Adults chip with no adult program');
+  if (adult) {
+    assert.equal(labels[labels.length - 1], 'Adults', 'Adults is not last');
+    assert.match(adult.attrs, /href="\/programs\/\?age=adults"/);
+    const inBlock = [...sec.matchAll(/<li\b[^>]*\sdata-ages="([^"]*)"/g)].some((m) => m[1].split(' ').includes('adults'));
+    if (inBlock) assert.match(adult.attrs, /\sdata-age="adults"/, 'the block has an adult program but Adults does not filter in place');
+    else {
+      assert.match(adult.attrs, /\sdata-age-link="adults"/, 'Adults is not a plain link');
+      assert.ok(!/\sdata-age=/.test(adult.attrs), 'Adults would filter to an empty list');
+    }
+  }
+});
+
 test('home: age chips are links to the programs page filtered by age; the link to all programs is there once', { skip }, () => {
   const sec = section(home());
   const chips = sec.match(/<a href="\/programs\/\?age=[a-z]+" data-age="[a-z]+"/g) || [];
