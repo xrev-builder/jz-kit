@@ -1,0 +1,236 @@
+// Facility tour clip (src/lib/tour-video.mjs) on a small fake DOM, plus source pins for the women-only gym slide
+// (src/data/site.ts, src/components/FacilityTour.astro). The fake <video> behaves like the browser's for what the
+// module uses: no download until src is set; play() returns a promise that can reject; error and playing events.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { tourVideo } from '../src/lib/tour-video.mjs';
+
+class Video {
+  constructor(src = '/video/womens-gym.mp4') {
+    this.tagName = 'VIDEO'; this.attrs = {}; this.dataset = { src }; this.cls = new Set(); this.on = {};
+    this.paused = true; this.muted = false; this.plays = 0; this.pauses = 0; this.refuse = null;
+    this.classList = { add: (c) => this.cls.add(c), remove: (c) => this.cls.delete(c), contains: (c) => this.cls.has(c) };
+  }
+  getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; }
+  setAttribute(n, v) { this.attrs[n] = String(v); }
+  addEventListener(t, fn) { (this.on[t] ||= []).push(fn); }
+  emit(t) { (this.on[t] || []).forEach((fn) => fn()); }
+  play() {
+    this.plays++;
+    if (this.refuse) return Promise.reject(Object.assign(new Error('refused'), { name: this.refuse }));
+    this.paused = false;
+    return Promise.resolve();
+  }
+  pause() { this.pauses++; this.paused = true; }
+}
+class Button {
+  constructor() { this.hidden = true; this.attrs = { 'aria-label': 'Pause video' }; this.dataset = { state: 'playing' }; }
+  setAttribute(n, v) { this.attrs[n] = String(v); }
+  getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; }
+}
+const slideWith = (v, b = null) => ({ querySelector: (sel) => (sel === 'video[data-tour-video]' ? v : sel === '[data-tour-video-toggle]' ? b : null) });
+const plain = { querySelector: () => null };
+const mq = (matches) => ({ matches });
+const tick = () => new Promise((r) => setImmediate(r));
+
+test('nothing downloads until the slide is shown: no src before set(on); src copied from data-src on the first show', () => {
+  const v = new Video();
+  const c = tourVideo({ reducedMotion: mq(false) });
+  c.set(slideWith(v), false);
+  assert.equal(v.getAttribute('src'), null);
+  assert.equal(v.plays, 0);
+  c.set(slideWith(v), true);
+  assert.equal(v.getAttribute('src'), '/video/womens-gym.mp4');
+  assert.equal(v.muted, true);
+  assert.equal(v.plays, 1);
+});
+
+test('shown only once it really plays; paused when its slide is left or the tour goes off screen; resumes on return', () => {
+  const v = new Video();
+  const c = tourVideo({ reducedMotion: mq(false) });
+  c.set(slideWith(v), true);
+  assert.ok(!v.classList.contains('playing'), 'shown before it plays');
+  v.emit('playing');
+  assert.ok(v.classList.contains('playing'));
+  c.set(slideWith(v), false);
+  assert.equal(v.paused, true);
+  assert.equal(v.pauses, 1);
+  c.set(slideWith(v), true);
+  assert.equal(v.paused, false);
+  assert.equal(v.plays, 2);
+  assert.equal(Object.keys(v.on).map((k) => v.on[k].length).join(), '1,1', 'listeners added more than once');
+});
+
+test('reduced motion: never a src (no download), never played, never shown', () => {
+  const v = new Video();
+  const c = tourVideo({ reducedMotion: mq(true) });
+  c.set(slideWith(v), true);
+  assert.equal(v.getAttribute('src'), null);
+  assert.equal(v.plays, 0);
+  assert.equal(c.allowed(), false);
+});
+
+test('reduced motion turned on mid-visit: the playing clip pauses and hides', () => {
+  const v = new Video();
+  const m = mq(false);
+  const c = tourVideo({ reducedMotion: m });
+  c.set(slideWith(v), true);
+  v.emit('playing');
+  m.matches = true;
+  c.set(slideWith(v), true);
+  assert.equal(v.paused, true);
+  assert.ok(!v.classList.contains('playing'));
+});
+
+test('Save-Data: poster only, no src', () => {
+  const v = new Video();
+  tourVideo({ reducedMotion: mq(false), saveData: true }).set(slideWith(v), true);
+  assert.equal(v.getAttribute('src'), null);
+  assert.equal(v.plays, 0);
+});
+
+test('a clip that fails to load stays hidden (the poster shows) and is not played again', () => {
+  const v = new Video();
+  const c = tourVideo({ reducedMotion: mq(false) });
+  c.set(slideWith(v), true);
+  v.emit('error');
+  v.emit('playing');
+  assert.ok(!v.classList.contains('playing'));
+  c.set(slideWith(v), false);
+  c.set(slideWith(v), true);
+  assert.equal(v.plays, 1);
+});
+
+test('a refused play() (autoplay blocked, or interrupted by a pause) is caught: no unhandled rejection, poster stays', async () => {
+  const seen = [];
+  const onUnhandled = (e) => seen.push(e);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    for (const name of ['NotAllowedError', 'AbortError', 'NotSupportedError']) {
+      const v = new Video();
+      v.refuse = name;
+      tourVideo({ reducedMotion: mq(false) }).set(slideWith(v), true);
+      await tick();
+      assert.ok(!v.classList.contains('playing'), name);
+    }
+    await tick();
+  } finally { process.off('unhandledRejection', onUnhandled); }
+  assert.deepEqual(seen, []);
+});
+
+test('a play() that throws (old browser) is caught too', () => {
+  const v = new Video();
+  v.play = () => { throw new Error('no'); };
+  assert.doesNotThrow(() => tourVideo({ reducedMotion: mq(false) }).set(slideWith(v), true));
+});
+
+test('pause control: shown only on the slide shown, named "Pause video"; a press pauses and renames it "Play video"', () => {
+  const v = new Video(), b = new Button(), s = slideWith(v, b);
+  const c = tourVideo({ reducedMotion: mq(false) });
+  c.set(s, false);
+  assert.equal(b.hidden, true, 'a button on a slide not shown');
+  c.set(s, true);
+  assert.equal(b.hidden, false);
+  assert.equal(b.getAttribute('aria-label'), 'Pause video');
+  assert.equal(b.dataset.state, 'playing');
+  c.toggle(s);
+  assert.equal(v.paused, true);
+  assert.equal(b.getAttribute('aria-label'), 'Play video');
+  assert.equal(b.dataset.state, 'paused');
+  c.toggle(s);
+  assert.equal(v.paused, false);
+  assert.equal(b.getAttribute('aria-label'), 'Pause video');
+});
+
+test('pause control: the visitor\'s pause holds after leaving the slide, scrolling away and coming back', () => {
+  const v = new Video(), b = new Button(), s = slideWith(v, b);
+  const c = tourVideo({ reducedMotion: mq(false) });
+  c.set(s, true);
+  c.toggle(s);
+  const plays = v.plays;
+  c.set(s, false);
+  assert.equal(b.hidden, true);
+  c.set(s, true);
+  assert.equal(v.plays, plays, 'played again after the visitor paused it');
+  assert.equal(v.paused, true);
+  assert.equal(b.hidden, false);
+  assert.equal(b.getAttribute('aria-label'), 'Play video');
+});
+
+test('pause control: hidden with reduced motion, with Save-Data, and once the clip fails', () => {
+  for (const env of [{ reducedMotion: mq(true) }, { reducedMotion: mq(false), saveData: true }]) {
+    const v = new Video(), b = new Button(), s = slideWith(v, b);
+    const c = tourVideo(env);
+    c.set(s, true);
+    c.toggle(s);
+    assert.equal(b.hidden, true);
+    assert.equal(v.getAttribute('src'), null);
+  }
+  const v = new Video(), b = new Button(), s = slideWith(v, b);
+  const c = tourVideo({ reducedMotion: mq(false) });
+  c.set(s, true);
+  assert.equal(b.hidden, false);
+  v.emit('error');
+  assert.equal(b.hidden, true);
+  c.set(s, true);
+  assert.equal(b.hidden, true);
+});
+
+test('slides without a clip are left alone', () => {
+  assert.doesNotThrow(() => tourVideo({ reducedMotion: mq(false) }).set(plain, true));
+});
+
+// --- Source pins -----------------------------------------------------------------------------------------------
+const site = readFileSync(new URL('../src/data/site.ts', import.meta.url), 'utf8');
+const tour = readFileSync(new URL('../src/components/FacilityTour.astro', import.meta.url), 'utf8');
+const spaces = site.slice(site.indexOf('export const spaces'), site.indexOf('];', site.indexOf('export const spaces')));
+const entry = (id) => {
+  const from = spaces.indexOf(`{ id: '${id}'`);
+  assert.ok(from >= 0, `no space ${id}`);
+  return spaces.slice(from, spaces.indexOf('] },', from) + 4);
+};
+
+test('women-only gym slide: name, text and access unchanged byte for byte; the poster photo, alt and clip', () => {
+  const e = entry('womens-gym');
+  assert.ok(e.includes("name: 'Women-only gym'"));
+  assert.ok(e.includes("text: 'A private gym and group fitness classes for women only.', access: ['Members'] }"));
+  assert.ok(e.includes("photo: 'dh-womens-gym'"));
+  assert.ok(e.includes("alt: 'A woman training on a machine in the women-only gym'"));
+  assert.ok(e.includes("video: '/video/womens-gym.mp4'"));
+  assert.ok(e.includes("position: 'center 65%', positionWide: 'center 30%'"));
+  assert.ok(!/photoNote|stat:/.test(e), 'a label or stat was added');
+});
+
+test('no other slide has a clip', () => {
+  const withVideo = [...spaces.matchAll(/\{ id: '([a-z0-9-]+)'[\s\S]*?\] \},/g)].filter((m) => /\bvideo:/.test(m[0])).map((m) => m[1]);
+  assert.deepEqual(withVideo, ['womens-gym']);
+});
+
+test('tour markup: the clip is muted, looped, inline, no controls, no autoplay, no src at build, decorative and not focusable', () => {
+  const tag = (tour.match(/<video class="tour-video"[\s\S]*?><\/video>/) || [])[0];
+  assert.ok(tag, 'no clip markup in FacilityTour.astro');
+  for (const a of ['data-tour-video', 'data-src={s.video}', ' muted', ' loop', ' playsinline', 'preload="none"', 'aria-hidden="true"', 'tabindex="-1"', 'disablepictureinpicture']) {
+    assert.ok(tag.includes(a), `missing ${a}`);
+  }
+  assert.ok(!/\scontrols|\sautoplay|\ssrc=|\sposter=/.test(tag), 'controls, autoplay, src or poster on the clip');
+  assert.ok(/\{s\.photo && s\.video &&/.test(tour), 'the clip can render without its poster photo');
+});
+
+test('pause control markup: a real button, named, hidden at build, 44 px, top left (clear of the caption)', () => {
+  const tag = (tour.match(/<button type="button" class="clip-toggle"[^>]*>/) || [])[0];
+  assert.ok(tag, 'no pause button in FacilityTour.astro');
+  for (const a of ['data-tour-video-toggle', 'aria-label="Pause video"', ' hidden']) assert.ok(tag.includes(a), `missing ${a}`);
+  assert.ok(!/tabindex="-1"|aria-hidden/.test(tag), 'the button is taken out of reach');
+  const css = (tour.match(/\.clip-toggle \{([^}]*)\}/) || [])[1];
+  assert.match(css, /width: 44px; height: 44px;/);
+  assert.match(css, /left: 16px; top: 16px;/);
+  assert.match(tour, /clips\.toggle\(s\)/, 'the button is not wired');
+});
+
+test('reduced motion: the stylesheet hides the clip and its button, and the script never loads it', () => {
+  assert.match(tour, /@media \(prefers-reduced-motion: reduce\) \{ \.tour-video, \.clip-toggle \{ display: none; \} \}/);
+  assert.match(tour, /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/);
+  assert.match(tour, /\.tour-video \{[^}]*opacity: 0;/, 'the clip is visible before it plays');
+  assert.match(tour, /\.tour-video\.playing \{ opacity: 1; \}/);
+});

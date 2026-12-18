@@ -5,15 +5,17 @@
 // does this for the slide being shown and its two neighbours). Alt text is always in the markup, loaded or not.
 import { getImage } from 'astro:assets';
 import { photo } from '../lib/photos';
-interface Props { src: string; alt: string; sizes: string; widths: number[]; eager?: boolean; position?: string; defer?: boolean }
-const { src, alt, sizes, widths, eager = false, position = 'center', defer = false } = Astro.props;
+interface Props { src: string; alt: string; sizes: string; widths: number[]; eager?: boolean; position?: string; positionWide?: string; defer?: boolean }
+const { src, alt, sizes, widths, eager = false, position = 'center', positionWide, defer = false } = Astro.props;
 const img = photo(src);
 const w = widths.filter((x) => x <= img.width);
 if (!w.length) w.push(img.width);
+// With positionWide, the two positions go in --pos and --pos-wide and the tour's stylesheet picks one by screen width
+// (an inline object-position would win over any media query).
 const common = {
   src: img, alt, widths: w, sizes,
   loading: eager ? 'eager' : 'lazy', fetchpriority: eager ? 'high' : 'auto', decoding: eager ? 'sync' : 'async',
-  style: `object-position:${position};`,
+  style: positionWide ? `--pos:${position};--pos-wide:${positionWide};` : `object-position:${position};`,
 } as const;
 const sources = await Promise.all((['avif', 'webp'] as const).map(async (format) => {
   const r = await getImage({ ...common, format });
@@ -29,6 +31,6 @@ const imgSrcset = fallback.srcSet.attribute;
     ? <source type={s.type} data-srcset={s.srcset} data-sizes={sizes} />
     : <source type={s.type} srcset={s.srcset} sizes={sizes} />)}
   {defer
-    ? <img {...attrs} alt={alt} class="photo" data-src={imgSrc} data-srcset={imgSrcset} data-sizes={sizes} />
-    : <img {...attrs} alt={alt} class="photo" src={imgSrc} srcset={imgSrcset} sizes={sizes} />}
+    ? <img {...attrs} alt={alt} class="photo" data-pos={positionWide ? '' : undefined} data-src={imgSrc} data-srcset={imgSrcset} data-sizes={sizes} />
+    : <img {...attrs} alt={alt} class="photo" data-pos={positionWide ? '' : undefined} src={imgSrc} srcset={imgSrcset} sizes={sizes} />}
 </picture>

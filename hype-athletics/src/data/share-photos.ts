@@ -34,6 +34,8 @@ export const SHARE_APPROVED: Record<string, string> = {
   // the facility tour with a "Stock photo" label. Never in a share image. Do not add it here.
   // 'dh-martial-arts-studio': a still from HYPE's own video; facility tour only, never a share image (counsel,
   // 2026-12-17).
+  // 'dh-womens-gym': a still from HYPE's own women's gym video, the poster of the tour clip; facility tour only, never
+  // a share image (Chief of Staff, 2026-12-18; counsel reviewing). Do not add it here.
   // 'wayne-exterior': it shows the DEARBORN HEIGHTS building under a Wayne name (matched against HYPE's older file
   // HYPE-Rec.png and dh-exterior, 2026-12-17). Never use it for Wayne, anywhere.
 };

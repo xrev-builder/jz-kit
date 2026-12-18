@@ -462,6 +462,53 @@ test('facility tour: the stock photo always carries "Stock photo"; studio, sauna
     `stock ${stock}, studio ${studio}, courts ${courts}, sauna ${sauna}`);
 });
 
+// Women-only gym clip (Chief of Staff, 2026-12-18; counsel PASS WITH CONDITIONS, test site only): the poster photo and
+// the clip on that slide only, the clip unchanged and not loaded at build, the pause button there, and neither file
+// used anywhere else (no other page, no share image).
+test('facility tour: the women-only gym slide has its poster, its clip (no src at build) and a pause button; no other slide has a clip', { skip }, () => {
+  const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
+  assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
+  let found = 0;
+  for (const p of pages) {
+    const html = readFileSync(join(DIST, p), 'utf8');
+    for (const [, id, body] of html.matchAll(/<figure[^>]*data-slide="([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/figure>/g)) {
+      if (id !== 'womens-gym') {
+        assert.ok(!/<video|clip-toggle|womens-gym\.mp4/.test(body), `${p} ${id}: a clip on another slide`);
+        continue;
+      }
+      found++;
+      assert.ok(/\/dh-womens-gym\./.test(body), `${p}: no poster photo`);
+      assert.equal(unesc((body.match(/<img [^>]*alt="([^"]*)"/) || [])[1] ?? ''), 'A woman training on a machine in the women-only gym', `${p}: alt`);
+      assert.ok(!/Photo coming soon|class="nophoto"/.test(body), `${p}: still "Photo coming soon"`);
+      assert.ok(!/data-photonote/.test(body), `${p}: a label on the slide`);
+      const video = (body.match(/<video\b[^>]*>/) || [])[0];
+      assert.ok(video, `${p}: no clip`);
+      assert.match(video, /data-src="\/video\/womens-gym\.mp4"/);
+      for (const a of [/\smuted\b/, /\sloop\b/, /\splaysinline\b/, /preload="none"/, /aria-hidden="true"/, /tabindex="-1"/]) assert.match(video, a, `${p}: clip ${a}`);
+      assert.ok(!/\ssrc=|\scontrols\b|\sautoplay\b/.test(video), `${p}: clip has src, controls or autoplay at build: ${video}`);
+      const btn = (body.match(/<button\b[^>]*data-tour-video-toggle[^>]*>/) || [])[0];
+      assert.ok(btn, `${p}: no pause button`);
+      assert.match(btn, /aria-label="Pause video"/);
+      assert.match(btn, /\shidden\b/);
+      assert.ok(/<h3[^>]*>Women-only gym<\/h3>/.test(body) && /<p[^>]*>A private gym and group fitness classes for women only\.<\/p>/.test(body), `${p}: slide copy changed`);
+    }
+  }
+  assert.equal(found, pages.length, 'the women-only gym slide is missing on a tour page');
+  // The clip is shipped byte for byte.
+  const built = join(DIST, 'video', 'womens-gym.mp4');
+  assert.ok(existsSync(built), 'dist/video/womens-gym.mp4 missing');
+  assert.ok(readFileSync(built).equals(readFileSync(new URL('../public/video/womens-gym.mp4', import.meta.url))), 'the built clip differs from public/video/womens-gym.mp4');
+  // Used nowhere else, and never a share image.
+  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+  for (const f of walk(DIST).filter((x) => x.endsWith('.html'))) {
+    const html = readFileSync(f, 'utf8');
+    const rel = relative(DIST, f).split(sep).join('/');
+    for (const m of html.matchAll(/<meta[^>]*(?:og:image|twitter:image)[^>]*>/g)) assert.ok(!/womens-gym/.test(m[0]), `${rel}: share image uses the women's gym`);
+    if (pages.includes(rel)) continue;
+    assert.ok(!/womens-gym\.mp4|dh-womens-gym/.test(html), `${rel}: uses the women's gym clip or still outside the tour`);
+  }
+});
+
 // Image weight (CTO conditions, 2026-12-17, updated after 150dece): each tour is built with real image sources on
 // exactly one slide, the first panel's first slide; every other slide holds them in data-src, data-srcset and
 // data-sizes (the script loads the neighbours later). Other locations' panels carry no real source. Alt text and labels

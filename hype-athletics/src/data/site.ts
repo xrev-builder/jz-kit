@@ -367,11 +367,15 @@ export const summerDiscovery = {
 // portrait photo needs it to keep its subject in the 16:10 crop.
 // widths: the image widths to build (default 640, 960, 1400). Give a smaller list when the source is narrower than
 // 1400 px, so the largest size is the source itself and nothing is upscaled.
+// positionWide: the object-position from 640 px up (the 16:10 stage), when one value cannot keep the subject in frame
+// in both the 4:5 and the 16:10 crop. Without it, position is used for both.
+// video: a silent clip (in public/video/) played over the photo, which stays as its poster. Muted, looped, no
+// controls, hidden from screen readers; loaded only when its slide is shown. Only the women-only gym has one.
 // photoNote: a small label shown on the photo (top left), only when set. Every stock photo sets 'Stock photo'
 // (General Counsel, 2026-12-17).
 export type Space = {
   id: string; name: string; location: LocationId; photo?: string; alt?: string; icon: string;
-  position?: string; widths?: number[]; photoNote?: string;
+  position?: string; positionWide?: string; video?: string; widths?: number[]; photoNote?: string;
   stat?: string; text: string; access: ('Members' | 'Programs' | 'Rentable' | 'Open to all')[];
 };
 export const spaces: Space[] = [
@@ -385,7 +389,13 @@ export const spaces: Space[] = [
     text: 'Racks, cable machines and a turf lane for sled pushes, sprints and functional work.', access: ['Members'] },
   { id: 'machines', name: 'Machine circuit', location: 'dearborn-heights', photo: 'dh-equipment', alt: 'Strength machines on the fitness floor', icon: 'Settings2',
     text: 'A full line of selectorized strength machines for every muscle group.', access: ['Members'] },
-  { id: 'womens-gym', name: 'Women-only gym', location: 'dearborn-heights', icon: 'Users',
+  // dh-womens-gym and /video/womens-gym.mp4: from HYPE's own women's gym video (Chief of Staff, 2026-12-18), the face
+  // hidden. The still (1440 x 2560 portrait) is the poster; the 10 s silent clip plays over it only while this slide
+  // is the one showing (src/lib/tour-video.mjs), never with reduced motion or Save-Data. Facility tour only: never a
+  // share image, used nowhere else. Counsel and the CTO review before anything is published.
+  { id: 'womens-gym', name: 'Women-only gym', location: 'dearborn-heights', icon: 'Users', photo: 'dh-womens-gym',
+    alt: 'A woman training on a machine in the women-only gym', position: 'center 65%', positionWide: 'center 30%',
+    video: '/video/womens-gym.mp4',
     text: 'A private gym and group fitness classes for women only.', access: ['Members'] },
   // dh-sauna: Jamal's own photo of the sauna, AI-enhanced by him; counsel allowed it on his confirmation that the room
   // looks like this (2026-12-17). No label. 863 x 1152 portrait, so widths stop at the source. Not a share image (not

@@ -32,9 +32,25 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
         {g.items.map((s, i) => (
           <figure class:list={['slide', { on: i === 0 }]} data-slide={s.id} aria-hidden={i === 0 ? 'false' : 'true'}>
             {s.photo ? (
-              <TourPhoto src={s.photo} alt={s.alt ?? s.name} sizes={sizesFor(s.photo)} widths={s.widths ?? [640, 960, 1400]} position={s.position} eager={gi === 0 && i === 0} defer={!live(gi, i)} />
+              <TourPhoto src={s.photo} alt={s.alt ?? s.name} sizes={sizesFor(s.photo)} widths={s.widths ?? [640, 960, 1400]} position={s.position} positionWide={s.positionWide} eager={gi === 0 && i === 0} defer={!live(gi, i)} />
             ) : (
               <div class="nophoto"><Icon name={s.icon as any} size={56} /><span class="mono small">Photo coming soon</span></div>
+            )}
+            {/* The clip over the photo (src/lib/tour-video.mjs): no src until its slide is shown, so nothing downloads
+                before; decorative (the photo carries the alt), so hidden from screen readers and never focusable. */}
+            {s.photo && s.video && (
+              <video class="tour-video" data-tour-video data-src={s.video} muted loop playsinline preload="none"
+                disablepictureinpicture disableremoteplayback aria-hidden="true" tabindex="-1"
+                data-pos={s.positionWide ? '' : undefined}
+                style={s.positionWide ? `--pos:${s.position ?? 'center'};--pos-wide:${s.positionWide};` : `object-position:${s.position ?? 'center'};`}></video>
+            )}
+            {/* Pause control (counsel, 2026-12-18, WCAG 2.2.2): top left, clear of the caption and the arrows. Hidden until
+                the clip may play on the slide shown, so no hidden slide holds a focusable button. */}
+            {s.photo && s.video && (
+              <button type="button" class="clip-toggle" data-tour-video-toggle data-state="playing" aria-label="Pause video" hidden>
+                <span class="when-playing"><Icon name="Pause" size={18} /></span>
+                <span class="when-paused"><Icon name="Play" size={18} /></span>
+              </button>
             )}
             {s.photo && s.photoNote && <span class="photonote" data-photonote>{s.photoNote}</span>}
             <figcaption>
@@ -65,7 +81,13 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
 <script>
   // Loading, holding, failure and the per-slide load counter: src/lib/tour-photos.mjs (unit-tested).
   import { tourPhotos } from '../lib/tour-photos.mjs';
+  import { tourVideo } from '../lib/tour-video.mjs';
   const { load, unload, ready, watch } = tourPhotos();
+  // Clips: played only for the slide shown while its tour is on screen; none with reduced motion or Save-Data.
+  const motion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const clips = tourVideo({ reducedMotion: motion, saveData: Boolean((navigator as any).connection?.saveData) });
+  const syncs: (() => void)[] = [];
+  motion?.addEventListener?.('change', () => syncs.forEach((f) => f()));
   // The slide built with its photo (not held) can fail too, before any script call.
   document.querySelectorAll<HTMLElement>('[data-tour] [data-slide]').forEach((slide) => watch(slide));
   document.querySelectorAll<HTMLElement>('[data-tour]').forEach((tour) => {
@@ -107,9 +129,19 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
           neighbours(t);
         });
       };
+      // seen: the stage is on screen (an IntersectionObserver; a hidden panel never intersects). Only the shown slide's
+      // clip plays, and only while seen.
+      let seen = !('IntersectionObserver' in window);
+      const sync = () => slides.forEach((s, k) => clips.set(s, k === i && seen));
+      syncs.push(sync);
+      slides.forEach((s) => s.querySelector('[data-tour-video-toggle]')?.addEventListener('click', () => clips.toggle(s)));
+      if (!seen && slides.some((s) => s.querySelector('[data-tour-video]'))) {
+        new IntersectionObserver((es) => { seen = es[es.length - 1].isIntersecting; sync(); }, { threshold: 0.25 }).observe(stage);
+      }
       const apply = (t: number, user: boolean) => {
         i = t;
         slides.forEach((s, k) => { s.classList.toggle('on', k === i); s.setAttribute('aria-hidden', String(k !== i)); });
+        sync();
         if (user) {
           track('tour_view', { space: slides[i].dataset.slide, location: panel.dataset.panel });
           if (tour.dataset.deeplink) history.replaceState(null, '', `#${slides[i].dataset.slide}`);
@@ -186,6 +218,23 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
   .slide :global(img:not([src])), .slide :global(img.img-failed) { visibility: hidden; }
   .slide :global(img) { transform: scale(1.04); transition: transform 6s var(--ease-out); }
   .slide.on :global(img) { transform: scale(1); }
+  /* Two crops (positionWide): --pos for the 4:5 stage, --pos-wide for the 16:10 stage from 640 px up. */
+  .slide :global([data-pos]) { object-position: var(--pos); }
+  @media (min-width: 640px) { .slide :global([data-pos]) { object-position: var(--pos-wide); } }
+  /* The clip sits over its photo and stays invisible until it really plays (class "playing", set by the script), so
+     the photo shows while it loads, if it fails, and when it is not allowed. Reduced motion: no clip at all. */
+  .tour-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--d-enter) var(--ease); pointer-events: none; }
+  .tour-video.playing { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .tour-video, .clip-toggle { display: none; } }
+  /* The clip's pause control: 44 px, top left (the arrows are top right, the caption at the bottom). Same look as the
+     arrows; fixed colors because it sits on the picture. */
+  .clip-toggle { position: absolute; left: 16px; top: 16px; z-index: 2; width: 44px; height: 44px; display: grid; place-items: center;
+    border-radius: 50%; border: 1px solid rgb(255 255 255 / .3); background: rgb(0 0 0 / .45); color: #fff; cursor: pointer;
+    backdrop-filter: blur(8px); transition: background-color var(--d-micro) var(--ease); }
+  .clip-toggle:hover { background: var(--accent); border-color: var(--accent); }
+  .clip-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .clip-toggle span { display: grid; }
+  .clip-toggle[data-state='playing'] .when-paused, .clip-toggle[data-state='paused'] .when-playing { display: none; }
   .slide::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(0 0 0 / 0) 35%, rgb(0 0 0 / .85) 100%); }
   .nophoto { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--fg-3);
     background: repeating-linear-gradient(-55deg, var(--surface) 0 18px, var(--surface-2) 18px 36px); }
