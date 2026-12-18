@@ -34,7 +34,7 @@ export const GET: APIRoute = () => {
   // Only what the event carries (a coming-soon event has its label and note, no blurb): nothing printed in place of a
   // missing field.
   for (const e of events) L.push(`- ${[`${e.title}: ${e.dateLabel}.`, e.comingSoon ? `${COMING_SOON_LABEL}.` : '', e.note ?? '', e.blurb ?? ''].filter(Boolean).join(' ')}`);
-  L.push('', '## Community services', '- Summer Discovery, a free summer program (2027 dates and sites not yet announced): https://hypeathletics.org/summer-discovery/', '- S.A.F.E. substance abuse prevention and support, academic assistance, vocational training, annual scholarship: https://hypeathletics.org/social-services/');
+  L.push('', '## Community services', '- Discover Works, a free summer program (2027 dates and sites not yet announced): https://hypeathletics.org/discover-works/', '- S.A.F.E. substance abuse prevention and support, academic assistance, vocational training, annual scholarship: https://hypeathletics.org/social-services/');
   L.push('', '## Contact', `- ${org.phone} · ${org.email} · https://hypeathletics.org/contact-us/`, '');
   return new Response(L.join('\n'), { headers: { 'content-type': 'text/plain; charset=utf-8' } });
 };

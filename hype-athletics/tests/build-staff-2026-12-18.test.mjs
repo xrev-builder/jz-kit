@@ -1,0 +1,63 @@
+// HYPE staff's changes of 2026-12-18 (Bassam's texts to Jamal, relayed by the Chief of Staff), checked on a BUILT
+// site (dist/). Run after a build, naming which build it is:
+//   PUBLIC_PREVIEW=1 npm run build && HYPE_BUILD=preview node --test tests/build-staff-2026-12-18.test.mjs
+//   npm run build && HYPE_BUILD=live node --test tests/build-staff-2026-12-18.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+
+const MODE = process.env.HYPE_BUILD;
+const DIST = process.env.HYPE_DIST || 'dist';
+const skip = !MODE ? 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' : false;
+
+function allFiles(dir) {
+  const out = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...allFiles(p)); else out.push(p);
+  }
+  return out;
+}
+const rel = (f) => relative(DIST, f).split(sep).join('/');
+const read = (p) => readFileSync(join(DIST, p), 'utf8');
+const htmlPages = () => allFiles(DIST).filter((f) => f.endsWith('.html'));
+const isStub = (html) => /http-equiv="refresh"/i.test(html);
+const ogRecord = () => JSON.parse(readFileSync(new URL('../.astro/og-sources.json', import.meta.url), 'utf8'));
+// Counsel 2026-12-18 on both logos: on their own page only, and no claimed relationship next to them.
+const CLAIM = /official partner|sponsored by|in partnership with|endorsed by|affiliated with/i;
+
+// 1. "Summer Discovery is now Discover Works." The name only; the 2026 facts stay, labelled 2026.
+test('Discover Works: the new name everywhere, the old name nowhere, /summer-discovery/ forwards to /discover-works/', { skip }, () => {
+  assert.ok(existsSync(join(DIST, 'discover-works', 'index.html')), '/discover-works/ was not built');
+  const page = read('discover-works/index.html');
+  assert.match(page, /<h1[^>]*>[\s\S]*?Discover Works[\s\S]*?<\/h1>/);
+  for (const fact of ['The 2026 program', 'Where it ran in 2026', 'Incoming 1–10', '5 weeks']) assert.ok(page.includes(fact), `the 2026 fact "${fact}" is gone`);
+  const old = allFiles(DIST).filter((f) => /\.(html|txt|xml|json|js)$/.test(f) && readFileSync(f, 'utf8').includes('Summer Discovery')).map(rel);
+  assert.deepEqual(old, [], 'the old name is still shown');
+  // The old page is a forward now, never a page of its own; the old Wayne address skips straight to the new one.
+  const stub = join(DIST, 'summer-discovery', 'index.html');
+  if (existsSync(stub)) assert.ok(isStub(readFileSync(stub, 'utf8')) && readFileSync(stub, 'utf8').includes('/discover-works/'), '/summer-discovery/ is a page, not a forward');
+  const redirects = read('_redirects').split('\n').map((l) => l.trim().split(/\s+/));
+  for (const from of ['/summer-discovery/', '/summer-discovery-at-wayne/']) {
+    assert.deepEqual(redirects.find((r) => r[0] === from)?.slice(1), ['/discover-works/', '301'], from);
+  }
+  for (const f of allFiles(DIST).filter((x) => /sitemap[^/]*\.xml$/.test(x))) {
+    const t = readFileSync(f, 'utf8');
+    assert.ok(!t.includes('/summer-discovery'), `${rel(f)} lists the old address`);
+  }
+  const map = allFiles(DIST).filter((x) => /sitemap[^/]*\.xml$/.test(x)).map((f) => readFileSync(f, 'utf8')).join(' ');
+  assert.ok(map.includes('/discover-works/'), 'the sitemap does not list /discover-works/');
+});
+
+test('Discover Works logo: on its own page only, as sent, with no claimed relationship; never a share image', { skip }, () => {
+  const LOGO = /\/_astro\/discover-works-logo\.[A-Za-z0-9_-]+\.(jpg|jpeg|webp|avif)/;
+  const page = read('discover-works/index.html');
+  assert.ok(LOGO.test(page), 'the logo is not on /discover-works/');
+  assert.match(page, /<img [^>]*alt="Discover Works logo"/);
+  assert.ok(!CLAIM.test(page.replace(/<[^>]*>/g, ' ')), 'a relationship claim on the page');
+  const elsewhere = htmlPages().filter((f) => rel(f) !== 'discover-works/index.html' && LOGO.test(readFileSync(f, 'utf8'))).map(rel);
+  assert.deepEqual(elsewhere, [], 'the logo is on another page');
+  const shared = Object.entries(ogRecord().pages).filter(([, v]) => /logo/.test(v.key));
+  assert.deepEqual(shared, [], 'a logo became a share image');
+});

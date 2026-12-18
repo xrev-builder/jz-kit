@@ -44,7 +44,7 @@ const navAll: NavItem[] = [
           { label: 'All programs', href: '/programs/', desc: 'Filter by age, sport and location' },
           { label: 'Travel Basketball (AAU)', href: '/travel-basketball-aau/' },
           { label: 'Wolves HYPE Soccer', href: '/hype-wolves-soccer/' },
-          { label: 'Summer Discovery', href: '/summer-discovery/', desc: 'Free summer program' },
+          { label: 'Discover Works', href: '/discover-works/', desc: 'Free summer program' },
           { label: 'Adult Leagues', href: '/adult-leagues/' },
         ],
       },

@@ -316,7 +316,7 @@ export const events: SiteEvent[] = [
     blurb: 'Our annual celebration of 26 years of youth programs in Wayne County. Venue, sponsorship and ticket details will be announced soon.',
     contact: 'Sponsorship questions: Ali Faraj, afaraj@hypeathletics.org',
   },
-  // Summer Discovery 2027 is not listed as a dated event: HYPE has not announced a 2027 enrollment date.
+  // Discover Works (was Summer Discovery) 2027 is not listed as a dated event: HYPE has not announced a 2027 enrollment date.
 ];
 export const COMING_SOON_LABEL = 'Coming soon';
 
@@ -368,9 +368,10 @@ export const sponsors = [
   { name: 'Hammoud, Dakhlallah & Associates PLLC', file: 'hammoud-dakhlallah-associates-pllc.png' },
 ];
 
-// ---------------------------------------------------------------- Summer Discovery
+// ---------------------------------------------------------------- Discover Works (was Summer Discovery)
+// Renamed by HYPE (staff by text to Jamal, 2026-12-18: "Summer Discovery is now Discover Works"). Name only.
 
-export const summerDiscovery = {
+export const discoverWorks = {
   // 2027 is not announced. Everything below describes the 2026 program and is labelled that way on the page.
   status: '2027 dates and sites will be posted here when they are announced',
   highlights: [

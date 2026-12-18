@@ -1,13 +1,21 @@
 ---
+// Discover Works, HYPE's free summer program: the new name of Summer Discovery (HYPE staff by text to Jamal,
+// 2026-12-18: "Summer Discovery is now Discover Works"). The name only changed; every fact below is the 2026 program
+// as before, labelled 2026. The old address /summer-discovery/ 301s here (public/_redirects, astro.config.mjs).
+// Logo: HYPE's own file as sent (src/assets/logos/discover-works-logo.jpg). Counsel, 2026-12-18: used exactly as
+// sent (resized only, never recolored, cropped or redrawn), on this page only (no menu, card, home page, footer or
+// share image), and with no wording that claims any relationship beyond what the site already states.
+import { Image } from 'astro:assets';
 import Page from '../components/Page.astro';
-import Photo from '../components/Photo.astro';
 import Icon from '../components/Icon.astro';
-import { summerDiscovery as sd } from '../data/site';
+import logo from '../assets/logos/discover-works-logo.jpg';
+import { discoverWorks as sd } from '../data/site';
 ---
-<Page title="Summer Discovery" seoTitle="Free Summer Discovery Camp for Grades 1–10" description="HYPE Summer Discovery: a free summer program for Wayne County students with academics, enrichment and daily meals. See how the 2026 program ran; 2027 details will be posted when announced."
+<Page title="Discover Works" seoTitle="Free Discover Works Camp for Grades 1–10" description="HYPE Discover Works: a free summer program for Wayne County students with academics, enrichment and daily meals. See how the 2026 program ran; 2027 details will be posted when announced."
   eyebrow="Free summer program" lede="A summer of learning, adventure and friendship. In 2026 the program ran five weeks and was free for families, with three hours of academics every day plus enrichment, sports and meals."
-  photo="summer-camp" photoAlt="Kids playing outdoor games on a grass field at Summer Discovery">
+  photo="summer-camp" photoAlt="Kids playing outdoor games on a grass field at Discover Works">
   <div slot="hero" class="stack-16">
+    <Image src={logo} alt="Discover Works logo" widths={[280, 560]} sizes="280px" format="jpg" quality={90} class="dw-logo" />
     <p class="status"><Icon name="CalendarClock" size={16} />{sd.status}</p>
     <div class="btn-row"><a href="#sites" class="btn btn-primary btn-lg">See the 2026 sites</a></div>
   </div>
@@ -26,7 +34,7 @@ import { summerDiscovery as sd } from '../data/site';
       <div class="stack-16">
         <p class="eyebrow">Program locations</p>
         <h2 class="display h2">Where it ran in 2026</h2>
-        <p class="muted">Summer Discovery ran at these 10 sites across Wayne County in 2026. The 2027 sites and enrollment date will be posted here when they are announced.</p>
+        <p class="muted">Discover Works ran at these 10 sites across Wayne County in 2026. The 2027 sites and enrollment date will be posted here when they are announced.</p>
         <p class="small muted">Questions? Call Camp HYPE at <a href="tel:+13134360043,125">{sd.campPhoneExt}</a>.</p>
       </div>
       <ol class="sites">{sd.sites.map((s, i) => <li><span class="mono n">{String(i + 1).padStart(2, '0')}</span>{s}</li>)}</ol>
@@ -34,6 +42,8 @@ import { summerDiscovery as sd } from '../data/site';
   </section>
 </Page>
 <style>
+  /* The logo as sent, only resized; its own light background stays (never recolored or cropped). */
+  .dw-logo { display: block; width: 280px; max-width: 100%; height: auto; border-radius: var(--r-8); }
   .status { display: inline-flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: var(--r-8); background: var(--accent-soft); color: var(--accent-text); font-size: var(--t-14); font-weight: 500; }
   .hl { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); margin: 0; }
   .hl div { padding: 20px; display: grid; gap: 6px; }
