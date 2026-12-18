@@ -1,3 +1,4 @@
+// This file holds the home page's media set; the name home-b.ts is historical (to be renamed, e.g. home-media.ts).
 // THE HOME PAGE'S PHOTO SET (2026-12-18, Jamal chose page B), gated by the media ledger (see homeBPhotos below); the
 // history and counsel's rules follow. /home-b/ is gone (it forwards to / on the test site only).
 // Home page B began as /home-b/: the same home page with photos that have people in them, for Jamal and HYPE to compare

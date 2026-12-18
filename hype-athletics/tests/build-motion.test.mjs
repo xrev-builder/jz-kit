@@ -12,8 +12,9 @@ const skip = !MODE ? 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' :
 const read = (p) => readFileSync(join(DIST, p), 'utf8');
 
 test('either build: the phone hero video is held (no autoplay, no source, data-src) with exactly one pause control, hidden until it plays', { skip }, () => {
-  const pages = ['index.html', 'home-b/index.html'].filter((p) => existsSync(join(DIST, p)));
-  assert.ok(pages.includes('index.html'), 'no home page built');
+  // Page B is the home page (2026-12-18); /home-b/ is no longer built.
+  const pages = ['index.html'];
+  assert.ok(existsSync(join(DIST, 'index.html')), 'no home page built');
   for (const p of pages) {
     const html = read(p);
     const hero = (html.match(/<section\b[^>]*class="hero"[\s\S]*?<\/section>/) || [''])[0];
@@ -53,7 +54,10 @@ test('either build: every tour is marked for the switch', { skip }, () => {
   }
 });
 
-test('test-site build: page B\'s hero wall is marked for the switch', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
-  const wall = (read('home-b/index.html').match(/<div\b[^>]*data-hero-wall[^>]*>/) || [''])[0];
-  assert.match(wall, /data-motion="always"/);
+// The home page's hero wall: always on the test site; on the real site only when the ledger has all its media live
+// (tests/build-home-b.test.mjs checks when). Wherever it is built, it is marked for the switch.
+test('either build: the home page\'s hero wall, where built, is marked for the switch (always built on the test site)', { skip }, () => {
+  const wall = (read('index.html').match(/<div\b[^>]*data-hero-wall[^>]*>/) || [''])[0];
+  if (MODE === 'preview') assert.ok(wall, 'the test-site home page has no hero wall');
+  if (wall) assert.match(wall, /data-motion="always"/);
 });

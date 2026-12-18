@@ -36,7 +36,7 @@ export default defineConfig({
   // The temporary sandbox agreement page (src/pages/join-test-agreement.astro) is never listed either.
   // testForwards: on the test site only, /home-b/ (home page B's old address; page B is the home page now) answers 301
   // to / (integrations/test-forwards.mjs).
-  integrations: [sitemap({ filter: (page) => (dayPassOn || !page.includes('/day-pass/')) && !page.includes('/join/') && !page.includes('/join-test-agreement/') }), ogImages(), previewOnly(), testForwards()],
+  integrations: [sitemap({ filter: (page) => (dayPassOn || !page.includes('/day-pass/')) && !page.includes('/join/') && !page.includes('/join-test-agreement/') }), ogImages(), testForwards(), previewOnly()],
   // previewOnly: a real-site build (no PUBLIC_PREVIEW) drops the test-site-only media and fails on any reference to it
   // (counsel, 2026-12-18; integrations/preview-only.mjs).
   image: { responsiveStyles: false },
