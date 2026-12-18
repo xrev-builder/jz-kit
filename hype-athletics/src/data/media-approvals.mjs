@@ -1,0 +1,97 @@
+// The media ledger (CTO's design, 2026-12-18, for page B becoming the home page): every photo, still and clip that
+// counsel has passed for the TEST SITE, with the md5 of the file counsel saw, and its status:
+//   'test': test site only. integrations/preview-only.mjs removes it from a real-site build and fails the build if any
+//           page, script or stylesheet names it or holds a copy (md5); the pages use their fallback instead.
+//   'live': counsel passed it for the real site. The note must name the ruling (date and words) and its limits.
+// Each counsel ruling is a one-line status change in its own commit, reviewed by the CTO, from the Chief of Staff's
+// relay. Never mark an item 'live' without that ruling. Never change a file without changing its md5 here, and a new
+// md5 means a new file: back to 'test' until counsel sees it.
+//
+// kind 'image': a photo in src/assets/photos/<name>.jpg (built as /_astro/<name>.<hash>.<ext>).
+// kind 'video': a clip in public/video/<name>.
+//
+// Plain .mjs (not .ts) so the build step (integrations/preview-only.mjs) and the Node tests can import it.
+
+/** @typedef {{ kind: 'image' | 'video', name: string, md5: string, what: string, status: 'test' | 'live', note?: string }} MediaEntry */
+
+/** @type {MediaEntry[]} */
+export const MEDIA = [
+  // The women-only gym clip and its still (counsel, 2026-12-18: live only once Jamal confirms the room in person).
+  { kind: 'video', name: 'womens-gym.mp4', md5: '14fb5852e17273846d8ae8b8fe7f9c62', what: 'the women-only gym clip', status: 'test' },
+  { kind: 'image', name: 'dh-womens-gym', md5: '69eeb3463a6ccf0dbf481302be17fff4', what: 'the women-only gym still', status: 'test' },
+  // Photos with people (photographer's picks 2026-12-18; the courts and cardio photos are counsel's crops).
+  { kind: 'image', name: 'dh-courts-people', md5: '19e7a6f1c99f83fe27a4535c636ac4c5', what: 'the home page B courts photo', status: 'test' },
+  { kind: 'image', name: 'dh-weights-people', md5: '57802dbef8c42e0912b58da4e2ebfc37', what: 'the home page B weight room photo', status: 'test' },
+  { kind: 'image', name: 'dh-cardio-people', md5: '7e079127b51df9339987792893d81bb1', what: 'the home page B cardio photo', status: 'test' },
+  { kind: 'image', name: 'wayne-gym-people', md5: '30504e282f7ca6a02ecec51ae46bcb54', what: 'the home page B Wayne gym photo', status: 'test' },
+  // Stills from the photographer's reels (Chief of Staff's cuts, 2026-12-18), the clip stills and the hero background.
+  { kind: 'image', name: 'dh-courts-camp-wide', md5: '14a312d90a02052929f437fe8014cfd0', what: 'the home page B courts camp still', status: 'test' },
+  { kind: 'image', name: 'dh-turf-camp-wide', md5: '5370f31533d6a2f17f0ee33bf777d965', what: 'the home page B turf camp still', status: 'test' },
+  { kind: 'image', name: 'dh-turf-camp-goal', md5: 'b377acbed659d5e12ef96c75e3fd1deb', what: 'the home page B turf goal still', status: 'test' },
+  { kind: 'image', name: 'dh-courts-camp-shot', md5: '90e97ea70213b0d0b9e9f1e57e50a45f', what: 'the home page B camp card still', status: 'test' },
+  { kind: 'image', name: 'wayne-courts-camp-game', md5: '761ffe03f2361eac661b3d878e60907f', what: 'the home page B Wayne camp card still', status: 'test' },
+  { kind: 'image', name: 'dh-cardio-clip-still', md5: '8a171b432e55c83609da06b3461e893e', what: 'the home page B cardio still', status: 'test' },
+  { kind: 'image', name: 'dh-strength-turf-clip-still', md5: '9c81a9c9a416592afbb930c9ea1bbb36', what: 'the home page B strength still', status: 'test' },
+  { kind: 'image', name: 'dh-strength-floor-hero-background', md5: '7d070faa93e1bd9ab76e9cdcf0b6ee4f', what: 'the home page B desktop hero background (strength floor)', status: 'test' },
+  // Tour clips (the courts clip is the second cut, without sponsor banners; the martial arts clip the second cut,
+  // without quick cuts; cardio and strength play forward then backward).
+  { kind: 'video', name: 'dh-courts-clip.mp4', md5: 'df64bb9e4dcce2017b601f3550a0c388', what: 'the home page B courts clip', status: 'test' },
+  { kind: 'video', name: 'dh-turf-clip.mp4', md5: '343235b2e0df0af29187b0ab0ae59a19', what: 'the home page B turf clip', status: 'test' },
+  { kind: 'video', name: 'dh-martial-arts-clip.mp4', md5: '1f3ebc3689499cd24b48acd69969c84d', what: 'the home page B martial arts clip', status: 'test' },
+  { kind: 'video', name: 'dh-cardio-clip.mp4', md5: '20e604135351188d3a054fc42064e6ea', what: 'the home page B cardio clip', status: 'test' },
+  { kind: 'video', name: 'dh-strength-turf-clip.mp4', md5: '471799e8da12420712d6ac8066a0d280', what: 'the home page B strength clip', status: 'test' },
+  // The hero wall's 540 x 960 versions of the courts, turf and martial arts clips.
+  { kind: 'video', name: 'dh-courts-clip-hero-540.mp4', md5: '91897e6ec83b162d5b51caff4e81bcdf', what: 'the home page B hero courts clip', status: 'test' },
+  { kind: 'video', name: 'dh-turf-clip-hero-540.mp4', md5: 'a773faf0aecdd25ab30b64acaa4bb025', what: 'the home page B hero turf clip', status: 'test' },
+  { kind: 'video', name: 'dh-martial-arts-clip-hero-540.mp4', md5: '8a256d8459853034648a9ea681bd16bc', what: 'the home page B hero martial arts clip', status: 'test' },
+];
+
+// Never in any build, test site included, and never in the ledger (so never 'live'): first cuts and uncropped frames.
+// Not in the repo; a file with one of these md5s fails a real-site build (and the built tests check test-site builds).
+export const NEVER_MD5 = {
+  'f771104e953801746573bf7e1b30f2e3': 'the first cut of the home page B courts clip (sponsor banners, never use)',
+  'd5e69b299328b77d88cfbe63931ca246': 'the first cut of the home page B martial arts clip (quick cuts, never use)',
+  'e73021460b0e6f21694c45332ff369f1': 'the first cut of the home page B cardio clip (plain loop, never use)',
+  'cef16217f2497010593c27bcbe0caaef': 'the first cut of the home page B strength clip (plain loop, never use)',
+  '0dbd5ca50cc362bedf5179ea9ee0d8cc': 'the uncropped Wayne camp frame (never use)',
+  // The two uncropped originals of counsel's crops (sponsor banners with third parties' names, a face, a phone number
+  // and a numbered jersey).
+  'b545275b9274aa59a22853032dac08fb': 'the uncropped original DSC00592.jpg of the courts photo (never use)',
+  '92d9ff7711ec61c8c0e3be830052fa5b': 'the uncropped original A4107275.jpg of the cardio photo (never use)',
+};
+
+// The ledger checks itself on every import, so a build (and every test) stops on a bad entry: a 'live' entry without
+// counsel's ruling in its note, a never-use md5, a repeated name or md5, or an unknown status or kind.
+export function checkLedger(media = MEDIA) {
+  const bad = [];
+  const names = new Set(), sums = new Set();
+  for (const m of media) {
+    if (!['image', 'video'].includes(m.kind)) bad.push(`${m.name}: kind ${m.kind}`);
+    if (!['test', 'live'].includes(m.status)) bad.push(`${m.name}: status ${m.status}`);
+    if (!/^[0-9a-f]{32}$/.test(m.md5)) bad.push(`${m.name}: md5 ${m.md5}`);
+    if (m.status === 'live' && !/General Counsel, \d{4}-\d{2}-\d{2}/.test(m.note ?? '')) bad.push(`${m.name}: live without counsel's ruling in its note`);
+    if (NEVER_MD5[m.md5]) bad.push(`${m.name}: ${NEVER_MD5[m.md5]}`);
+    if (names.has(m.name)) bad.push(`${m.name}: listed twice`);
+    if (sums.has(m.md5)) bad.push(`${m.name}: md5 listed twice`);
+    names.add(m.name); sums.add(m.md5);
+  }
+  if (bad.length) throw new Error(`media-approvals: ${bad.join('; ')}`);
+}
+checkLedger();
+
+const byName = new Map(MEDIA.map((m) => [m.name, m]));
+
+// True when counsel passed this photo key or clip file name for the real site.
+export function isLive(name) {
+  const m = byName.get(name);
+  if (!m) throw new Error(`media-approvals: ${name} is not in the ledger`);
+  return m.status === 'live';
+}
+
+// Whether a build may show it: a test-site build shows everything in the ledger, a real-site build only 'live' items.
+export function mayShow(name, testSite) {
+  return Boolean(testSite) || isLive(name);
+}
+
+// What a real-site build must not carry: every entry not yet 'live'.
+export const notLive = () => MEDIA.filter((m) => m.status !== 'live');

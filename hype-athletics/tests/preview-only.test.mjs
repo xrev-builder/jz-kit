@@ -41,12 +41,15 @@ const HERO_MD5 = ['91897e6ec83b162d5b51caff4e81bcdf', 'a773faf0aecdd25ab30b64aca
 const MA_FIRST_CUT = 'd5e69b299328b77d88cfbe63931ca246';
 // The courts clip's first cut (sponsor banners): not in the repo; its md5 fails any real-site build.
 const FIRST_CUT = 'f771104e953801746573bf7e1b30f2e3';
+// The two uncropped originals of counsel's crops (DSC00592.jpg, A4107275.jpg): not in the repo; never in any build.
+const UNCROPPED = ['b545275b9274aa59a22853032dac08fb', '92d9ff7711ec61c8c0e3be830052fa5b'];
 test('the list: the clip and the still, the home page B photos, clips and stills and the /home-b/ address, nothing else', () => {
   assert.deepEqual(PREVIEW_ONLY, {
     files: ['video/womens-gym.mp4', 'video/dh-courts-clip.mp4', 'video/dh-turf-clip.mp4', 'video/dh-martial-arts-clip.mp4',
       'video/dh-cardio-clip.mp4', 'video/dh-strength-turf-clip.mp4', 'video/dh-courts-clip-hero-540.mp4', 'video/dh-turf-clip-hero-540.mp4', 'video/dh-martial-arts-clip-hero-540.mp4'],
     images: ['dh-womens-gym', ...HOME_B, ...HOME_B_MEDIA],
-    names: ['womens-gym.mp4', 'dh-womens-gym', ...HOME_B, '/home-b/', ...HOME_B_MEDIA, ...HOME_B_CLIPS, ...HOME_B_HERO_CLIPS] });
+    // From the ledger (src/data/media-approvals.mjs), in its order; all 'test' today.
+    names: ['womens-gym.mp4', 'dh-womens-gym', ...HOME_B, ...HOME_B_MEDIA, ...HOME_B_CLIPS, ...HOME_B_HERO_CLIPS, '/home-b/'] });
   // The home page B set uses only these keys and clips (read as text: the module needs the Astro build to load).
   const src = readFileSync(new URL('../src/data/home-b.ts', import.meta.url), 'utf8');
   const used = [...new Set([...src.matchAll(/(?:src|photo|key): '([a-z0-9-]+)'/g)].map((m) => m[1]))].sort();
@@ -180,7 +183,7 @@ test('the md5 list is the files as they are in the repo', async () => {
   const md5 = (u) => createHash('md5').update(readFileSync(new URL(u, import.meta.url))).digest('hex');
   assert.deepEqual(Object.keys(PREVIEW_ONLY_MD5).sort(), [md5('../public/video/womens-gym.mp4'), md5('../src/assets/photos/dh-womens-gym.jpg'),
     ...HOME_B.map((k) => md5(`../src/assets/photos/${k}.jpg`)), ...HOME_B_MEDIA.map((k) => md5(`../src/assets/photos/${k}.jpg`)),
-    ...HOME_B_CLIPS.map((c) => md5(`../public/video/${c}`)), ...HOME_B_HERO_CLIPS.map((c) => md5(`../public/video/${c}`)), FIRST_CUT, WAYNE_FULL, MA_FIRST_CUT, ...WIDE_FIRST_CUTS].sort());
+    ...HOME_B_CLIPS.map((c) => md5(`../public/video/${c}`)), ...HOME_B_HERO_CLIPS.map((c) => md5(`../public/video/${c}`)), FIRST_CUT, WAYNE_FULL, MA_FIRST_CUT, ...WIDE_FIRST_CUTS, ...UNCROPPED].sort());
   assert.deepEqual(HOME_B_HERO_CLIPS.map((c) => md5(`../public/video/${c}`)), HERO_MD5);
   // The Chief of Staff's cuts, unchanged (md5 as sent, 2026-12-18; the courts clip is the second cut).
   assert.deepEqual([...HOME_B_CLIPS.map((c) => md5(`../public/video/${c}`)), ...HOME_B_MEDIA.map((k) => md5(`../src/assets/photos/${k}.jpg`))],
