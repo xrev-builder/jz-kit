@@ -3341,3 +3341,15 @@ test('family rule, sale: 2 extra adults on the exactly-5 Family plan get 400 ext
   assert.notEqual((await ok.json()).error, 'extra_adult');
   assert.equal(abcPosts().length, 1);
 });
+
+test('agree box: tickable only once the agreement read is html or none; failed and loading keep it locked; Try again that succeeds unlocks it', async () => {
+  const { readTerms, agreeReady, AGREE_WHY_LINE } = await import('../src/lib/join-flow.mjs');
+  assert.equal(AGREE_WHY_LINE, 'You can agree once the membership agreement has loaded.');
+  assert.deepEqual(['html', 'none', 'failed', '', undefined, 'loading'].map(agreeReady), [true, true, false, false, false, false]);
+  // The page's sequence: a failed read (locked), then Try again succeeds (unlocked), then a reload fails (locked again).
+  const seq = [async () => new Response('{}', { status: 502 }), async () => new Response(JSON.stringify({ html: '', none: true }), { status: 200 }),
+    async () => { throw new TypeError('network'); }];
+  const states = [];
+  for (const f of seq) states.push(agreeReady((await readTerms(f, '/t')).state));
+  assert.deepEqual(states, [false, true, false]);
+});

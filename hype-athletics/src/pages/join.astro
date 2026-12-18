@@ -143,7 +143,9 @@ const clubs = clubIds.map((id) => {
                   <div class="small terms-facts" data-terms-missing hidden></div>
                 </details>
                 <!-- Word for word from General Counsel, 2026-12-16 (R6, every plan; R5 withdrawn in round 3). Never pre-ticked. -->
-                <label class="check"><input type="checkbox" data-agree /> <span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span></label>
+                <!-- Locked until the agreement has loaded (counsel, 2026-12-17); the reason shows under it and is read out. -->
+                <label class="check"><input type="checkbox" data-agree disabled aria-describedby="j-agree-why" /> <span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span></label>
+                <p class="small muted agree-why" id="j-agree-why" data-agree-why aria-live="polite">You can agree once the membership agreement has loaded.</p>
               </div>
 
               <p class="err" data-err role="alert" hidden></p>
@@ -236,7 +238,7 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, familyAdultsOff, FAMILY_ADULT_LINE } from '../lib/join-flow.mjs';
+    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, familyAdultsOff, FAMILY_ADULT_LINE } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -935,15 +937,25 @@ const clubs = clubIds.map((id) => {
     Promise.resolve(st.plan.noCard ? prepareNoCard() : preparePay()).finally(() => { go.classList.remove('is-busy'); go.removeAttribute('aria-busy'); go.disabled = false; go.innerHTML = label; });
   });
 
+  // The agree box follows the agreement panel (counsel, 2026-12-17): locked and unticked while it loads or after a
+  // failed load, with the reason shown and read out; tickable only once the read is 'html' or 'none' (agreeReady).
+  function agreeLock(ready: boolean) {
+    const a = $('[data-agree]') as HTMLInputElement;
+    a.disabled = !ready; if (!ready) a.checked = false;
+    const why = $('[data-agree-why]') as HTMLElement; why.textContent = AGREE_WHY_LINE; why.hidden = ready;
+    if (ready) a.removeAttribute('aria-describedby'); else a.setAttribute('aria-describedby', 'j-agree-why');
+  }
   async function loadTerms() {
     const fr = $('[data-terms]') as HTMLIFrameElement;
     const miss = $('[data-terms-missing]');
     fr.hidden = true; miss.hidden = true;
     st.termsOk = false;   // fresh for every plan and every load
+    agreeLock(false);     // and the agree box with it (a tick from before a failed reload is taken off)
     const forPlan = st.plan.planId;
     // Fail closed (CTO, 2026-12-17): a failed, timed-out or unreadable read keeps termsOk false, with a retry.
     const got = await readTerms(fetch, `/api/join/terms?club=${encodeURIComponent(st.club)}&plan=${encodeURIComponent(forPlan)}`);
     if (!st.plan || st.plan.planId !== forPlan) return;   // the plan changed while loading: that load sets it
+    agreeLock(agreeReady(got.state));
     if (got.state === 'failed') {
       miss.innerHTML = `<p>${esc(TERMS_FAILED_LINE)}</p><p><button type="button" class="btn btn-secondary" data-terms-retry>Try again</button></p>`;
       miss.hidden = false;
@@ -1664,6 +1676,8 @@ const clubs = clubIds.map((id) => {
   .join-page .tl-when { color: var(--fg-2); }
   .join-page .tl-what { font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
   .join-page .tl-what small { display: block; font-size: 13px; font-weight: 400; color: var(--fg-3); }
+  .join-page .agree-why { margin: 6px 0 0; }
+  .join-page .agree-why[hidden] { display: none; }
   .join-page .pick .due-parts { margin: 0; font-size: 15px; line-height: 1.45; color: var(--fg); overflow-wrap: anywhere; }
   .join-page .pick .after { margin: 0 !important; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.45; color: var(--fg-2); }
   .join-page .price b, .join-page .tl-what { animation: jsp-swap 220ms ease-out; }

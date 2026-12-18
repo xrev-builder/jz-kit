@@ -429,6 +429,11 @@ export async function readTerms(fetchFn, url, ms = 15000) {
     if (timer) clearTimeout(timer);
   }
 }
+// The agree box can be ticked only once the agreement read is 'html' or 'none' (counsel, 2026-12-17); the same two
+// states that set termsOk. Loading or 'failed': locked and unticked.
+export const agreeReady = (state) => state === 'html' || state === 'none';
+// The reason shown under the locked box (join.astro data-agree-why). New copy: for counsel.
+export const AGREE_WHY_LINE = 'You can agree once the membership agreement has loaded.';
 // Counsel, 2026-12-17: "the membership agreement", not "the terms" (the key terms box above did load).
 export const TERMS_FAILED_LINE = 'We couldn’t load the membership agreement. Try again, or call the front desk to join.';
 
