@@ -218,7 +218,8 @@ export const pifEnabled = (env) => Boolean(env && env.JOIN_PIF_ENABLED === 'true
 export const oneMonthEnabled = (env) => Boolean(env && env.JOIN_ONE_MONTH_ENABLED === 'true');
 // Passed to sellablePlan and kindSwitchedOff. preview: the test site (previewSite: flag AND host), where a missing
 // yearly fee only reports (CTO, 2026-12-17); it needs the request, so callers without one get the live rule.
-const kindSwitches = (env, request) => ({ oneMonth: oneMonthEnabled(env), preview: previewSite(env, request) });
+// agreementUrl: the agreement the page shows at step 2, for no_agreement (server/abc.js covered).
+const kindSwitches = (env, request) => ({ oneMonth: oneMonthEnabled(env), preview: previewSite(env, request), agreementUrl: agreementUrl(env) });
 
 // What is missing before real agreements may run. Empty: ready.
 export function agreementBlockers(env) {
@@ -321,7 +322,7 @@ async function pricesFor(env, club, now = new Date(), request = null) {
   const offOf = (fn, k) => data.plans.map((p) => ({ planId: p.planId, [k]: fn(p) })).filter((x) => x[k].length);
   const promo = promoState(data.plans, club, todayFor(env));
   const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
-  const plans = listedPlans(env, data.plans, { off: offOf(feeOff, 'fees'), offFreq: offOf(freqOff, 'freq'), offKind: offOf(kindOff, 'kind'), offPrice: offOf((p) => priceOff(p, club, undefined, { preview: previewSite(env, request) }), 'price'), offered })
+  const plans = listedPlans(env, data.plans, { off: offOf(feeOff, 'fees'), offFreq: offOf(freqOff, 'freq'), offKind: offOf(kindOff, 'kind'), offPrice: offOf((p) => priceOff(p, club, undefined, kindSwitches(env, request)), 'price'), offered })
     .filter((p) => !offered.has(p.planId));   // the regular card, as /join/ shows it under any offer card
   // A due-today line name not on the known list (KNOWN_TODAY_LINES) is logged for review, server side only: the
   // reply never carries it, and that plan's enrollment fee is shown without an amount (counsel).
@@ -381,8 +382,8 @@ async function route(request, env, action, ctx) {
     // Price guard (CTO, 2026-12-17): ABC's dues must equal the site's typed price (server/abc.js EXPECTED), and never
     // under $5 a month. Left out, named in priceOff (ids and reasons), and logged with the numbers (cents, no person).
     // A missing yearly fee (fee_missing) takes a plan off outside the preview; on the preview it stays listed and is only
-    // reported (report: ['fee_missing']), in the reply and the log (CTO, 2026-12-17).
-    const g = { preview: previewSite(env, request) };
+    // reported (report: ['fee_missing']), in the reply and the log (CTO, 2026-12-17). The same for no_agreement.
+    const g = kindSwitches(env, request);
     const priceAll = data.plans.map((p) => priceOffLog(p, club, g)).filter((x) => x.reasons.length || x.report);
     if (priceAll.length) { try { console.log('join-price-off', JSON.stringify({ club, off: priceAll })); } catch { /* logging only */ } }
     const offPrice = priceAll.filter((x) => x.reasons.length);
@@ -473,7 +474,8 @@ async function route(request, env, action, ctx) {
     // fee included; counsel, 2026-12-17). fee_missing is ENFORCED here on every host, the test site included (CTO,
     // 2026-12-17): a real HYPE agreement is never created for a plan with no yearly fee, whatever the write switches
     // say. Only the listing and the pay page report it on the test site. The sandbox club is unaffected (priceChecks).
-    const g = { preview: false };
+    // no_agreement is enforced here the same way, on every host (CTO and counsel, 2026-12-17).
+    const g = { preview: false, agreementUrl: agreementUrl(env) };
     const staleFee = !CLUBS[club].sandbox && feeDateRangeOffRaw(raw, detroitDate(new Date()));
     if (priceOff(plan, club, undefined, g).length || staleFee) {
       const entry = priceOffLog(plan, club, g);

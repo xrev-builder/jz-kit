@@ -859,19 +859,45 @@ export function previewSite(env, request) {
   return PREVIEW_HOST.test(host);
 }
 
-// Every reason a plan's prices or yearly fee keep it off online, each { reason, report? }. report: true marks a
-// reason that only reports (on the preview) and does not take the plan off. opts: { preview, today }.
+// No agreement, no online sale (CTO and counsel, 2026-12-17). A plan is sold online only when an attorney-reviewed
+// agreement covering it is the one the page shows at step 2. Counsel's test is "an agreement covering this plan is
+// available and shown", NOT "ABC has text": ABC's 2023 agreement pages do not pass it, so the list is EMPTY today and
+// no plan passes. Each entry names the gym, the plan id, the agreement version counsel approved it against, and that
+// version's exact address. covered() is true only when the agreement the page shows (JOIN_AGREEMENT_URL, the step-2
+// link) is that address, so a new agreement puts every plan back to not covered until counsel re-approves it here.
+// Adding to this list is a code change, never a setting. Entry shape: { club: '9554', planId: '<32 hex>',
+// version: '<the version the agreement carries>', url: 'https://…' }.
+export const COVERED_PLANS = Object.freeze([]);
+export function covered(club, planId, shownUrl, list = COVERED_PLANS) {
+  const shown = String(shownUrl || '').trim();
+  if (!shown) return false;
+  return list.some((e) => e && e.club === String(club) && e.planId === String(planId || '') && typeof e.version === 'string'
+    && e.version !== '' && typeof e.url === 'string' && e.url === shown && e.url.includes(e.version));
+}
+// Test seam only (tests/join.test.mjs): the older tests exercise the other guards and the sale with every plan
+// covered; the no_agreement tests put the real covered() back. Nothing in the site calls this; no env value,
+// request or setting can reach it.
+let coveredForTests = null;
+export function setCoveredForTests(fn) { coveredForTests = typeof fn === 'function' ? fn : null; }
+const isCovered = (club, planId, shownUrl) => (coveredForTests ? coveredForTests(club, planId, shownUrl) === true : covered(club, planId, shownUrl));
+
+// Every reason a plan's prices, yearly fee or agreement keep it off online, each { reason, report? }. report: true
+// marks a reason that only reports (on the preview) and does not take the plan off. opts: { preview, today,
+// agreementUrl (the agreement the page shows at step 2) }.
 function priceChecks(p, club, promo = NEW_YEAR_2027, opts = {}) {
   if (!p) return [{ reason: 'no_plan' }];
   if (CLUBS[club] && CLUBS[club].sandbox) return [];
+  // no_agreement: off whenever the request is not the preview; on the preview only reported, like fee_missing.
+  const agr = isCovered(club, p.planId, opts && opts.agreementUrl) ? []
+    : [opts && opts.preview === true ? { reason: 'no_agreement', report: true } : { reason: 'no_agreement' }];
   const today = (opts && opts.today) || detroitDate(new Date());
   const range = feeDateRangeOff(p, today) ? [{ reason: 'fee_date_range' }] : [];
   const dues = (p.dues || []).map((d) => d.amount);
   const floor = dues.some((a) => !Number.isInteger(a) || a < PRICE_FLOOR_CENTS) ? [{ reason: 'floor' }] : [];
-  if (isPromoPlan(p, promo)) return [...floor, ...range];
+  if (isPromoPlan(p, promo)) return [...floor, ...range, ...agr];
   const e = (EXPECTED[club] || {})[p.planId];
   const want = expectedCents(club, p.planId);
-  if (want === null) return [{ reason: e ? 'no_typed_price' : 'no_expected' }];
+  if (want === null) return [{ reason: e ? 'no_typed_price' : 'no_expected' }, ...agr];
   const out = [];
   if (!dues.length) out.push({ reason: 'no_dues' });
   if (dues.some((a) => a !== want)) out.push({ reason: 'monthly' });
@@ -886,7 +912,7 @@ function priceChecks(p, club, promo = NEW_YEAR_2027, opts = {}) {
       out.push(opts && opts.preview === true ? { reason: 'fee_missing', report: true } : { reason: 'fee_missing' });
     }
   }
-  return [...out, ...floor, ...range];
+  return [...out, ...floor, ...range, ...agr];
 }
 
 // Why a plan is off online ([] when it passes). Report-only reasons don't count. Reads the parsed plan only.
@@ -902,7 +928,8 @@ export function priceOffLog(p, club, opts = {}) {
   const report = all.filter((x) => x.report).map((x) => x.reason);
   return {
     planId: String((p && p.planId) || ''), reasons: all.filter((x) => !x.report).map((x) => x.reason), ...(report.length ? { report } : {}),
-    abc: { first: first ? first.total : null, monthly: ((p && p.dues) || []).map((d) => d.amount) }, typed: expectedCents(club, p && p.planId),
+    abc: { first: first ? first.total : null, monthly: ((p && p.dues) || []).map((d) => d.amount), terms: Boolean(p && p.hasTerms) },   // terms: ABC sent agreement text (information only)
+    typed: expectedCents(club, p && p.planId),
   };
 }
 
@@ -1004,7 +1031,8 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, 
   if (freqOff(p).length) return null;  // billed anything but Monthly: off at every club
   if (kindOff(p).length) return null;  // the name's kind disagrees with ABC's open-or-fixed term
   // ABC's dues differ from the site's typed price, under $5, no yearly fee (off outside the preview), or a stale fee date.
-  if (priceOff(p, club, promo, { preview: opts && opts.preview === true, today: opts && opts.feeToday }).length) return null;
+  // And no agreement covering it (no_agreement, off outside the preview).
+  if (priceOff(p, club, promo, { preview: opts && opts.preview === true, today: opts && opts.feeToday, agreementUrl: opts && opts.agreementUrl }).length) return null;
   // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
   // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
   if (!isPromoPlan(p, promo)) return clubAllows(club, p) ? p : null;

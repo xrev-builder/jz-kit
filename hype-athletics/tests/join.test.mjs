@@ -9,12 +9,16 @@ import {
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
   onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff, freqOff, kindOff,
   kindSwitchedOff, priceOff, priceOffLog, expectedCents, EXPECTED, PRICE_FLOOR_CENTS, CLUBS,
+  covered, COVERED_PLANS, setCoveredForTests,
 } from '../server/abc.js';
 import { abcField, payOf, termEndKnown } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale } from '../server/join.js';
 import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, metaName, metaCity, metaState, metaZip, metaExternalId } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+// Every plan covered for the tests written before the no_agreement rule (see ALL_COVERED below); set here too, at
+// load, so the tests above the hooks get it whatever order the runner starts them in.
+setCoveredForTests(() => true);
 
 // The built-in sample plans carry no yearly fee, and a monthly or 12-month plan with none is off outside the preview
 // (fee_missing, CTO 2026-12-17). The tests give the sample MTM and 12-month plans the yearly fee ABC shows on HYPE's
@@ -373,8 +377,13 @@ test('extra people go in secondaryMembers, never more than the plan allows', () 
 // ---------------------------------------------------------------- handler, with fetch mocked
 
 let calls; let realFetch;
-beforeEach(() => { calls = []; realFetch = globalThis.fetch; });
-afterEach(() => { globalThis.fetch = realFetch; });
+// No agreement, no online sale (CTO and counsel, 2026-12-17): today NO plan is covered, so outside the preview every
+// regular plan is off. The tests written before that rule exercise the other guards and the sale, so they run with
+// every plan covered (the code-level test seam in server/abc.js). The no_agreement tests at the end of this file put
+// the real covered() back (an empty list) and restore this afterwards.
+const ALL_COVERED = () => true;
+beforeEach(() => { calls = []; realFetch = globalThis.fetch; setCoveredForTests(ALL_COVERED); });
+afterEach(() => { globalThis.fetch = realFetch; setCoveredForTests(ALL_COVERED); });
 const req = (path, body) => new Request(`https://hype.test${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
 const LIVE = { JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key', JOIN_EVENT_SALT: 'test-salt' };
 
@@ -2809,7 +2818,7 @@ test('price guard: exact match only; a different monthly or first-month amount, 
   // An id with no entry is off, and the log carries ids and numbers only.
   assert.deepEqual(priceOff({ ...TERM12, planId: 'c'.repeat(32) }, '9554').map((x) => x.reason), ['no_expected']);
   const log = priceOffLog(normalizePlan(priced(TERM_RAW, '0.10')), '9554');
-  assert.deepEqual(log, { planId: TERM_ID, reasons: ['monthly', 'first_month', 'floor'], abc: { first: 10, monthly: [10] }, typed: 4000 });
+  assert.deepEqual(log, { planId: TERM_ID, reasons: ['monthly', 'first_month', 'floor'], abc: { first: 10, monthly: [10], terms: false }, typed: 4000 });   // terms: ABC's own agreement text, information only (2026-12-17)
 });
 
 test('price guard: New Year plans skip the typed check but keep the $5 floor; the sandbox skips both', () => {
@@ -3173,4 +3182,102 @@ test('terms: the page sets termsOk only on ABC text or ABC\'s "none"; a 502, a t
   // A read that never answers is cut off by the timeout and stays locked.
   const hang = (url, opts) => new Promise((_, no) => opts.signal.addEventListener('abort', () => no(new Error('aborted'))));
   assert.equal((await readTerms(hang, '/t', 20)).state, 'failed');
+});
+
+// ---------------------------------------------------------------- No agreement, no online sale (CTO and counsel, 2026-12-17)
+// These run with the REAL covered() (COVERED_PLANS, empty today); the seam is put back for the other tests after each.
+const REAL_COVERED = () => setCoveredForTests(null);
+const AGR_URL = 'https://example.com/hype-agreement-v2027-01.pdf';
+
+test('no_agreement: covered() needs an entry for this gym and plan whose version is the agreement the page shows; the list is empty today', () => {
+  assert.equal(COVERED_PLANS.length, 0);
+  assert.ok(Object.isFrozen(COVERED_PLANS));
+  assert.equal(covered('9554', MTM_ID, AGR_URL), false);   // empty list: nothing is covered
+  const list = [{ club: '9554', planId: MTM_ID, version: 'v2027-01', url: AGR_URL }];
+  assert.equal(covered('9554', MTM_ID, AGR_URL, list), true);
+  // The agreement was updated (another version shown): not covered until counsel re-approves in code.
+  assert.equal(covered('9554', MTM_ID, 'https://example.com/hype-agreement-v2027-02.pdf', list), false);
+  // An entry approved against the wrong version is not covered, even with the shown address on it.
+  assert.equal(covered('9554', MTM_ID, AGR_URL, [{ ...list[0], version: 'v2026-12' }]), false);
+  assert.equal(covered('9554', MTM_ID, AGR_URL, [{ ...list[0], version: '' }]), false);
+  // Another gym, another plan, no agreement shown: not covered.
+  assert.equal(covered('9553', MTM_ID, AGR_URL, list), false);
+  assert.equal(covered('9554', '52148a47fd584eebb15e7406b05cacd5', AGR_URL, list), false);
+  for (const shown of ['', undefined, null, '  ']) assert.equal(covered('9554', MTM_ID, shown, list), false, String(shown));
+});
+
+test('no_agreement: off outside the preview, reported on it; the sandbox is exempt; ABC\'s own text is logged as information only', () => {
+  REAL_COVERED();
+  assert.deepEqual(priceOff(TERM12, '9554', undefined, { agreementUrl: AGR_URL }).map((x) => x.reason), ['no_agreement']);
+  assert.deepEqual(priceOff(TERM12, '9554'), [{ reason: 'no_agreement' }]);
+  assert.deepEqual(priceOff(TERM12, '9554', undefined, { preview: true, agreementUrl: AGR_URL }), []);
+  const log = priceOffLog(TERM12, '9554', { preview: true });
+  assert.deepEqual([log.reasons, log.report], [[], ['no_agreement']]);
+  assert.equal(log.abc.terms, false);   // the sample carries no ABC agreement text
+  assert.deepEqual(priceOff(normalizePlan(NADIA), '9003'), []);   // sandbox club: no guard
+  assert.equal(sellablePlan([TERM12], TERM12.planId, '9554', '2026-12-17'), null);
+  assert.equal(sellablePlan([TERM12], TERM12.planId, '9554', '2026-12-17', undefined, { preview: true }).planId, TERM12.planId);
+});
+
+test('no_agreement: the 19:39 read, exactly 3 of 23 plans carry ABC agreement text, and none of the 23 is covered', () => {
+  REAL_COVERED();
+  const read = JSON.parse(readFileSync(new URL('./fixtures/abc-allowed-plans-2026-12-17T1939.json', import.meta.url), 'utf8')).results;
+  const all = Object.entries(read).map(([k, v]) => [k, normalizePlan(v.body.paymentPlan)]);
+  assert.equal(all.length, 23);
+  assert.deepEqual(all.filter(([, p]) => p.hasTerms).map(([k]) => k).sort(),
+    ['9554/52148a47fd584eebb15e7406b05cacd5', '9554/d088fd4dbd01421ab41bedb627535d01', '9554/ea7670c254c646068e9b641c197f3cc0']);
+  for (const [k, p] of all) {
+    const log = priceOffLog(p, k.split('/')[0], { today: '2026-12-17', agreementUrl: AGR_URL });
+    assert.ok(log.reasons.includes('no_agreement'), k);
+    assert.equal(log.abc.terms, p.hasTerms, k);
+  }
+});
+
+test('no_agreement, live: /plans, /paypage and the sale all refuse with every preview setting on but a live host; 0 POSTs', async () => {
+  REAL_COVERED();
+  const env = () => ({ ...READY(), JOIN_PREVIEW: 'true', ABC_AGREEMENTS_ENABLED: 'true', JOIN_SANDBOX_WRITES: 'true', ABC_PPS_ID: 'pps', JOIN_AGREEMENT_URL: AGR_URL });
+  mockAbc(guardRoutes(TERM_RAW));
+  const d = await (await handleJoin(req('/api/join/plans?club=9554'), env(), 'plans')).json();
+  assert.deepEqual(d.plans, []);
+  for (const id of [MTM_ID, TERM_ID]) assert.ok(d.priceOff.find((x) => x.planId === id).reasons.includes('no_agreement'), id);
+  mockAbc(guardRoutes(TERM_RAW));
+  assert.equal((await handleJoin(req('/api/join/paypage', { club: '9554', planId: TERM_ID }), env(), 'paypage')).status, 409);
+  mockAbc(guardRoutes(TERM_RAW));
+  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), planId: TERM_ID, shownSummary: planSummary(TERM12) }), env(), 'agreement');
+  const body = await r.json();
+  assert.deepEqual([r.status, body.error, 'plan' in body], [409, 'plan_unavailable', false]);
+  assert.equal(abcPosts().length, 0);
+});
+
+test('no_agreement, preview: listed and reported; the sale is still refused by the fresh read with the write switches on, logged as the sale, 0 POSTs', async () => {
+  REAL_COVERED();
+  const env = () => ({ ...READY(), JOIN_PREVIEW: 'true', ABC_AGREEMENTS_ENABLED: 'true', JOIN_SANDBOX_WRITES: 'true', JOIN_AGREEMENT_URL: AGR_URL });
+  mockAbc(guardRoutes(TERM_RAW));
+  const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));
+  let d, r;
+  try {
+    d = await (await handleJoin(preq('/api/join/plans?club=9554'), env(), 'plans')).json();
+    mockAbc(guardRoutes(TERM_RAW));
+    r = await handleJoin(preq('/api/join/agreement', { ...SALE(), planId: TERM_ID, shownSummary: planSummary(TERM12) }), env(), 'agreement');
+  } finally { console.log = orig; }
+  assert.ok(d.plans.some((p) => p.planId === TERM_ID));
+  assert.deepEqual(d.priceOff.find((x) => x.planId === TERM_ID), { planId: TERM_ID, reasons: [], report: ['no_agreement'] });
+  const body = await r.json();
+  assert.deepEqual([r.status, body.error, 'plan' in body], [409, 'plan_unavailable', false]);
+  assert.equal(abcPosts().length, 0);
+  const sale = logs.filter((l) => l.startsWith('join-price-off ')).map((l) => JSON.parse(l.slice('join-price-off '.length))).filter((x) => x.at === 'sale');
+  assert.equal(sale.length, 1);
+  assert.deepEqual([sale[0].off[0].planId, sale[0].off[0].reasons], [TERM_ID, ['no_agreement']]);
+});
+
+test('no_agreement: a covered plan passes on live only while the page shows the approved version', async () => {
+  const list = [{ club: '9554', planId: TERM_ID, version: 'v2027-01', url: AGR_URL }];
+  setCoveredForTests((club, planId, shown) => covered(club, planId, shown, list));
+  const env = (url) => ({ ...READY(), JOIN_AGREEMENT_URL: url });
+  mockAbc(guardRoutes(TERM_RAW));
+  const on = await (await handleJoin(req('/api/join/plans?club=9554'), env(AGR_URL), 'plans')).json();
+  assert.deepEqual(on.plans.map((p) => p.planId), [TERM_ID]);
+  mockAbc(guardRoutes(TERM_RAW));
+  const moved = await (await handleJoin(req('/api/join/plans?club=9554'), env('https://example.com/hype-agreement-v2027-02.pdf'), 'plans')).json();
+  assert.deepEqual(moved.plans, []);
 });
