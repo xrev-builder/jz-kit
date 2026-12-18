@@ -356,10 +356,15 @@ test('tour hover colors only where there is real hover (a phone keeps :hover aft
   for (const sel of ['.clip-toggle:hover', '.arrow:hover', '.list button:hover']) assert.ok(hovers.some((h) => h.includes(sel)), `${sel} missing`);
 });
 
-test('reduced motion: the stylesheet hides the clip and its button, and the script never loads it', () => {
+// Jamal, 2026-12-18, chose "Play for everyone": the hide rule is scoped to a tour without data-motion="always", and the
+// tour carries that mark while the site's switch (src/lib/motion-policy.mjs) is on. The script passes its query through
+// the switch; with the switch off, the controller obeys it and never loads a clip (unit tests above).
+test('reduced motion: the stylesheet hides the clip and its button only when the switch is off; the tour is marked', () => {
   const style = tour.slice(tour.indexOf('<style>'));
-  const rm = '@media (prefers-reduced-motion: reduce) { .tour-video, .clip-toggle { display: none; } }';
+  const rm = "@media (prefers-reduced-motion: reduce) { .tour:not([data-motion='always']) .tour-video, .tour:not([data-motion='always']) .clip-toggle { display: none; } }";
   assert.ok(style.includes(rm), 'no reduced-motion rule for the clip and its button');
+  assert.match(tour, /<div class="tour"[^>]*data-motion=\{motionAttr\(\)\}/, 'the tour is not marked for the switch');
+  assert.match(tour, /reducedMotion: motionQuery\(motion\)/, 'reduced motion not passed through the switch');
   // Same specificity, so the later rule wins: the reduced-motion rule must come after every other .clip-toggle and
   // .tour-video rule, or their display: grid would show the button again.
   const at = style.indexOf(rm);
