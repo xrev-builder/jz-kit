@@ -285,29 +285,66 @@ const runDeployPy = (body) => spawnSync('python3', ['-I', '-c', [
   '  headers = {"x-abc-calls": "0"}',
   '  def __enter__(self): return self',
   '  def __exit__(self, *a): return False',
-  'def answering(build): return lambda req: R(json.dumps({"build": build}).encode())',
+  // A fake Worker: version answers vb, build.txt answers tb (each a value, or a list taken one per try).
+  'def worker(vb, tb, log=None):',
+  '  vs, ts = (list(vb) if isinstance(vb, list) else None), (list(tb) if isinstance(tb, list) else None)',
+  '  def op(req):',
+  '    if log is not None: log.append(req.full_url)',
+  '    if req.full_url.endswith("/api/join/version"): return R(json.dumps({"build": vs.pop(0) if vs is not None else vb}).encode())',
+  '    if req.full_url.endswith("/build.txt"): return R((ts.pop(0) if ts is not None else tb).encode())',
+  '    raise OSError("unexpected " + req.full_url)',
+  '  return op',
+  'def answering(build): return worker(build, build)',
   'WANT = "a" * 40',
+  'OLD = "b" * 40',
   body,
 ].join('\n')], { encoding: 'utf8' });
 
-test('deploy check: passes on the deployed id and reports 0 ABC calls; asks /api/join/version only', { skip: !py && 'no python3' }, () => {
+test('deploy check: passes when /api/join/version and /build.txt both answer the deployed id 3 tries in a row; 0 ABC calls', { skip: !py && 'no python3' }, () => {
   const r = runDeployPy([
     'urls = []',
-    'def op(req): urls.append(req.full_url); return answering(WANT)(req)',
-    'n = dp.check_new_worker("https://example.test/", WANT, opener=op, sleep=lambda s: None)',
-    'print(json.dumps({"n": n, "urls": urls}))',
+    'naps = []',
+    'n = dp.check_new_worker("https://example.test/", WANT, opener=worker(WANT, WANT, urls), sleep=naps.append, clock=lambda: "T")',
+    'print(json.dumps({"n": n, "urls": urls, "naps": naps}))',
   ].join('\n'));
   assert.equal(r.status, 0, r.stderr);
   const last = JSON.parse(r.stdout.trim().split('\n').at(-1));
-  assert.deepEqual(last, { n: 0, urls: ['https://example.test/api/join/version'] });
-  assert.match(r.stdout, new RegExp(`build ${'a'.repeat(40)}`));
+  const pair = ['https://example.test/api/join/version', 'https://example.test/build.txt'];
+  assert.deepEqual(last.urls, [...pair, ...pair, ...pair], 'three tries, both addresses each');
+  assert.deepEqual(last.naps, [10, 10], 'about 10 seconds between tries');
+  assert.equal(last.n, 0);
+  assert.match(r.stdout, /version first answered the deployed build on try 1, T/);
+  assert.match(r.stdout, /build\.txt first answered the deployed build on try 1, T/);
+  assert.match(r.stdout, new RegExp(`3 tries in a row, ending try 3\\): build ${'a'.repeat(40)}`));
+});
+
+test('deploy check: version new but build.txt still old (the 2026-12-18 case) never passes; a miss resets the run', { skip: !py && 'no python3' }, () => {
+  const r = runDeployPy([
+    'out = {}',
+    'try:',
+    '  dp.check_new_worker("https://example.test", WANT, tries=6, opener=worker(WANT, OLD), sleep=lambda s: None)',
+    '  out["stale"] = "PASSED"',
+    'except SystemExit as e: out["stale"] = str(e)',
+    // Both good on tries 1, 2, 4, 5, 6: the miss on try 3 resets, so it passes on try 6, not 3.
+    'seq = [WANT, WANT, OLD, WANT, WANT, WANT]',
+    'out["reset"] = dp.check_new_worker("https://example.test", WANT, tries=6, opener=worker(WANT, seq), sleep=lambda s: None, clock=lambda: "T")',
+    'print(json.dumps(out))',
+  ].join('\n'));
+  assert.equal(r.status, 0, r.stderr);
+  const last = JSON.parse(r.stdout.trim().split('\n').at(-1));
+  assert.notEqual(last.stale, 'PASSED');
+  assert.ok(last.stale.includes(`build.txt '${'b'.repeat(40)}'`) && last.stale.includes('a'.repeat(40)), 'the old build.txt and the deployed id are printed');
+  assert.equal(last.reset, 0);
+  assert.match(r.stdout, /ending try 6\)/);
 });
 
 test('deploy check: fails on "" and on another id, printing both ids', { skip: !py && 'no python3' }, () => {
   for (const got of ['', 'b'.repeat(40)]) {
     const r = runDeployPy([
       'tries = []',
-      `def op(req): tries.append(1); return answering(${JSON.stringify(got)})(req)`,
+      `def op(req):`,
+      `  if req.full_url.endswith("/api/join/version"): tries.append(1)`,
+      `  return answering(${JSON.stringify(got)})(req)`,
       'try:',
       '  dp.check_new_worker("https://example.test", WANT, tries=3, opener=op, sleep=lambda s: None)',
       '  print("PASSED")',
@@ -320,6 +357,36 @@ test('deploy check: fails on "" and on another id, printing both ids', { skip: !
     assert.ok(r.stdout.includes(`build ${JSON.stringify(got).replace(/"/g, "'")}`), `${got || '""'}: the id answered is printed`);
     assert.ok(r.stdout.includes('a'.repeat(40)), 'the deployed id is printed');
   }
+});
+
+test('deploy build.txt: bundled with the pages, holding only the deployed hash; never in dist; a dist/build.txt stops the deploy', { skip: !py && 'no python3' }, () => {
+  const r = runDeployPy([
+    'import tempfile',
+    'out = {}',
+    'with tempfile.TemporaryDirectory() as dist, tempfile.TemporaryDirectory() as td:',
+    '  open(os.path.join(dist, "index.html"), "w").write("<p>home</p>")',
+    '  dp.DIST = dist',
+    '  path, n = dp.build_text_module(td, WANT)',
+    '  src = open(path).read()',
+    '  site = json.loads(src[len("export default "):].rstrip().rstrip(";"))',
+    '  out["keys"] = sorted(site); out["file"] = site["build.txt"]; out["n"] = n',
+    '  out["dist"] = sorted(os.listdir(dist))',
+    '  try: dp.build_text_module(td, "abc"); out["bad"] = "PASSED"',
+    '  except SystemExit as e: out["bad"] = str(e)',
+    '  open(os.path.join(dist, "build.txt"), "w").write("x")',
+    '  try: dp.build_text_module(td, WANT); out["clash"] = "PASSED"',
+    '  except SystemExit as e: out["clash"] = str(e)',
+    'print(json.dumps(out))',
+  ].join('\n'));
+  assert.equal(r.status, 0, r.stderr);
+  const last = JSON.parse(r.stdout.trim().split('\n').at(-1));
+  assert.deepEqual(last.keys, ['build.txt', 'index.html'], 'in the same module as the pages');
+  assert.equal(last.file, 'a'.repeat(40), 'nothing but the hash');
+  assert.deepEqual(last.dist, ['index.html'], 'never written into dist/ (so the stored page list never sees it)');
+  assert.match(last.bad, /full 40-character commit hash/);
+  assert.match(last.clash, /dist\/build\.txt exists/);
+  // The Worker serves it never cached; the deploy reads it before the warm-up (check_new_worker comes first).
+  assert.match(read('deploy/worker.js'), /key === 'build\.txt' \? 'no-store'/);
 });
 
 test('deploy build id: HYPE_BUILD_ID must be the full 40-character hash; the binding carries it', { skip: !py && 'no python3' }, () => {

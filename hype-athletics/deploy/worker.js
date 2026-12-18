@@ -76,7 +76,8 @@ export default {
     const ext = key.split('.').pop().toLowerCase();
     const headers = new Headers(SECURITY);
     headers.set('content-type', TYPES[ext] || 'application/octet-stream');
-    headers.set('cache-control', key.startsWith('_astro/')
+    // build.txt: the deployed commit, read by the deploy's check (deploy-preview.py build_text_module); never cached.
+    headers.set('cache-control', key === 'build.txt' ? 'no-store' : key.startsWith('_astro/')
       ? 'public, max-age=31536000, immutable'
       : ext === 'html' ? 'public, max-age=0, must-revalidate' : 'public, max-age=3600');
     if (PREVIEW) headers.set('x-robots-tag', 'noindex, nofollow');

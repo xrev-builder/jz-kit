@@ -66,12 +66,23 @@ def dist_files():
                 yield key, path
 
 
-def build_text_module(td):
-    """Pages, CSS, JS and other text files ship inside the Worker itself (no KV writes)."""
+BUILD_FILE = 'build.txt'
+
+
+def build_text_module(td, build):
+    """Pages, CSS, JS and other text files ship inside the Worker itself (no KV writes).
+    build.txt (CTO, 2026-12-18): the deployed commit's full hash and nothing else, added here, to the same module every
+    page is served from, so it changes exactly when the pages do. It is added at deploy, never written into dist/, so
+    the build, its tests and the stored page list never see it. A dist/build.txt would be ambiguous, so it stops."""
+    if not BUILD_ID_RE.match(build or ''):
+        raise SystemExit(f'build.txt needs the full 40-character commit hash, got {build!r}. Nothing was uploaded.')
     site = {}
     for key, path in dist_files():
+        if key == BUILD_FILE:
+            raise SystemExit(f'dist/{BUILD_FILE} exists, but that name is the deploy\'s own build marker. Nothing was uploaded.')
         if key.rsplit('.', 1)[-1].lower() in TEXT_EXT:
             site[key] = open(path, encoding='utf-8').read()
+    site[BUILD_FILE] = build
     mpath = os.path.join(td, 'site.js')
     open(mpath, 'w', encoding='utf-8').write('export default ' + json.dumps(site, ensure_ascii=False) + ';\n')
     return mpath, len(site)
@@ -232,8 +243,8 @@ def upload_worker(build):
         lpath = os.path.join(ROOT, 'server', 'lead.js')
         jpath = os.path.join(ROOT, 'server', 'join.js')
         apath = os.path.join(ROOT, 'server', 'abc.js')
-        spath, n = build_text_module(td)
-        print(f'  bundling {n} pages and text files into the worker')
+        spath, n = build_text_module(td, build)
+        print(f'  bundling {n} pages and text files into the worker (with /{BUILD_FILE})')
         api('PUT', f'{API}/workers/scripts/{SCRIPT}',
             '-F', f'metadata=@{mpath};type=application/json',
             '-F', f'worker.js=@{wpath};filename=worker.js;type=application/javascript+module',
@@ -301,33 +312,59 @@ def build_id():
     return head
 
 
-def check_new_worker(base, want, tries=6, wait=10, opener=None, sleep=None):
-    """Prove the Worker just uploaded is the one answering (CTO, 2026-12-18): GET /api/join/version, which never reads
-    ABC or the database, must answer build == the commit being deployed. An empty build or another id fails, and both
-    ids are printed. One GET per try, about a minute in all. Returns the ABC calls the check cost, from the reply's
-    x-abc-calls header (0 by design: the address never reads ABC), or None if the header is missing."""
+def check_new_worker(base, want, tries=15, wait=10, need=3, opener=None, sleep=None, clock=None):
+    """Prove the Worker just uploaded is the one answering (CTO, 2026-12-18), before the warm-up or any read-back.
+    Each try reads two addresses: /api/join/version (Worker code; never reads ABC or the database) must answer
+    build == the commit being deployed, and /build.txt (bundled with the pages, build_text_module) must be exactly that
+    hash. It passes only when both match on `need` tries in a row, about `wait` seconds apart: one good read proved
+    little (on 2026-12-18 the version check passed and new pages still 404'd for under a minute, likely because not
+    every edge had the new Worker yet; unverified). A miss on either resets the run. The time each address first
+    matched is printed. Fails after `tries` with both last answers and the deployed id. Returns the ABC calls the
+    check cost, summed from each version reply's x-abc-calls header (0 by design), or None if any header was missing."""
     import time, urllib.request
     get = opener or (lambda req: urllib.request.urlopen(req, timeout=15))
     nap = sleep or time.sleep
-    url = f'{base.rstrip("/")}/api/join/version'
-    last = ''
+    now = clock or (lambda: time.strftime('%H:%M:%S'))
+    root = base.rstrip('/')
+    vurl, turl = f'{root}/api/join/version', f'{root}/{BUILD_FILE}'
+    hdr = {'user-agent': 'hype-preview-deploy-check', 'cache-control': 'no-cache'}
+    first = {}
+    run, total, unknown = 0, 0, False
+    last_v = last_t = ''
     for i in range(tries):
+        v_ok = t_ok = False
         try:
-            req = urllib.request.Request(url, headers={'user-agent': 'hype-preview-deploy-check', 'cache-control': 'no-cache'})
-            with get(req) as r:
+            with get(urllib.request.Request(vurl, headers=hdr)) as r:
                 body = json.loads(r.read().decode('utf-8'))
                 calls = abc_calls(r)
+            if calls is None:
+                unknown = True
+            else:
+                total += calls
             got = body.get('build') if isinstance(body, dict) else None
-            if got == want:
-                print(f'  new Worker answering ({url}, try {i + 1}): build {got}')
-                return calls
-            last = f'build {got!r}, deploying {want}'
+            v_ok = got == want
+            last_v = f'build {got!r}'
         except Exception as e:   # an HTTP error or the network
-            last = type(e).__name__
+            last_v = type(e).__name__
+        try:
+            with get(urllib.request.Request(turl, headers=hdr)) as r:
+                text = r.read().decode('utf-8')
+            t_ok = text == want
+            last_t = f'{BUILD_FILE} {text[:60]!r}'
+        except Exception as e:
+            last_t = type(e).__name__
+        for name, ok in (('version', v_ok), (BUILD_FILE, t_ok)):
+            if ok and name not in first:
+                first[name] = (i + 1, now())
+                print(f'  {name} first answered the deployed build on try {i + 1}, {first[name][1]}')
+        run = run + 1 if (v_ok and t_ok) else 0
+        if run >= need:
+            print(f'  new Worker answering ({vurl} and {turl}, {need} tries in a row, ending try {i + 1}): build {want}')
+            return None if unknown else total
         if i < tries - 1:
             nap(wait)
-    raise SystemExit(f'The upload went through, but {url} never answered the deployed build ({last}). Deployed: {want}. '
-                     'The new Worker is not proven to be live. Check by hand.')
+    raise SystemExit(f'The upload went through, but {vurl} and {turl} did not both answer the deployed build on {need} tries '
+                     f'in a row ({last_v}; {last_t}). Deployed: {want}. The new Worker is not proven to be live. Check by hand.')
 
 
 def main():
