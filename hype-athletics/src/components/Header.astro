@@ -4,6 +4,9 @@ import { portals, dayPassEnabled, joinHref } from '../data/site';
 import Logo from './Logo.astro';
 import Icon from './Icon.astro';
 const path = Astro.url.pathname;
+// A dropdown with this many groups or more (Programs has four since 2026-12-18) is too wide to hang from its button: at
+// 1180 px it ran past the right edge. It is centred under the header bar instead (li.wide, CSS below).
+const WIDE_COLS = 3;
 const isActive = (item: (typeof nav)[number]) =>
   path === item.href || (item.groups ?? []).some((g) => g.links.some((l) => l.href === path));
 const logins = [
@@ -19,7 +22,7 @@ const logins = [
     <nav class="primary" aria-label="Main">
       <ul>
         {nav.map((item, i) => (
-          <li>
+          <li class={(item.groups?.length ?? 0) >= WIDE_COLS ? 'wide' : undefined}>
             {item.groups ? (
               <>
                 <button class:list={['nav-link', { active: isActive(item) }]} aria-expanded="false" aria-controls={`menu-${i}`} data-menu-btn>
@@ -171,6 +174,17 @@ const logins = [
 
   .menu { position: absolute; top: calc(100% + 14px); left: -16px; z-index: 60; }
   .menu-right { left: auto; right: -8px; }
+  /* Wide dropdowns (Chief of Staff, 2026-12-18: the four-group Programs panel, 1014 px, spanned x 277 to 1291 at 1180
+     px wide). Their <li> is not the anchor; the header bar is, and the panel is centred under it, so it stays inside
+     the screen from 1120 px (where the desktop menu starts) up. The columns may also narrow (minmax) if a panel is ever
+     wider than the screen less 32 px. */
+  .bar { position: relative; }
+  .primary li.wide { position: static; }
+  /* top: 100% is the bar's bottom, where the li-anchored panels start too (li bottom + 14 px). The button keeps the
+     active underline's anchor that the li gave before. */
+  .wide > .menu { top: 100%; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px); }
+  .wide > .nav-link { position: relative; }
+  .wide .menu-inner { grid-template-columns: repeat(var(--cols), minmax(0, 220px)); }
   .menu::before { content: ''; position: absolute; inset: -14px 0 auto 0; height: 14px; }
   .menu-inner {
     display: grid; grid-template-columns: repeat(var(--cols), 220px); gap: 28px; padding: 24px;

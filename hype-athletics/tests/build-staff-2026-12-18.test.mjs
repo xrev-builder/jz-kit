@@ -184,6 +184,31 @@ test('menu: Programs has the groups Youth sports, Teams & camps, Adults, Trainin
   if (existsSync(join(DIST, 'programs', 'tae-kwon-do-adults', 'index.html'))) assert.ok(!NEVER.test(words(read('programs/tae-kwon-do-adults/index.html'))), 'the Tae Kwon Do 17+ page says adults-only or 18+');
 });
 
+// Chief of Staff, 2026-12-18: the four-group Programs panel (1014 px) hung from its button ran past the right edge at
+// 1180 px. A panel's width is fixed by its column count (220 px columns, 28 px gaps, 24 px padding, 1 px border), so a
+// built page can say honestly which panels fit hanging from their button and that the others are centred under the
+// bar. The pixel check itself is the Chief of Staff's screenshots at 1024, 1180, 1280 and 1440.
+test('menu: every dropdown with 3 or more groups is centred under the header bar (li.wide), and every panel fits the narrowest desktop width', { skip }, () => {
+  const html = read('index.html');
+  const primary = (html.match(/<nav class="primary"[\s\S]*?<\/nav>/) || [])[0];
+  assert.ok(primary, 'no primary nav');
+  const DESKTOP_MIN = 1120; // Header.astro: the desktop menu shows from 1120 px.
+  const items = primary.split(/<li\b/).slice(1).filter((s) => /data-menu-btn/.test(s.slice(0, s.indexOf('</button>'))));
+  assert.ok(items.length > 0, 'no dropdowns');
+  for (const it of items) {
+    const cols = +((it.match(/--cols:(\d+)/) || [])[1] || 0);
+    const width = cols * 220 + (cols - 1) * 28 + 48 + 2;
+    const name = (it.match(/data-menu-btn[^>]*>\s*([^<]+)/) || [])[1]?.trim();
+    const wide = /^[^>]*class="[^"]*\bwide\b/.test(it);
+    assert.equal(wide, cols >= 3, `${name}: ${cols} groups, centred ${wide}`);
+    if (wide) assert.ok(width <= DESKTOP_MIN - 32, `${name}: ${width} px panel is wider than ${DESKTOP_MIN} px less margins`);
+  }
+  // The centring rule is in the built stylesheet.
+  const css = allFiles(DIST).filter((f) => f.endsWith('.css')).map((f) => readFileSync(f, 'utf8')).join('\n');
+  // (Scoped: each class may carry its data-astro-cid attribute; the minifier may write translateX as translate.)
+  assert.match(css, /\.wide[^{}]*>[^{}]*\.menu[^{}]*\{[^}]*left:50%[^}]*translate(?:X)?\(-50%/);
+});
+
 // /programs/: the adults shortcut sets the existing Adults age filter, and shows only while a listed program is open
 // to adults.
 test('/programs/: "For adults: See adult programs" links to ?age=adults exactly while a listed program is open to adults', { skip }, () => {
