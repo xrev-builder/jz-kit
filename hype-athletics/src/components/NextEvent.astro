@@ -19,6 +19,7 @@ import { candidates, bigCandidates, assign, photoByKey } from '../lib/program-ph
 import { BUILD_DAY } from '../lib/build-date.mjs';
 import { laIdFor } from '../lib/events-shape.mjs';
 import { feeParts } from '../lib/fee-text.mjs';
+import { isTestSiteBuild } from '../lib/build-mode.mjs';
 
 const SHOW = 5, KEEP = 24;
 const approved = ON_SITE_APPROVED;
@@ -57,7 +58,7 @@ const bigSlug = shownList[0]?.p.slug;
 // Test site only: the LeagueApps reader (server/events.js) may replace a gym's hand-kept programs in the browser.
 // Its items have no sport or ages, so they can use only their gym's general facility photos: those get templates
 // too. On a live build none of this is in the page (no attribute, no extra templates), so the block is as before.
-const autoEvents = Boolean(import.meta.env.PUBLIC_PREVIEW);
+const autoEvents = isTestSiteBuild();
 const autoGyms = ['dearborn-heights', 'wayne'] as const;
 const autoKeys = autoEvents
   ? autoGyms.flatMap((g) => candidates({ slug: '', sport: '', location: g, range: null }, approved))

@@ -4,6 +4,7 @@ import type { APIRoute } from 'astro';
 import { org, locations, hours, membership, sports, rentals, events, dayPassEnabled, joinCheckoutShown } from '../data/site';
 import { currentPrograms } from '../data/programs';
 import { feeLine } from '../lib/fee-text.mjs';
+import { isTestSiteBuild } from '../lib/build-mode.mjs';
 
 export const GET: APIRoute = () => {
   const L: string[] = [];
@@ -17,7 +18,7 @@ export const GET: APIRoute = () => {
   // Checkout shown: no typed-in prices (counsel's launch condition); the plans and ABC's prices are on /join/.
   // Counsel: the line points only where /join/ really is. The test site's own address on a preview build; on a live
   // build this branch runs only once joinOnlineEnabled is on, i.e. when hypeathletics.org/join/ is live.
-  const joinOrigin = import.meta.env.PUBLIC_PREVIEW ? (import.meta.env.PUBLIC_PREVIEW_ORIGIN || 'https://hypeathletics.xrev.co') : 'https://hypeathletics.org';
+  const joinOrigin = isTestSiteBuild() ? (import.meta.env.PUBLIC_PREVIEW_ORIGIN || 'https://hypeathletics.xrev.co') : 'https://hypeathletics.org';
   if (joinCheckoutShown) for (const m of membership.locations) L.push(`- ${locations[m.id].name} (${m.access}): individual, couple, family and senior plans; current prices and online joining at ${joinOrigin}/join/?club=${m.id}`);
   else for (const m of membership.locations) L.push(`- ${locations[m.id].name} (${m.access}):` + m.tiers.map((t) => `${t.name} ${t.eft == null ? 'call for price' : `$${t.eft}`}`).join(', '));
   L.push(`- Insurance and employer fitness programs accepted: ${membership.insurance.join(', ')}. Coverage finder and eligibility help: https://hypeathletics.org/insurance/`);

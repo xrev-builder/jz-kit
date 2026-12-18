@@ -4,7 +4,8 @@
 // online agreement link exists. Not on the live site (a live build sends it to /membership/), noindex, unlinked.
 // Wording word for word from General Counsel. Delete this page when the real agreement link is set.
 import Base from '../layouts/Base.astro';
-const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
+import { isTestSiteBuild } from '../lib/build-mode.mjs';
+const preview = isTestSiteBuild();
 if (!preview) return Astro.redirect('/membership/');
 ---
 <Base title="Test run" description="Test run." bar="none" noindex>

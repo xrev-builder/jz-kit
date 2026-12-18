@@ -12,6 +12,7 @@ import Analytics from '../components/Analytics.astro';
 import { photo } from '../lib/photos';
 import { sharePhoto } from '../data/share-photos';
 import { org, locations, membership } from '../data/site';
+import { isTestSiteBuild } from '../lib/build-mode.mjs';
 
 interface Props {
   title: string;             // page name; " | HYPE Athletics" is appended
@@ -28,7 +29,7 @@ interface Props {
 const { title, description, ogPhoto = 'dh-courts', ogGym, jsonLd, bare = false, crumbs, bar = 'join', noindex = false, ogTitle } = Astro.props;
 const fullTitle = bare ? title : `${title} | HYPE Athletics`;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
-const preview = Boolean(import.meta.env.PUBLIC_PREVIEW);
+const preview = isTestSiteBuild();
 // Share image: integrations/og-images.mjs turns the page photo below into /og/<slug>.jpg after the build (photo, dark
 // gradient, wordmark, title) and removes the hype-og marker. Image URLs use the origin the page is served from, so a
 // test-site link shows its picture: the preview origin on a preview build, hypeathletics.org on a live one. The

@@ -7,12 +7,12 @@
 // Do not change this list without counsel's ruling through the Chief of Staff.
 // A copy under another name is caught too (counsel, optional, 2026-12-18): any file in dist/ whose md5 is that of the
 // clip or of the source still fails the build.
-// Which build is which: src/lib/build-mode.mjs (exactly "1" or "true" is the test site; "false", "0" or empty is not).
+// Which build is which: src/lib/build-mode.mjs (PUBLIC_PREVIEW exactly "1" is the test site; anything else is not).
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isPreviewBuild } from '../src/lib/build-mode.mjs';
+import { isTestSiteBuildNode } from '../src/lib/build-mode.mjs';
 
 // public files (path in dist/) and built image names (the key before Astro's hash: /_astro/<key>.<hash>.<ext>).
 export const PREVIEW_ONLY = { files: ['video/womens-gym.mp4'], images: ['dh-womens-gym'], names: ['womens-gym.mp4', 'dh-womens-gym'] };
@@ -60,7 +60,7 @@ export default function previewOnly() {
     name: 'hype-preview-only',
     hooks: {
       'astro:build:done': async ({ dir, logger }) => {
-        if (isPreviewBuild(process.env.PUBLIC_PREVIEW)) return;
+        if (isTestSiteBuildNode()) return;
         const removed = await stripPreviewOnly(fileURLToPath(dir));
         logger.info(`real-site build: removed test-site-only media (${removed.length} files)`);
       },

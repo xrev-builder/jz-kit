@@ -1,6 +1,7 @@
 // robots.txt. Preview builds (PUBLIC_PREVIEW=1) block all crawlers so the preview
 // never competes with hypeathletics.org in search results.
 import type { APIRoute } from 'astro';
+import { isTestSiteBuild } from '../lib/build-mode.mjs';
 
 const production = `# Search engines and AI assistants are welcome to read this site.
 User-agent: *
@@ -31,4 +32,4 @@ Disallow: /
 `;
 
 export const GET: APIRoute = () =>
-  new Response(import.meta.env.PUBLIC_PREVIEW ? preview : production, { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  new Response(isTestSiteBuild() ? preview : production, { headers: { 'content-type': 'text/plain; charset=utf-8' } });
