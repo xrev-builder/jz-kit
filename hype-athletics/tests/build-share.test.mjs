@@ -106,64 +106,81 @@ test('icons: favicon.ico (16, 32, 48), favicon.svg, apple-touch-icon 180 with no
   assert.deepEqual(man.icons.map((i) => i.sizes), ['192x192', '512x512']);
 });
 
-// Daddy & Daughter (Jamal, 2026-12-17: "Daddy daughter is not a free program"; prices only from LeagueApps): LeagueApps
-// still says FREE, so no price is shown anywhere until the real one is known. Checked while the event is still built.
-const DD = 'daddy-daughter-dance-2027';
-test('Daddy & Daughter shows no price and is never called free: program page, JSON-LD, home section, llms.txt', { skip }, () => {
-  const page = join(DIST, 'programs', DD, 'index.html');
-  if (!existsSync(page)) return;   // the event has finished and is no longer built
-  const html = readFileSync(page, 'utf8');
-  const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
-  assert.ok(ld.length > 0, 'no JSON-LD on the page');
-  assert.ok(!/"offers"|isAccessibleForFree|"price"/.test(ld), 'the event JSON-LD carries an offer or a free flag');
-  assert.ok(!/>\s*Free\s*</i.test(html), 'the program page prints Free');
-  const home = readFileSync(join(DIST, 'index.html'), 'utf8');
-  const li = (home.match(new RegExp('<li[^>]*data-slug="' + DD + '"[\\s\\S]*?</li>')) || [])[0];
-  if (li) assert.ok(!/ne-fee|ne-datefee|>\s*Free\s*</i.test(li), 'the home section prints a price for the event');
-  const llms = join(DIST, 'llms.txt');
-  if (existsSync(llms)) {
-    const line = readFileSync(llms, 'utf8').split('\n').find((l) => l.includes('Daddy Daughter Dance')) || '';
-    assert.ok(line, 'llms.txt does not list the Daddy Daughter Dance');
-    assert.ok(!/free/i.test(line), 'llms.txt calls the event free');
+// Daddy Daughter Dance: a "coming soon" event (HYPE staff and Jamal, 2026-12-18), wording passed by General Counsel
+// 2026-12-18. Counsel's condition 1: the same facts everywhere it appears, and no time, no gym, no price, no "Free" and
+// no link to LeagueApps listing 5259743 anywhere in the built output (either mode). Condition 2: no "as listed on" or
+// read date. Checked while the event is still ahead (its card drops off after Feb 12, 2027).
+const DD_TITLE = 'Daddy Daughter Dance';
+const DD_DATE = 'Friday, February 12, 2027';
+const DD_NOTE = 'Registration is not open yet. Check back here.';
+const DD_ALT = 'Silhouettes of a man and a girl in a dress dancing by a window';
+const DD_SLUG = 'event-2027-02-12-daddy-daughter-dance';
+const COOK = /cook|kitchen|menu|whisk|chicken|veggie/i;
+// What may never be said about the dance: a clock time, a gym, a price, free, a LeagueApps link, a read date.
+const DD_NEVER = [/\b\d{1,2}(:\d{2})?\s*(AM|PM)\b/i, /Dearborn|Wayne|Belle Isle/i, /\$\s*\d/, /\bfree\b/i, /leagueapps/i, /as listed on/i, /5259743/];
+const visibleText = (h) => unesc(h.replace(/<(script|style|template)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ');
+const attrValues = (h) => [...h.matchAll(/\s(?:alt|title|content|href|aria-label)="([^"]*)"/g)].map((m) => unesc(m[1]));
+function allFiles(dir) {
+  const out = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...allFiles(p)); else out.push(p);
   }
+  return out;
+}
+const neverSaid = (where, text) => { for (const re of DD_NEVER) assert.ok(!re.test(text), `${where}: ${re} in ${JSON.stringify(text.slice(0, 300))}`); };
+
+test('Daddy Daughter Dance: no built file of any kind contains LeagueApps listing 5259743', { skip }, () => {
+  const files = allFiles(DIST);
+  assert.ok(files.length > 100);
+  const hits = files.filter((f) => readFileSync(f).includes('5259743')).map((f) => relative(DIST, f));
+  assert.deepEqual(hits, []);
 });
 
-// Daddy Daughter Dance (Jamal, 2026-12-17: "It's a daddy daughter DANCE"; counsel passed the photo). Its title, its own
-// licensed photo with counsel's alt, and no cooking wording anywhere it appears: its page (text, meta description,
-// JSON-LD), the home section, llms.txt.
-test('Daddy Daughter Dance: its title and photo, and no cooking class wording anywhere', { skip }, () => {
-  const page = join(DIST, 'programs', DD, 'index.html');
-  if (!existsSync(page)) return;   // the event has finished and is no longer built
-  const ALT = 'Silhouettes of a man and a girl in a dress dancing by a window';
-  const COOK = /cook|kitchen|menu|whisk|chicken|veggie/i;
-  // The one exemption: the Register link, exactly as HYPE publishes it on LeagueApps (we cannot change that address).
-  const LA = 'https://hypedearborn.leagueapps.com/camps/5259743--daddy--daughter-whisking-up-memorie';
-  // What a reader or a share sees: visible text (tags, scripts and styles removed, so attribute names such as
-  // data-menu or aria-controls="menu-0" never count), plus every alt, title, meta content and href value.
-  const visible = (h) => unesc(h.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]*>/g, ' '));
-  const values = (h) => [...h.matchAll(/\s(?:alt|title|content|href)="([^"]*)"/g)].map((m) => unesc(m[1])).filter((v) => v !== LA);
-  const html = readFileSync(page, 'utf8');
-  assert.ok(/<h1[^>]*>Daddy Daughter Dance<\/h1>/.test(html), 'the page title is not "Daddy Daughter Dance"');
-  assert.ok(html.includes(`alt="${ALT}"`), 'the page photo is not the dance photo with counsel\'s alt');
-  assert.ok(html.includes(`href="${LA}"`), 'the Register link is not HYPE\'s exact LeagueApps address');
-  // The page's own parts only: the related-program cards lower down are other programs. The head (meta, canonical,
-  // share image addresses) is in the first part.
-  const own = html.split('You might also like')[0].replace(/<(nav|header)\b[\s\S]*?<\/\1>/g, ' ');
-  assert.ok(!COOK.test(visible(own)), 'the page text still has cooking class wording');
-  const bad = values(own).filter((v) => COOK.test(v));
-  assert.deepEqual(bad, [], 'cooking wording in an address, alt, title or meta value');
-  assert.ok(!COOK.test(meta(html, 'description') ?? ''), 'the meta description has cooking class wording');
-  const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
-  assert.ok(ld.includes('Daddy Daughter Dance') && !COOK.test(ld.split(LA).join(' ')), 'the JSON-LD has the old name or cooking wording');
+test('Daddy Daughter Dance: a coming-soon event with the passed wording and nothing else (events page, home row, llms.txt, sitemap)', { skip }, () => {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
+  const ahead = (process.env.HYPE_BUILD_DATE || today) <= '2027-02-12';
+  // No program page: the old addresses 301 to /events/ (dist/_redirects), never a page of their own.
+  assert.ok(!existsSync(join(DIST, 'programs', 'daddy-daughter-dance-2027')), 'the old program page is still built');
+  const redirects = readFileSync(join(DIST, '_redirects'), 'utf8').split('\n').filter((l) => /daddy/i.test(l) && !l.startsWith('#'));
+  assert.deepEqual(redirects.map((l) => l.trim().split(/\s+/).slice(1)), [['/events/', '301'], ['/events/', '301']]);
+  for (const f of allFiles(DIST).filter((x) => /sitemap.*\.xml$/.test(x))) assert.ok(!/daddy/i.test(readFileSync(f, 'utf8')), `${f} lists a dance page`);
+  if (!ahead) return;
+
+  // The Events page card: label, title, date, note and photo, and nothing more.
+  const ev = readFileSync(join(DIST, 'events', 'index.html'), 'utf8');
+  const card = ev.split('<article').find((a) => a.includes(DD_TITLE));
+  assert.ok(card, 'no dance card on /events/');
+  const cardText = visibleText('<article' + card.split('</article>')[0]);
+  for (const s of ['Coming soon', DD_TITLE, DD_DATE, DD_NOTE]) assert.ok(cardText.includes(s), `the card lacks "${s}"`);
+  neverSaid('/events/ card', cardText);
+  neverSaid('/events/ card values', attrValues(card.split('</article>')[0]).join(' | '));
+  assert.ok(card.includes(`alt="${DD_ALT}"`), 'the card photo is not the dance photo with counsel\'s alt');
+  assert.ok(!COOK.test(cardText), 'cooking wording on the card');
+  // JSON-LD: the dance is left out (no confirmed place, no offer). Meta: the page's own meta never names the dance.
+  const ld = [...ev.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
+  assert.ok(!/Daddy/i.test(ld), 'the dance is in the JSON-LD');
+  for (const k of ['description', 'og:description', 'twitter:description', 'og:image:alt', 'og:title']) assert.ok(!/Daddy/i.test(meta(ev, k) ?? ''), `${k} names the dance`);
+
+  // The home "Next at HYPE" row: no Register button, no gym, the only link /events/.
   const home = readFileSync(join(DIST, 'index.html'), 'utf8');
-  const li = (home.match(new RegExp('<li[^>]*data-slug="' + DD + '"[\\s\\S]*?</li>')) || [])[0];
-  if (li) {
-    assert.ok(visible(li).includes('Daddy Daughter Dance') && !COOK.test(visible(li)), 'the home row has the old name or cooking wording');
-    assert.deepEqual(values(li).filter((v) => COOK.test(v)), [], 'the home row has cooking wording in an address or alt');
-    assert.ok(/data-pic="daddy-daughter-dance"/.test(li) && li.includes(`alt="${ALT}"`), 'the home row does not use the dance photo');
-  }
+  const li = (home.match(new RegExp('<li[^>]*data-slug="' + DD_SLUG + '"[\\s\\S]*?</li>')) || [])[0];
+  assert.ok(li, 'no coming-soon row for the dance on the home page');
+  const liText = visibleText(li);
+  for (const s of ['Coming soon', DD_TITLE, DD_DATE, DD_NOTE]) assert.ok(liText.includes(s), `the home row lacks "${s}"`);
+  neverSaid('home row', liText);
+  neverSaid('home row values', attrValues(li).join(' | '));
+  assert.ok(!/Register|btn-primary|data-la-id|data-fee|ne-fee|ne-datefee/.test(li), 'the home row has a register button, an id or a price');
+  assert.deepEqual([...li.matchAll(/href="([^"]*)"/g)].map((m) => m[1]), ['/events/', '/events/']);
+  assert.match(li, /data-loc=""/);
+  assert.ok(/data-pic="daddy-daughter-dance"/.test(li) && li.includes(`alt="${DD_ALT}"`), 'the home row does not use the dance photo');
+
+  // llms.txt: the same facts.
   const llms = join(DIST, 'llms.txt');
-  if (existsSync(llms)) assert.ok(!readFileSync(llms, 'utf8').split('\n').some((l) => /Daddy/.test(l) && COOK.test(l)), 'llms.txt has cooking wording');
+  if (existsSync(llms)) {
+    const line = readFileSync(llms, 'utf8').split('\n').find((l) => l.includes(DD_TITLE)) || '';
+    assert.equal(line, `- ${DD_TITLE}: ${DD_DATE}. Coming soon. ${DD_NOTE}`);
+  }
 });
 
 // Counsel's word edits and the menus (General Counsel, 2026-12-17).

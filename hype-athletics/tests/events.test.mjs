@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseProgram, priceText, cleanText, startDay, readSite, runEvents, serveEvents, programList,
-  TIMEOUT_MS, STALE_MS, EVENTS_CRON, LA_API,
+  TIMEOUT_MS, STALE_MS, EVENTS_CRON, LA_API, HIDDEN_LA_IDS,
 } from '../server/events.js';
+import { readFileSync } from 'node:fs';
 import { SITES, laLink, checkEvents, checkItem, MAX_ITEMS, laIdOf, laIdFor, mergeEvents, priceMismatches } from '../server/events-shape.mjs';
 import { TX_FEE_WORDS, TX_FEE_WORDS_ONLINE, feeLine, feeParts } from '../src/lib/fee-text.mjs';
 import { metaDescription, META_MAX } from '../src/lib/program-meta.mjs';
@@ -107,6 +108,27 @@ test('read: a parse failure skips that item only; past items dropped; 200 at mos
   const many = Array.from({ length: 450 }, (_, i) => raw({ programId: 1000 + i, startTime: '2027-02-01' }));
   const r2 = await readSite({ LEAGUEAPPS_KEY_55429: 'k' }, SITES[0], { fetchImpl: ok(many), now: NOW });
   assert.equal(r2.items.length, MAX_ITEMS);
+});
+
+test('hidden listings: 5259743 (still the cooking class) is dropped when read and when a saved list is served', async () => {
+  assert.deepEqual([...HIDDEN_LA_IDS], ['5259743']);
+  const list = [raw({ programId: 5259743, name: 'Daddy & Daughter: Whisking Up Memories', startTime: '2027-01-11', price: 'Free' }), raw({ programId: 7, startTime: '2027-01-05' })];
+  const r = await readSite({ LEAGUEAPPS_KEY_55429: 'k' }, SITES[0], { fetchImpl: ok(list), now: NOW });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.items.map((x) => x.id), ['7']);
+  assert.equal(r.skipped, 0, 'a hidden listing is not counted as a parse failure');
+  // Only the hidden one: an empty good read, not "none parsed".
+  const only = await readSite({ LEAGUEAPPS_KEY_55429: 'k' }, SITES[0], { fetchImpl: ok([list[0]]), now: NOW });
+  assert.deepEqual([only.ok, only.items], [true, []]);
+  // A list saved before the id was hidden: dropped on the way out too.
+  const e = env({ LEAGUEAPPS_KEY_55429: 'k', EVENTS: kv({ 'site:55429': { readAt: new Date(+NOW - 3600e3).toISOString(), items: [
+    { id: '5259743', kind: 'camps', title: 'Daddy & Daughter', start: '2027-01-11', fee: null },
+    { id: '7', kind: 'camps', title: 'Camp', start: '2027-01-05', fee: '$125' }] } }) });
+  const body = await (await serveEvents(get(), e, { now: NOW })).json();
+  assert.deepEqual(body.sites['dearborn-heights'].map((x) => x.id), ['7']);
+  // Kept out of the module the page bundles (src/lib/events-shape.mjs re-exports server/events-shape.mjs).
+  const shared = readFileSync(new URL('../server/events-shape.mjs', import.meta.url), 'utf8');
+  assert.ok(!shared.includes('5259743'), 'the hidden id is in the module bundled into the page');
 });
 
 test('read: the request goes to the site\'s own address with the key in la-api-key and a 10-second timeout; key never in the result', async () => {

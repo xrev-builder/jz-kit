@@ -1,7 +1,7 @@
 // /llms.txt: plain-text facts for AI assistants and answer engines (GEO).
 // Generated from the same data as the site, so it never drifts.
 import type { APIRoute } from 'astro';
-import { org, locations, hours, membership, sports, rentals, events, dayPassEnabled, joinCheckoutShown } from '../data/site';
+import { org, locations, hours, membership, sports, rentals, events, COMING_SOON_LABEL, dayPassEnabled, joinCheckoutShown } from '../data/site';
 import { currentPrograms } from '../data/programs';
 import { feeLine } from '../lib/fee-text.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
@@ -31,7 +31,9 @@ export const GET: APIRoute = () => {
   L.push(`- Wayne event hall (50-400 guests) and Belle Isle fields: contact ${rentals.wayne.contact.name}, ${rentals.wayne.contact.email}, ${rentals.wayne.contact.phone}.`);
   L.push('- Quote form: https://hypeathletics.org/rentals/');
   L.push('', '## Upcoming events');
-  for (const e of events) L.push(`- ${e.title}: ${e.dateLabel}. ${e.blurb}`);
+  // Only what the event carries (a coming-soon event has its label and note, no blurb): nothing printed in place of a
+  // missing field.
+  for (const e of events) L.push(`- ${[`${e.title}: ${e.dateLabel}.`, e.comingSoon ? `${COMING_SOON_LABEL}.` : '', e.note ?? '', e.blurb ?? ''].filter(Boolean).join(' ')}`);
   L.push('', '## Community services', '- Summer Discovery, a free summer program (2027 dates and sites not yet announced): https://hypeathletics.org/summer-discovery/', '- S.A.F.E. substance abuse prevention and support, academic assistance, vocational training, annual scholarship: https://hypeathletics.org/social-services/');
   L.push('', '## Contact', `- ${org.phone} · ${org.email} · https://hypeathletics.org/contact-us/`, '');
   return new Response(L.join('\n'), { headers: { 'content-type': 'text/plain; charset=utf-8' } });

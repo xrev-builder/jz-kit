@@ -7,12 +7,14 @@
 // off once its start date has passed. The build supplies the next 24 dated programs with a registration link (from
 // src/data/programs.ts); with no script the build-day pick shows. Every fact is the program's own (title, dates, time,
 // ages, place, fee, link). Words passed by General Counsel 2026-12-17.
+// Coming-soon events (src/data/site.ts events with comingSoon, 2026-12-18) get a row too, kept in view like a featured
+// program until their date: date, title, "Coming soon", their note and photo, a Details link to /events/, nothing else.
 // Photos: HYPE's own, from the table and rules in src/lib/program-photos.mjs (counsel's rules: age group and sport
 // must match, a named team's photo only beside its own programs, facility photos anywhere at their gym), and only
 // keys on ON_SITE_APPROVED (src/data/share-photos.ts). Among the shown items no photo repeats while an unused allowed one remains.
 import Icon from './Icon.astro';
 import Photo from './Photo.astro';
-import { locations, sportById } from '../data/site';
+import { locations, sportById, events, COMING_SOON_LABEL } from '../data/site';
 import { currentPrograms, ageBuckets, bucketsFor, ageRange } from '../data/programs';
 import { ON_SITE_APPROVED } from '../data/share-photos';
 import { candidates, bigCandidates, assign, photoByKey } from '../lib/program-photos.mjs';
@@ -50,11 +52,30 @@ const items = kept.map((p) => {
     when: [p.days, p.time].filter(Boolean).join(' · '),
   };
 });
-const shownList = pick(items.map((x) => ({ start: x.p.start!, featured: !!x.p.featured, x }))).map((s) => s.x);
+// Coming-soon events (src/data/site.ts events, comingSoon): announced, registration not open. Each gets a row until its
+// date, kept in view like a featured program, with only what the event carries: its date, title, the "Coming soon"
+// label, its note, its photo, and a Details link to /events/. No Register button, gym, time or price (none is
+// confirmed). Generic: the next coming-soon event needs only its entry in the events list.
+const soon = events.filter((e) => e.comingSoon && e.date >= buildDay).map((e) => {
+  const key = e.photo && approved.has(e.photo) && photoByKey[e.photo] ? e.photo : null;
+  return {
+    e, pics: key ? [key] : [],
+    slug: `event-${e.date}-${e.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`,
+    short: new Date(e.date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+  };
+});
+type Entry = { slug: string; start: string; title: string; featured: boolean; pics: string[]; bigPics: string[] };
+const entries: Entry[] = [
+  ...items.map((x) => ({ slug: x.p.slug, start: x.p.start!, title: x.p.title, featured: !!x.p.featured, pics: x.pics, bigPics: x.bigPics })),
+  ...soon.map((s) => ({ slug: s.slug, start: s.e.date, title: s.e.title, featured: true, pics: s.pics, bigPics: s.pics })),
+].sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
+const soonBySlug = new Map(soon.map((s) => [s.slug, s]));
+const itemBySlug = new Map(items.map((x) => [x.p.slug, x]));
+const shownList = pick(entries);
 // The big card (the first shown) uses its big-card list; the rows their full lists.
 const buildPicks = assign(shownList.map((s, i) => (i === 0 ? s.bigPics : s.pics)));
-const buildPic = new Map(shownList.map((x, i) => [x.p.slug, buildPicks[i]]));
-const bigSlug = shownList[0]?.p.slug;
+const buildPic = new Map(shownList.map((x, i) => [x.slug, buildPicks[i]]));
+const bigSlug = shownList[0]?.slug;
 // Test site only: the LeagueApps reader (server/events.js) may replace a gym's hand-kept programs in the browser.
 // Its items have no sport or ages, so they can use only their gym's general facility photos: those get templates
 // too. On a live build none of this is in the page (no attribute, no extra templates), so the block is as before.
@@ -63,7 +84,7 @@ const autoGyms = ['dearborn-heights', 'wayne'] as const;
 const autoKeys = autoEvents
   ? autoGyms.flatMap((g) => candidates({ slug: '', sport: '', location: g, range: null }, approved))
   : [];
-const usedKeys = [...new Set([...items.flatMap((x) => x.pics), ...autoKeys])];
+const usedKeys = [...new Set([...items.flatMap((x) => x.pics), ...soon.flatMap((s) => s.pics), ...autoKeys])];
 const locShort = autoEvents ? JSON.stringify(Object.fromEntries(autoGyms.map((g) => [g, locations[g].short]))) : undefined;
 // Every hand-kept program's LeagueApps id per gym, so the reader's list is merged, not swapped in (CTO, 2026-12-17).
 // Registration-off programs are in it by their explicit laId (no link), so the reader never adds them back as bare
@@ -74,7 +95,7 @@ const laKnown = autoEvents
 // Only the age chips that match at least one kept program.
 const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').includes(b.id)));
 ---
-{items.length > 0 && (
+{entries.length > 0 && (
   <section class="section next-event" data-next-event aria-labelledby="next-event-h" data-auto-events={autoEvents ? '1' : undefined} data-loc-short={locShort} data-la-known={laKnown}>
     <div class="wrap">
       <div class="sec-head reveal">
@@ -90,7 +111,38 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
         </div>
       )}
       <ol class="ne-list" aria-live="polite">
-        {items.map(({ p, loc, sport, range, pics, bigPics, ages, sportWord, short, when }) => {
+        {entries.map((entry) => {
+          const s = soonBySlug.get(entry.slug);
+          if (s) {
+            const key = buildPic.get(s.slug) ?? null;
+            const ph = key ? photoByKey[key] : null;
+            return (
+              <li class:list={['ne', 'ne-soon', s.slug === bigSlug ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
+                data-start={s.e.date} data-featured="1" data-ages="" data-slug={s.slug} data-sport="" data-loc="" data-range=""
+                data-pics={s.pics.join(' ')} data-pics-big={s.pics.join(' ')} data-pic={key ?? ''} hidden={!buildPic.has(s.slug)}>
+                <div class="ne-media" data-ne-media>
+                  {ph ? (
+                    <>
+                      <div class="ne-pic"><Photo src={ph.key} alt={ph.alt} widths={[480, 800, 1200]} sizes="(min-width: 720px) 460px, calc(100vw - 40px)" /></div>
+                      <div class="ne-thumb"><Photo src={ph.key} alt={ph.alt} widths={[200]} sizes="96px" /></div>
+                    </>
+                  ) : (
+                    <div class="ne-thumb ne-ph" aria-hidden="true"><Icon name="CalendarDays" size={20} /></div>
+                  )}
+                </div>
+                <div class="ne-body">
+                  <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{s.e.dateLabel}</span><span class="ne-short">{s.short}</span></p>
+                  <h3 class="ne-title"><a href="/events/">{s.e.title}</a></h3>
+                  <p class="ne-meta small"><span class="ne-soonlabel">{COMING_SOON_LABEL}</span></p>
+                  {s.e.note && <p class="ne-note">{s.e.note}</p>}
+                  <div class="ne-actions">
+                    <a href="/events/" class="btn btn-secondary">Details<span class="sr-only"> about {s.e.title}</span></a>
+                  </div>
+                </div>
+              </li>
+            );
+          }
+          const { p, loc, sport, range, pics, bigPics, ages, sportWord, short, when } = itemBySlug.get(entry.slug)!;
           const key = buildPic.get(p.slug) ?? null;
           const ph = key ? photoByKey[key] : null;
           const fee = feeParts(p.fee, p.feeNote, p.txFee, p.frontDesk);   // src/lib/fee-text.mjs
@@ -352,6 +404,11 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
   .ne-feenote { font-weight: 400; color: var(--fg-3); }
   .ne-tx { font-weight: 400; color: var(--fg-2); }   /* the transaction-fee words: beside the price, never hidden */
   .ne-blurb { margin: 0; color: var(--fg-2); max-width: 62ch; }
+  /* Coming-soon rows (src/data/site.ts events): the label in the meta line, the note always shown (it is the card's
+     registration line, never hidden like the blurb). */
+  .ne-soonlabel { color: var(--accent-text); font-weight: 600; }
+  .ne-note { margin: 0; color: var(--fg-2); }
+  .ne.is-row .ne-note { grid-column: 1; }
   .ne-short { display: none; }
   .ne-media { display: contents; }
   .ne-pic, .ne-thumb { position: relative; overflow: hidden; background: #0d0d0f; }
@@ -409,6 +466,7 @@ const chips = ageBuckets.filter((b) => items.some((x) => x.ages.split(' ').inclu
     .ne.is-row .ne-title { grid-column: 1 / -1; grid-row: 2; }
     .ne.is-row .ne-meta { grid-column: 1 / -1; grid-row: 3; }
     .ne.is-row .ne-datefee { display: block; grid-column: 1 / -1; grid-row: 4; min-width: 0; color: var(--fg); font-weight: 600; text-align: left; }
+    .ne.is-row .ne-note { grid-column: 1 / -1; grid-row: 4; font-size: var(--t-13); }
     .ne.is-row .ne-title { font-size: var(--t-14); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     /* Block, not flex: text-overflow only ellipsizes inline text, so a long line ends in "…" instead of a hard cut. */
     .ne.is-row .ne-meta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-13); }

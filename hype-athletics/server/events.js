@@ -34,6 +34,16 @@ export const FIELDS = {
   state: ['state'],
   hidden: ['private', 'isPrivate', 'deleted'],
 };
+// LeagueApps listings the reader never shows (Chief of Staff for Jamal, 2026-12-18). 5259743 is still the cooking-class
+// listing ("Whisking Up Memories", Jan 11, FREE) that the Daddy Daughter Dance was wrongly tied to; the dance is now a
+// "coming soon" event with no listing (src/data/site.ts events). An id comes off this list only on Jamal's word, once
+// HYPE's listing is the real dance (and its price, time and gym have been back to General Counsel).
+// Kept HERE, in the Worker-only reader, not in server/events-shape.mjs: that module is also bundled into the page
+// (src/lib/events-shape.mjs), and no built file may contain this id (counsel, 2026-12-18). Applied when a list is read
+// and again when a saved list is served, so a list saved before this change cannot bring it back.
+export const HIDDEN_LA_IDS = Object.freeze(['5259743']);
+const shown = (it) => Boolean(it) && !HIDDEN_LA_IDS.includes(it.id);
+
 // The response's list of programs: the body itself, or one of these fields.
 export const LIST_FIELDS = ['programs', 'results', 'data'];
 // LeagueApps program type -> the link path HYPE's existing links use (src/data/programs.ts). Others are skipped.
@@ -147,6 +157,7 @@ export async function readSite(env, site, { fetchImpl = fetch, now = new Date() 
     let it = null;
     try { it = parseProgram(raw); } catch { it = null; }   // a parse failure skips that item, never the page
     if (!it) { skipped++; continue; }
+    if (!shown(it)) continue;                            // a hidden listing (HIDDEN_LA_IDS): not a parse failure
     if (it.start < today) continue;                      // past items are dropped (CTO)
     items.push(it);
   }
@@ -213,7 +224,7 @@ export async function serveEvents(request, env, { now = new Date() } = {}) {
       try { saved = await env.EVENTS.get(`site:${site.id}`, { type: 'json' }); } catch { saved = null; }
       const t = saved && typeof saved.readAt === 'string' ? Date.parse(saved.readAt) : NaN;
       if (!saved || !Array.isArray(saved.items) || Number.isNaN(t) || now - t > STALE_MS || t - now > 5 * 60 * 1000) continue;
-      sites[site.gym] = saved.items.slice(0, MAX_ITEMS).map(checkItem).filter((x) => x && x.start >= today);
+      sites[site.gym] = saved.items.slice(0, MAX_ITEMS).map(checkItem).filter((x) => shown(x) && x.start >= today);
     }
   }
   return new Response(JSON.stringify({ sites }), { status: 200, headers: { ...JSON_HEADERS, 'cache-control': 'public, max-age=300' } });

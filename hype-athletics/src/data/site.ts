@@ -272,19 +272,53 @@ export const rentals = {
 
 // ---------------------------------------------------------------- Events
 
-export const events = [
+// An event on the Events page. `comingSoon`: announced, registration not open. It shows the "Coming soon" label and
+// its `note`, and also gets a row in the home page's "Next at HYPE" block until its date (src/components/NextEvent.astro),
+// with no Register button. No field is required beyond title and dates: leave out what HYPE has not confirmed (gym,
+// time, price, link), and nothing is printed in its place. An event without a `location` is left out of the JSON-LD.
+export type SiteEvent = {
+  title: string;
+  date: string;              // ISO date
+  dateLabel: string;
+  location?: LocationId;
+  blurb?: string;
+  contact?: string;
+  href?: string;
+  comingSoon?: boolean;
+  note?: string;             // the line under the date (coming-soon events)
+  photo?: string;            // a photo key on ON_SITE_APPROVED (src/data/share-photos.ts), with its alt exactly as passed
+  photoAlt?: string;
+};
+
+export const events: SiteEvent[] = [
+  // Daddy Daughter Dance: "coming soon" (HYPE staff by text, Jamal agreed 2026-12-18: "For daddy daughter dance can we
+  // just make it as an event coming soon", "So we can start registration when playbook activated", "It's Friday Feb
+  // 12"). Wording passed by General Counsel 2026-12-18, exactly. No time, no gym (Jamal thinks Wayne, the old listing
+  // said Dearborn Heights, nothing confirms either), no price and never "Free", no link: LeagueApps listing 5259743 is
+  // still the cooking class (server/events.js HIDDEN_LA_IDS keeps it off the page). No "as listed on" date: the date
+  // came from HYPE staff, not LeagueApps. When registration opens, price, time and gym come from the real listing and go
+  // to counsel first. It was a program until 2026-12-18; its old addresses 301 to /events/ (public/_redirects).
+  // Photo: licensed stock, not taken at HYPE (see daddy-daughter-dance in src/lib/program-photos.mjs).
+  {
+    title: 'Daddy Daughter Dance',
+    date: '2027-02-12',
+    dateLabel: 'Friday, February 12, 2027',
+    comingSoon: true,
+    note: 'Registration is not open yet. Check back here.',
+    photo: 'daddy-daughter-dance',
+    photoAlt: 'Silhouettes of a man and a girl in a dress dancing by a window',
+  },
   {
     title: 'HYPE 26th Anniversary Gala',
     date: '2027-04-08',
     dateLabel: 'Thursday, April 8, 2027',
     // Venue not announced (the source gives the date only). Add `location` once HYPE confirms it.
-    location: undefined as LocationId | undefined,
     blurb: 'Our annual celebration of 26 years of youth programs in Wayne County. Venue, sponsorship and ticket details will be announced soon.',
     contact: 'Sponsorship questions: Ali Faraj, afaraj@hypeathletics.org',
-    href: undefined as string | undefined,
   },
   // Summer Discovery 2027 is not listed as a dated event: HYPE has not announced a 2027 enrollment date.
 ];
+export const COMING_SOON_LABEL = 'Coming soon';
 
 export const closures2026 = {
   facility: [

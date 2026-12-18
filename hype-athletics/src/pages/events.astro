@@ -1,7 +1,11 @@
 ---
 import Page from '../components/Page.astro';
 import Icon from '../components/Icon.astro';
-import { events, locations } from '../data/site';
+import Photo from '../components/Photo.astro';
+import { events, locations, COMING_SOON_LABEL } from '../data/site';
+import { ON_SITE_APPROVED } from '../data/share-photos';
+// JSON-LD only for an event with a confirmed place (counsel, 2026-12-18: an event that cannot be described without a
+// location or an offer is left out).
 const ld = events.filter((e) => e.location).map((e) => ({
   '@context': 'https://schema.org', '@type': 'Event', name: e.title, startDate: e.date,
   eventStatus: 'https://schema.org/EventScheduled', eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
@@ -15,16 +19,20 @@ const ld = events.filter((e) => e.location).map((e) => ({
     <div class="wrap stack-16">
       {events.map((e) => {
         const d = new Date(e.date + 'T12:00:00');
+        const pic = e.photo && e.photoAlt && ON_SITE_APPROVED.has(e.photo) ? e.photo : null;
         return (
-          <article class="ev card">
+          <article class:list={['ev card', pic && 'has-pic']} data-event={e.date}>
             <div class="date mono" aria-hidden="true"><span>{d.toLocaleString('en-US', { month: 'short' })}</span><b class="display">{d.getDate()}</b><span>{d.getFullYear()}</span></div>
             <div class="stack-8">
+              {e.comingSoon && <p class="eyebrow red soon">{COMING_SOON_LABEL}</p>}
               <h2 class="h4">{e.title}</h2>
               <p class="small mono muted">{e.dateLabel}{e.location ? ` · HYPE ${locations[e.location].name}` : ''}</p>
-              <p class="muted">{e.blurb}</p>
+              {e.note && <p class="note">{e.note}</p>}
+              {e.blurb && <p class="muted">{e.blurb}</p>}
               {e.contact && <p class="small">{e.contact}</p>}
               {e.href && <a href={e.href} class="link-arrow">Learn more<Icon name="ArrowRight" size={14} /></a>}
             </div>
+            {pic && <div class="ev-pic"><Photo src={pic} alt={e.photoAlt!} widths={[240, 480]} sizes="160px" /></div>}
           </article>
         );
       })}
@@ -41,6 +49,12 @@ const ld = events.filter((e) => e.location).map((e) => ({
 </Page>
 <style>
   .ev { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 24px; padding: 24px; }
+  .ev.has-pic { grid-template-columns: 80px minmax(0, 1fr) 160px; }
+  .ev-pic { position: relative; aspect-ratio: 1 / 1; overflow: hidden; border-radius: var(--r-10); background: #0d0d0f; align-self: start; }
+  .ev-pic :global(img) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .soon { margin: 0; }
+  .note { margin: 0; color: var(--fg); font-weight: 500; }
+  @media (max-width: 599px) { .ev, .ev.has-pic { grid-template-columns: 1fr; gap: 16px; padding: 20px; } .ev-pic { order: -1; aspect-ratio: 16 / 9; } }
   @media (max-width: 599px) { .ev { grid-template-columns: 1fr; gap: 16px; padding: 20px; } .date { display: inline-flex !important; justify-self: start; align-items: baseline; gap: 8px; padding: 8px 14px !important; } .date b { font-size: var(--t-25) !important; } }
   .date { display: grid; justify-items: center; align-self: start; padding: 12px 0; border-radius: var(--r-10); background: var(--surface-2); font-size: var(--t-11); letter-spacing: .08em; text-transform: uppercase; color: var(--fg-3); }
   .date b { font-size: var(--t-40); line-height: 1; color: var(--fg); }

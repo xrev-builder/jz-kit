@@ -43,6 +43,10 @@ const section = (html) => {
   return html.slice(start, html.indexOf('</section>', start));
 };
 const items = (sec) => [...sec.matchAll(/<li class="ne [^"]*"[^>]*>[\s\S]*?<\/li>/g)].map((m) => m[0]);
+// Coming-soon event rows (src/data/site.ts events, comingSoon): no program, sport or gym; checked on their own below.
+const isSoon = (li) => /^<li class="ne ne-soon /.test(li);
+const programItems = (sec) => items(sec).filter((li) => !isSoon(li));
+const BIG = /^<li class="ne (ne-soon )?is-big/;
 const liAttr = (li, name) => { const v = (li.match(new RegExp(`^<li[^>]*\\s${name}="([^"]*)"`)) || [])[1]; return v; };
 const isHidden = (li) => /^<li[^>]*\shidden(=|\s|>)/.test(li);
 const detailsSlug = (li) => (li.match(/<h3 class="ne-title"[^>]*><a href="\/programs\/([^/"]+)\/"/) || [])[1];
@@ -64,7 +68,7 @@ test('home: one upcoming-programs section; the old "Registering now" section and
 test('home: no program is listed twice, and no other part of the home page links to a program listed in the section', { skip }, () => {
   const html = home();
   const sec = section(html);
-  const slugs = items(sec).map(detailsSlug);
+  const slugs = programItems(sec).map(detailsSlug);
   assert.ok(slugs.length > 0, 'no items in the section');
   assert.ok(slugs.every(Boolean), 'an item has no details link');
   assert.equal(new Set(slugs).size, slugs.length, `a program is listed twice: ${slugs.join(' ')}`);
@@ -77,8 +81,8 @@ test('home: at most five items show at build time; exactly one is the big card, 
   const its = items(section(home()));
   const shown = its.filter((li) => !isHidden(li));
   assert.ok(shown.length >= 1 && shown.length <= 5, `${shown.length} shown`);
-  assert.match(shown[0], /^<li class="ne is-big/);
-  assert.equal(its.filter((li) => /^<li class="ne is-big/.test(li)).length, 1);
+  assert.match(shown[0], BIG);
+  assert.equal(its.filter((li) => BIG.test(li)).length, 1);
 });
 
 test('home: every photo is on the on-site list, lazy, with real alt text, and never from another host', { skip }, () => {
@@ -102,7 +106,15 @@ test('home: every photo is on the on-site list, lazy, with real alt text, and ne
 
 test('home: no item may ever be paired with a photo against counsel\'s rules (age group, sport, named team, gym)', { skip }, () => {
   const sec = section(home());
-  for (const li of items(sec)) {
+  // A coming-soon row may use only its own event's photo, which must be on the on-site list.
+  for (const li of items(sec).filter(isSoon)) {
+    const pics = (liAttr(li, 'data-pics') || '').split(' ').filter(Boolean);
+    assert.ok(pics.length <= 1 && pics.every((k) => onSite().has(k) && photoByKey[k]), `${liAttr(li, 'data-slug')}: photos ${pics}`);
+    assert.deepEqual([liAttr(li, 'data-sport'), liAttr(li, 'data-loc')], ['', ''], `${liAttr(li, 'data-slug')}: a coming-soon row names a sport or gym`);
+    const pic = liAttr(li, 'data-pic');
+    if (pic) assert.ok(pics.includes(pic));
+  }
+  for (const li of programItems(sec)) {
     const prog = progOf(li);
     assert.ok(prog.slug && prog.sport && prog.location, `item without its data: ${detailsSlug(li)}`);
     const pics = (liAttr(li, 'data-pics') || '').split(' ').filter(Boolean);
@@ -121,7 +133,7 @@ test('home: the big card shows only a photo allowed on the big card (never a row
     const big = (liAttr(li, 'data-pics-big') || '').split(' ').filter(Boolean);
     assert.ok(big.every((k) => all.includes(k) && photoByKey[k].big !== false), `${liAttr(li, 'data-slug')}: big list ${big}`);
     const pic = liAttr(li, 'data-pic');
-    if (/^<li class="ne is-big/.test(li) && pic) assert.ok(big.includes(pic), `big card shows ${pic}, not on its big-card list`);
+    if (BIG.test(li) && pic) assert.ok(big.includes(pic), `big card shows ${pic}, not on its big-card list`);
   }
 });
 
@@ -215,7 +227,6 @@ test('share images: no share image is made from an on-site-only or held photo; t
   assert.ok(named.length > 0, 'none of the five named Wayne program pages was built');
   for (const p of named) assert.equal(rec.pages[p].key, 'wayne-courts', `${p}: share image is not the Wayne fallback`);
   assert.notEqual(rec.pages['soccer/index.html']?.key, fallback, 'sanity: a page with an approved photo keeps its own');
-  // The Daddy Daughter Dance shares its own photo (counsel PASS for share images, 2026-12-17), while it is built.
-  const dance = rec.pages['programs/daddy-daughter-dance-2027/index.html'];
-  if (dance) assert.equal(dance.key, 'daddy-daughter-dance', 'the dance page does not share its own photo');
+  // The Daddy Daughter Dance is a coming-soon event on /events/ since 2026-12-18, not a program page: none is built.
+  assert.equal(rec.pages['programs/daddy-daughter-dance-2027/index.html'], undefined, 'the old dance program page is still built');
 });
