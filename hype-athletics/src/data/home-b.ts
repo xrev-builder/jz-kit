@@ -128,7 +128,7 @@ export const homeBPhotos: HomeBPhotos | null = isTestSiteBuild()
       // Jamal, 2026-12-18: "can we get a picture of the new updated gym in the background of the hero or something
       // other than a black screen". The remodeled strength floor under the hexagon lights: the same shot and frame
       // counsel passed for the strength slide (source 2.14 s), full size, 1920 x 1080 (Chief of Staff's cut,
-      // md5 7d070faa). Counsel has it for the hero placement; the publish waits for the ruling. Decorative (alt ""),
+      // md5 7d070faa). Counsel passed it for the hero, test and live, no crop needed (2026-12-18). Decorative (alt ""),
       // darkened under the words, desktop only, never a share image.
       heroBackground: { photo: 'dh-strength-floor-hero-background', position: 'center 35%' },
     }

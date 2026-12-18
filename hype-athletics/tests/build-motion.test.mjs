@@ -32,6 +32,14 @@ test('either build: the phone hero video is held (no autoplay, no source, data-s
   }
 });
 
+// CTO, 2026-12-18: the phone hero's pause control hides by its own rule, not only through a global [hidden] rule.
+test('either build: the home page stylesheets hide the phone hero pause control by its own [hidden] rule', { skip }, () => {
+  const html = read('index.html');
+  const css = [...[...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map((m) => read(m[1].replace(/^\//, ''))),
+    ...[...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1])].join('\n');
+  assert.match(css, /\.hero-toggle\[hidden\][^{,]*\{[^}]*display:\s*none/, 'no .hero-toggle[hidden] rule');
+});
+
 test('either build: every tour is marked for the switch', { skip }, () => {
   for (const p of ['index.html', 'facilities/index.html', 'membership/index.html'].filter((x) => existsSync(join(DIST, x)))) {
     const tours = read(p).match(/<div\b[^>]*data-tour\b[^>]*>/g) || [];

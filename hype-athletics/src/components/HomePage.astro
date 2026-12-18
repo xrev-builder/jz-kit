@@ -271,6 +271,8 @@ const ld = {
   .hero-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .hero-toggle span { display: grid; }
   .hero-toggle[data-state='playing'] .when-paused, .hero-toggle[data-state='paused'] .when-playing { display: none; }
+  /* Hidden until the clip plays, by its own rule: not relying on a global [hidden] rule (CTO, 2026-12-18). */
+  .hero-toggle[hidden] { display: none; }
   /* Reduced motion with the site's switch off (no data-motion="always"): no video and no button. */
   @media (prefers-reduced-motion: reduce) { .hero:not([data-motion='always']) .hero-video, .hero:not([data-motion='always']) .hero-toggle { display: none; } }
   @media (max-width: 719px) { .hero:has(.hero-video) .slide-tag { display: none; } }
