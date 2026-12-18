@@ -4,6 +4,7 @@
 // confirm them with staff before launch.
 
 import { MEMBERSHIP_TIERS } from './membership-tiers.mjs';
+import { isPreviewBuild } from '../lib/build-mode.mjs';
 
 export const org = {
   name: 'HYPE Athletics',
@@ -387,7 +388,8 @@ export type Space = {
 // gym. So only a PUBLIC_PREVIEW build gets them; the real-site build keeps the slide as it was ("Photo coming soon"),
 // and integrations/preview-only.mjs removes both files from a real-site dist/ and fails the build on any reference.
 // Do not lift this without counsel's ruling through the Chief of Staff.
-export const womensGymMedia: Pick<Space, 'photo' | 'alt' | 'position' | 'positionWide' | 'video'> = import.meta.env.PUBLIC_PREVIEW
+// isPreviewBuild: exactly "1" or "true" (src/lib/build-mode.mjs); "false", "0" or empty mean the real site.
+export const womensGymMedia: Pick<Space, 'photo' | 'alt' | 'position' | 'positionWide' | 'video'> = isPreviewBuild(import.meta.env.PUBLIC_PREVIEW)
   ? { photo: 'dh-womens-gym', alt: 'A woman training on a machine in the women-only gym', position: 'center 65%', positionWide: 'center 30%',
       video: '/video/womens-gym.mp4' }
   : {};

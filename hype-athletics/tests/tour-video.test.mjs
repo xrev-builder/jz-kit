@@ -284,7 +284,7 @@ test('women-only gym slide: name, text and access unchanged byte for byte; the p
 });
 
 test('women-only gym media is test-site only: given only in a PUBLIC_PREVIEW build, nothing otherwise', () => {
-  assert.match(media, /^export const womensGymMedia: [^=]+= import\.meta\.env\.PUBLIC_PREVIEW\n\s*\? \{ photo: 'dh-womens-gym'[\s\S]*?\}\n\s*: \{\};/);
+  assert.match(media, /^export const womensGymMedia: [^=]+= isPreviewBuild\(import\.meta\.env\.PUBLIC_PREVIEW\)\n\s*\? \{ photo: 'dh-womens-gym'[\s\S]*?\}\n\s*: \{\};/);
   // Not named anywhere else in the spaces list, so no other slide or path can bring it into a real-site build.
   assert.ok(!/dh-womens-gym|womens-gym\.mp4/.test(spaces), 'the media is named directly in the spaces list');
   assert.equal((site.match(/womensGymMedia/g) || []).length, 2, 'womensGymMedia used somewhere else');

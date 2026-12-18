@@ -5,12 +5,19 @@
 // dist/ (public/ files are always copied, and the photo glob may emit the still) and fails the build if any page,
 // script or stylesheet still names them. A test-site build is left as it is.
 // Do not change this list without counsel's ruling through the Chief of Staff.
+// A copy under another name is caught too (counsel, optional, 2026-12-18): any file in dist/ whose md5 is that of the
+// clip or of the source still fails the build.
+// Which build is which: src/lib/build-mode.mjs (exactly "1" or "true" is the test site; "false", "0" or empty is not).
 import { readdir, readFile, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isPreviewBuild } from '../src/lib/build-mode.mjs';
 
 // public files (path in dist/) and built image names (the key before Astro's hash: /_astro/<key>.<hash>.<ext>).
 export const PREVIEW_ONLY = { files: ['video/womens-gym.mp4'], images: ['dh-womens-gym'], names: ['womens-gym.mp4', 'dh-womens-gym'] };
+// md5 of public/video/womens-gym.mp4 and src/assets/photos/dh-womens-gym.jpg as counsel saw them.
+export const PREVIEW_ONLY_MD5 = { '14fb5852e17273846d8ae8b8fe7f9c62': 'the women-only gym clip', '69eeb3463a6ccf0dbf481302be17fff4': 'the women-only gym still' };
 
 // Every file under d.
 async function walk(d) {
@@ -36,9 +43,13 @@ export async function stripPreviewOnly(root) {
   }
   const named = [];
   for (const f of await walk(root)) {
+    const rel = relative(root, f).split(sep).join('/');
+    const raw = await readFile(f);
+    const md5 = createHash('md5').update(raw).digest('hex');
+    if (PREVIEW_ONLY_MD5[md5]) named.push(`${rel}: a copy of ${PREVIEW_ONLY_MD5[md5]}`);
     if (!/\.(html|js|mjs|css|json|xml|txt)$/.test(f)) continue;
-    const text = await readFile(f, 'utf8');
-    for (const n of PREVIEW_ONLY.names) if (text.includes(n)) named.push(`${relative(root, f).split(sep).join('/')}: ${n}`);
+    const text = raw.toString('utf8');
+    for (const n of PREVIEW_ONLY.names) if (text.includes(n)) named.push(`${rel}: ${n}`);
   }
   if (named.length) throw new Error(`Real-site build references test-site-only media (counsel, 2026-12-18):\n  ${named.join('\n  ')}`);
   return removed;
@@ -49,7 +60,7 @@ export default function previewOnly() {
     name: 'hype-preview-only',
     hooks: {
       'astro:build:done': async ({ dir, logger }) => {
-        if (process.env.PUBLIC_PREVIEW) return;
+        if (isPreviewBuild(process.env.PUBLIC_PREVIEW)) return;
         const removed = await stripPreviewOnly(fileURLToPath(dir));
         logger.info(`real-site build: removed test-site-only media (${removed.length} files)`);
       },
