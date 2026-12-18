@@ -1029,6 +1029,10 @@ export function buildProspectBody({ member, campaignId, today = new Date() }) {
 
 // Built from the live pull on 2026-12-15 (prep/56). Line-item names are not in that file, so they are generic here.
 // Shown only when no ABC key is set, and always labeled "sample" in the page.
+// It carries no yearly fee on purpose (CTO, 2026-12-17): SAMPLE feeds the plan-shape hash test, so changing it moves
+// PLAN_CACHE_VERSION (server/joinstore.js) and empties the saved plan lists until the next ABC refresh. Without the
+// fee its plans are off for fee_missing outside the test site. Tests that need the June 1 fee wrap these details with
+// withYearly (tests/join.test.mjs) and feed them through the stubbed ABC read.
 export const SAMPLE = {
   plans: [
     { planName: 'Individual MTM', planId: 'd088fd4dbd01421ab41bedb627535d01' },
