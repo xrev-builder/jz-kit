@@ -392,6 +392,27 @@ export function peopleNote(p) {
   return `Up to ${max} more ${max === 1 ? 'person' : 'people'} on this plan. Names must match their photo ID.`;
 }
 
+// Step 2's agreement terms read (GET /api/join/terms), fail closed (CTO, 2026-12-17). 'html': ABC's text; 'none': ABC
+// answered with no text; 'failed': a non-200, a fetch that throws, a timeout or a reply that isn't the expected shape.
+// Only 'html' and 'none' may set the page's termsOk.
+export async function readTerms(fetchFn, url, ms = 15000) {
+  const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), ms) : null;
+  try {
+    const r = await fetchFn(url, ac ? { signal: ac.signal } : undefined);
+    if (!r || r.status !== 200) return { state: 'failed', html: '' };
+    const d = await r.json();
+    if (!d || typeof d !== 'object' || Array.isArray(d) || typeof d.html !== 'string') return { state: 'failed', html: '' };
+    if (d.html.trim()) return { state: 'html', html: d.html };
+    return d.none === true ? { state: 'none', html: '' } : { state: 'failed', html: '' };
+  } catch {
+    return { state: 'failed', html: '' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+export const TERMS_FAILED_LINE = 'We couldn’t load the terms. Try again, or call the front desk';   // CTO's words, as given
+
 // Who a plan covers, as the checkout's summary says it (join.astro): Family "You and up to N more (N+1 people)".
 export const familyCovers = (extra) => (Number.isInteger(extra) && extra > 0 ? `You and up to ${extra} more (${extra + 1} people)` : '');
 

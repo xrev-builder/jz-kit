@@ -3128,3 +3128,49 @@ test('wording: Family step 2 people note, counsel\'s line only when ABC allows e
   assert.equal(peopleNote({ ...couple, additionalMembers: 5 }), 'Up to 5 more people on this plan. Names must match their photo ID.');
   assert.equal(peopleNote({ ...couple, additionalMembers: 1 }), 'Up to 1 more person on this plan. Names must match their photo ID.');
 });
+
+// ---------------------------------------------------------------- Agreement terms read, fail closed (CTO, 2026-12-17)
+test('terms: /terms tells ABC text, ABC answered with none, and failure apart', async () => {
+  // No ABC keys (sample): ABC has no text for the plan, so { html: '', none: true }.
+  const none = await handleJoin(req(`/api/join/terms?club=9554&plan=${MTM_ID}`), { JOIN_ENABLED: 'true' }, 'terms');
+  assert.equal(none.status, 200);
+  assert.deepEqual(await none.json(), { html: '', none: true, sample: true });
+  // Live, ABC sends text: { html } with no `none`.
+  const text = Buffer.from('<p>Terms</p>').toString('base64');
+  mockAbc([[/\/clubs\/plans\/d088/, { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), agreementTerms: text, planValidation: 5 } }]]);
+  const has = await (await handleJoin(req(`/api/join/terms?club=9554&plan=${MTM_ID}`), READY(), 'terms')).json();
+  assert.ok(has.html.includes('Terms'));
+  assert.equal('none' in has, false);
+  // Live, ABC fails: never a 200.
+  mockAbc([[/\/clubs\/plans\/5214/, { status: 500 }]]);
+  const fail = await handleJoin(req('/api/join/terms?club=9554&plan=52148a47fd584eebb15e7406b05cacd5'), READY(), 'terms');
+  assert.notEqual(fail.status, 200);
+});
+
+test('terms: the page sets termsOk only on ABC text or ABC\'s "none"; a 502, a throw, malformed JSON, a bad shape or a timeout keep the pay step locked', async () => {
+  const { readTerms, TERMS_FAILED_LINE } = await import('../src/lib/join-flow.mjs');
+  assert.equal(TERMS_FAILED_LINE, 'We couldn’t load the terms. Try again, or call the front desk');
+  const reply = (status, body) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const ok = (s) => s === 'html' || s === 'none';   // as join.astro: only these set termsOk
+  assert.deepEqual(await readTerms(reply(200, { html: '<p>x</p>' }), '/t'), { state: 'html', html: '<p>x</p>' });
+  assert.deepEqual(await readTerms(reply(200, { html: '', none: true }), '/t'), { state: 'none', html: '' });
+  const locked = [
+    ['502', reply(502, { error: 'x' })],
+    ['404', reply(404, { error: 'plan' })],
+    ['fetch throws', async () => { throw new TypeError('network'); }],
+    ['malformed JSON', reply(200, '{"html": <p>')],
+    ['empty html without none', reply(200, { html: '' })],
+    ['html not a string', reply(200, { html: 5, none: true })],
+    ['array', reply(200, [])],
+    ['null', reply(200, 'null')],
+    ['no reply', async () => undefined],
+  ];
+  for (const [name, f] of locked) {
+    const r = await readTerms(f, '/t');
+    assert.equal(r.state, 'failed', name);
+    assert.equal(ok(r.state), false, name);
+  }
+  // A read that never answers is cut off by the timeout and stays locked.
+  const hang = (url, opts) => new Promise((_, no) => opts.signal.addEventListener('abort', () => no(new Error('aborted'))));
+  assert.equal((await readTerms(hang, '/t', 20)).state, 'failed');
+});

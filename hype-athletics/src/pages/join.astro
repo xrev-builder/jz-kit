@@ -236,7 +236,7 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote } from '../lib/join-flow.mjs';
+    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -930,9 +930,16 @@ const clubs = clubIds.map((id) => {
     fr.hidden = true; miss.hidden = true;
     st.termsOk = false;   // fresh for every plan and every load
     const forPlan = st.plan.planId;
-    let html = '';
-    try { const r = await fetch(`/api/join/terms?club=${st.club}&plan=${st.plan.planId}`); if (r.ok) html = (await r.json()).html || ''; } catch {}
+    // Fail closed (CTO, 2026-12-17): a failed, timed-out or unreadable read keeps termsOk false, with a retry.
+    const got = await readTerms(fetch, `/api/join/terms?club=${encodeURIComponent(st.club)}&plan=${encodeURIComponent(forPlan)}`);
     if (!st.plan || st.plan.planId !== forPlan) return;   // the plan changed while loading: that load sets it
+    if (got.state === 'failed') {
+      miss.innerHTML = `<p>${esc(TERMS_FAILED_LINE)}</p><p><button type="button" class="btn btn-secondary" data-terms-retry>Try again</button></p>`;
+      miss.hidden = false;
+      $('[data-terms-retry]', miss)?.addEventListener('click', () => loadTerms());
+      return;
+    }
+    const html = got.html;
     if (!html) {
       // In-club plans carry no agreement text in ABC. Show the plan's own facts from ABC and HYPE's policies page
       // (Chief of Staff, 2026-12-16). What else the agreement step needs is flagged to Jamal before any real sale.

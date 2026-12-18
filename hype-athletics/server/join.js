@@ -404,8 +404,11 @@ async function route(request, env, action, ctx) {
       const p = await planDetail(env, club, planId);
       return p ? { b64: p.agreementTerms || '' } : { error: 'plan' };
     }) : { b64: '' };
-    if (raw.error) return json(404, { error: 'plan' });
-    return json(200, { html: decodeTerms(raw.b64), sample: !live(env) });
+    if (raw.error) return json(404, { error: 'plan' });   // ABC failed or no such plan: never a 200
+    // Three answers the page tells apart (CTO, 2026-12-17): ABC's text; ABC answered with none ({ html: '', none:
+    // true }); or a failure (any non-200). Only the first two let the page go on.
+    const html = decodeTerms(raw.b64);
+    return json(200, html ? { html, sample: !live(env) } : { html: '', none: true, sample: !live(env) });
   }
 
   const body = await readBody(request);
