@@ -1,20 +1,26 @@
 // Front-desk state (CTO, 2026-12-17; launch item): what the site shows for a gym when nothing can be sold online.
 // Data-driven, never a switch: it shows whenever /api/join/prices has no prices for that gym, for any reason (no
-// agreement, a stale or missing saved list, ABC down, a reply that fails its check). Failing toward the phone is safe.
-// Used by the membership picker (src/components/AbcPlanPicker.astro) and /join/ (src/pages/join.astro).
+// agreement, a stale or missing saved list, ABC down or failing, a reply that fails its check). Failing toward the
+// phone is safe. Used by the membership picker (src/components/AbcPlanPicker.astro) and /join/ (src/pages/join.astro).
 //
-// COPY FOR COUNSEL: the four strings below are placeholders for the behavior; counsel's exact lines replace them.
-// Never "coming soon online" here (counsel is deciding whether it may be said at all).
-export const FRONT_DESK_TITLE = 'Join at the front desk';
-export const FRONT_DESK_LINE = 'Our front desk can sign you up today.';   // the line /join/ already used
-export const CALL_TO_JOIN = 'Call to join';
+// Counsel's exact words, 2026-12-17 (relayed by the Chief of Staff). Gym name, phone, address and hours come from
+// src/data/site.ts. In this state nothing may show an online price, "due today", a fee sentence, "Join online",
+// "sign up online", the words for "soon", any reason (ABC down, agreement pending) or any promo.
+export const FRONT_DESK_TITLE = 'Join at the front desk';             // membership card line; /join/ with both gyms
+export const frontDeskGymTitle = (name) => `Join at HYPE ${name}`;     // /join/ heading, one gym
+export const kindAtDeskTitle = (kind, name) => `${kind} memberships at HYPE ${name} are sold at the front desk`;   // /join/, a kind this gym doesn't sell online
+export const FRONT_DESK_LINE = 'Visit or call our front desk to join.';
+export const CALL_TO_JOIN = 'Call to join';                           // picker button and sticky bar
+export const callPhone = (phone) => `Call ${phone}`;                  // /join/ buttons
+// Not on counsel's list yet (the Chief of Staff asked): the labels for the hours line.
 export const HOURS_TODAY_LABEL = 'Open today';
+export const HOURS_WEEK_LABEL = 'Hours';
 
-// prices: what checkPrices gave for the gym (null when unreadable). No prices at all: the front-desk state.
+// prices: what checkPrices gave for the gym (null when unreadable, failed or timed out). No prices: the front-desk state.
 export const frontDeskOn = (prices) => !prices || typeof prices !== 'object' || Object.keys(prices).length === 0;
 
 // Today's hours from the site's own hours list ([{ days: 'Monday – Friday', time }, { days: 'Saturday – Sunday', time }]).
-// '' when the list doesn't say (the line is then left out, never guessed).
+// '' when the list doesn't say for today.
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export function hoursToday(hours, date = new Date()) {
   const d = date.getDay();
@@ -31,22 +37,39 @@ export function hoursToday(hours, date = new Date()) {
   });
   return hit ? String(hit.time || '') : '';
 }
+// The hours line (counsel): today's hours, or the weekly hours when today is unknown. '' only with no hours at all.
+export function hoursLine(hours, date = new Date()) {
+  const today = hoursToday(hours, date);
+  if (today) return `${HOURS_TODAY_LABEL}: ${today}`;
+  const week = (Array.isArray(hours) ? hours : []).filter((h) => h && h.days && h.time).map((h) => `${h.days}: ${h.time}`);
+  return week.length ? `${HOURS_WEEK_LABEL}: ${week.join('. ')}` : '';
+}
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const telHref = (gym) => `tel:${String((gym && gym.phoneHref) || '')}`;
+// tel: links carry digits only (a leading + kept); the button shows the number as printed (CTO).
+export const telHref = (gym) => `tel:${String((gym && gym.phoneHref) || '').replace(/[^\d+]/g, '')}`;
 export const addressOf = (gym) => [gym.street, [gym.city, [gym.region, gym.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
 
-// The front-desk card for one gym: title, the line, phone (tel:), address (map link), today's hours. No price, no
-// fee sentence, no "Join online". withCall: a primary "Call to join" button too (/join/; the picker has its own).
-export function frontDeskCard(gym, { date = new Date(), withCall = false, heading = 'p' } = {}) {
-  const hrs = hoursToday(gym.hours, date);
-  const h = heading === 'h3' ? 'h3' : 'p';
-  return `<div class="front-desk" data-front-desk="${esc(gym.id)}">
-    <${h} class="fd-title h4">${esc(FRONT_DESK_TITLE)}<span class="fd-gym"> · HYPE ${esc(gym.name)}</span></${h}>
-    <p class="fd-line">${esc(FRONT_DESK_LINE)}</p>
-    <p class="fd-phone"><a href="${esc(telHref(gym))}" data-fd-call>${esc(gym.phone)}</a></p>
-    <p class="fd-addr"><a href="${esc(gym.mapsUrl)}" target="_blank" rel="noopener">${esc(addressOf(gym))}</a></p>
-    ${hrs ? `<p class="fd-hours small">${esc(HOURS_TODAY_LABEL)}: ${esc(hrs)}</p>` : ''}
-    ${withCall ? `<p><a class="btn btn-primary" href="${esc(telHref(gym))}" data-fd-call>${esc(CALL_TO_JOIN)}</a></p>` : ''}
-  </div>`;
+const callButton = (gym) => `<p><a class="btn btn-primary" href="${esc(telHref(gym))}" data-fd-call>${esc(callPhone(gym.phone))}</a></p>`;
+const addrLine = (gym) => `<p class="fd-addr"><a href="${esc(gym.mapsUrl)}" target="_blank" rel="noopener">${esc(addressOf(gym))}</a></p>`;
+const hoursP = (gym, date) => { const h = hoursLine(gym.hours, date); return h ? `<p class="fd-hours small">${esc(h)}</p>` : ''; };
+
+// The front-desk card for one gym. place 'picker': "Join at the front desk", the line, the phone as a tel: link,
+// address (map link), hours; the picker's own button says "Call to join". place 'join': "Join at HYPE {gym}" as a
+// heading, the line, a "Call {phone}" button, address, hours.
+export function frontDeskCard(gym, { date = new Date(), place = 'picker' } = {}) {
+  if (place === 'join') {
+    return `<div class="front-desk" data-front-desk="${esc(gym.id)}"><h3 class="fd-title h4">${esc(frontDeskGymTitle(gym.name))}</h3>`
+      + `<p class="fd-line">${esc(FRONT_DESK_LINE)}</p>${callButton(gym)}${addrLine(gym)}${hoursP(gym, date)}</div>`;
+  }
+  return `<div class="front-desk" data-front-desk="${esc(gym.id)}"><p class="fd-title h4">${esc(FRONT_DESK_TITLE)}</p>`
+    + `<p class="fd-line">${esc(FRONT_DESK_LINE)}</p><p class="fd-phone"><a href="${esc(telHref(gym))}" data-fd-call>${esc(gym.phone)}</a></p>`
+    + `${addrLine(gym)}${hoursP(gym, date)}</div>`;
 }
+// /join/ before anyone picks, both gyms in this state: one heading, then each gym's card.
+export const frontDeskBoth = (gyms, opts = {}) =>
+  `<h3 class="fd-both-title h4">${esc(FRONT_DESK_TITLE)}</h3>` + gyms.map((g) => frontDeskCard(g, { ...opts, place: 'join' })).join('');
+// /join/, the gym sells some kinds online but not the one chosen (counsel): the kind, the line, "Call {phone}".
+export const kindAtDeskCard = (kind, gym) =>
+  `<div class="front-desk" data-front-desk-kind="${esc(gym.id)}"><h3 class="fd-title h4">${esc(kindAtDeskTitle(kind, gym.name))}</h3>`
+  + `<p class="fd-line">${esc(FRONT_DESK_LINE)}</p>${callButton(gym)}</div>`;

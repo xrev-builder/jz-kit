@@ -10,13 +10,20 @@ export const CLUB_NUMBER: Record<GymId, string> = { 'dearborn-heights': '9554', 
 
 const memo = new Map<GymId, Promise<Record<string, PriceRow> | null>>();
 
+// A reply that fails outright (a 502), never comes (timeout) or fails its check: null, which is the front-desk state
+// (src/lib/front-desk.mjs). The read only touches the saved list, so 8 seconds is plenty.
+export const PRICES_TIMEOUT_MS = 8000;
 export function pricesFor(gym: GymId): Promise<Record<string, PriceRow> | null> {
   if (!memo.has(gym)) {
     const club = CLUB_NUMBER[gym];
-    memo.set(gym, (club ? fetch(`/api/join/prices?club=${club}`, { headers: { accept: 'application/json' } })
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(() => ctl?.abort(), PRICES_TIMEOUT_MS);
+    const read = club ? fetch(`/api/join/prices?club=${club}`, { headers: { accept: 'application/json' }, signal: ctl?.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => checkPrices(d) as Record<string, PriceRow> | null)
-      .catch(() => null) : Promise.resolve(null)));
+      .catch(() => null) : Promise.resolve(null);
+    const late = new Promise<null>((res) => setTimeout(() => res(null), PRICES_TIMEOUT_MS + 100));
+    memo.set(gym, Promise.race([read, late]).finally(() => clearTimeout(timer)));
   }
   return memo.get(gym)!;
 }

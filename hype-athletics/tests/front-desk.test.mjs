@@ -1,11 +1,16 @@
-// Front-desk state (CTO, 2026-12-17): when /api/join/prices has no prices for a gym, for any reason, the membership
-// picker and /join/ show the gym's phone (tel:), address, today's hours and a front-desk line, and no "Join online".
-// The cards are built by src/lib/front-desk.mjs; the pages only decide when (this file pins both). The DOM itself is
-// checked by the CoS screenshots (live mode, 0 plans).
+// Front-desk state (CTO, 2026-12-17): when /api/join/prices has no prices for a gym, for any reason (empty, a 502, a
+// timeout, a reply that fails its check), the membership picker and /join/ show counsel's words, the gym's phone
+// (tel:), address and hours, and nothing that sells online. The cards are built by src/lib/front-desk.mjs; the pages
+// only decide when (this file pins both). The DOM itself is checked by the CoS screenshots (live mode, 0 plans).
+// The built-page check at the end runs only after a build (HYPE_BUILD=preview|live, as tests/build-join-links.test.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { frontDeskOn, frontDeskCard, hoursToday, telHref, FRONT_DESK_TITLE, FRONT_DESK_LINE, CALL_TO_JOIN } from '../src/lib/front-desk.mjs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, hoursToday, hoursLine, telHref,
+  FRONT_DESK_TITLE, FRONT_DESK_LINE, CALL_TO_JOIN, frontDeskGymTitle, kindAtDeskTitle, callPhone, HOURS_TODAY_LABEL, HOURS_WEEK_LABEL,
+} from '../src/lib/front-desk.mjs';
 import { checkPrices } from '../server/join-flow.mjs';
 import { handleJoin } from '../server/join.js';
 
@@ -27,15 +32,44 @@ function gymFromSite(id, name) {
 }
 const DH = gymFromSite('dearborn-heights', 'Dearborn Heights');
 const WAYNE = gymFromSite('wayne', 'Wayne');
+const MONDAY = new Date(2026, 11, 21, 12);
+
+// Counsel's must-not list for this state, as text checks on everything the state renders.
+const MUST_NOT = [/\$/, /due today/i, /join online/i, /sign up online/i, /coming soon/i, /\bsoon\b/i, /enrollment/i, /yearly fee/i, /\bfees?\b/i,
+  /\bABC\b/, /agreement/i, /pending/i, /\bdown\b/i, /unavailable/i, /promo/i, /offer/i, /New Year/i, /href="\/join/];
+const clean = (html, what) => { for (const re of MUST_NOT) assert.ok(!re.test(html), `${what}: must not match ${re}`); };
+
+test('front desk: counsel\'s exact words', () => {
+  assert.equal(FRONT_DESK_TITLE, 'Join at the front desk');
+  assert.equal(frontDeskGymTitle('Dearborn Heights'), 'Join at HYPE Dearborn Heights');
+  assert.equal(FRONT_DESK_LINE, 'Visit or call our front desk to join.');
+  assert.equal(callPhone('(313) 436-0043'), 'Call (313) 436-0043');
+  assert.equal(CALL_TO_JOIN, 'Call to join');
+  assert.equal(kindAtDeskTitle('Couple', 'Wayne'), 'Couple memberships at HYPE Wayne are sold at the front desk');
+  assert.ok(!/today/i.test(FRONT_DESK_LINE), 'no "today" in the line (the gym may be closed)');
+  // Labels counsel has not answered yet: named constants, asked about.
+  assert.equal(HOURS_TODAY_LABEL, 'Open today');
+  assert.equal(HOURS_WEEK_LABEL, 'Hours');
+});
 
 test('front desk: on whenever there are no prices, for any reason', () => {
-  assert.equal(frontDeskOn(null), true);                                   // unreadable reply / ABC down
+  assert.equal(frontDeskOn(null), true);                                         // a 502, a timeout, unreadable
+  assert.equal(frontDeskOn(checkPrices(null)), true);
   assert.equal(frontDeskOn(checkPrices({ club: '9554', prices: [] })), true);   // empty list (no agreement, stale list)
   assert.equal(frontDeskOn(checkPrices({ prices: [{ key: 'me', cents: 'x' }] })), true);   // a reply that fails its check
   assert.equal(frontDeskOn(checkPrices({ club: '9554', prices: [{ key: 'me', cents: 4000, price: '$40', per: '/month', term: '' }] })), false);
 });
 
-test('front desk: /api/join/prices with no saved list gives the front-desk state for both gyms', async () => {
+test('front desk: the page reader gives null (front-desk state) on a 502 or a timeout, not only on an empty list', () => {
+  const src = read('../src/lib/join-prices.ts');
+  assert.match(src, /\.then\(\(r\) => \(r\.ok \? r\.json\(\) : null\)\)/);          // a 502: null
+  assert.match(src, /\.catch\(\(\) => null\)/);                                     // network failure or abort: null
+  assert.match(src, /export const PRICES_TIMEOUT_MS = 8000;/);
+  assert.match(src, /setTimeout\(\(\) => ctl\?\.abort\(\), PRICES_TIMEOUT_MS\)/);   // timeout: aborted
+  assert.match(src, /Promise\.race\(\[read, late\]\)/);                            // and never left hanging
+});
+
+test('front desk: /api/join/prices with no saved list gives the front-desk state for both gyms, no ABC call', async () => {
   const stmt = { bind() { return stmt; }, async first() { return null; }, async run() { return { meta: { changes: 1 } }; }, async all() { return { results: [] }; } };
   const env = { JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key', JOIN_EVENT_SALT: 's', JOIN_DB: { prepare() { return stmt; }, async batch() { return []; } } };
   const realFetch = globalThis.fetch; let abc = 0;
@@ -50,54 +84,106 @@ test('front desk: /api/join/prices with no saved list gives the front-desk state
   assert.equal(abc, 0, '/prices never calls ABC');
 });
 
-test('front desk: the card has the gym phone (tel: from site.ts), address, map link and today\'s hours; no sale words', () => {
-  const monday = new Date(2026, 11, 21, 12);
-  for (const g of [DH, WAYNE]) {
-    const html = frontDeskCard(g, { date: monday, withCall: true });
-    assert.ok(html.includes(`href="tel:${g.phoneHref}"`), `${g.id}: tel ${g.phoneHref}`);
-    assert.equal(telHref(g), `tel:${g.phoneHref}`);
-    assert.ok(html.includes(g.phone), `${g.id}: phone shown`);
-    assert.ok(html.includes(g.street) && html.includes(g.zip), `${g.id}: address`);
-    assert.ok(html.includes(`href="${g.mapsUrl.replace(/&/g, '&amp;')}"`), `${g.id}: map link`);
-    assert.ok(html.includes('6:00 AM – 11:00 PM'), `${g.id}: today's hours`);
-    assert.ok(html.includes(FRONT_DESK_TITLE) && html.includes(FRONT_DESK_LINE) && html.includes(CALL_TO_JOIN));
-    for (const bad of ['Join online', 'coming soon', FEE_LINE, '$']) assert.ok(!html.includes(bad), `${g.id}: no "${bad}"`);
-  }
-  assert.equal(SITE.match(/phoneHref: '\+13134360043'/g).length > 0, true);
+test('front desk: tel: links are digits only (from site.ts), the button shows the number as printed', () => {
   assert.equal(DH.phoneHref, '+13134360043');
   assert.equal(WAYNE.phoneHref, '+17347217400');
+  for (const g of [DH, WAYNE]) assert.match(telHref(g), /^tel:\+\d{11}$/, g.id);
+  assert.equal(telHref({ phoneHref: '+1 (313) 436-0043' }), 'tel:+13134360043');
+  for (const g of [DH, WAYNE]) {
+    for (const html of [frontDeskCard(g, { date: MONDAY }), frontDeskCard(g, { date: MONDAY, place: 'join' }), kindAtDeskCard('Couple', g)]) {
+      const tels = [...html.matchAll(/href="tel:([^"]*)"/g)].map((m) => m[1]);
+      assert.ok(tels.length >= 1, `${g.id}: a tel: link`);
+      for (const t of tels) assert.equal(t, g.phoneHref, `${g.id}: tel digits`);
+    }
+    assert.ok(frontDeskCard(g, { place: 'join' }).includes(`>Call ${g.phone}</a>`), `${g.id}: button text as printed`);
+  }
 });
 
-test('front desk: today\'s hours come from the list, and are left out when the list does not say', () => {
+test('front desk: the membership card has counsel\'s line, phone, address, map link and hours; nothing on the must-not list', () => {
+  for (const g of [DH, WAYNE]) {
+    const html = frontDeskCard(g, { date: MONDAY });
+    assert.ok(html.includes(`>${FRONT_DESK_TITLE}<`) && html.includes(`>${FRONT_DESK_LINE}<`), g.id);
+    assert.ok(html.includes(g.phone) && html.includes(g.street) && html.includes(g.zip), `${g.id}: phone and address`);
+    assert.ok(html.includes(`href="${g.mapsUrl.replace(/&/g, '&amp;')}"`), `${g.id}: map link`);
+    assert.ok(html.includes(`${HOURS_TODAY_LABEL}: 6:00 AM – 11:00 PM`), `${g.id}: today's hours`);
+    assert.ok(!html.includes(FEE_LINE));
+    clean(html, `${g.id} picker card`);
+  }
+});
+
+test('front desk: /join/ cards: one gym, both gyms, and a kind sold only at the desk; nothing on the must-not list', () => {
+  for (const g of [DH, WAYNE]) {
+    const one = frontDeskCard(g, { date: MONDAY, place: 'join' });
+    assert.ok(one.includes(`<h3 class="fd-title h4">Join at HYPE ${g.name}</h3>`), `${g.id}: heading`);
+    assert.ok(one.includes(`>${FRONT_DESK_LINE}<`) && one.includes(g.street), `${g.id}: line and address`);
+    assert.ok(!one.includes(CALL_TO_JOIN), `${g.id}: "Call {phone}" on /join/, not "Call to join"`);
+    assert.ok(!/to join<\/a>/.test(one), `${g.id}: not "Call ... to join"`);
+    clean(one, `${g.id} join card`);
+    const kind = kindAtDeskCard('Couple', g);
+    assert.ok(kind.includes(`>Couple memberships at HYPE ${g.name} are sold at the front desk<`) && kind.includes(`>${FRONT_DESK_LINE}<`) && kind.includes(`>Call ${g.phone}</a>`));
+    clean(kind, `${g.id} kind card`);
+  }
+  const both = frontDeskBoth([DH, WAYNE], { date: MONDAY });
+  assert.ok(both.startsWith(`<h3 class="fd-both-title h4">${FRONT_DESK_TITLE}</h3>`));
+  assert.ok(both.includes('Join at HYPE Dearborn Heights') && both.includes('Join at HYPE Wayne'));
+  clean(both, 'both cards');
+});
+
+test('front desk: today\'s hours, falling back to the weekly hours when today is unknown', () => {
   const h = DH.hours;
   assert.equal(hoursToday(h, new Date(2026, 11, 17, 9)), '6:00 AM – 11:00 PM');   // Thursday
   assert.equal(hoursToday(h, new Date(2026, 11, 19, 9)), '8:00 AM – 8:00 PM');    // Saturday
   assert.equal(hoursToday(h, new Date(2026, 11, 20, 9)), '8:00 AM – 8:00 PM');    // Sunday
-  assert.equal(hoursToday([], new Date(2026, 11, 17)), '');
-  assert.ok(!frontDeskCard({ ...DH, hours: [] }).includes('fd-hours'));
+  const weekdaysOnly = [{ days: 'Monday – Friday', time: '6:00 AM – 10:00 PM' }];
+  assert.equal(hoursLine(weekdaysOnly, new Date(2026, 11, 19, 9)), 'Hours: Monday – Friday: 6:00 AM – 10:00 PM');   // Saturday unknown
+  assert.equal(hoursLine(h, new Date(2026, 11, 19, 9)), 'Open today: 8:00 AM – 8:00 PM');
+  assert.equal(hoursLine([], new Date()), '');
+  assert.ok(frontDeskCard({ ...DH, hours: weekdaysOnly }, { date: new Date(2026, 11, 19, 9) }).includes('Hours: Monday – Friday'));
 });
 
-test('front desk: no "coming soon online" in the new copy', () => {
-  assert.ok(!/coming soon/i.test(read('../src/lib/front-desk.mjs').replace(/\/\/.*$/gm, '')));
+test('front desk: no "coming soon" anywhere in the join page, join-flow or the front-desk sources', () => {
+  for (const p of ['../src/pages/join.astro', '../server/join-flow.mjs', '../src/lib/join-flow.mjs', '../src/lib/front-desk.mjs',
+    '../src/lib/join-prices.ts', '../src/components/AbcPlanPicker.astro']) {
+    assert.ok(!/coming soon/i.test(read(p)), `${p}: "coming soon"`);
+  }
 });
 
-test('front desk: the membership picker switches on frontDeskOn(prices), hides the fee line and Who, and calls instead of joining', () => {
+test('front desk: the CTO import-list nit is fixed (a space after every comma)', () => {
+  assert.ok(!/errorAfterTerms,familyAdultsOff/.test(JOIN));
+});
+
+test('front desk: the membership picker switches on frontDeskOn(prices), hides price, fees and Who, and calls instead of joining', () => {
   assert.match(PICKER, /const fd = frontDeskOn\(prices\);/);
   assert.match(PICKER, /\[data-who-set\]'\)!\.hidden = fd;/);
   assert.match(PICKER, /\[data-sum-fees\]'\)!\.hidden = fd;/);
-  assert.match(PICKER, /callMode\(join, fd, gym,/);
-  assert.match(PICKER, /if \(bar && bar0\) callMode\(bar, fd, gym,/);   // the phone bar: "Call to join" for the selected gym
+  assert.match(PICKER, /if \(fd\) \{ sumPrice\.hidden = true; sumTerm\.hidden = true;/);
+  assert.match(PICKER, /callMode\(join, fd, gym,/);                       // the picker button: no link into /join/
+  assert.match(PICKER, /if \(bar && bar0\) callMode\(bar, fd, gym,/);     // the phone bar: "Call to join" for the selected gym
   assert.match(PICKER, /a\.href = telHref\(gyms\[gym\]\); a\.textContent = CALL_TO_JOIN;/);
 });
 
-test('front desk: /join/ shows the card for a gym with 0 plans (no plan kind, Who hidden), and both cards when neither gym has prices', () => {
+test('front desk: /join/ shows the card for 0 plans, a blocked gym or a failed load (no plan kind, Who and Continue hidden), and both cards when neither gym has prices', () => {
   assert.match(JOIN, /const nothing = plans\.length === 0 && !st\.promo;/);
   assert.match(JOIN, /if \(nothing\) \{ frontDeskHere\('join_front_desk'\); return; \}/);
-  assert.match(JOIN, /if \(data\.blocked\) \{ frontDeskHere\(/);   // a blocked gym and a failed load: the same card
+  assert.match(JOIN, /if \(data\.blocked\) \{ frontDeskHere\(/);
   assert.match(JOIN, /if \(!data\) \{[^\n]*frontDeskHere\(/);
   assert.match(JOIN, /\(\$\('\[data-who-wrap\]'\) as HTMLElement\)\.hidden = true;/);
-  assert.match(JOIN, /box\.innerHTML = frontDeskCard\(c, \{ withCall: true, heading: 'h3' \}\);/);
-  assert.match(JOIN, /\$\('\[data-fd-both\]'\)\.hidden = true;/);   // a gym picked: the two cards go
+  assert.match(JOIN, /\$\('\[data-sample\]'\)\.hidden = true;/);          // no sample-price note beside it
+  assert.match(JOIN, /box\.innerHTML = frontDeskCard\(c, \{ place: 'join' \}\);/);
+  assert.match(JOIN, /box\.innerHTML = kindAtDeskCard\(whoLabel\(\), c\);/);
   assert.match(JOIN, /if \(st\.club \|\| !all\.every\(\(p\) => frontDeskOn\(p\)\)\) return;/);
-  assert.match(JOIN, /<div class="group fd-both" data-fd-both hidden><\/div>/);
+  assert.match(JOIN, /both\.innerHTML = frontDeskBoth\(/);
+  assert.match(JOIN, /\$\('\[data-fd-both\]'\)\.hidden = true;/);       // a gym picked: the two cards go
+});
+
+// After a build only: the built join page and every script it can load carry no "coming soon".
+const MODE = process.env.HYPE_BUILD; const DIST = process.env.HYPE_DIST || 'dist';
+test('built site: no "coming soon" in /join/ or any script', { skip: !MODE && 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' }, () => {
+  const page = join(DIST, 'join', 'index.html');
+  if (existsSync(page)) assert.ok(!/coming soon/i.test(readFileSync(page, 'utf8')), 'dist/join/index.html');
+  const astro = join(DIST, '_astro');
+  assert.ok(existsSync(astro), `${astro} is missing: build first`);
+  for (const f of readdirSync(astro).filter((n) => n.endsWith('.js'))) {
+    assert.ok(!/coming soon/i.test(readFileSync(join(astro, f), 'utf8')), `_astro/${f}`);
+  }
 });

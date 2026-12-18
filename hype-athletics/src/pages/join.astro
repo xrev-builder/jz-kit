@@ -244,7 +244,7 @@ const clubs = clubIds.map((id) => {
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
     firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE } from '../lib/join-flow.mjs';
-  import { frontDeskOn, frontDeskCard } from '../lib/front-desk.mjs';
+  import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard } from '../lib/front-desk.mjs';
   import { pricesFor, type GymId } from '../lib/join-prices';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
@@ -384,7 +384,7 @@ const clubs = clubIds.map((id) => {
     $('[data-sample]').hidden = !data.sample;
     if (data.blocked) { frontDeskHere('join_front_desk_blocked'); return; }
     // New Year offer: the server decides (switched off until Jamal says). A card sells only the ABC plan the server
-    // matched to it; otherwise "coming soon". Offer plans are left out of the regular list.
+    // matched to it; otherwise a front-desk line. Offer plans are left out of the regular list.
     const promo = data.promo && data.promo.active ? data.promo : null;
     const offerPlanIds = new Set<string>();
     if (promo) for (const o of promo.offers) if (o.planId) {
@@ -397,7 +397,7 @@ const clubs = clubIds.map((id) => {
     track('plan_view', { location: clubInfo().id, plan_count: data.plans.length, load_ms: Math.round(performance.now() - t0) });
   }
   // Single / Couple / Family. A plan's kind comes from ABC's membership type or name. Only plans in ABC's online list
-  // are ever shown or sold; a kind with none shows "coming soon online" and the gym's phone, never a price.
+  // are ever shown or sold; a kind with none shows counsel's front-desk card (kindAtDeskCard) and the gym's phone, never a price.
   // The tab comes from the server's plan list (ALLOWED_PLANS); the name match is only a fallback.
   const kindOf = (p: Json) => p.tab || (/senior/i.test(p.name) ? 'senior' : /family/i.test(`${p.membershipType} ${p.name}`) ? 'family' : /couple|\+ ?1/i.test(`${p.membershipType} ${p.name}`) ? 'couple' : 'single');
   // Plain type name from ABC's plan name, in a fixed order on each tab.
@@ -522,7 +522,8 @@ const clubs = clubIds.map((id) => {
     ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = true;
     $('[data-who-hint]').textContent = '';
     renderSummary(); renderPerks();
-    box.innerHTML = frontDeskCard(c, { withCall: true, heading: 'h3' });
+    $('[data-sample]').hidden = true;   // no price words of any kind in this state
+    box.innerHTML = frontDeskCard(c, { place: 'join' });
     $$('[data-fd-call]', box).forEach((a) => a.addEventListener('click', () => track('phone_click', { placement, location: c.id })));
   }
   function renderPlans() {
@@ -551,10 +552,9 @@ const clubs = clubIds.map((id) => {
     if (!main && !promo) {
       const c = clubInfo();
       st.plan = null; $('[data-addons-group]').hidden = true; renderSummary(); renderPerks();
-      box.innerHTML = `<div class="card card-pad notice"><p class="h4">${esc(whoLabel())} memberships at HYPE ${esc(c.name)} are coming soon online</p>
-           <p>Our front desk can sign you up today.</p>
-           <p><a class="btn btn-primary" href="tel:${esc(c.phoneHref)}" data-kind-call>Call ${esc(c.phone)} to join</a></p></div>`;
-      $('[data-kind-call]')?.addEventListener('click', () => track('phone_click', { placement: 'join_kind', kind: key }));
+      $('[data-who-hint]').textContent = '';   // nothing beside it but counsel's words and the phone
+      box.innerHTML = kindAtDeskCard(whoLabel(), c);
+      $$('[data-fd-call]', box).forEach((a) => a.addEventListener('click', () => track('phone_click', { placement: 'join_kind', kind: key })));
       return;
     }
     const vetLine = vet ? `<p class="links">Veteran? <button type="button" class="linkish" data-vet>See the veteran plan${firstDues(vet) ? `, ${esc(money(firstDues(vet).amount))}/mo` : ''}</button></p>`
@@ -660,7 +660,7 @@ const clubs = clubIds.map((id) => {
         <span class="plan-name">${esc(o.name)}</span>
         <span class="plan-price"><b>${money(o.monthly)}</b><span class="per">/mo</span></span>
         <span class="plan-due">${money(o.down)} down</span>
-        <span class="plan-terms">Coming soon online. Call the front desk to join at this price.</span></span></div>`;
+        <span class="plan-terms">Call the front desk to join at this price.</span></span></div>`;
     }).join('');
     return `<div class="promo-banner"><p class="eyebrow red">${esc(fmtDay(promo.start))} to ${esc(fmtDay(promo.end))}</p><p class="display h3">${esc(promo.title)}</p></div>
       <div class="plans promo-plans">${cards}</div>${finePrint(promo.finePrint)}`;
@@ -1325,7 +1325,7 @@ const clubs = clubIds.map((id) => {
     Promise.all((['dearborn-heights', 'wayne'] as GymId[]).map((g) => pricesFor(g))).then((all) => {
       if (st.club || !all.every((p) => frontDeskOn(p))) return;
       const both = $('[data-fd-both]');
-      both.innerHTML = CLUBS.filter((c) => c.id === 'dearborn-heights' || c.id === 'wayne').map((c) => frontDeskCard(c, { withCall: true, heading: 'h3' })).join('');
+      both.innerHTML = frontDeskBoth(CLUBS.filter((c) => c.id === 'dearborn-heights' || c.id === 'wayne'));
       both.hidden = false;
       $$('[data-fd-call]', both).forEach((a) => a.addEventListener('click', () => track('phone_click', { placement: 'join_front_desk_both' })));
     });
