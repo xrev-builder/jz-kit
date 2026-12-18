@@ -27,9 +27,11 @@
     .tour.tour .slide[data-tall] .photo { outline: 1px solid rgb(255 255 255 / .1); outline-offset: -1px; }
     /* The words beside the card, clear of it. */
     .tour.tour .slide[data-tall] figcaption { right: auto; max-width: min(560px, calc(100cqw - var(--card-w) - 3 * var(--pad) - 48px)); }
-    /* The controls sit on the card's top corners, like a video player's: the arrows top right (they belong to the stage,
-       so the card's 28 px inset is written out here), the clip's pause button top left of the card. */
-    .tour.tour .stage:has(.slide.on[data-tall]) .nav { top: 40px; right: 48px; }
+    /* The arrows move off the card to the top of the words column (Chief of Staff's screenshots, 2026-12-18: on the
+       card's corner they covered the picture). Left 36 px lines them up with the caption's padding; top 28 px with the
+       card's top (the arrows belong to the stage, so the card's inset is written out). No tall slide has a photo note
+       there (only the stock-photo kids slide, which is wide). The clip's pause button stays on the card's top left. */
+    .tour.tour .stage:has(.slide.on[data-tall]) .nav { top: 28px; left: 36px; right: auto; }
     .tour.tour .slide[data-tall] .clip-toggle { left: auto; top: calc(var(--pad) + 12px); right: calc(var(--pad) + 8px + var(--card-w) - 56px); }
   }
 </style>
