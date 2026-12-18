@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, hoursToday, hoursLine, telHref,
+  frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, hoursToday, hoursLine, telHref, detroitDay,
+  readPlansReply, attempts, PLANS_TIMEOUT_MS, TRY_AGAIN,
   FRONT_DESK_TITLE, FRONT_DESK_LINE, CALL_TO_JOIN, frontDeskGymTitle, kindAtDeskTitle, callPhone, HOURS_TODAY_LABEL, HOURS_WEEK_LABEL,
 } from '../src/lib/front-desk.mjs';
 import { checkPrices } from '../server/join-flow.mjs';
@@ -32,7 +33,9 @@ function gymFromSite(id, name) {
 }
 const DH = gymFromSite('dearborn-heights', 'Dearborn Heights');
 const WAYNE = gymFromSite('wayne', 'Wayne');
-const MONDAY = new Date(2026, 11, 21, 12);
+// Noon in Detroit (EST, UTC-5) on a December 2026 day, whatever time zone the test runs in.
+const detroitNoon = (day) => new Date(Date.UTC(2026, 11, day, 17, 0));
+const MONDAY = detroitNoon(21);
 
 // Counsel's must-not list for this state, as text checks on everything the state renders.
 const MUST_NOT = [/\$/, /due today/i, /join online/i, /sign up online/i, /coming soon/i, /\bsoon\b/i, /enrollment/i, /yearly fee/i, /\bfees?\b/i,
@@ -48,7 +51,7 @@ test('front desk: counsel\'s exact words', () => {
   assert.equal(kindAtDeskTitle('Couple', 'Wayne'), 'Couple memberships at HYPE Wayne are sold at the front desk');
   assert.ok(!/today/i.test(FRONT_DESK_LINE), 'no "today" in the line (the gym may be closed)');
   // Hours labels (counsel, 2026-12-17): "usual", never a claim that the gym is open today.
-  assert.equal(HOURS_TODAY_LABEL, "Today's usual hours");
+  assert.equal(HOURS_TODAY_LABEL, 'Today’s usual hours');   // the site's curly apostrophe
   assert.ok(!/open today/i.test(read('../src/lib/front-desk.mjs').replace(/\/\/.*$/gm, '')));
   assert.equal(HOURS_WEEK_LABEL, 'Hours');
 });
@@ -106,7 +109,7 @@ test('front desk: the membership card has counsel\'s line, phone, address, map l
     assert.ok(html.includes(`>${FRONT_DESK_TITLE}<`) && html.includes(`>${FRONT_DESK_LINE}<`), g.id);
     assert.ok(html.includes(g.phone) && html.includes(g.street) && html.includes(g.zip), `${g.id}: phone and address`);
     assert.ok(html.includes(`href="${g.mapsUrl.replace(/&/g, '&amp;')}"`), `${g.id}: map link`);
-    assert.ok(html.includes('Today&#39;s usual hours: 6:00 AM – 11:00 PM'), `${g.id}: today's hours (the apostrophe escaped in HTML)`);
+    assert.ok(html.includes('Today’s usual hours: 6:00 AM – 11:00 PM'), `${g.id}: today's hours`);
     assert.ok(!html.includes(FEE_LINE));
     clean(html, `${g.id} picker card`);
   }
@@ -132,14 +135,79 @@ test('front desk: /join/ cards: one gym, both gyms, and a kind sold only at the 
 
 test('front desk: today\'s hours, falling back to the weekly hours when today is unknown', () => {
   const h = DH.hours;
-  assert.equal(hoursToday(h, new Date(2026, 11, 17, 9)), '6:00 AM – 11:00 PM');   // Thursday
-  assert.equal(hoursToday(h, new Date(2026, 11, 19, 9)), '8:00 AM – 8:00 PM');    // Saturday
-  assert.equal(hoursToday(h, new Date(2026, 11, 20, 9)), '8:00 AM – 8:00 PM');    // Sunday
+  assert.equal(hoursToday(h, detroitNoon(17)), '6:00 AM – 11:00 PM');   // Thursday
+  assert.equal(hoursToday(h, detroitNoon(19)), '8:00 AM – 8:00 PM');    // Saturday
+  assert.equal(hoursToday(h, detroitNoon(20)), '8:00 AM – 8:00 PM');    // Sunday
   const weekdaysOnly = [{ days: 'Monday – Friday', time: '6:00 AM – 10:00 PM' }];
-  assert.equal(hoursLine(weekdaysOnly, new Date(2026, 11, 19, 9)), 'Hours: Monday – Friday: 6:00 AM – 10:00 PM');   // Saturday unknown
-  assert.equal(hoursLine(h, new Date(2026, 11, 19, 9)), "Today's usual hours: 8:00 AM – 8:00 PM");
+  assert.equal(hoursLine(weekdaysOnly, detroitNoon(19)), 'Hours: Monday – Friday: 6:00 AM – 10:00 PM');   // Saturday unknown
+  assert.equal(hoursLine(h, detroitNoon(19)), 'Today’s usual hours: 8:00 AM – 8:00 PM');
   assert.equal(hoursLine([], new Date()), '');
-  assert.ok(frontDeskCard({ ...DH, hours: weekdaysOnly }, { date: new Date(2026, 11, 19, 9) }).includes('Hours: Monday – Friday'));
+  assert.ok(frontDeskCard({ ...DH, hours: weekdaysOnly }, { date: detroitNoon(19) }).includes('Hours: Monday – Friday'));
+});
+
+test('front desk: the weekday is Detroit\'s, not the visitor\'s or UTC\'s', () => {
+  // 2026-12-19 03:00 UTC is Saturday in UTC but Friday 10:00 PM in Detroit (EST, UTC-5).
+  const lateFriday = new Date(Date.UTC(2026, 11, 19, 3, 0));
+  assert.equal(lateFriday.getUTCDay(), 6, 'Saturday in UTC');
+  assert.equal(detroitDay(lateFriday), 5, 'Friday in Detroit');
+  assert.equal(hoursToday(DH.hours, lateFriday), '6:00 AM – 11:00 PM', 'the Friday hours');
+  // And the other way: 2026-12-21 04:30 UTC is Monday in UTC, Sunday 11:30 PM in Detroit.
+  const lateSunday = new Date(Date.UTC(2026, 11, 21, 4, 30));
+  assert.equal(lateSunday.getUTCDay(), 1);
+  assert.equal(detroitDay(lateSunday), 0);
+  assert.equal(hoursToday(DH.hours, lateSunday), '8:00 AM – 8:00 PM');
+  assert.match(read('../src/lib/front-desk.mjs'), /timeZone: 'America\/Detroit', weekday: 'long'/);
+});
+
+// A fetch that answers after a delay (0: at once).
+const after = (ms, body, status = 200) => () => new Promise((res) => setTimeout(() => res(new Response(JSON.stringify(body), { status })), ms));
+
+test('plans read: a hang ends as timeout after the limit (and the request is aborted); a 502 is failed; a reply is ok', async () => {
+  assert.equal(PLANS_TIMEOUT_MS, 45000);   // over the server's worst case: two 20 s ABC reads (READ_TIMEOUT_MS plus one retry)
+  assert.match(read('../server/abc.js'), /const READ_TIMEOUT_MS = 20000;/);
+  let aborted = false;
+  const hung = (url, init = {}) => new Promise((_, rej) => init.signal?.addEventListener('abort', () => { aborted = true; rej(new Error('aborted')); }));
+  const t0 = Date.now();
+  assert.deepEqual(await readPlansReply(hung, '/api/join/plans?club=9554', 30), { state: 'timeout' });
+  assert.ok(Date.now() - t0 >= 25 && aborted, 'waited for the limit, then aborted');
+  assert.deepEqual(await readPlansReply(after(0, {}, 502), '/x', 200), { state: 'failed' });
+  assert.deepEqual(await readPlansReply(async () => { throw new Error('net'); }, '/x', 200), { state: 'failed' });
+  assert.deepEqual(await readPlansReply(after(0, { plans: [] }), '/x', 200), { state: 'ok', data: { plans: [] } });
+});
+
+test('plans read: a late reply is ignored, and a Try again that succeeds shows the plans (attempt numbers)', async () => {
+  const reads = attempts();
+  const shown = [];
+  // The page's rule: use a reply only if its attempt is still the latest.
+  const load = async (fetchFn, ms) => {
+    const mine = reads.next();
+    const got = await readPlansReply(fetchFn, '/api/join/plans?club=9554', ms);
+    if (!reads.current(mine)) return 'ignored';
+    shown.push(got.state === 'timeout' ? 'front-desk + Try again' : got.state === 'ok' ? `plans:${got.data.plans.length}` : 'front-desk');
+    return got.state;
+  };
+  // First attempt: the reply comes in 80 ms, the limit is 20 ms: timeout, card with Try again.
+  assert.equal(await load(after(80, { plans: [{ planId: 'late' }] }), 20), 'timeout');
+  assert.deepEqual(shown, ['front-desk + Try again']);
+  // Two attempts in flight: the first answers late (after the second started); only the second is used.
+  const first = load(after(60, { plans: [{ planId: 'old' }, { planId: 'old2' }] }), 500);
+  const second = load(after(10, { plans: [{ planId: 'new' }] }), 500);   // Try again
+  assert.equal(await second, 'ok');
+  assert.equal(await first, 'ignored', 'the late reply never swaps the card');
+  assert.deepEqual(shown, ['front-desk + Try again', 'plans:1']);
+});
+
+test('plans read: /join/ wires the timeout, the attempt number and Try again', () => {
+  assert.match(JOIN, /const planReads = attempts\(\);/);
+  assert.match(JOIN, /const got = await readPlansReply\(fetch, `\/api\/join\/plans\?club=\$\{n\}`\);/);
+  assert.match(JOIN, /if \(!planReads\.current\(mine\) \|\| st\.club !== n\) return;/);
+  assert.match(JOIN, /frontDeskHere\('join_front_desk_timeout', \{ retry: true \}\);/);
+  assert.match(JOIN, /\$\('\[data-fd-retry\]', box\)\?\.addEventListener\('click', \(\) => \{ if \(st\.club === n\) loadClubPlans\(n\); \}\);/);
+  const card = frontDeskCard(DH, { place: 'join', retry: true, date: MONDAY });
+  assert.ok(card.includes(`data-fd-retry>${TRY_AGAIN}</button>`) && TRY_AGAIN === 'Try again');
+  assert.ok(JOIN.includes('data-terms-retry>Try again</button>'), 'the same label the agreement panel uses');
+  assert.ok(!frontDeskCard(DH, { place: 'join', date: MONDAY }).includes('data-fd-retry'), 'no Try again unless it timed out');
+  clean(card, 'timeout card');
 });
 
 test('front desk: no "coming soon" anywhere in the join page, join-flow or the front-desk sources', () => {

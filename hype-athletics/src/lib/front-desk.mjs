@@ -13,8 +13,33 @@ export const FRONT_DESK_LINE = 'Visit or call our front desk to join.';
 export const CALL_TO_JOIN = 'Call to join';                           // picker button and sticky bar
 export const callPhone = (phone) => `Call ${phone}`;                  // /join/ buttons
 // The hours line labels (counsel, 2026-12-17): "usual", because with no holiday data the site can't claim it's open.
-export const HOURS_TODAY_LABEL = "Today's usual hours";
+export const HOURS_TODAY_LABEL = 'Today’s usual hours';   // the site's curly apostrophe (typography; CoS)
 export const HOURS_WEEK_LABEL = 'Hours';
+
+// /join/'s plan read on a gym pick (CTO, 2026-12-17). The server's ABC reads each have a 20 s limit (READ_TIMEOUT_MS
+// in server/abc.js) and one retry on a 5xx or network error (abcGet), so /api/join/plans can take about 40 s to answer;
+// the page waits a little longer than that, so it never gives up on a reply that is about to arrive.
+export const PLANS_TIMEOUT_MS = 45000;
+// Reads the plans once. { state: 'ok', data } | { state: 'failed' } (not 200, bad JSON, network) | { state: 'timeout' }.
+export async function readPlansReply(fetchFn, url, ms = PLANS_TIMEOUT_MS) {
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer;
+  const late = new Promise((res) => { timer = setTimeout(() => { ctl?.abort(); res({ state: 'timeout' }); }, ms); });
+  const read = (async () => {
+    try {
+      const r = await fetchFn(url, ctl ? { signal: ctl.signal } : {});
+      if (!r.ok) return { state: 'failed' };
+      return { state: 'ok', data: await r.json() };
+    } catch { return { state: 'failed' }; }
+  })();
+  try { return await Promise.race([read, late]); } finally { clearTimeout(timer); }
+}
+// One number per attempt (as the tour photos do): a reply is used only if it belongs to the latest attempt, so a late
+// answer can never swap the card while someone is reading it.
+export function attempts() {
+  let n = 0;
+  return { next: () => ++n, current: (id) => id === n };
+}
 
 // prices: what checkPrices gave for the gym (null when unreadable, failed or timed out). No prices: the front-desk state.
 export const frontDeskOn = (prices) => !prices || typeof prices !== 'object' || Object.keys(prices).length === 0;
@@ -22,8 +47,17 @@ export const frontDeskOn = (prices) => !prices || typeof prices !== 'object' || 
 // Today's hours from the site's own hours list ([{ days: 'Monday – Friday', time }, { days: 'Saturday – Sunday', time }]).
 // '' when the list doesn't say for today.
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+// The gym's weekday (0 = Sunday), in Detroit time, whatever the visitor's own clock or time zone says (CTO).
+export function detroitDay(date = new Date()) {
+  try {
+    const name = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', weekday: 'long' }).format(date);
+    const i = DAY_NAMES.indexOf(name);
+    if (i >= 0) return i;
+  } catch { /* no time-zone data: the visitor's own day */ }
+  return date.getDay();
+}
 export function hoursToday(hours, date = new Date()) {
-  const d = date.getDay();
+  const d = detroitDay(date);
   const list = Array.isArray(hours) ? hours : [];
   const hit = list.find((h) => {
     const days = String((h && h.days) || '');
@@ -57,10 +91,13 @@ const hoursP = (gym, date) => { const h = hoursLine(gym.hours, date); return h ?
 // The front-desk card for one gym. place 'picker': "Join at the front desk", the line, the phone as a tel: link,
 // address (map link), hours; the picker's own button says "Call to join". place 'join': "Join at HYPE {gym}" as a
 // heading, the line, a "Call {phone}" button, address, hours.
-export function frontDeskCard(gym, { date = new Date(), place = 'picker' } = {}) {
+// retry (/join/, the plan read timed out): a "Try again" button too, the label the agreement panel already uses.
+export const TRY_AGAIN = 'Try again';
+export function frontDeskCard(gym, { date = new Date(), place = 'picker', retry = false } = {}) {
   if (place === 'join') {
+    const again = retry ? `<p><button type="button" class="btn btn-secondary" data-fd-retry>${esc(TRY_AGAIN)}</button></p>` : '';
     return `<div class="front-desk" data-front-desk="${esc(gym.id)}"><h3 class="fd-title h4">${esc(frontDeskGymTitle(gym.name))}</h3>`
-      + `<p class="fd-line">${esc(FRONT_DESK_LINE)}</p>${callButton(gym)}${addrLine(gym)}${hoursP(gym, date)}</div>`;
+      + `<p class="fd-line">${esc(FRONT_DESK_LINE)}</p>${callButton(gym)}${again}${addrLine(gym)}${hoursP(gym, date)}</div>`;
   }
   return `<div class="front-desk" data-front-desk="${esc(gym.id)}"><p class="fd-title h4">${esc(FRONT_DESK_TITLE)}</p>`
     + `<p class="fd-line">${esc(FRONT_DESK_LINE)}</p><p class="fd-phone"><a href="${esc(telHref(gym))}" data-fd-call>${esc(gym.phone)}</a></p>`
