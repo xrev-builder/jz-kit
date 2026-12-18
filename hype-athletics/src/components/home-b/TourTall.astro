@@ -3,7 +3,7 @@
 // B's stylesheet for the tour's tall slides. All of HYPE's action footage is vertical, and cropping it to the 16:10
 // stage zoomed it in and made it soft. From 1024 px wide a slide FacilityTour marks tall (data-tall; only when page B
 // passes its swap) shows its picture or clip whole, at its own shape (--ar, 9:16 with a clip), sharp, at the stage's
-// right; under it a blurred, darkened copy of its own still (--bd) fills the stage; the number, name, text and tags sit
+// right; under it a bright blurred copy of its own still (--bd) fills the stage, shaded only under the words; the number, name, text and tags sit
 // on the left. Never wider than the file: the card is at most about 560 CSS px tall, and every tall still is 640 px
 // tall or more. Wide slides and phones and tablets keep the full-bleed layout.
 //
@@ -13,12 +13,21 @@
 <style is:global>
   @media (min-width: 1024px) {
     .tour.tour .stage { container-type: size; }
+    /* The card fills the stage's height less a 28 px inset: a larger card would have to crop the picture. */
     .tour.tour .slide[data-tall] { --pad: 28px; --card-h: calc(100cqh - 2 * var(--pad)); --card-w: calc(var(--card-h) * var(--ar)); }
-    /* The backdrop: the slide's own still, small and blurred, a little larger than the stage so no soft edge shows. */
+    /* The backdrop: the slide's own still, small and blurred, a little larger than the stage so no soft edge shows.
+       Bright and saturated (Jamal, 2026-12-18, a screenshot of the café slide: the left two thirds read as a black
+       screen at 42% brightness), so the picture's colors, the salad's greens or the court's wood, come through. */
     .tour.tour .slide[data-tall] .tall-bd { position: absolute; inset: -48px; z-index: 0; background: var(--bd) center / cover no-repeat;
-      filter: blur(28px) brightness(.42) saturate(1.1); }
-    /* Darkens toward the words, not over the card. */
-    .tour.tour .slide[data-tall]::after { z-index: 0; background: linear-gradient(90deg, rgb(0 0 0 / .55) 0%, rgb(0 0 0 / .25) 55%, rgb(0 0 0 / 0) 100%); }
+      filter: blur(32px) brightness(.9) saturate(1.5); }
+    /* Darkening only where the words are: a gradient up from the bottom under the caption, and a light one from the
+       left; the top and the area around the card stay bright. White text over a pure-white backdrop, the worst case:
+       the heading's top about 5.7:1, the line of text about 9:1 (ESTIMATE from the layer values; the Chief of Staff
+       measures). A soft shadow on the words adds a margin where the blur is busy. */
+    .tour.tour .slide[data-tall]::after { z-index: 0; background:
+      linear-gradient(0deg, rgb(0 0 0 / .78) 0%, rgb(0 0 0 / .55) 30%, rgb(0 0 0 / .2) 55%, rgb(0 0 0 / 0) 75%),
+      linear-gradient(90deg, rgb(0 0 0 / .2) 0%, rgb(0 0 0 / 0) 60%); }
+    .tour.tour .slide[data-tall] figcaption { text-shadow: 0 1px 14px rgb(0 0 0 / .45); }
     /* The card: the picture and the clip over it, at the same box. */
     .tour.tour .slide[data-tall] .photo, .tour.tour .slide[data-tall] .tour-video {
       position: absolute; inset: auto; top: var(--pad); right: calc(var(--pad) + 8px); z-index: 1;
