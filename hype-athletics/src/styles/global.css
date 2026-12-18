@@ -79,7 +79,11 @@
 /* ------------------------------------------------------------ Base */
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--header-h) + 16px); scroll-behavior: smooth; }
+/* touch-action: manipulation turns off double-tap zoom only; panning and pinch zoom stay (Jamal's iPhone, 2026-12-18:
+   quick taps on the tour's slide list zoomed the page in again and again). It applies to every element below html,
+   because a browser takes the intersection of an element's touch-action with its ancestors'. Never add maximum-scale
+   or user-scalable=no to the viewport meta instead: pinch zoom must stay (tests/touch-zoom.test.mjs). */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--header-h) + 16px); scroll-behavior: smooth; }
 body {
   margin: 0; background: var(--bg); color: var(--fg);
   font-family: var(--font-body); font-size: var(--t-16); line-height: 1.6;

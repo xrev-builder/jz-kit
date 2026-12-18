@@ -174,7 +174,9 @@ const live = (gi: number, i: number) => gi === 0 && i === 0;
   .tabs button[aria-selected='true'] .mono { color: var(--bg); opacity: .6; }
   .panel { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
   @media (min-width: 1100px) { .panel { grid-template-columns: minmax(0, 1fr) 260px; gap: 20px; } }
-  .stage { position: relative; aspect-ratio: 4 / 5; border-radius: var(--r-18); overflow: hidden; background: var(--surface); isolation: isolate; touch-action: pan-y; }
+  /* touch-action: a sideways swipe goes to the script (next or previous slide), not to the page, even when zoomed in;
+     vertical scroll and pinch zoom stay with the browser; no double-tap zoom. */
+  .stage { position: relative; aspect-ratio: 4 / 5; border-radius: var(--r-18); overflow: hidden; background: var(--surface); isolation: isolate; touch-action: pan-y pinch-zoom; }
   @media (min-width: 640px) { .stage { aspect-ratio: 16 / 10; } }
   .stage:focus-visible { outline-offset: 4px; }
   .slide { position: absolute; inset: 0; margin: 0; opacity: 0; transition: opacity var(--d-enter) var(--ease); pointer-events: none; }
