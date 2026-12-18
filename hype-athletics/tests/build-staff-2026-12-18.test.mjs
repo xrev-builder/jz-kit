@@ -205,8 +205,15 @@ test('menu: every dropdown with 3 or more groups is centred under the header bar
   }
   // The centring rule is in the built stylesheet.
   const css = allFiles(DIST).filter((f) => f.endsWith('.css')).map((f) => readFileSync(f, 'utf8')).join('\n');
-  // (Scoped: each class may carry its data-astro-cid attribute; the minifier may write translateX as translate.)
-  assert.match(css, /\.wide[^{}]*>[^{}]*\.menu[^{}]*\{[^}]*left:50%[^}]*translate(?:X)?\(-50%/);
+  // (Scoped: each class may carry its data-astro-cid attribute.) Centred by left and right 0 with auto margins at its
+  // content width; never by left 50% (which capped the width at half the bar, 2026-12-18).
+  const rule = (css.match(/\.wide[^{}]*>[^{}]*\.menu[^{}]*\{([^}]*)\}/) || [])[1];
+  assert.ok(rule, 'no centring rule for wide menus');
+  // The minifier may merge left/right into inset-inline and split margin-inline, so either form passes.
+  assert.match(rule, /width:max-content/);
+  assert.match(rule, /(left:0\b[\s\S]*right:0\b|inset-inline:0\b)/);
+  assert.match(rule, /(margin-inline:auto|margin-left:auto[\s\S]*margin-right:auto)/);
+  assert.ok(!/left:50%|translate/.test(rule), 'the wide menu is placed with left: 50% or a transform');
 });
 
 // /programs/: the adults shortcut sets the existing Adults age filter, and shows only while a listed program is open

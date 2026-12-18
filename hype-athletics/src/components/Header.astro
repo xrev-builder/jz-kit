@@ -181,8 +181,10 @@ const logins = [
   .bar { position: relative; }
   .primary li.wide { position: static; }
   /* top: 100% is the bar's bottom, where the li-anchored panels start too (li bottom + 14 px). The button keeps the
-     active underline's anchor that the li gave before. */
-  .wide > .menu { top: 100%; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px); }
+     active underline's anchor that the li gave before. Centred with left and right 0 and auto margins at its content
+     width (max-content), not left 50% with a transform: that capped its width at the half of the bar right of the 50%
+     line, squeezing the columns to about 135 px (Chief of Staff's screenshots, 2026-12-18). */
+  .wide > .menu { top: 100%; left: 0; right: 0; margin-inline: auto; width: max-content; max-width: calc(100vw - 32px); }
   .wide > .nav-link { position: relative; }
   .wide .menu-inner { grid-template-columns: repeat(var(--cols), minmax(0, 220px)); }
   .menu::before { content: ''; position: absolute; inset: -14px 0 auto 0; height: 14px; }
