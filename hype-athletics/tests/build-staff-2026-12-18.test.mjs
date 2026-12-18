@@ -137,3 +137,20 @@ test('Wolves HYPE Soccer logo: on its own page only, with its alt, no claimed re
   const elsewhere = htmlPages().filter((f) => rel(f) !== 'hype-wolves-soccer/index.html' && LOGO.test(readFileSync(f, 'utf8'))).map(rel);
   assert.deepEqual(elsewhere, [], 'the logo is on another page');
 });
+
+// Jamal, 2026-12-18 (on /join/, "space this out better"): the Senior "Just me / With partner" switch sits in its own
+// labelled, indented block that shows and hides with the switch; the block's spacing is CSS (screenshots check it).
+test('join: the Senior switch is in its own block, labelled by its visible "Senior plan for" line, hidden with the switch', { skip }, (t) => {
+  if (!existsSync(join(DIST, 'join', 'index.html'))) { t.skip('no /join/ page in this build'); return; }
+  const html = read('join/index.html');
+  const wrap = (html.match(/<div class="partner-wrap"[^>]*data-partner-wrap[^>]*hidden[^>]*>[\s\S]*?<\/div>\s*<\/div>/) || [])[0];
+  assert.ok(wrap, 'no hidden partner block');
+  assert.match(wrap, /<p class="partner-label" id="q-partner"[^>]*>Senior plan for<\/p>/);
+  assert.match(wrap, /role="radiogroup" aria-labelledby="q-partner" data-seg="partner"/);
+  assert.ok(wrap.includes('>Just me</button>') && wrap.includes('>With partner</button>'));
+  // The block sits between the main row and the helper line.
+  const i = html.search(/\sdata-who[\s>]/), j = html.indexOf('data-partner-wrap'), k = html.indexOf('data-who-hint');
+  assert.ok(i > 0 && i < j && j < k, 'order: row, Senior block, helper line');
+  const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.match(src, /\(\$\('\[data-partner-wrap\]'\) as HTMLElement\)\.hidden = partnerSeg\.hidden;/);
+});

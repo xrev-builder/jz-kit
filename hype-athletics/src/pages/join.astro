@@ -60,10 +60,16 @@ const clubs = clubIds.map((id) => {
               <div data-who-wrap>
               <p class="h4" id="q-who">Who is it for?</p>
               <div class="seg who-seg" role="radiogroup" aria-labelledby="q-who" data-who></div>
-              <div class="seg seg-sm" role="radiogroup" aria-label="Senior plan for" data-seg="partner" hidden>
-                <span class="seg-pill" aria-hidden="true"></span>
-                <button type="button" role="radio" aria-checked="true" data-partner="">Just me</button>
-                <button type="button" role="radio" aria-checked="false" data-partner="1">With partner</button>
+              <!-- The Senior switch sits in its own indented block with a small label, so it reads as part of Senior,
+                   not as a stray piece of the row above (Jamal, 2026-12-18: "space this out better"). The label is the
+                   switch's existing accessible name, now shown. Shown and hidden with the switch. -->
+              <div class="partner-wrap" data-partner-wrap hidden>
+                <p class="partner-label" id="q-partner">Senior plan for</p>
+                <div class="seg seg-sm" role="radiogroup" aria-labelledby="q-partner" data-seg="partner" hidden>
+                  <span class="seg-pill" aria-hidden="true"></span>
+                  <button type="button" role="radio" aria-checked="true" data-partner="">Just me</button>
+                  <button type="button" role="radio" aria-checked="false" data-partner="1">With partner</button>
+                </div>
               </div>
               <p class="who-hint" data-who-hint></p>
               </div>
@@ -541,6 +547,7 @@ const clubs = clubIds.map((id) => {
     if (st.who !== 'veteran' && !c.chips.includes(st.who)) st.who = c.chips[0] || 'me';
     if (!c.partnerSwitch) st.partner = c.seniorCoupleOnly;
     partnerSeg.hidden = !(st.who === 'senior' && c.partnerSwitch);
+    ($('[data-partner-wrap]') as HTMLElement).hidden = partnerSeg.hidden;   // its label and indent go with it
     $$('[data-partner]').forEach((b) => b.setAttribute('aria-checked', String(Boolean(b.dataset.partner) === st.partner)));
     if (!partnerSeg.hidden) placePill(partnerSeg, 'partner');
     const on = st.who === 'veteran' ? 'me' : st.who;
@@ -1760,6 +1767,14 @@ const clubs = clubIds.map((id) => {
   @media (min-width: 480px) { .join-page .seg button { font-size: 15px; } }
   .join-page .who-hint { min-height: 0; }
   .join-page .who-hint:empty { display: none; }
+  /* "Who is it for?" block (Jamal, 2026-12-18: "space this out better"): the same 12 px from heading to row as "Which
+     gym?", then the Senior switch in its own indented block (a rule on its left, a small label) 16 px below the row,
+     and the helper line 12 px below that. [hidden] keeps winning: those rules carry one more attribute. */
+  .join-page [data-who-wrap] { display: grid; gap: 12px; }
+  .join-page [data-who-wrap] > .h4 { margin: 0; }
+  .join-page .partner-wrap { display: grid; gap: 8px; margin-top: 4px; padding: 2px 0 2px 14px; border-left: 2px solid var(--line-strong); }
+  .join-page .partner-wrap[hidden] { display: none; }
+  .join-page .partner-label { margin: 0; font-size: 13px; font-weight: 500; color: var(--fg-2); }
   /* The plan card: the price once, big; then the switch; then what you pay and when. */
   .join-page .pick, .join-page .pick.on { display: grid; gap: 20px; padding: 22px 20px; border: 1px solid var(--line-strong); border-radius: 20px; background: var(--surface); animation: none; }
   @media (min-width: 480px) { .join-page .pick, .join-page .pick.on { padding: 28px; } }
