@@ -3158,7 +3158,7 @@ test('terms: /terms tells ABC text, ABC answered with none, and failure apart', 
 
 test('terms: the page sets termsOk only on ABC text or ABC\'s "none"; a 502, a throw, malformed JSON, a bad shape or a timeout keep the pay step locked', async () => {
   const { readTerms, TERMS_FAILED_LINE } = await import('../src/lib/join-flow.mjs');
-  assert.equal(TERMS_FAILED_LINE, 'We couldn’t load the terms. Try again, or call the front desk');
+  assert.equal(TERMS_FAILED_LINE, 'We couldn’t load the membership agreement. Try again, or call the front desk to join.');
   const reply = (status, body) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const ok = (s) => s === 'html' || s === 'none';   // as join.astro: only these set termsOk
   assert.deepEqual(await readTerms(reply(200, { html: '<p>x</p>' }), '/t'), { state: 'html', html: '<p>x</p>' });

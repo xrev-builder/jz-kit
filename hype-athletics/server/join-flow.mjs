@@ -429,7 +429,8 @@ export async function readTerms(fetchFn, url, ms = 15000) {
     if (timer) clearTimeout(timer);
   }
 }
-export const TERMS_FAILED_LINE = 'We couldn’t load the terms. Try again, or call the front desk';   // CTO's words, as given
+// Counsel, 2026-12-17: "the membership agreement", not "the terms" (the key terms box above did load).
+export const TERMS_FAILED_LINE = 'We couldn’t load the membership agreement. Try again, or call the front desk to join.';
 
 // Who a plan covers, as the checkout's summary says it (join.astro): Family "You and up to N more (N+1 people)".
 export const familyCovers = (extra) => (Number.isInteger(extra) && extra > 0 ? `You and up to ${extra} more (${extra + 1} people)` : '');
