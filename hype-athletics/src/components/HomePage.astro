@@ -41,16 +41,14 @@ const ld = {
 <Base bare
   title="HYPE Athletics | Gym, Courts & Youth Sports in Dearborn Heights & Wayne, MI"
   description={`Gym memberships with free child care and group classes, plus youth leagues, camps and court rentals at HYPE Athletics in Dearborn Heights and Wayne, MI.${dayPassEnabled ? ' Your first visit is free.' : ' See plans and join online.'}`}
-  jsonLd={ld} noindex={variant === 'b'}>
-
-  {compareStrip && (
+  jsonLd={ld} noindex={variant === 'b'}>{/* Test-site strip and page B's one style rule: written straight after the tag,
+  with no whitespace of their own, so a real-site home page is byte for byte what it was before them. */}{compareStrip && (
     <nav aria-label="Home page versions" style="display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;padding:8px 16px;font-size:14px;line-height:1.4;background:#111;color:#fff;text-align:center;">
       {variant === 'b'
         ? <><a href="/" style="color:#fff;">Home page A: current photos</a><strong aria-current="page">Home page B: photos with people</strong></>
         : <><strong aria-current="page">Home page A: current photos</strong><a href="/home-b/" style="color:#fff;">Home page B: photos with people</a></>}
     </nav>
-  )}
-  {b && (
+  )}{b && (
     <style is:inline set:html={'@media (max-aspect-ratio: 1/1) { .hero .slide[data-pos-tall] img { object-position: var(--pos-tall) !important; } }'} />
   )}
 
