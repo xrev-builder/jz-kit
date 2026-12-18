@@ -340,6 +340,45 @@ export function feeSentence(enroll, yearly) {
   if (y === 'amt') return `+ ${money(yearly)} yearly fee. ${tail}`;
   return tail;
 }
+// HYPE's checkout asks (2026-12-17 meeting), counsel's exact words the same day. Every amount from ABC.
+
+// Today's amount in ABC's own parts: "Due today: $49 enrollment fee + $40 first month = $89". Only the known due-today
+// lines (the enrollment fee and ABC's exact "First Month Dues"), every line readable, and the parts must add up to
+// ABC's total. Anything else: no breakdown ('' / null), never a guess.
+export function todayParts(p) {
+  const lines = p && p.dueToday && Array.isArray(p.dueToday.lines) ? p.dueToday.lines : null;
+  const total = p && p.dueToday ? p.dueToday.total : null;
+  if (!lines || !Number.isInteger(total) || total <= 0) return null;
+  const parts = []; let sum = 0;
+  for (const l of lines) {
+    const name = String((l && l.name) || '').trim();
+    if (!Number.isInteger(l && l.total)) return null;
+    if (l.total === 0) continue;
+    const word = ENROLL_LINE.test(name) ? 'enrollment fee' : name === 'First Month Dues' ? 'first month' : null;
+    if (!word) return null;
+    parts.push(`${money(l.total)} ${word}`); sum += l.total;
+  }
+  return parts.length >= 2 && sum === total ? parts : null;
+}
+export const dueTodayLine = (p) => { const t = todayParts(p); return t ? `Due today: ${t.join(' + ')} = ${money(p.dueToday.total)}` : ''; };
+
+// Month to month next to the same group's 12-month plan: "Month to month: $99 enrollment fee instead of $49 ($50 more
+// to start). No cancellation fee. Billed every month until you cancel." Both enrollment fees from ABC's lines
+// (feeParts), and the difference must be exactly what today's totals differ by (the "+$50 to start" on the switch).
+export function mtmStartLine(mtm, term) {
+  if (!mtm || !term) return '';
+  const a = feeParts(mtm).enroll; const b = feeParts(term).enroll;
+  if (!Number.isInteger(a) || !Number.isInteger(b) || b <= 0 || a <= b) return '';
+  if (((mtm.dueToday && mtm.dueToday.total) || 0) - ((term.dueToday && term.dueToday.total) || 0) !== a - b) return '';
+  return `Month to month: ${money(a)} enrollment fee instead of ${money(b)} (${money(a - b)} more to start). No cancellation fee. Billed every month until you cancel.`;
+}
+
+// Family: who counts (HYPE's rule; counsel's words). Shown only when ABC's plan allows exactly 5 more people (6 in all,
+// 2 adults and 4 kids); another count means the rule and the plan disagree, so nothing is said. The extra adult is not
+// sold online ("Add them at the front desk").
+export const FAMILY_RULE_LINE = 'For 2 adults and up to 4 kids under 18 who live at the same address. Another adult at the same address is $10 a month more. Add them at the front desk.';
+export const familyRuleLine = (p) => (p && whoOf(p) === 'family' && p.additionalMembers === 5 ? FAMILY_RULE_LINE : '');
+
 // Who a plan covers, as the checkout's summary says it (join.astro): Family "You and up to N more (N+1 people)".
 export const familyCovers = (extra) => (Number.isInteger(extra) && extra > 0 ? `You and up to ${extra} more (${extra + 1} people)` : '');
 

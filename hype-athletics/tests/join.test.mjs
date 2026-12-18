@@ -3030,3 +3030,81 @@ test('ABC read 2026-12-17 19:39: exactly these six plans are missing the yearly 
     '9554 d8351cb661544f1d828c695b55cc5ab9',   // Couple MTM
   ]);
 });
+
+// ---------------------------------------------------------------- Checkout wording HYPE asked for (2026-12-17 meeting)
+// Counsel's exact strings, every amount from ABC's lines. Built on the 19:39 ABC read, as ABC sends it.
+const READ_1939 = () => JSON.parse(readFileSync(new URL('./fixtures/abc-allowed-plans-2026-12-17T1939.json', import.meta.url), 'utf8'));
+const plans1939 = (club) => Object.entries(READ_1939().results).filter(([k]) => k.startsWith(club + '/')).map(([, v]) => normalizePlan(v.body.paymentPlan));
+
+test('wording: due today in ABC parts, "Due today: $49 enrollment fee + $40 first month = $89", only from known lines that add up', async () => {
+  const { dueTodayLine, todayParts, whoOf } = await import('../src/lib/join-flow.mjs');
+  const dh = plans1939('9554');
+  const term = dh.find((p) => whoOf(p) === 'me' && payOf(p) === 'term');
+  const mtm = dh.find((p) => whoOf(p) === 'me' && payOf(p) === 'mtm');
+  assert.equal(dueTodayLine(term), 'Due today: $49 enrollment fee + $40 first month = $89');
+  assert.equal(dueTodayLine(mtm), 'Due today: $99 enrollment fee + $40 first month = $139');
+  // Every 12-month and MTM plan in the read: either counsel's shape with ABC's own total, or nothing.
+  for (const p of [...dh, ...plans1939('9553')].filter((x) => ['term', 'mtm'].includes(payOf(x)))) {
+    const s = dueTodayLine(p);
+    if (s) assert.match(s, /^Due today: \$\d+ enrollment fee \+ \$\d+ first month = \$\d+$/, p.name);
+    if (s) assert.ok(s.endsWith(`= $${p.dueToday.total / 100}`), p.name);
+  }
+  // Not a guess: a line it doesn't know, parts that don't add up, an unreadable amount, or a single part give nothing.
+  const lines = term.dueToday.lines;
+  const variant = (ls, total = term.dueToday.total) => ({ ...term, dueToday: { ...term.dueToday, lines: ls, total } });
+  assert.equal(dueTodayLine(variant([...lines, { name: 'Lockers', total: 500 }], 9400)), '');
+  assert.equal(dueTodayLine(variant(lines, 9000)), '');
+  assert.equal(dueTodayLine(variant(lines.map((l, i) => (i ? { ...l, total: null } : l)))), '');
+  assert.equal(dueTodayLine(variant(lines.filter((l) => /first month/i.test(l.name)), 4000)), '');
+  assert.equal(dueTodayLine(variant(lines.map((l) => (/first month/i.test(l.name) ? { ...l, name: 'First month' } : l)))), '');   // ABC's exact name only
+  assert.equal(todayParts(null), null);
+  // The built-in sample uses generic line names: no breakdown there (the plain Today row stays).
+  assert.equal(dueTodayLine(TERM12), '');
+});
+
+test('wording: month to month, "$99 enrollment fee instead of $49 ($50 more to start)", from both plans\' ABC lines, or nothing', async () => {
+  const { mtmStartLine, payCompare, whoOf } = await import('../src/lib/join-flow.mjs');
+  const dh = plans1939('9554');
+  const of = (who, pay) => dh.find((p) => whoOf(p) === who && payOf(p) === pay);
+  const mtm = of('me', 'mtm'); const term = of('me', 'term');
+  assert.equal(mtmStartLine(mtm, term), 'Month to month: $99 enrollment fee instead of $49 ($50 more to start). No cancellation fee. Billed every month until you cancel.');
+  // The same difference the switch shows as "+$50 to start".
+  assert.equal(payCompare(dh, 'me').mtmToday, 5000);
+  // Every group with both plans in the read: counsel's shape, and the difference is exactly today's difference.
+  for (const club of ['9554', '9553']) {
+    const ps = plans1939(club);
+    for (const who of ['me', 'couple', 'family', 'senior', 'senior2']) {
+      const m = ps.find((p) => whoOf(p) === who && payOf(p) === 'mtm'); const t = ps.find((p) => whoOf(p) === who && payOf(p) === 'term');
+      const s = mtmStartLine(m, t);
+      if (!s) continue;
+      const [, a, b, d] = s.match(/^Month to month: \$(\d+) enrollment fee instead of \$(\d+) \(\$(\d+) more to start\)\. No cancellation fee\. Billed every month until you cancel\.$/);
+      assert.equal(Number(a) - Number(b), Number(d), `${club} ${who}`);
+      assert.equal((m.dueToday.total - t.dueToday.total) / 100, Number(d), `${club} ${who}`);
+    }
+  }
+  // Nothing when: no 12-month plan, an unreadable enrollment line, MTM's fee not higher, or today's totals differ by
+  // something other than the enrollment fees (the first month differs too).
+  assert.equal(mtmStartLine(mtm, undefined), '');
+  const unknownLine = { ...mtm, dueToday: { ...mtm.dueToday, lines: [...mtm.dueToday.lines, { name: 'Something new', total: 100 }], total: mtm.dueToday.total + 100 } };
+  assert.equal(mtmStartLine(unknownLine, term), '');
+  assert.equal(mtmStartLine(term, mtm), '');
+  const firstMonthUp = { ...mtm, dueToday: { ...mtm.dueToday, lines: mtm.dueToday.lines.map((l) => (/first month/i.test(l.name) ? { ...l, total: l.total + 300 } : l)), total: mtm.dueToday.total + 300 } };
+  assert.equal(mtmStartLine(firstMonthUp, term), '');
+  // The cancel line stays as it is, next to it (one way to cancel).
+  const { CANCEL_LINE } = await import('../src/lib/join-flow.mjs');
+  assert.equal(CANCEL_LINE, 'To cancel, give 30 days’ written notice to the club, or fill out the cancellation form at the front desk.');
+});
+
+test('wording: Family, counsel\'s line only when ABC allows 6 people in all (5 more); never on other plans', async () => {
+  const { familyRuleLine, FAMILY_RULE_LINE, whoOf } = await import('../src/lib/join-flow.mjs');
+  assert.equal(FAMILY_RULE_LINE, 'For 2 adults and up to 4 kids under 18 who live at the same address. Another adult at the same address is $10 a month more. Add them at the front desk.');
+  const dh = plans1939('9554'); const wy = plans1939('9553');
+  const fam = (ps, pay) => ps.find((p) => whoOf(p) === 'family' && payOf(p) === pay);
+  assert.equal(familyRuleLine(fam(dh, 'term')), FAMILY_RULE_LINE);   // ABC: 5 more
+  assert.equal(familyRuleLine(fam(dh, 'mtm')), FAMILY_RULE_LINE);    // ABC: 5 more
+  // The Wayne 12-month Family plan allows 6 more in ABC (7 people): the rule and the plan disagree, nothing is said.
+  assert.equal(fam(wy, 'term').additionalMembers, 6);
+  assert.equal(familyRuleLine(fam(wy, 'term')), '');
+  for (const p of [...dh, ...wy].filter((x) => whoOf(x) !== 'family')) assert.equal(familyRuleLine({ ...p, additionalMembers: 5 }), '', p.name);
+  assert.equal(familyRuleLine(null), '');
+});

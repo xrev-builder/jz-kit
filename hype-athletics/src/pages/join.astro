@@ -236,7 +236,7 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice, familyCovers } from '../lib/join-flow.mjs';
+    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine } from '../lib/join-flow.mjs';
   type Json = Record<string, any>;
   const root = document.getElementById('join') as HTMLElement;
   const PAYPAGE_ORIGIN = 'https://apipayservice.abcfinancial.net';
@@ -405,7 +405,7 @@ const clubs = clubIds.map((id) => {
     const age = p && p.minAge ? `Ages ${p.minAge} and over. Bring a photo ID to your first visit.` : '';
     if (key === 'senior') return age;
     if (key === 'senior2') return p && p.minAge ? `Both of you ages ${p.minAge} and over. Bring a photo ID to your first visit.` : '';
-    // Family: no line here (General Counsel, 2026-12-17); the card's "You and up to N more (N+1 people)" says it.
+    // Family: no line here (General Counsel, 2026-12-17); the summary's line says who counts (familyRuleLine), once.
     return ({ couple: 'You and your partner.' } as Json)[key] || '';
   }
   const cardTitle = (p: Json) => p.offerName ? headline(p) : PAY_WORD[payOf(p)];
@@ -436,7 +436,9 @@ const clubs = clubIds.map((id) => {
     const same = firstDues(p) && firstDues(p).amount === r;
     if (key === 'term' && r) return same ? `After ${months(mo)}: month to month at the same price, until you cancel.`
       : `After ${months(mo)}: month to month at ${money(r)} a month until you cancel.`;
-    if (key === 'mtm') return 'Billed month to month until you cancel.';
+    // Month to month: what the extra to start is, next to the group's 12-month plan (HYPE's ask; counsel's words,
+    // 2026-12-17). ABC's numbers only; without them, the plain line as before.
+    if (key === 'mtm') return mtmStartLine(p, (st.groupPlans || []).find((x: Json) => whoOf(x) === whoOf(p) && payOf(x) === 'term')) || 'Billed month to month until you cancel.';
     if (key === 'pif') return pifEndLine(st.groupPlans || [], p);
     return '';
   }
@@ -459,7 +461,11 @@ const clubs = clubIds.map((id) => {
   }
   function timeline(p: Json) {
     const after = endOfTerm(p);
-    return `<ol class="tl">${payRows(p).map(([a, b, c], i) => `<li${i === 0 ? ' class="now"' : ''}><span class="tl-when">${esc(a)}</span><span class="tl-what">${esc(b)}${c ? `<small>${esc(c)}</small>` : ''}</span></li>`).join('')}</ol>${after ? `<p class="after">${esc(after)}</p>` : ''}`;
+    // "Due today: $49 enrollment fee + $40 first month = $89" (HYPE's ask; counsel's words), from ABC's own lines.
+    // It takes the place of the bare "Today $89" row; without ABC's parts the row stays as before.
+    const parts = oneMonthTerms(p) ? '' : dueTodayLine(p);
+    const rows = parts ? payRows(p).slice(1) : payRows(p);
+    return `${parts ? `<p class="due-parts"><b>${esc(parts)}</b></p>` : ''}<ol class="tl">${rows.map(([a, b, c], i) => `<li${i === 0 && !parts ? ' class="now"' : ''}><span class="tl-when">${esc(a)}</span><span class="tl-what">${esc(b)}${c ? `<small>${esc(c)}</small>` : ''}</span></li>`).join('')}</ol>${after ? `<p class="after">${esc(after)}</p>` : ''}`;
   }
   // The one card: the price once, big; the ways to pay as a switch (12 months first); then the timeline for the picked
   // one. Save $X and what month to month costs extra stay on the switch (Jamal).
@@ -734,7 +740,8 @@ const clubs = clubIds.map((id) => {
     // A short receipt: what today's amount is made of, then the next dated payments. No number twice.
     const extra = p.additionalMembers || 0;
     const family = whoOf(p) === 'family';
-    const covers = extra > 0 ? (family ? familyCovers(extra) : `You and ${extra === 1 ? 'one more person' : `${extra} more people`}`) : '';
+    // Family: counsel's rule line in place of "You and up to 5 more" (HYPE's ask, 2026-12-17), when ABC's count fits it.
+    const covers = extra > 0 ? (family ? (familyRuleLine(p) || familyCovers(extra)) :`You and ${extra === 1 ? 'one more person' : `${extra} more people`}`) : '';
     const pm = !d && Number(p.termMonths) > 1 ? perMonthOfTotal(p) : null;
     const n = nextPayments(p);
     const later = [
@@ -1639,6 +1646,7 @@ const clubs = clubIds.map((id) => {
   .join-page .tl-when { color: var(--fg-2); }
   .join-page .tl-what { font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
   .join-page .tl-what small { display: block; font-size: 13px; font-weight: 400; color: var(--fg-3); }
+  .join-page .pick .due-parts { margin: 0; font-size: 15px; line-height: 1.45; color: var(--fg); overflow-wrap: anywhere; }
   .join-page .pick .after { margin: 0 !important; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.45; color: var(--fg-2); }
   .join-page .price b, .join-page .tl-what { animation: jsp-swap 220ms ease-out; }
   @keyframes jsp-swap { from { opacity: 0; transform: translateY(5px); } }
