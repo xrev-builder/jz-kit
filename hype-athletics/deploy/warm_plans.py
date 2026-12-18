@@ -4,10 +4,11 @@ exist before visitors arrive. /api/join/prices never calls ABC and quotes nothin
 front-desk card although its plans are sellable.
 
 Cost: a read is billed to ABC only when the saved list is cold (missing, over 60 minutes old, or its saved-format
-version moved): about 1 + the gym's plan ids, roughly 23 ABC calls in all for both gyms today. When the saved copy is
+version moved): 1 + the gym's plan ids each, about 23 ABC calls for both gyms today. When the saved copy is
 fresh it costs 0, because /plans serves the copy. The output says which, per gym, so a deploy's cost is visible:
   saved copy   - served from the saved list (savedAt shown), no ABC call
-  stale copy   - ABC failed and the last good list was served (savedAt shown); ABC calls were made
+  stale copy   - the last good list was served (savedAt shown): ABC was not read (the day's cap reached, or only
+                 the sale reserve left) or the read failed. The reply carries no reason, so the line doesn't guess.
   fresh read   - read from ABC just now and saved (billed)
   FAILED       - no list (HTTP error or network); reported, never hidden
 Reads only. Prints the club, the kind of answer and the save time; never the plans.
@@ -30,7 +31,7 @@ def describe(body):
         return f"blocked ({body.get('blocked')}), no ABC call", True
     saved = body.get('savedAt')
     if body.get('stale'):
-        return f'stale copy: ABC failed, last good list served (saved {saved or "time unknown"})', True
+        return f'stale copy: last good list served, ABC not read or failed (saved {saved or "time unknown"})', True
     if saved:
         return f'saved copy (saved {saved}), no ABC call', True
     return 'fresh read from ABC, saved now (billed)', True

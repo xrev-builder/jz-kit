@@ -161,7 +161,8 @@ test('warm-up: deploy-preview.py reads both gyms after the new-Worker check and 
   assert.match(dp, /raise SystemExit\(f'Uploaded and live, but the warm-up read FAILED/);
   const wp = read('deploy/warm_plans.py');
   assert.match(wp, /CLUBS = \('9554', '9553'\)/);
-  assert.match(wp, /about 23 ABC calls/);
+  assert.match(wp, /about 23 ABC calls for both gyms/);
+  assert.ok(!/ABC failed, last good|ABC calls were made/.test(wp), 'the stale line never claims ABC was asked');
   assert.match(wp, /costs 0, because \/plans serves the copy/);
 });
 
@@ -186,7 +187,7 @@ test('warm-up: each gym is reported as saved copy, stale copy, fresh read or FAI
   const r = spawnSync('python3', ['-I', '-c', code], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const last = JSON.parse(r.stdout.trim().split('\n').at(-1));
-  assert.match(last.a[0], /^stale copy: ABC failed/);
+  assert.equal(last.a[0], 'stale copy: last good list served, ABC not read or failed (saved T)');   // no guessed reason
   assert.deepEqual(last.res.map((x) => [x[0], x[2]]), [['9554', true], ['9553', true]]);
   assert.match(last.res[0][1], /^saved copy \(saved 2026-12-17T20:00:00\.000Z\), no ABC call$/);
   assert.match(last.res[1][1], /^fresh read from ABC, saved now \(billed\)$/);
