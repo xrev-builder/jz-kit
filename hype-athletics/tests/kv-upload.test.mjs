@@ -151,7 +151,10 @@ test('KV upload: same name with new bytes is rewritten and served; unchanged fil
 test('KV upload: the Worker reads KV only for keys in assets.js, and the deploy uploads that list with the Worker', () => {
   const w = readFileSync(join(ROOT, 'deploy', 'worker.js'), 'utf8');
   assert.match(w, /^import ASSETS from '\.\/assets\.js';/m);
-  assert.match(w, /inBuild \? await env\.SITE\.get\(/);
+  // The KV read goes through kvFile (edge cache first, 63920e6), only behind inBuild; the one env.SITE.get is inside kvFile.
+  assert.match(w, /inBuild \? await kvFile\(/);
+  const kvFn = w.slice(w.indexOf('async function kvFile('), w.indexOf('\nexport default {'));
+  assert.ok(kvFn.startsWith('async function kvFile(') && /env\.SITE\.get\(/.test(kvFn), 'the KV read is inside kvFile');
   assert.equal((w.match(/env\.SITE\.get\(/g) || []).length, 1, 'one KV read, behind the build list');
   const dp = readFileSync(join(ROOT, 'deploy', 'deploy-preview.py'), 'utf8');
   assert.match(dp, /'-F', f'assets\.js=@\{apath2\};filename=assets\.js;type=application\/javascript\+module'/);
