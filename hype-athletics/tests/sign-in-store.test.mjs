@@ -30,6 +30,13 @@ test('each string is the legal reviewer\'s text, byte for byte', () => {
   assert.equal(F.STAFF_SIGN_LINE, quoted('5. ADDED TO THE EMAIL STAFF GET'));
   // 6: the test site shows the file's line exactly, placeholders and all.
   assert.equal(F.otherFeesLine(true), quoted('6. OTHER-FEES LINE'));
+  assert.equal(F.AGREE_MISSING_LINE, quoted('7. ERROR when the box is not ticked'));
+});
+
+test('7: the unticked-box error on /join/ is counsel\'s line; the old wording is gone', () => {
+  const page = read('src/pages/join.astro');
+  assert.ok(page.includes("if (!($('[data-agree]') as HTMLInputElement).checked) { err('details', AGREE_MISSING_LINE);"));
+  assert.equal(page.includes('Please read and agree to the membership agreement.'), false);
 });
 
 test('other-fees line: the real site leaves out exactly the late-payment and returned-payment items', () => {

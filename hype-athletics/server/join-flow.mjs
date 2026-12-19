@@ -569,7 +569,10 @@ export const TERMS_FAILED_LINE = 'We couldn’t load the membership agreement. T
 // 1. The box the person ticks before paying.
 export const AGREE_LINE = 'I am 18 or older and agree to the key terms above, including that HYPE will charge my payment method as shown until I cancel.';
 // 2. The line under the box.
-export const SIGN_IN_STORE_LINE = "You'll sign HYPE's membership agreement at the front desk when you pick up your membership card. It has no charges beyond those shown above. It also includes HYPE's club rules, an injury waiver, and an agreement to settle disputes by arbitration instead of in court. If you choose not to sign it, we'll cancel your membership and refund what you paid.";
+// 7. The error when Continue is pressed with the box unticked (General Counsel, 2026-12-19; replaces "Please read and
+// agree to the membership agreement.").
+export const AGREE_MISSING_LINE = 'Please tick the box to confirm you are 18 or older and agree to the key terms above.';
+export const SIGN_IN_STORE_LINE ="You'll sign HYPE's membership agreement at the front desk when you pick up your membership card. It has no charges beyond those shown above. It also includes HYPE's club rules, an injury waiver, and an agreement to settle disputes by arbitration instead of in court. If you choose not to sign it, we'll cancel your membership and refund what you paid.";
 // 3. The confirmation screen after paying. where: counsel's "[gym, address]", e.g. "HYPE Wayne, 4635 Howe Rd, Wayne".
 export const CONFIRM_SCREEN_LINE = (where) => `You're in. Bring a photo ID to the front desk at ${where} to pick up your membership card and sign your membership agreement. We emailed you the terms you agreed to.`;
 // 4. The member's confirmation email, from the site: the subject, then the key terms box exactly as shown at checkout
