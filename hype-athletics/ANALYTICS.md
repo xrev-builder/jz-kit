@@ -45,7 +45,13 @@ Sale events (/join/): `purchase` (GA4 only: transaction_id, value = amount paid 
 plan_type, plan_term, source_channel, source_label, heard_about, items) and `ads_purchase` (value, currency,
 event_id only; pushed only when the server allows ads for that sale and the browser shows no opt-out). Before
 `ads_purchase`, `lead_submit` and `tour_submit` the site may push `user_data` and clears it right after (container
-item 6 below).
+item 6 below; GA4 and Google Ads both read it).
+
+**Count change from the 2026-12-19 release (technical reviewer's ruling 7).** Named-event counts drop from this
+release, because three double counts were fixed: `outbound_click` now counts web links (http and https) only, where
+every tel:, mailto: and sms: click used to send it too; `phone_click` no longer counts twice on the plan picker's
+call-to-join tel: link or on the /join/ front-desk links. Compare phone and outbound numbers across this date with
+that in mind.
 
 ## The GTM container (HYPE's account; set up there, not in this code)
 
@@ -81,18 +87,31 @@ The container must:
    Never `insurance_submit`.
 5. On `privacy_optout` the site updates consent to denied (on /join/ too) and pauses any loaded pixel (fbq consent
    revoke).
-6. **Enhanced conversions (`user_data`, technical reviewer's ruling A, 2026-12-19).** The site pushes the person's
-   contact details for the Google Ads conversion tag to hash, in Google's format: `user_data: { email, phone_number,
-   address: { first_name, last_name, postal_code, country: 'US' } }`. The address set goes whole or not at all; the
-   lead forms never send it (no postal code is asked). Raw values; Tag Manager hashes them; the site stores nothing.
-   - When: only right before `ads_purchase` (/join/, `ads_conv_ok` true, the server allowed ads, no opt-out, and the
-     plan is not senior) and right before `lead_submit` (rentals) and `tour_submit` when the page's `ads_ok` is true.
-     Never `insurance_submit`, never on a never-ad page, never with Global Privacy Control or an opt-out, never for a
-     minor or an insurance plan (the server's ads answer covers those for the sale).
-   - How: three pushes in a row: `{ user_data }`, then the event, then `{ user_data: undefined }` (cleared). It is
-     never an event parameter: map it in the Google Ads conversion tag's "Include user-provided data" setting with a
-     User-Provided Data variable reading the data-layer value `user_data`, and in no GA4 tag.
-   - Code: `src/lib/user-data.mjs`; tests `tests/user-data.test.mjs` and `tests/build-tracking.test.mjs`.
+6. **`user_data`: the one name for email and phone (technical reviewer's rulings A, 1, 2 and 7, 2026-12-19).**
+   - **The rule.** Every present and future form sends its email and phone to the data layer through one helper,
+     `sendWithUserData()` in `src/lib/user-data.mjs`, under one name, `user_data`. Nothing else on the site may push
+     `user_data` (a test fails if anything does). A form with an email or phone field either uses the helper and is
+     marked `data-user-data="helper"`, or is on the named skip list in `tests/build-user-data-forms.test.mjs` and is
+     marked `data-user-data="skip:<reason>"` (today: the insurance forms and the day pass). A built test fails on any
+     other form with an email or phone field. So Tag Manager always finds the email and phone in the same place.
+   - **Format** (Google's): `user_data: { email, phone_number, address: { first_name, last_name, city, region,
+     postal_code, country: 'US' } }`. The address set goes whole or not at all, never the street. The tour and rental
+     forms send email (when given) and phone only. Raw values; Tag Manager hashes them; the site stores nothing.
+   - **Order.** Sale: `{ user_data }`, `purchase`, `ads_purchase`, `{ user_data: undefined }`. Tour and rental:
+     `{ user_data }`, `tour_submit` or `lead_submit`, `{ user_data: undefined }`. The events go out the same way
+     whether or not `user_data` does.
+   - **The helper refuses by itself** (the event still goes, without `user_data`) on Global Privacy Control, the
+     privacy-choices opt-out, a never-ad page, the page's ad answer not allowing it (`ads_conv_ok` for the /join/ sale,
+     `ads_ok` for the forms), and the caller's facts minor, insurance and senior, each of which must be given as true
+     or false. The sale counts the server's ads answer being false as a possible minor or insurance plan.
+   - **In the container:** one User-Provided Data variable in **manual** mode reading the data-layer value
+     `user_data` (no automatic detection, no CSS selectors). Use it in the Google Ads conversion tag's "Include
+     user-provided data" and in the GA4 event tags for `purchase`, `lead_submit` and `tour_submit` (user-provided data
+     on the Google tag). Never map email or phone as a GA4 event parameter of their own: they exist only inside
+     `user_data`.
+   - Tests: `tests/user-data.test.mjs` (fields, every refusal, order, only-the-helper grep),
+     `tests/build-user-data-forms.test.mjs`, `tests/build-tracking.test.mjs` (built JS: `user_data` only as its own push
+     and its clear).
 
 Not in the site's code: the CSP allows frames only from ABC's pay page and Cloudflare Turnstile (public/_headers,
 deploy/worker.js). If a Google or Meta tag needs an iframe, its host must be added there first (unverified which).

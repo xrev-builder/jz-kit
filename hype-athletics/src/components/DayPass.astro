@@ -7,7 +7,8 @@ const { id = 'daypass' } = Astro.props;
 ---
 <div class="dp" id={id} data-daypass data-join-href={joinHref()}>
   <!-- Step 1 -->
-  <form class="step" data-step="1" method="post" novalidate>
+  <!-- data-user-data skip:daypass: no ad conversion event is defined for the day pass yet (tests/build-user-data-forms) -->
+  <form class="step" data-step="1" data-user-data="skip:daypass" method="post" novalidate>
     <div class="hp" aria-hidden="true"><label>Company<input name="company" tabindex="-1" autocomplete="off" /></label></div>
     <div class="field">
       <label for={`${id}-name`}>Full name</label>

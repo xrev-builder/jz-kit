@@ -79,9 +79,15 @@ test('ads purchase (Meta, Google Ads): value, currency and the event id only; ne
   const body = PAGE.slice(at, PAGE.indexOf('\n  }', at));
   assert.match(body, /const optedOut = \(navigator as any\)\.globalPrivacyControl === true \|\| w\.hypeConsent\?\.\(\)\.ad_user_data === 'denied';/);
   assert.match(body, /const ads = report\.ads === true && !optedOut \? adsPurchaseParams\(id, st\.plan\) : null;/);
-  // Enhanced conversions (ruling A): pushed with the member's contact details as their own message, then cleared.
-  assert.match(body, /if \(ads && w\.dataLayer\) \{\n\s+const ud = saleUserData\(\{ adsOk: true, convOk: w\.hypeAdAnswer\?\.\(\)\.ads_conv_ok === true, planTab: planTab\(st\.plan\), member: st\.member \}\);\n\s+pushWithUserData\(w\.dataLayer, ud, \{ event: 'ads_purchase', \.\.\.ads \}\);/);
-  assert.ok(body.indexOf("'ads_purchase'") > body.indexOf("hypeTrack?.('purchase'"), 'after the sandbox and once-only checks');
+  // user_data (rulings 1, 2, 7): purchase then ads_purchase, sent together through the one helper, which puts
+  // {user_data} before and the clear after them.
+  assert.match(body, /const events: Json\[\] = \[\{ event: 'purchase', \.\.\.params \}\];\n\s+if \(ads\) events\.push\(\{ event: 'ads_purchase', \.\.\.ads \}\);/);
+  assert.match(body, /const serverNo = report\.ads !== true;/);
+  assert.match(body, /facts: \{ minor: serverNo, insurance: serverNo, senior: planTab\(st\.plan\) === 'senior' \},/);
+  assert.match(body, /person: \{ email: m\.email, phone: m\.cellPhone, firstName: m\.firstName, lastName: m\.lastName, city: m\.city, region: m\.state, zip: m\.zipCode \},/);
+  assert.match(body, /sendWithUserData\(w, \{\n\s+moment: 'sale',/);
+  assert.ok(body.indexOf("'ads_purchase'") > body.indexOf("event: 'purchase'"), 'after the sandbox and once-only checks');
+  assert.ok(body.indexOf("event: 'purchase'") > body.indexOf("sessionStorage.setItem(key, '1')"));
 });
 
 test('purchase event: the page sends purchaseParams as it is, once, never with the page address', () => {
@@ -91,7 +97,8 @@ test('purchase event: the page sends purchaseParams as it is, once, never with t
   assert.match(body, /const source = \{ channel: sourceChannel\(\(window as any\)\.hypeSource\?\.\(\) \|\| \{\}\), heard: \(st\.heard && st\.heard\.key\) \|\| '' \};/);
   assert.match(body, /const params = purchaseParams\(id, clubInfo\(\)\.id, source, st\.plan\);\s*if \(!params\) return;/);
   assert.equal(/heard\.other|location\.|search|referrer|utm_/.test(body.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')), false);
-  assert.match(body, /hypeTrack\?\.\('purchase', params, \{ meta: false \}\)/);
+  // Sent as it is (purchaseParams with its event name only), never through track(), which adds the page.
+  assert.match(body, /\[\{ event: 'purchase', \.\.\.params \}\]/);
   assert.equal(/track\('purchase'/.test(body), false, 'sent through track(), which adds the page');
   assert.match(body, /sandboxPage \|\| st\.club === '9003'\) return;/);
   // The plan facts come only from purchaseParams (server/join-flow.mjs), never written in the page.

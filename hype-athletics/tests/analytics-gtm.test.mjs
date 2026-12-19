@@ -171,7 +171,7 @@ test('cta_click: never together with a named event, never for submit buttons, th
   // A page script that sends its own event on the click (FacilityTour tabs, the join flow): no generic one.
   assert.deepEqual(only({ tag: 'BUTTON', attrs: { type: 'button' }, text: 'Wayne' }, (ctx) => ctx.hypeTrack('tour_location', { location: 'wayne' })), ['tour_location']);
   // GTM's own gtm.* pushes don't count as a named event.
-  assert.deepEqual(only({ href: '/programs/', text: 'All programs' }, (ctx) => ctx.dataLayer.push({ event: 'gtm.linkClick' })), ['cta_click']);
+  assert.deepEqual(only({ href: '/programs/', text: 'All programs' }, (ctx) => ctx.dataLayer.push({ event: 'gtm.linkClick' })), ['gtm.linkClick', 'cta_click']);
   assert.deepEqual(only({ tag: 'BUTTON', text: 'Request my tour', form: {} }), []);                       // submit: the form names it
   assert.deepEqual(only({ tag: 'BUTTON', attrs: { type: 'submit' }, text: 'Send', form: {} }), []);
   assert.deepEqual(only({ tag: 'BUTTON', attrs: { type: 'button' }, text: 'Aetna', ancestors: { '[data-no-cta]': {} } }), []);

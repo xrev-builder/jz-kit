@@ -99,7 +99,7 @@ const clubs = clubIds.map((id) => {
             <div class="chosen" data-chosen></div>
             <h2 id="h-details" class="display h3" tabindex="-1">Your info</h2>
             <p class="muted small">Your name as it appears on your photo ID.</p>
-            <form class="form" data-details method="post" novalidate>
+            <form class="form" data-details data-user-data="helper" method="post" novalidate>
               <div class="row2">
                 <div class="field"><label for="j-first">First name</label><input class="input" id="j-first" name="firstName" autocomplete="given-name" maxlength="15" required /><p class="ferr" hidden></p></div>
                 <div class="field"><label for="j-last">Last name</label><input class="input" id="j-last" name="lastName" autocomplete="family-name" maxlength="19" required /><p class="ferr" hidden></p></div>
@@ -253,7 +253,7 @@ const clubs = clubIds.map((id) => {
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
     firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, AGREE_MISSING_LINE, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown,
     keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE, planTab } from '../lib/join-flow.mjs';
-  import { saleUserData, pushWithUserData } from '../lib/user-data.mjs';
+  import { sendWithUserData } from '../lib/user-data.mjs';
   import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
   import { pricesFor, type GymId } from '../lib/join-prices';
   type Json = Record<string, any>;
@@ -1231,18 +1231,24 @@ const clubs = clubIds.map((id) => {
     if (!params) return;
     const key = `hype_join_sale_${id}`;
     try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* storage blocked: send once anyway */ }
-    (window as any).hypeTrack?.('purchase', params, { meta: false });
     // Meta and Google Ads (through GTM): value, currency and the event id only, as its own event. Only when the server
     // says ads: true (no GPC, opt-out, denied consent, minor or insurance plan) and this browser shows no opt-out.
     const w = window as any;
     const optedOut = (navigator as any).globalPrivacyControl === true || w.hypeConsent?.().ad_user_data === 'denied';
     const ads = report.ads === true && !optedOut ? adsPurchaseParams(id, st.plan) : null;
-    // Enhanced conversions (ruling A): the member's contact details go with ads_purchase only, as their own message
-    // before it and cleared after it, never with 'purchase' (GA4). Skipped unless ads_conv_ok and the plan isn't senior.
-    if (ads && w.dataLayer) {
-      const ud = saleUserData({ adsOk: true, convOk: w.hypeAdAnswer?.().ads_conv_ok === true, planTab: planTab(st.plan), member: st.member });
-      pushWithUserData(w.dataLayer, ud, { event: 'ads_purchase', ...ads });
-    }
+    const events: Json[] = [{ event: 'purchase', ...params }];
+    if (ads) events.push({ event: 'ads_purchase', ...ads });
+    // user_data (rulings 1, 2, 7): {user_data}, purchase, ads_purchase, {user_data: undefined}, through the one helper,
+    // which refuses by itself on GPC, the opt-out, a never-ad page or ads_conv_ok not true. The server's ads answer is
+    // false whenever the sale has a minor or an insurance plan (it gives no reason), so a false answer counts as both.
+    const serverNo = report.ads !== true;
+    const m = st.member || {};
+    sendWithUserData(w, {
+      moment: 'sale',
+      facts: { minor: serverNo, insurance: serverNo, senior: planTab(st.plan) === 'senior' },
+      person: { email: m.email, phone: m.cellPhone, firstName: m.firstName, lastName: m.lastName, city: m.city, region: m.state, zip: m.zipCode },
+      events,
+    });
   }
 
   // ------------------------------------------------------------ result

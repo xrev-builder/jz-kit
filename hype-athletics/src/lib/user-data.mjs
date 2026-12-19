@@ -1,12 +1,21 @@
-// Enhanced conversions: the person's contact details for Google Tag Manager to hash (technical reviewer's ruling A,
-// 2026-12-19; research/tracking-build-brief-technical-reviewer-rulings-2026-12-19.md in the HYPE folder).
-// - Fields: email, phone_number, and the address set as a WHOLE (first_name, last_name, postal_code, country 'US') or
-//   none of it. Raw values; Tag Manager hashes them. The site stores nothing for this.
-// - Sent only with the ad conversion moments, as its own data-layer message right before the ads event and cleared right
-//   after it (user_data: undefined), so it is never part of a GA4 event's parameters.
-// - Gates: on /join/ the ads purchase only (ads_conv_ok, the server's ads: true, no opt-out, not senior); the tour and
-//   rental forms only when ads_ok. Never on a never-ad page (ads_ok/ads_conv_ok are false there), never with Global
-//   Privacy Control or an opt-out, never for a minor, an insurance plan or the insurance form, never for senior plans.
+// user_data: the ONE name for a person's email and phone on this site (Jamal, 2026-12-19: "a universal ... data layer
+// variable ... so across the site, anytime we add new forms or signups or anything, Google Tag Manager can always
+// identify when to pick up an email"). Technical reviewer's rulings A, 1, 2 and 7 (2026-12-19; the HYPE folder's
+// research/tracking-build-brief-technical-reviewer-rulings-2026-12-19.md).
+//
+// THE RULE: every present and future form sends its email and phone to the data layer through sendWithUserData()
+// here, under the name user_data, and nowhere else (a test fails on any other user_data push in src/). A form with
+// an email or phone field that doesn't is on the named skip list in tests/build-user-data-forms.test.mjs, with its
+// reason, and marks itself data-user-data="skip:<reason>"; a form that does marks itself data-user-data="helper".
+//
+// - Fields (Google's format): email, phone_number, and the address set first_name, last_name, city, region,
+//   postal_code, country 'US', all or none. Never the street. Raw values; Tag Manager hashes them (manual mode).
+// - Order: { user_data }, the event(s), { user_data: undefined }. The GA4 and Google Ads tags both read it.
+// - THE HELPER REFUSES BY ITSELF (the event still goes, without user_data) on: Global Privacy Control, the
+//   privacy-choices opt-out, a never-ad page, the page's ad answer not allowing it (ads_ok for forms, ads_conv_ok for
+//   the /join/ sale), and the caller's facts: minor, insurance, senior. Every fact must be given as true or false;
+//   anything else counts as "maybe" and refuses, so a new form can't forget one.
+import { NEVER_AD_PAGES, pagePath } from './pixel-pages.mjs';
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,253}\.[^\s@]{2,}$/;
 
@@ -19,40 +28,57 @@ export function normPhone(v) {
   const d = String(v ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
   return /^[2-9]\d{9}$/.test(d) ? `+1${d}` : '';
 }
-const name = (v) => String(v ?? '').trim().slice(0, 100);
+const word = (v) => String(v ?? '').trim().slice(0, 100);
 const zip = (v) => { const m = /^(\d{5})(?:-?\d{4})?$/.exec(String(v ?? '').trim()); return m ? m[1] : ''; };
+const region = (v) => { const r = String(v ?? '').trim().toUpperCase(); return /^[A-Z]{2}$/.test(r) ? r : ''; };
 
-// { email, phone, firstName, lastName, zip } -> user_data, or null when there is nothing usable.
+// { email, phone, firstName, lastName, city, region, zip } -> user_data, or null when there is no email or phone.
 export function userData(p = {}) {
   const out = {};
   const email = normEmail(p.email);
   const phone = normPhone(p.phone);
   if (email) out.email = email;
   if (phone) out.phone_number = phone;
-  const first = name(p.firstName); const last = name(p.lastName); const postal = zip(p.zip);
-  if (first && last && postal) out.address = { first_name: first, last_name: last, postal_code: postal, country: 'US' };
+  const a = { first_name: word(p.firstName), last_name: word(p.lastName), city: word(p.city), region: region(p.region), postal_code: zip(p.zip), country: 'US' };
+  if (a.first_name && a.last_name && a.city && a.region && a.postal_code) out.address = a;
   return out.email || out.phone_number ? out : null;
 }
 
-// The join page's sale. adsOk: the page pushes ads_purchase (the server's ads: true, which already covers GPC, the
-// opt-out, denied consent, a minor and an insurance plan, and the browser shows no opt-out). convOk: the page's
-// ads_conv_ok. planTab: 'senior' is skipped (ruling A).
-export function saleUserData({ adsOk, convOk, planTab, member }) {
-  if (adsOk !== true || convOk !== true || planTab === 'senior' || !member) return null;
-  return userData({ email: member.email, phone: member.cellPhone, firstName: member.firstName, lastName: member.lastName, zip: member.zipCode });
+// The moments that may carry user_data, and the page ad answer each needs (Analytics.astro's window.hypeAdAnswer).
+export const MOMENTS = Object.freeze({ sale: 'ads_conv_ok', lead: 'ads_ok' });
+export const FACTS = Object.freeze(['minor', 'insurance', 'senior']);
+
+// Why user_data may not go, or '' when it may. env: the page's window (tests pass a fake one).
+export function refusal(env, moment, facts) {
+  const need = MOMENTS[moment];
+  if (!need) return 'moment';
+  if (env?.navigator?.globalPrivacyControl === true) return 'gpc';
+  let optedOut = false;
+  try { optedOut = env?.hypeConsent?.().ad_user_data === 'denied'; } catch { optedOut = true; }
+  if (optedOut) return 'optout';
+  const path = env?.location?.pathname;
+  if (typeof path !== 'string' || NEVER_AD_PAGES.has(pagePath(path))) return 'never_ad_page';
+  let answer = null;
+  try { answer = env?.hypeAdAnswer?.(); } catch { answer = null; }
+  if (!answer || answer[need] !== true) return 'ad_answer';
+  for (const f of FACTS) {
+    if (!facts || typeof facts[f] !== 'boolean') return `${f}_unknown`;
+    if (facts[f]) return f;
+  }
+  return '';
 }
 
-// The lead forms: tour and rental only (never insurance), only when the page's ads_ok is true. The forms ask one name
-// field and no postal code, so the address set never goes; email when given, and the phone.
+// Push the event(s) with the person's user_data around them, or the event(s) alone when the helper refuses or there is
+// no usable email or phone. Returns true when user_data went. events: data-layer objects, each with its event name.
+export function sendWithUserData(env, { moment, facts, person, events }) {
+  const dl = env?.dataLayer;
+  if (!dl || typeof dl.push !== 'function') return false;
+  const ud = refusal(env, moment, facts) ? null : userData(person);
+  if (ud) dl.push({ user_data: ud });
+  for (const e of events) dl.push(e);
+  if (ud) dl.push({ user_data: undefined });
+  return !!ud;
+}
+
+// The lead forms' kinds that may carry it (never insurance).
 export const LEAD_KINDS = Object.freeze(['tour', 'rental']);
-export function leadUserData({ kind, adsOk, email, phone }) {
-  if (adsOk !== true || !LEAD_KINDS.includes(kind)) return null;
-  return userData({ email, phone });
-}
-
-// Push: user_data, then the event, then the clear. dataLayer is the page's window.dataLayer.
-export function pushWithUserData(dataLayer, ud, event) {
-  if (ud) dataLayer.push({ user_data: ud });
-  dataLayer.push(event);
-  if (ud) dataLayer.push({ user_data: undefined });
-}

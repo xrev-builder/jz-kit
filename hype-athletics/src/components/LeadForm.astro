@@ -16,7 +16,7 @@ const locOptions = kind === 'rental'
   ? [['dearborn-heights', 'Dearborn Heights · courts & gym'], ['wayne', 'Wayne · event hall & courts'], ['belle-isle', 'Belle Isle · fields & courts']]
   : [['dearborn-heights', 'Dearborn Heights'], ['wayne', 'Wayne']];
 ---
-<form class="lead" id={id} method="post" data-lead data-kind={kind} data-no-cta={kind === 'insurance' ? '' : undefined}data-submit-label={COPY.submit} data-subject={COPY.subject} data-event={COPY.event} novalidate>
+<form class="lead" id={id} method="post" data-lead data-kind={kind} data-no-cta={kind === 'insurance' ? '' : undefined} data-user-data={kind === 'insurance' ? 'skip:insurance' : 'helper'} data-submit-label={COPY.submit} data-subject={COPY.subject} data-event={COPY.event} novalidate>
   <input type="hidden" name="kind" value={kind} />
   <div class="hp" aria-hidden="true"><label>Company<input type="text" name="company" tabindex="-1" autocomplete="off" /></label></div>
   <div class="row">
@@ -90,7 +90,7 @@ const locOptions = kind === 'rental'
 
 <script>
   import { postLead } from '../lib/lead-post';
-  import { leadUserData, pushWithUserData } from '../lib/user-data.mjs';
+  import { sendWithUserData, LEAD_KINDS } from '../lib/user-data.mjs';
   const CONTACTS: Record<string, { tel: string; telLabel: string; email: string }> = {
     'dearborn-heights': { tel: '+13134360043', telLabel: '(313) 436-0043', email: 'info@hypeathletics.org' },
     'wayne': { tel: '+17347217400', telLabel: '(734) 721-7400', email: 'jstrange@hypeathletics.org' },
@@ -132,14 +132,17 @@ const locOptions = kind === 'rental'
       try {
         const res = await postLead(form, payload);   // adds the spam check's token (src/lib/lead-post.ts)
         if (!res.ok) throw new Error(String(res.status));
-        // Enhanced conversions (ruling A): tour and rental only, only when the page's ads_ok is true; the contact
-        // details go as their own message before the event and are cleared after it (src/lib/user-data.mjs).
-        const w = window as any;
+        // user_data (rulings 1, 2): {user_data}, the event, the clear, through the one helper, which refuses by itself
+        // on GPC, the opt-out, a never-ad page or ads_ok not true. Tour and rental only, never insurance (that form is
+        // data-user-data="skip:insurance"). These forms ask no age, address or senior question: email (if given) and
+        // phone only.
         const event = { event: form.dataset.event || 'lead_submit', kind, location: payload.location };
-        if (w.dataLayer) {
-          const ud = leadUserData({ kind, adsOk: w.hypeAdAnswer?.().ads_ok === true, email: fd.get('email'), phone: fd.get('phone') });
-          pushWithUserData(w.dataLayer, ud, event);
-        }
+        sendWithUserData(window, {
+          moment: 'lead',
+          facts: { minor: false, insurance: !LEAD_KINDS.includes(kind), senior: false },
+          person: { email: fd.get('email'), phone: fd.get('phone') },
+          events: [event],
+        });
         [...form.children].forEach((el) => { if (!(el as HTMLElement).hasAttribute('data-done')) (el as HTMLElement).hidden = true; });
         const done = form.querySelector<HTMLElement>('[data-done]')!; done.hidden = false; done.focus();
       } catch {
