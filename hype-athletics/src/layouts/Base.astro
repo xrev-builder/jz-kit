@@ -11,6 +11,7 @@ import MobileBar from '../components/MobileBar.astro';
 import Analytics from '../components/Analytics.astro';
 import { photo } from '../lib/photos';
 import { sharePhoto } from '../data/share-photos';
+import { shareImageKey, LOGO_SHARE } from '../lib/share-logo.mjs';
 import { org, locations, membership } from '../data/site';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
 
@@ -36,7 +37,9 @@ const preview = isTestSiteBuild();
 // canonical and og:url stay on hypeathletics.org.
 // The share image uses only a photo on the approved list (src/data/share-photos.ts), else the fallback for the page's
 // gym, else the fixed fallback.
-const og = await getImage({ src: photo(sharePhoto(ogPhoto, ogGym)), width: 1200, height: 630, format: 'jpg', quality: 82, fit: 'cover' });
+// On the real site a Wayne page never shares a Dearborn Heights photo: it gets the HYPE logo card (src/lib/share-logo.mjs).
+const shareKey = shareImageKey(sharePhoto(ogPhoto, ogGym), ogGym, !preview);
+const og = shareKey === LOGO_SHARE ? null : await getImage({ src: photo(shareKey), width: 1200, height: 630, format: 'jpg', quality: 82, fit: 'cover' });
 const shareTitle = ogTitle ?? title;
 const ogSlug = Astro.url.pathname.toLowerCase().replace(/\.html$/, '').replace(/^\/+|\/+$/g, '').replace(/[^a-z0-9]+/g, '-') || 'home';
 const assetOrigin = preview ? (import.meta.env.PUBLIC_PREVIEW_ORIGIN || 'https://hypeathletics.xrev.co') : Astro.site;
@@ -89,7 +92,7 @@ const ld = [orgLd, ...(crumbLd ? [crumbLd] : []), ...(jsonLd ? (Array.isArray(js
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogUrl} />
     <meta name="twitter:image:alt" content={ogAlt} />
-    <meta name="hype-og" content={ogSlug} data-src={og.src} data-title={shareTitle} />
+    <meta name="hype-og" content={ogSlug} data-src={og ? og.src : ''} data-title={shareTitle} />
     <meta name="geo.region" content="US-MI" />
     {(preview || noindex) && <meta name="robots" content="noindex, nofollow" />}
     <link rel="alternate" type="text/plain" href="/llms.txt" title="HYPE Athletics facts for AI assistants" />

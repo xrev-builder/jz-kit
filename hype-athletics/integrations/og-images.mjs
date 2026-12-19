@@ -135,7 +135,10 @@ async function makeImage({ photoPath, title, logo, fontfile }) {
     { input: logo, top: PAD, left: PAD },
     { input: t.buf, top: titleTop, left: PAD },
   ];
-  const base = sharp(photoPath).resize(W, H, { fit: 'cover' }).composite(layers);
+  // No photo (the HYPE logo card, src/lib/share-logo.mjs): the same layers on a plain near-black background.
+  const ground = photoPath ? sharp(photoPath).resize(W, H, { fit: 'cover' })
+    : sharp({ create: { width: W, height: H, channels: 3, background: '#0a0a0a' } });
+  const base = ground.composite(layers);
   let out = await base.clone().jpeg({ quality: 80, mozjpeg: true }).toBuffer();
   if (out.length > MAX_BYTES) out = await base.clone().jpeg({ quality: 66, mozjpeg: true }).toBuffer();
   return out;
@@ -171,14 +174,15 @@ export default function ogImages() {
             if (html.includes('name="hype-og"')) throw new Error(`og image: unreadable hype-og marker in ${f}`);
             continue;
           }
-          sources.add(unesc(m[2]));
           const [tag, slug, src, rawTitle] = m;
+          // An empty data-src is the HYPE logo card (no photo); recorded as key 'logo'.
+          if (src) sources.add(unesc(src));
           const title = unesc(rawTitle);
           if (!/^[a-z0-9-]+$/.test(slug)) throw new Error(`og image: bad slug "${slug}" in ${f}`);
-          record[relative(out, f).split(sep).join('/')] = { slug, key: (unesc(src).split('/').pop() || '').split('.')[0] };
+          record[relative(out, f).split(sep).join('/')] = { slug, key: src ? (unesc(src).split('/').pop() || '').split('.')[0] : 'logo' };
           if (made.has(slug) && made.get(slug) !== title) throw new Error(`og image: two titles for /og/${slug}.jpg`);
           if (!made.has(slug)) {
-            const img = await makeImage({ photoPath: join(out, unesc(src)), title, logo, fontfile });
+            const img = await makeImage({ photoPath: src ? join(out, unesc(src)) : null, title, logo, fontfile });
             await writeFile(join(out, 'og', `${slug}.jpg`), img);
             made.set(slug, title);
           }
