@@ -182,6 +182,9 @@ def stamp_problems(stamp, build, files, src_hash):
     out = []
     if stamp.get('preview'):
         out.append('the build stamp says test-site build')
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(stamp.get('privacyDate') or '')):
+        out.append('the build stamp has no privacy effective date: build with HYPE_PRIVACY_EFFECTIVE_DATE=YYYY-MM-DD '
+                   '(or set PRIVACY_EFFECTIVE_DATE in src/lib/privacy-date.mjs)')
     if stamp.get('commit') != build:
         out.append(f'dist/ was built from {stamp.get("commit") or "an unknown commit"}, not {build}')
     if not stamp.get('sourceHash') or stamp.get('sourceHash') != src_hash:

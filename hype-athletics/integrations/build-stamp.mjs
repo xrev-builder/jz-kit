@@ -10,6 +10,7 @@
 //   preview    true for a test-site build (src/lib/build-mode.mjs isTestSiteBuildNode, the one reader of the setting)
 //   builtAt    when the build finished (ISO); the live deploy refuses a release built more than 48 hours earlier
 //   buildDate  HYPE_BUILD_DATE as given ('' when unset)
+//   privacyDate the /privacy/ effective day the build used (src/lib/privacy-date.mjs); deploy-live refuses ''
 //   files      every file in dist/, path -> sha256, as the build left it
 // Listed LAST in astro.config.mjs, so it runs after every build:done step that changes dist/. It writes only
 // .astro/build-stamp.json.
@@ -19,6 +20,11 @@ import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isTestSiteBuildNode } from '../src/lib/build-mode.mjs';
+import { effectiveDay } from '../src/lib/privacy-date.mjs';
+
+// The privacy page's effective day as the build used it ('' on a test-site build with none set). Never throws here:
+// the page itself already failed a real-site build with no date.
+const privacyDay = (testSite) => { try { return effectiveDay(testSite); } catch { return ''; } };
 
 const HASH_RE = /^[0-9a-f]{40}$/;
 // Never source: what .gitignore keeps out (node_modules, dist, .astro, Python's cache, editor leftovers) and git itself.
@@ -81,7 +87,8 @@ export default function buildStamp() {
         const { commit, clean } = commitOf(root);
         const stamp = {
           commit, clean, sourceHash: await sourceHash(root), preview: isTestSiteBuildNode(), builtAt: new Date().toISOString(),
-          buildDate: String(process.env.HYPE_BUILD_DATE || ''), files: await fileRecord(dist),
+          buildDate: String(process.env.HYPE_BUILD_DATE || ''), privacyDate: privacyDay(isTestSiteBuildNode()),
+          files: await fileRecord(dist),
         };
         await mkdir(join(root, '.astro'), { recursive: true });
         await writeFile(join(root, '.astro', 'build-stamp.json'), JSON.stringify(stamp, null, 1) + '\n');

@@ -90,7 +90,7 @@ test('deploy-live point 2: dist/ must be the real-site build of this commit, unc
     `W = ${JSON.stringify(W)}`,
     'files = {"index.html": "1", "og/a.jpg": "2"}',
     'H = "h" * 64',
-    'good = {"commit": W, "clean": True, "sourceHash": H, "preview": False, "builtAt": "2026-12-19T12:00:00Z", "files": dict(files)}',
+    'good = {"commit": W, "clean": True, "sourceHash": H, "preview": False, "builtAt": "2026-12-19T12:00:00Z", "privacyDate": "2026-12-19", "files": dict(files)}',
     'print(json.dumps({',
     '  "good": dl.stamp_problems(good, W, files, H),',
     '  "none": dl.stamp_problems(None, W, files, H),',
@@ -101,6 +101,8 @@ test('deploy-live point 2: dist/ must be the real-site build of this commit, unc
     '  "noHash": dl.stamp_problems({k: v for k, v in good.items() if k != "sourceHash"}, W, files, H),',
     '  "preview": dl.stamp_problems({**good, "preview": True}, W, files, H),',
     '  "changed": dl.stamp_problems(good, W, {**files, "og/a.jpg": "3", "new.html": "4"}, H),',
+    '  "noPrivacy": dl.stamp_problems({k: v for k, v in good.items() if k != "privacyDate"}, W, files, H),',
+    '  "emptyPrivacy": dl.stamp_problems({**good, "privacyDate": ""}, W, files, H),',
     '}))',
   ].join('\n'));
   assert.deepEqual(o.good, []);
@@ -113,6 +115,8 @@ test('deploy-live point 2: dist/ must be the real-site build of this commit, unc
   assert.match(o.noHash.join(), /sourceHash differs/);
   assert.match(o.preview.join(), /test-site build/);
   assert.match(o.changed.join(), /2 files in dist\/ differ from the build/);
+  // The privacy page's effective date (src/lib/privacy-date.mjs) must be in the stamp, or stage refuses.
+  for (const k of ['noPrivacy', 'emptyPrivacy']) assert.match(o[k].join(), /no privacy effective date: build with HYPE_PRIVACY_EFFECTIVE_DATE/, k);
 });
 
 test('build stamp: clean only from a real git status with untracked files; HYPE_BUILD_ID never makes a build clean', async () => {

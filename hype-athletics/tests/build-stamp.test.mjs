@@ -29,6 +29,10 @@ test('built site: the stamp says which kind of build it is, which commit, and wh
   assert.match(stamp.commit, /^([0-9a-f]{40})?$/);
   assert.equal(typeof stamp.clean, 'boolean');
   assert.ok(Math.abs(Date.now() - Date.parse(stamp.builtAt)) < 48 * 3600e3, `builtAt ${stamp.builtAt}`);
+  // A real-site build always has the privacy effective date (it fails without one); a test-site build may have none.
+  assert.match(stamp.privacyDate, MODE === 'live' ? /^\d{4}-\d{2}-\d{2}$/ : /^(\d{4}-\d{2}-\d{2})?$/);
+  const env = String(process.env.HYPE_PRIVACY_EFFECTIVE_DATE || '').trim();
+  if (env) assert.equal(stamp.privacyDate, env);
 });
 
 test('built site: the stamp\'s source hash is the source as it is now (deploy-live compares it with git archive)', { skip }, async () => {

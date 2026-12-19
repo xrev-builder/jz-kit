@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PIXEL_PAGES, NEVER_AD_PAGES, pixelAllowedOn } from '../src/lib/pixel-pages.mjs';
-import { effectiveDate, PRIVACY_EFFECTIVE_DATE } from '../src/lib/privacy-date.mjs';
+import { effectiveDate, effectiveDay, PRIVACY_EFFECTIVE_DATE } from '../src/lib/privacy-date.mjs';
 import { sendMetaPurchase } from '../server/joinstore.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -25,12 +25,28 @@ test('privacy page: the legal reviewer\'s PAGE TEXT, word for word; the date fro
   assert.equal(src.includes('[EFFECTIVE DATE]'), false);
 });
 
-test('privacy date: a real-site build fails while the constant is empty; the test site shows the build day', () => {
+test('privacy date: the build setting, else the constant; a real-site build fails with neither; the test site shows the build day', () => {
   assert.equal(PRIVACY_EFFECTIVE_DATE, '');   // set by the Chief of Staff at launch
-  assert.throws(() => effectiveDate(false), /PRIVACY_EFFECTIVE_DATE is empty/);
-  assert.equal(effectiveDate(true, '', '2026-12-19'), 'December 19, 2026');
+  const was = process.env.HYPE_PRIVACY_EFFECTIVE_DATE;
+  try {
+    delete process.env.HYPE_PRIVACY_EFFECTIVE_DATE;
+    assert.throws(() => effectiveDate(false), /No privacy effective date: a real-site build needs HYPE_PRIVACY_EFFECTIVE_DATE/);
+    assert.equal(effectiveDay(true), '');
+    assert.equal(effectiveDate(true, '', '2026-12-19'), 'December 19, 2026');
+    process.env.HYPE_PRIVACY_EFFECTIVE_DATE = '2026-12-18';
+    assert.equal(effectiveDay(false), '2026-12-18');
+    assert.equal(effectiveDate(false), 'December 18, 2026');
+    assert.equal(effectiveDate(true), 'December 18, 2026');   // set: the test site shows it too
+    process.env.HYPE_PRIVACY_EFFECTIVE_DATE = '2026-13-40';
+    assert.throws(() => effectiveDay(false), /must be a real date as YYYY-MM-DD/);
+  } finally {
+    if (was === undefined) delete process.env.HYPE_PRIVACY_EFFECTIVE_DATE; else process.env.HYPE_PRIVACY_EFFECTIVE_DATE = was;
+  }
   assert.equal(effectiveDate(false, '2027-01-05'), 'January 5, 2027');
-  assert.throws(() => effectiveDate(false, '01/05/2027'), /must be YYYY-MM-DD/);
+  assert.throws(() => effectiveDate(false, '01/05/2027'), /must be a real date as YYYY-MM-DD/);
+  // The build stamp records the day, and deploy-live refuses a stamp without one.
+  assert.match(read('integrations/build-stamp.mjs'), /privacyDate: privacyDay\(isTestSiteBuildNode\(\)\)/);
+  assert.match(read('deploy/deploy-live.py'), /the build stamp has no privacy effective date/);
 });
 
 test('footer: the panel has the FOOTER PANEL TEXT and three buttons; Privacy and Policies links on every page', () => {
