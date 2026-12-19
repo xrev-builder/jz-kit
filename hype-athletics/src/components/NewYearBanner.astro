@@ -1,0 +1,69 @@
+---
+// New Year 2027 home banner (commit B, 2026-12-19): the words live in src/data/new-year-banner.mjs (the legal
+// reviewer's file, byte for byte). Built only on the test site, or on the real site once realSiteEnabled is true
+// (Jamal's go; never a timer). Built hidden: the script below shows it on Detroit's date through January 10, and the
+// button only from January 1 to January 10. Without the script it never shows.
+// The test site only: ?banner-date=YYYY-MM-DD shows the banner as it would look that day (the button state).
+import Icon from './Icon.astro';
+import { NEW_YEAR_BANNER as B } from '../data/new-year-banner.mjs';
+import { isTestSiteBuild } from '../lib/build-mode.mjs';
+
+const testSite = isTestSiteBuild();
+const show = testSite || B.realSiteEnabled === true;
+const [before, after] = B.footer.split(B.phone);
+---
+{show && (
+  <section class="ny-banner" data-ny-banner data-show-until={B.showUntil} data-button-from={B.buttonFrom} data-button-until={B.buttonUntil}
+    data-test-site={testSite ? '1' : undefined} aria-labelledby="ny-banner-h" hidden>
+    <div class="wrap ny-in">
+      <div class="ny-head">
+        <p class="eyebrow red">{B.eyebrow}</p>
+        <h2 class="display h3" id="ny-banner-h">{B.heading}</h2>
+        <p class="ny-line">{B.line}</p>
+      </div>
+      <div class="ny-plans">
+        <ul class="ny-items">{B.items.map((t) => <li>{t}</li>)}</ul>
+        <p class="ny-small small muted">{B.small}</p>
+      </div>
+      <div class="ny-act">
+        <a href={B.button.href} class="btn btn-primary ny-btn" data-ny-button data-track="join_click" data-placement="ny_banner" hidden>{B.button.label}<Icon name="ArrowRight" size={16} /></a>
+        <p class="ny-foot small">{before}<a href={`tel:+1${B.phone.replace(/\D/g, '')}`}>{B.phone}</a>{after}</p>
+      </div>
+    </div>
+  </section>
+)}
+
+<script>
+  const el = document.querySelector<HTMLElement>('[data-ny-banner]');
+  if (el) {
+    let today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
+    if (el.dataset.testSite === '1') {
+      const d = new URLSearchParams(location.search).get('banner-date');
+      if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) today = d;
+    }
+    const { showUntil = '', buttonFrom = '', buttonUntil = '' } = el.dataset;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(today) && today <= showUntil) {
+      el.hidden = false;
+      const btn = el.querySelector<HTMLElement>('[data-ny-button]');
+      if (btn) btn.hidden = !(today >= buttonFrom && today <= buttonUntil);
+    }
+  }
+</script>
+
+<style>
+  .ny-banner { padding-block: 28px; background: var(--accent-soft); border-block: 1px solid var(--line); }
+  .ny-in { display: grid; gap: 16px; }
+  .ny-head > *, .ny-plans > *, .ny-act > * { margin: 0; }
+  .ny-head { display: grid; gap: 6px; }
+  .ny-line { font-weight: 600; }
+  .ny-plans { display: grid; gap: 8px; }
+  .ny-items { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
+  .ny-act { display: grid; gap: 10px; align-content: start; }
+  .ny-btn { width: 100%; justify-content: center; }
+  .ny-btn[hidden] { display: none; }
+  .ny-foot a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  @media (min-width: 900px) {
+    .ny-in { grid-template-columns: 1.1fr 1.3fr .9fr; align-items: center; gap: 32px; }
+    .ny-btn { width: auto; justify-self: start; }
+  }
+</style>

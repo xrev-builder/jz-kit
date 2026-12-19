@@ -1,0 +1,80 @@
+// New Year 2027 home banner (commit B, 2026-12-19): the legal reviewer's words byte for byte, the switch, the dates,
+// and every typed amount checked against ABC's own read (tests/fixtures/abc-new-year-2027-plans-2026-12-19.json).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { NEW_YEAR_BANNER as B } from '../src/data/new-year-banner.mjs';
+import { NEW_YEAR_2027, normalizePlan } from '../server/abc.js';
+import { money } from '../server/join-flow.mjs';
+
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+// The reviewer's file (copied from prep/new-year-2027-home-banner-wording-2026-12-19-from-the-legal-reviewer.txt):
+// every line that is one quoted string, in order.
+const WORDS = read('tests/fixtures/new-year-2027-home-banner-wording.txt').split('\n').filter((l) => /^".*"$/.test(l)).map((l) => l.slice(1, -1));
+const ABC = JSON.parse(read('tests/fixtures/abc-new-year-2027-plans-2026-12-19.json')).details;
+const plan = (key) => normalizePlan(ABC[`9554/${NEW_YEAR_2027.planIds['9554'][key]}`].body.paymentPlan);
+
+test('the words: exactly the legal reviewer\'s file, in order, byte for byte', () => {
+  assert.equal(WORDS.length, 9);
+  assert.deepEqual([B.eyebrow, B.heading, B.line, ...B.items, B.small, B.footer, B.button.label], WORDS);
+  assert.equal(B.button.href, '/join/?club=9554');
+  assert.ok(B.footer.includes(B.phone));
+  assert.equal(B.footer.split(B.phone).length, 2);   // the phone appears once (it becomes the call link)
+  assert.equal(/Wayne|Howe/.test(JSON.stringify(B)), false);   // Dearborn Heights only until ABC has a Wayne 2027 plan
+});
+
+test('the switch: off on the real site (Jamal\'s go, never a timer); built on the test site; hidden until the script shows it', () => {
+  assert.equal(B.realSiteEnabled, false);
+  const c = read('src/components/NewYearBanner.astro');
+  assert.match(c, /const show = testSite \|\| B\.realSiteEnabled === true;/);
+  assert.match(c, /const testSite = isTestSiteBuild\(\);/);
+  assert.match(c, /aria-labelledby="ny-banner-h" hidden>/);
+  assert.match(c, /data-ny-button data-track="join_click" data-placement="ny_banner" hidden>/);
+  // The date override is honoured only on the test-site build.
+  assert.match(c, /if \(el\.dataset\.testSite === '1'\) \{\n\s+const d = new URLSearchParams\(location\.search\)\.get\('banner-date'\);/);
+  assert.match(c, /data-test-site=\{testSite \? '1' : undefined\}/);
+  assert.equal(/setTimeout|setInterval|Date\.parse/.test(c), false);
+  const home = read('src/components/HomePage.astro');
+  assert.match(home, /<NewYearBanner \/>\n\n  <!-- 1b · The next event/);
+  assert.ok(home.indexOf('<NewYearBanner />') > home.indexOf('</section>'));   // under the hero
+});
+
+test('the dates: shown through January 10 (Detroit); the button only January 1 to January 10', () => {
+  assert.deepEqual([B.showUntil, B.buttonFrom, B.buttonUntil], ['2027-01-10', '2027-01-01', '2027-01-10']);
+  assert.deepEqual([B.buttonFrom, B.buttonUntil], [NEW_YEAR_2027.start, NEW_YEAR_2027.end]);
+  // The page's rule, as the script applies it to Detroit's YYYY-MM-DD.
+  const state = (today) => ({ shown: today <= B.showUntil, button: today <= B.showUntil && today >= B.buttonFrom && today <= B.buttonUntil });
+  assert.deepEqual(state('2026-12-23'), { shown: true, button: false });
+  assert.deepEqual(state('2026-12-31'), { shown: true, button: false });
+  assert.deepEqual(state('2027-01-01'), { shown: true, button: true });
+  assert.deepEqual(state('2027-01-10'), { shown: true, button: true });
+  assert.deepEqual(state('2027-01-11'), { shown: false, button: false });
+  const c = read('src/components/NewYearBanner.astro');
+  assert.match(c, /new Date\(\)\.toLocaleDateString\('en-CA', \{ timeZone: 'America\/Detroit' \}\)/);
+  assert.match(c, /today <= showUntil\) \{\n\s+el\.hidden = false;/);
+  assert.match(c, /btn\.hidden = !\(today >= buttonFrom && today <= buttonUntil\);/);
+});
+
+test('every typed amount equals ABC\'s read: enrollment, monthly, the renewal after 12 months, the yearly fee', () => {
+  for (const key of ['individual', 'couple', 'family']) {
+    const p = plan(key); const t = B.typed[key];
+    assert.equal(p.dueToday.lines.find((l) => l.name === 'Enrollment Fee').total, t.enrollment, key);
+    assert.equal(p.dueToday.lines.find((l) => l.name === 'First Month Dues').total, t.monthly, key);
+    assert.equal(p.dues[0].amount, t.monthly, key);
+    assert.equal(p.renewal.amount, t.after, key);
+    assert.equal(p.termMonths, 12, key);
+    assert.ok(p.fees.some((f) => f.amount === B.typed.yearlyFee && /06\/01\//.test(f.due)), key);
+  }
+  // The words carry exactly these amounts.
+  const [i, c, f] = ['individual', 'couple', 'family'].map((k) => B.typed[k]);
+  assert.deepEqual(B.items, [
+    `Individual plan, ${money(i.enrollment)} enrollment, ${money(i.monthly)}/month`,
+    `Couple plan, ${money(c.enrollment)} enrollment, ${money(c.monthly)}/month`,
+    `Family plan, ${money(f.enrollment)} enrollment, ${money(f.monthly)}/month`,
+  ]);
+  assert.ok(B.small.includes(`Then month to month at ${money(i.after)} / ${money(c.after)} / ${money(f.after)}.`));
+  assert.ok(B.small.includes(`${money(B.typed.yearlyFee)} yearly fee each June 1.`));
+  assert.ok(B.line.includes(`from ${money(i.monthly)} a month`));
+  // And the join offer in server/abc.js uses the same amounts.
+  assert.deepEqual(NEW_YEAR_2027.offers['9554'].map((o) => [o.down, o.monthly]), [i, c, f].map((x) => [x.enrollment, x.monthly]));
+});

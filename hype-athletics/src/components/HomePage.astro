@@ -12,6 +12,7 @@ import Icon from './Icon.astro';
 import PlanPicker from './PlanPicker.astro';
 import FacilityTour from './FacilityTour.astro';
 import NextEvent from './NextEvent.astro';
+import NewYearBanner from './NewYearBanner.astro';
 import HeroWall from './home-b/HeroWall.astro';
 import TourTall from './home-b/TourTall.astro';
 import HomeDesk from './home-b/HomeDesk.astro';
@@ -103,6 +104,9 @@ const ld = {
       {[0, 1].map(() => <ul>{sportsList.map((s) => <li>{s}</li>)}</ul>)}
     </div>
   </div>
+
+  <!-- 1a · New Year 2027 banner: test site only until Jamal's go (src/data/new-year-banner.mjs) -->
+  <NewYearBanner />
 
   <!-- 1b · The next event (picked in the browser on Detroit's date) -->
   <NextEvent extra={b.next.length ? b.next : null} />
