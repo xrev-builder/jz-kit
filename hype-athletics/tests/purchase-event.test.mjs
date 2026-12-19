@@ -3,12 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { purchaseParams, purchaseSource, saleValue, CHANNELS, HEARD_OPTIONS, SOURCE_LABELS, HEARD_NOT_ANSWERED } from '../server/join-flow.mjs';
+import { purchaseParams, purchaseSource, saleValue, planFacts, planTab, PLAN_TABS, CHANNELS, HEARD_OPTIONS, SOURCE_LABELS, HEARD_NOT_ANSWERED } from '../server/join-flow.mjs';
 import * as abc from '../server/abc.js';
 
 const PAGE = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
 const ID = 'a'.repeat(20);
-const KEYS = ['transaction_id', 'value', 'currency', 'gym', 'source_channel', 'source_label', 'heard_about', 'items'];
+const KEYS = ['transaction_id', 'value', 'currency', 'gym', 'plan_tab', 'plan_type', 'plan_term', 'source_channel', 'source_label', 'heard_about', 'items'];
 
 const PLAN = { planId: 'p'.repeat(32), name: 'individual - 12 Month Term', tab: 'single', termMonths: 12, dueToday: { total: 13900, lines: [] } };
 
@@ -21,12 +21,22 @@ test('purchase event: the value is the amount paid today; no readable total, no 
   }
 });
 
-test('purchase event: the keys are exactly the reviewer\'s eight', () => {
+test('purchase event (GA4): exactly these keys, with the plan facts and a real item', () => {
   const e = purchaseParams(ID, 'wayne', { channel: 'google_ads', heard: 'flyer' }, PLAN);
   assert.deepEqual(Object.keys(e), KEYS);
-  assert.deepEqual(e, { transaction_id: ID, value: 139, currency: 'USD', gym: 'wayne', source_channel: 'google_ads', source_label: 'Google Ads',
-    heard_about: 'Flyer', items: [{ item_id: 'membership', item_name: 'Membership', quantity: 1 }] });
+  assert.deepEqual(e, { transaction_id: ID, value: 139, currency: 'USD', gym: 'wayne', plan_tab: 'single', plan_type: 'Just me', plan_term: '12 months',
+    source_channel: 'google_ads', source_label: 'Google Ads', heard_about: 'Flyer',
+    items: [{ item_id: 'single', item_name: 'Just me · 12 months', price: 139, quantity: 1 }] });
   assert.deepEqual(Object.keys(purchaseParams(ID, 'wayne', undefined, PLAN)), KEYS);
+  // Each tab, from the server's tab or, without one, from who the plan is for.
+  const senior2 = { name: 'Senior Couple MTM', tab: 'senior', dueToday: { total: 5000 } };
+  assert.deepEqual(planFacts(senior2), { plan_tab: 'senior', plan_type: 'Senior 59+, with partner', plan_term: 'Month to month' });
+  assert.equal(planTab({ name: 'Family - Paid In Full' }), 'family');
+  assert.equal(planTab({ name: 'Couple MTM', tab: 'nonsense' }), 'couple');
+  assert.equal(planTab({ name: 'Veteran Individual - 12 Months Term' }), 'single');
+  for (const p of [PLAN, senior2, { name: 'Couple MTM' }, { name: 'Family - 12 Months Term', termMonths: 12 }]) assert.ok(PLAN_TABS.includes(planTab(p)));
+  // A term with no length from ABC says no length (never "12").
+  assert.equal(purchaseParams(ID, 'wayne', {}, { ...PLAN, termMonths: undefined }).items[0].item_name, 'Just me');
 });
 
 test('purchase event: source_channel, source_label and heard_about only ever take values from the fixed lists', () => {
@@ -55,7 +65,7 @@ test('purchase event: source_channel, source_label and heard_about only ever tak
   assert.equal(abc.sourceChannel({ gclid: 'x' }), 'google_ads');
 });
 
-test('purchase event: the page sends purchaseParams as it is, once, never with plan facts or the page address', () => {
+test('purchase event: the page sends purchaseParams as it is, once, never with the page address', () => {
   const at = PAGE.indexOf('function saleEvent(');
   const body = PAGE.slice(at, PAGE.indexOf('\n  }', at));
   // Only the channel key and the heard option key go in: never hypeSource itself, the address or the typed words.
@@ -65,9 +75,9 @@ test('purchase event: the page sends purchaseParams as it is, once, never with p
   assert.match(body, /hypeTrack\?\.\('purchase', params, \{ meta: false \}\)/);
   assert.equal(/track\('purchase'/.test(body), false, 'sent through track(), which adds the page');
   assert.match(body, /sandboxPage \|\| st\.club === '9003'\) return;/);
-  // No plan facts anywhere the page sends to the data layer.
+  // The plan facts come only from purchaseParams (server/join-flow.mjs), never written in the page.
   const code = PAGE.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
-  for (const k of ['plan_tab', 'plan_type', 'plan_term', 'item_category', 'typeOf(', 'kindOf(']) assert.equal(code.includes(k), false, k);
+  for (const k of ['plan_tab', 'plan_type', 'plan_term', 'item_category']) assert.equal(code.includes(k), false, k);
   // The only purchase in the page is this one.
   assert.equal((code.match(/'purchase'/g) || []).length, 1);
 });

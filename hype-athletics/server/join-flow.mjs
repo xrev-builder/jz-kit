@@ -377,13 +377,23 @@ export function purchaseSource(channel, heardKey) {
   return { source_channel: ch, source_label: SOURCE_LABELS[ch], heard_about: heard ? heard[2] : HEARD_NOT_ANSWERED };
 }
 
-// transaction_id, value, currency, gym, source_channel, source_label, heard_about, items: exactly these keys.
-// plan: the plan just bought; value is saleValue(plan), today's amount paid.
+// Plan facts for GA4 only (technical reviewer re-ruled, 2026-12-19, after Jamal's direction): plan_tab is the plan's
+// tab, one of PLAN_TABS; plan_type and plan_term are the words the plan card shows (whoWord, payWord).
+// They go to the GA4 data layer only; Meta and Google Ads get adsPurchaseParams (value, currency, event id).
+export const PLAN_TABS = ['single', 'couple', 'family', 'senior'];
+const TAB_OF_WHO = { me: 'single', veteran: 'single', couple: 'couple', family: 'family', senior: 'senior', senior2: 'senior' };
+export const planTab = (p) => (p && PLAN_TABS.includes(p.tab) ? p.tab : TAB_OF_WHO[whoOf(p)] || 'single');
+export const planFacts = (p) => ({ plan_tab: planTab(p), plan_type: whoWord(p), plan_term: payWord(p) || '' });
+
+// transaction_id, value, currency, gym, plan_tab, plan_type, plan_term, source_channel, source_label, heard_about,
+// items: exactly these keys. plan: the plan just bought; value is saleValue(plan), today's amount paid.
 export function purchaseParams(transactionId, gym, source = {}, plan = null) {
   const value = saleValue(plan);
   if (value === null) return null;
   const s = purchaseSource(source && source.channel, source && source.heard);
-  return { transaction_id: transactionId, value, currency: 'USD', gym, ...s, items: [{ item_id: 'membership', item_name: 'Membership', quantity: 1 }] };
+  const f = planFacts(plan);
+  const item = { item_id: f.plan_tab, item_name: [f.plan_type, f.plan_term].filter(Boolean).join(' · '), price: value, quantity: 1 };
+  return { transaction_id: transactionId, value, currency: 'USD', gym, ...f, ...s, items: [item] };
 }
 
 // "Just me · 12 months". A New Year card keeps its offer's own name.
