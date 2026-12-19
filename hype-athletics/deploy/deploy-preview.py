@@ -33,6 +33,22 @@ BATCH_BYTES = 40 * 1024 * 1024
 
 
 def api(method, url, *args):
+    data = json.loads(api_text(method, url, *args))
+    if not data.get('success'):
+        raise SystemExit(f'{method} {url} failed: {data.get("errors")}')
+    return data.get('result')
+
+
+def api_full(method, url, *args):
+    """The whole JSON reply (result_info included, for paging). Stops on any failure, like api()."""
+    data = json.loads(api_text(method, url, *args))
+    if not data.get('success'):
+        raise SystemExit(f'{method} {url} failed: {data.get("errors")}')
+    return data
+
+
+def api_text(method, url, *args):
+    """The reply body as text (the DNS export is a BIND file, not JSON)."""
     cmd = ['curl', '-sS', '-X', method, url]
     token = os.environ.get('CLOUDFLARE_API_TOKEN')
     hdr = None
@@ -49,10 +65,7 @@ def api(method, url, *args):
     finally:
         if hdr:
             os.unlink(hdr)
-    data = json.loads(out)
-    if not data.get('success'):
-        raise SystemExit(f'{method} {url} failed: {data.get("errors")}')
-    return data.get('result')
+    return out
 
 
 TEXT_EXT = {'html', 'css', 'js', 'txt', 'xml', 'svg', 'json'}
@@ -135,13 +148,8 @@ def existing_keys(api_base=None, namespace=None):
     keys, cursor = {}, ''
     while True:
         url = f'{api_base}/storage/kv/namespaces/{namespace}/keys?limit=1000' + (f'&cursor={cursor}' if cursor else '')
-        cmd = ['curl', '-sS', url]
-        token = os.environ.get('CLOUDFLARE_API_TOKEN')
-        if token:
-            cmd += ['-H', f'authorization: Bearer {token}']
-        data = json.loads(subprocess.run(cmd, capture_output=True, text=True, check=True).stdout)
-        if not data.get('success'):
-            raise SystemExit(f'listing KV keys failed: {data.get("errors")}')
+        # Through api_full: the token goes in a private header file, never on curl's command line (reviewer, 2026-12-19).
+        data = api_full('GET', url)
         keys.update((k['name'], k.get('metadata')) for k in data['result'])
         cursor = (data.get('result_info') or {}).get('cursor') or ''
         if not cursor:

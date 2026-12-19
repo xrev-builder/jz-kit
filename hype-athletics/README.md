@@ -49,20 +49,24 @@ PUBLIC_PREVIEW=1 npm run build
 python3 deploy/deploy-preview.py
 ```
 
-The deploy ends by warming both gyms' saved plan lists (`deploy/warm_plans.py`), so the membership picker has prices before visitors arrive. After a live publish, run it against the real site: `python3 deploy/warm_plans.py https://hypeathletics.org`. Each gym's line says whether ABC was read (billed, about 23 ABC calls for both gyms when the lists are cold) or the saved copy answered (free); a failed read is reported and exits non-zero.
+The deploy ends by warming both gyms' saved plan lists (`deploy/warm_plans.py`), so the membership picker has prices before visitors arrive. The real site has online joining off (`JOIN_ENABLED` empty), so its /api/join never calls ABC and there is nothing to warm there (tests/deploy-live.test.mjs). Each gym's line says whether ABC was read (billed, about 23 ABC calls for both gyms when the lists are cold) or the saved copy answered (free); a failed read is reported and exits non-zero.
 
 ## Going live on hypeathletics.org: a Cloudflare Worker (`deploy/deploy-live.py`)
 
 Production is a Worker, not Pages (technical reviewer, 2026-12-19): the same `deploy/worker.js` and `server/` modules
 as the test site, with its own Worker, D1 and KV in HYPE's Cloudflare account. `deploy/deploy-live.py` is written and
 NOT RUN: the reviewer reads it first, and nobody runs it without Jamal's go. Build once (`npm run build`, no
-`PUBLIC_PREVIEW`), then `stage` (staging hostname only, noindex) and, on Jamal's go, `cutover --jamal-said-go`
-(attaches hypeathletics.org and www, removes staging). Its docstring lists the settings and every refusal.
+`PUBLIC_PREVIEW`; the build writes `.astro/build-stamp.json`, which ties dist/ to its commit), then `stage` (before
+launch only; staging hostname, noindex) and, on Jamal's go, `cutover --jamal-said-go` (replaces the apex and www web
+records, attaches hypeathletics.org and www, removes staging). After launch: `release --jamal-said-go`; to undo a
+cutover: `rollback --jamal-said-go`. Each stage and release is kept in the HYPE client folder's `releases/` (newest 3).
+Its docstring lists the settings, the token's scopes and every refusal.
 DNS is NOT on Cloudflare yet: as of 2026-12-15 the nameservers are GoDaddy (ns05/ns06.domaincontrol.com), and the
-Google Workspace email records live there. The domain must be on Cloudflare before cutover.
+Google Workspace email records live there. Nothing runs before the domain is on Cloudflare.
 
 `functions/` and `public/_headers` are the old Pages files: the live deploy never reads them (tests/deploy-live.test.mjs).
-The Worker sets the same headers itself, and `public/_redirects` is read into the Worker.
+The Worker sets every header rule in `public/_headers` itself, page by page (tested against the file), and
+`public/_redirects` is read into the Worker.
 
 Every live release (CTO, 2026-12-17), before upload:
 - Page content depends on the day a build is made (finished programs drop off, "Starts ..." labels, the home page's upcoming list, the footer year). `HYPE_BUILD_DATE=YYYY-MM-DD` fixes that day for a build (`src/lib/build-date.mjs`); unset, it is today in Detroit. The build records the day it used in `.astro/og-sources.json`.
