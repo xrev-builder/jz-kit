@@ -726,9 +726,10 @@ test('saveEmailResult: only named email records have columns; Resend status only
   const schema = readFileSync(new URL('../deploy/join-schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /alert_sent INTEGER, alert_status INTEGER,\n  confirm_sent INTEGER, confirm_status INTEGER/);
   const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
-  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries"/);
+  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name"/);
   assert.match(migrate, /alert_sent\|alert_status\|confirm_sent\|confirm_status\|confirm_tries\) type="INTEGER"/);
-  assert.match(schema, /terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER\n/);
+  assert.match(schema, /terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER,\n/);
+  assert.match(schema, /\n  plan_name TEXT\n\);/);
 });
 
 test('agreement: every source field saved, hashes for Data Manager, one source note to ABC; junk dropped', async () => {
@@ -2674,6 +2675,10 @@ test('member email retry (ruling D): a failed send is recorded, retried by the f
   const failed = calls.filter((c) => c.url.includes('api.resend.com') && JSON.parse(c.body).subject.includes('confirm_failed'));
   assert.equal(failed.length, 1);
   assert.ok(JSON.parse(failed[0].body).text.startsWith(CONFIRM_FAILED_LINE));
+  // The plan's name for the front desk, kept on the row at the sale (plan_name), never the bare id.
+  assert.equal(row.plan_name, MTM.name);
+  assert.ok(JSON.parse(failed[0].body).text.includes(`\nPlan: ${MTM.name}\n`));
+  assert.equal(JSON.parse(failed[0].body).text.includes(`Plan: ${MTM_ID}`), false);
   // The retry sends the kept text word for word, to the member only.
   const sends = calls.filter((c) => c.url.includes('api.resend.com') && JSON.parse(c.body).subject.includes('Your HYPE membership'));
   for (const s of sends) { assert.equal(JSON.parse(s.body).text, row.confirm_text); assert.deepEqual(JSON.parse(s.body).to, [row.email]); }
@@ -2682,6 +2687,51 @@ test('member email retry (ruling D): a failed send is recorded, retried by the f
   assert.deepEqual(await retryMemberConfirms(env, new Date(t0 + 45 * 60e3)), { tried: 0 });
   assert.equal(calls.length, 0);
   assert.equal(resend, 3);
+});
+
+test('email timeout (technical reviewer): a hanging member email is cut off and the staff alert for the sale still goes', async () => {
+  const { setEmailTimeoutForTests, EMAIL_TIMEOUT_MS, alertStaff, CONFIRM_RETRY_LINE } = await import('../server/joinstore.js');
+  assert.ok(EMAIL_TIMEOUT_MS <= 8000);
+  setEmailTimeoutForTests(30);
+  try {
+    const hang = (u, init) => new Promise((_, no) => init.signal.addEventListener('abort', () => no(new Error('aborted'))));
+    mockAbc([...routes(OK).filter(([re]) => !re.test('https://api.resend.com/emails')),
+      [/api\.resend\.com/, (u, init) => (JSON.parse(init.body).subject.includes('Your HYPE membership') ? hang(u, init) : { id: 'ok' })]]);
+    const env = READY();
+    const t0 = Date.now();
+    assert.equal((await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json()).state, 'created');
+    assert.ok(Date.now() - t0 < 5000);
+    const row = env.JOIN_DB.attempts.get(TX32);
+    assert.deepEqual([row.confirm_sent, row.confirm_status, row.alert_sent], [0, 0, 1]);
+    const alert = calls.find((c) => c.url.includes('api.resend.com') && JSON.parse(c.body).subject.includes('Online sign-up: created'));
+    assert.ok(JSON.parse(alert.body).text.includes(CONFIRM_RETRY_LINE));
+    // The staff alert is cut off the same way: a hanging Resend answers { sent: 0, status: 0 }, it never hangs the sale.
+    mockAbc([[/api\.resend\.com/, hang]]);
+    assert.deepEqual(await alertStaff({ LEAD_RESEND_API_KEY: 'r', JOIN_ALERT_TO: 'staff@example.com' },
+      { state: 'check', club: '9554', clubName: 'Dearborn Heights', planName: 'P', member: MEMBER, tx: TX32 }), { sent: 0, status: 0 });
+    // The seam can only shorten it.
+    for (const bad of [null, 0, -1, 9000, 1.5, '30']) { setEmailTimeoutForTests(bad); }
+  } finally { setEmailTimeoutForTests(null); }
+  const src = readFileSync(new URL('../server/joinstore.js', import.meta.url), 'utf8');
+  assert.equal((src.match(/fetch\('https:\/\/api\.resend\.com\/emails'/g) || []).length, 1);   // the one call, inside resendPost
+  assert.match(src, /signal: ctl\.signal,/);
+});
+
+test('member email retry (technical reviewer): when the result cannot be saved, the run stops; nothing is sent twice in one run', async () => {
+  const { retryMemberConfirms } = await import('../server/join.js');
+  const env = READY();
+  const t = new Date('2026-12-19T15:00:00Z');
+  const base = { created_at: t.toISOString(), confirm_text: 'Key terms\n- x', email: 'm@example.com', club: '9554', plan_id: MTM_ID, plan_name: 'Individual MTM', state: 'created', confirm_sent: 0, confirm_tries: 1 };
+  env.JOIN_DB.attempts.set('a', { ...base, tx: 'a' });
+  env.JOIN_DB.attempts.set('b', { ...base, tx: 'b', email: 'n@example.com' });
+  const realPrepare = env.JOIN_DB.prepare.bind(env.JOIN_DB);
+  env.JOIN_DB.prepare = (sql) => (/^UPDATE join_attempts SET confirm_sent/.test(sql)
+    ? { bind() { return this; }, async run() { throw new Error('D1 down'); }, async first() { throw new Error('D1 down'); } } : realPrepare(sql));
+  mockAbc(routes(OK));
+  assert.deepEqual(await retryMemberConfirms(env, new Date(t.getTime() + 20 * 60e3), 5), { tried: 0 });
+  const sends = calls.filter((c) => c.url.includes('api.resend.com'));
+  assert.equal(sends.length, 1);   // the first row's send went out; the run stopped before the second
+  assert.equal(sends.some((c) => JSON.parse(c.body).subject.includes('confirm_failed')), false);
 });
 
 test('member email retry: a retry that succeeds stops the retries; rows not created, or found by the lookup, are never sent', async () => {

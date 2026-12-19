@@ -624,7 +624,7 @@ async function route(request, env, action, ctx) {
     const allowedAddons = new Set(Array.isArray(body.addons) ? body.addons.map(String) : []);
     const kt = keyTerms(plan, { groupPlans: list.plans || [], chosen: plan.addons.filter((a) => !a.held && allowedAddons.has(a.name)), testSite });
     const terms = { version: termsShown, label: TERMS_LABEL, agreedAt: new Date().toISOString(), emailText: memberEmailText(kt) };
-    const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, member: v.member, dueToday: plan.dueToday.total, source, tracking, terms });
+    const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, planName: plan.name, member: v.member, dueToday: plan.dueToday.total, source, tracking, terms });
     if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
 
     // The ABC call, our record of its outcome and the staff alert are ONE promise, handed to waitUntil before it is
@@ -816,14 +816,19 @@ export async function retryMemberConfirms(env, now = new Date(), limit = 2) {
     const tries = (Number(row.confirm_tries) || 0) + 1;
     let mail = { sent: 0, status: 0 };
     try { mail = await sendMemberConfirm(env, { to: row.email, text: row.confirm_text }); } catch { mail = { sent: 0, status: 0 }; }
-    try { await saveEmailResult(env.JOIN_DB, row.tx, 'confirm', mail || { sent: 0, status: 0 }); } catch { continue; }   // not recorded: not counted, never alerted
+    // Not recorded: stop this run (technical reviewer, 2026-12-19). The row would be selected again, so a send that
+    // went out would go out again every 15 minutes; the next run tries again only once saving works.
+    try { await saveEmailResult(env.JOIN_DB, row.tx, 'confirm', mail || { sent: 0, status: 0 }); } catch {
+      try { console.log('join-confirm-save-failed', JSON.stringify({ club: row.club, tries })); } catch { /* logging only */ }
+      break;
+    }
     tried += 1;
     if (mail && mail.sent === 1) continue;
     try { console.log('join-confirm-failed', JSON.stringify({ club: row.club, status: (mail && mail.status) || 0, tries })); } catch { /* logging only */ }
     if (tries >= CONFIRM_TRIES) {
       try {
         await alertStaff(env, {
-          state: 'confirm_failed', club: row.club, clubName: (CLUBS[row.club] || {}).name || row.club, planName: row.plan_id,
+          state: 'confirm_failed', club: row.club, clubName: (CLUBS[row.club] || {}).name || row.club, planName: row.plan_name || row.plan_id,
           member: { firstName: row.first_name, lastName: row.last_name, email: row.email, cellPhone: row.phone }, code: '', tx: row.tx,
         });
       } catch { /* the record still shows confirm_sent 0 */ }

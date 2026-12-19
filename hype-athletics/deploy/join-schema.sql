@@ -53,7 +53,10 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   -- and the server checked (sha256, server/join-flow.mjs termsVersion), its readable label ("sign-in-store v1"), when
   -- the box was ticked (the sale's time, ISO), the member email's text as built at the sale (plan terms only, kept for
   -- the retry), and how many times the member email was tried (bounded retry, server/joinstore.js CONFIRM_TRIES).
-  terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER
+  terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER,
+  -- The plan's name as ABC gave it at the sale, so an alert sent later (the retry's confirm_failed) names the plan
+  -- for the front desk (technical reviewer, 2026-12-19).
+  plan_name TEXT
 );
 CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at);
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);

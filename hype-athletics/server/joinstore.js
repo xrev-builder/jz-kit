@@ -122,7 +122,8 @@ export async function purgeOldCounters(db, now = new Date()) {
 // wording version the page showed and the server checked, its readable label, when the box was ticked (the sale's
 // time), and the member email's text built from the key terms shown (plan terms only, no personal details), so the
 // follow-up can retry the email word for word.
-export async function startAttempt(db, { tx, draftTx = '', club, planId, member, dueToday, source = {}, tracking = {}, terms = {}, now = new Date() }) {
+// planName: the plan's name as ABC gave it, kept for alerts sent later (plan_name).
+export async function startAttempt(db, { tx, draftTx = '', club, planId, planName = '', member, dueToday, source = {}, tracking = {}, terms = {}, now = new Date() }) {
   // The purge runs with every new sign-up (simple, no scheduler). It never blocks a sign-up.
   try { await purgeOldContacts(db, now); } catch { /* tried again with the next sign-up */ }
   const eh = await emailKey(member.email);
@@ -144,6 +145,7 @@ export async function startAttempt(db, { tx, draftTx = '', club, planId, member,
     email_sha256: await hashOrEmpty(adsEmail(member.email)), phone_sha256: await hashOrEmpty(adsPhone(member.cellPhone)),
     terms_version: String(terms.version || ''), terms_label: String(terms.label || ''),
     terms_agreed_at: String(terms.agreedAt || ''), confirm_text: String(terms.emailText || ''),
+    plan_name: String(planName || '').slice(0, 200),
   };
   if (!row.utm_campaign && source.utmCampaign) row.utm_campaign = source.utmCampaign;
   const cols = Object.keys(row);   // column names come from this code only, never from the browser
@@ -431,6 +433,25 @@ export const visitorKey = async (request, action, now = new Date(), salt = '') =
 // builder's words, NOT YET CONFIRMED by counsel (sent to the Chief of Staff, 2026-12-19).
 export const CONFIRM_RETRY_LINE = 'The member\'s confirmation email with their terms did not go out. The website will try again.';
 export const CONFIRM_FAILED_LINE = 'The website could not send this member the email with the terms they agreed to online. Please contact the member.';
+// Every Resend call (the staff alert and the member email) is cut off after EMAIL_TIMEOUT_MS (technical reviewer,
+// 2026-12-19): both run inside the sale's waitUntil, member email first, so a hanging Resend must never use up the time
+// the staff alert needs. Tests may shorten it (setEmailTimeoutForTests), never lengthen it.
+export const EMAIL_TIMEOUT_MS = 8000;
+let emailTimeoutMs = EMAIL_TIMEOUT_MS;
+export function setEmailTimeoutForTests(ms) { emailTimeoutMs = Number.isInteger(ms) && ms > 0 && ms <= EMAIL_TIMEOUT_MS ? ms : EMAIL_TIMEOUT_MS; }
+async function resendPost(key, payload) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), emailTimeoutMs);
+  try {
+    return await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: ctl.signal,
+    });
+  } finally { clearTimeout(timer); }
+}
+
 export async function alertStaff(env, { state, club, clubName, planName, member, code, tx, sourceLabel, heard, similar = 0, confirmFailed = false }) {
   const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
   const key = env.LEAD_RESEND_API_KEY;
@@ -461,11 +482,7 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
   ].filter((l) => l !== '');
   const test = env.JOIN_PREVIEW === 'true' ? '[TEST] ' : '';
   try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, subject: `${test}Online sign-up: ${state}`, text: lines.join('\n') }),
-    });
+    const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, subject: `${test}Online sign-up: ${state}`, text: lines.join('\n') });
     const status = Number(res.status) || 0;
     return { sent: res.ok ? 1 : 0, status };
   } catch { return { sent: 0, status: 0 }; }
@@ -486,11 +503,7 @@ export async function sendMemberConfirm(env, { to, text }) {
   if (!addr || !key || !text || !from) return { sent: 0, status: 0 };
   const test = testSite ? '[TEST] ' : '';
   try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from, to: [addr], subject: `${test}${MEMBER_EMAIL_SUBJECT}`, text: String(text) }),
-    });
+    const res = await resendPost(key, { from, to: [addr], subject: `${test}${MEMBER_EMAIL_SUBJECT}`, text: String(text) });
     return { sent: res.ok ? 1 : 0, status: Number(res.status) || 0 };
   } catch { return { sent: 0, status: 0 }; }
 }
@@ -504,7 +517,7 @@ export async function unsentConfirms(db, now = new Date(), limit = 2) {
   const cut = new Date(now.getTime() - RECON_AFTER_MS).toISOString();
   const floor = new Date(now.getTime() - 3 * DAY_MS).toISOString();
   const r = await db.prepare(
-    `SELECT tx, club, plan_id, first_name, last_name, email, phone, confirm_text, confirm_tries FROM join_attempts
+    `SELECT tx, club, plan_id, plan_name, first_name, last_name, email, phone, confirm_text, confirm_tries FROM join_attempts
        WHERE state = 'created' AND COALESCE(confirm_sent, 0) = 0 AND recon_at IS NULL AND confirm_text IS NOT NULL
          AND confirm_text != '' AND COALESCE(confirm_tries, 0) < ?1 AND created_at < ?2 AND created_at > ?3
        ORDER BY created_at LIMIT ?4`,
