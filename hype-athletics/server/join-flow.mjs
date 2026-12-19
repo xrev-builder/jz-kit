@@ -570,6 +570,16 @@ const OTHER_FEES_ITEMS = [
 ];
 export const otherFeesLine = (testSite) => `${OTHER_FEES_HEAD}${OTHER_FEES_ITEMS
   .filter((x) => typeof x === 'string' || testSite === true).map((x) => (typeof x === 'string' ? x : x.held)).join('; ')}.${OTHER_FEES_TAIL}`;
+// The same words as the box's last two items (Jamal approved the break, 2026-12-19; counsel passed the wording; the
+// technical reviewer: the break is made here, in keyTerms, so the page box and the email match item for item):
+// the fees ("Other fees, only if they apply: a; b; c.", each fee shown on its own line by the page and the email), then
+// "Your dues can also go up at renewal or if sales tax rises." as its own item right after. Joined with one space they
+// are otherFeesLine, counsel's line, exactly.
+export const DUES_RISE_LINE = OTHER_FEES_TAIL.trim();
+export const otherFeesItems = (testSite) => {
+  const line = otherFeesLine(testSite);
+  return [line.slice(0, line.length - OTHER_FEES_TAIL.length), DUES_RISE_LINE];
+};
 
 // THE KEY TERMS BOX (moved here from join.astro so the member email shows exactly what the checkout showed).
 // rows: [when, amount, what]; items: the bullet lines, the other-fees line last. ABC's numbers only.
@@ -591,7 +601,7 @@ export const addonWhen = (a) => (a.recurring || Number(a.payments) > 1 ? 'a mont
 export function keyTerms(p, { groupPlans = [], chosen = [], testSite = false, now = new Date() } = {}) {
   if (!p) return null;
   const om = oneMonthTerms(p, now);
-  if (om) return { rows: om.rows, items: [...om.bullets, otherFeesLine(testSite)] };
+  if (om) return { rows: om.rows, items: [...om.bullets, ...otherFeesItems(testSite)] };
   const d = firstDues(p); const key = payOf(p);
   const fee = feeShort(p);
   const r = p.renewal && Number(p.renewal.amount) > 0 ? p.renewal.amount : 0;
@@ -613,7 +623,7 @@ export function keyTerms(p, { groupPlans = [], chosen = [], testSite = false, no
     earlyEndLine(p),   // counsel round 3, 12-month plans
     THREE_DAY_LINE,    // counsel round 3, every plan
     CANCEL_LINE,       // every plan, always
-    otherFeesLine(testSite),   // counsel 2026-12-19: last item in the box, directly above the box to tick
+    ...otherFeesItems(testSite),   // counsel 2026-12-19: last in the box, directly above the box to tick (two items)
   ].filter(Boolean);
   return { rows, items };
 }
@@ -635,8 +645,8 @@ export const memberEmailText = (kt) => [keyTermsText(kt), MEMBER_EMAIL_NEXT_STEP
 // it (termsVersion); deploy-live.py --joining-on checks the stamp against the code and the live Worker
 // (/api/join/version). TERMS_LABEL is the readable name stored beside it on our record.
 export const TERMS_LABEL = 'sign-in-store v1';
-const REF_NOW = new Date('2027-01-05T17:00:00Z');
-const REF_PLANS = Object.freeze([
+export const REF_NOW = new Date('2027-01-05T17:00:00Z');
+export const REF_PLANS = Object.freeze([
   { name: 'Reference Individual MTM', planId: 'ref-mtm', termMonths: 0, addons: [],
     dueToday: { total: 13900, lines: [{ name: 'Enrollment Fee', total: 7000 }, { name: 'First Month Dues', total: 6900 }] },
     dues: [{ amount: 6900, payments: '0', firstDue: '02/05/2027' }], firstDueDate: '02/05/2027', fees: [] },

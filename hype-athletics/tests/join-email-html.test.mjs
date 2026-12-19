@@ -33,12 +33,40 @@ const texts = () => {
   return out;
 };
 
-test('member email HTML: its visible text is the stored text word for word, then only the gym footer', () => {
+// Round 2 (Jamal, 2026-12-19: "Don't make price the star of the show"): the email shows the action first, so the
+// "Next step:" part of the text (from that paragraph to the end) comes before the part above it ("Key terms"). Inside
+// each part the order is the text's own, word for word.
+const parts = (text) => {
+  const at = text.indexOf('\n\nNext step: ');
+  return at < 0 ? { next: '', ref: text } : { next: text.slice(at + 2), ref: text.slice(0, at) };
+};
+const shown = (text, club) => { const { next, ref } = parts(text); return [asLaid(next), asLaid(ref), memberEmailFooterText(club)].filter(Boolean).join(' '); };
+// Sentences (and the list's "; " pieces), as a sorted list: the same set whatever the order of the two parts.
+const sentences = (s) => s.split(/(?<=[.;:]) /).map((x) => x.trim()).filter(Boolean).sort();
+// The text as the builder will store it once the two owner-approved breaks are in: the first Next step sentence alone,
+// and "Your dues can also go up..." as its own list item.
+const withBreaks = (text, sep) => text.replace(/(\nNext step: [^.]*\.) /, `$1${sep}`).replace(/( without a pass\.) (Your dues )/, '$1\n- $2');
+
+test('member email HTML: every word of the stored text, the Next step part first, each part in its own order, then only the gym footer', () => {
   for (const { text } of texts()) {
+    const { next, ref } = parts(text);
+    assert.ok(next.startsWith('Next step: ') && ref.startsWith('Key terms\n'));
     for (const club of ['9554', '9553', '9003', undefined]) {
       const html = memberEmailHtml(text, { club, env: {} });
       const foot = memberEmailFooterText(club);
-      assert.equal(visible(html), asLaid(text) + (foot ? ` ${foot}` : ''), `club ${club}`);
+      const v = visible(html);
+      // The exact order inside each part, and nothing between, before or after them but the footer.
+      assert.equal(v, shown(text, club), `club ${club}`);
+      assert.ok(v.startsWith(asLaid(next)) && v.indexOf(asLaid(ref)) === asLaid(next).length + 1);
+      // The same sentences, each worded exactly as stored: none added, dropped or changed.
+      assert.deepEqual(sentences(v), sentences(asLaid(text) + (foot ? ` ${foot}` : '')), `club ${club}`);
+    }
+    // The owner-approved breaks, once they are in the stored text, give the very same email (either kind of break).
+    for (const sep of ['\n', '\n\n']) {
+      const broken = withBreaks(text, sep);
+      assert.notEqual(broken, text);
+      assert.equal(broken.split('\n').filter((l) => l.startsWith('- Your dues ')).length, 1);
+      assert.equal(memberEmailHtml(broken, { club: '9554' }), memberEmailHtml(text, { club: '9554' }), JSON.stringify(sep));
     }
   }
   assert.equal(memberEmailFooterText('9554'), 'HYPE Dearborn Heights · 23302 W. Warren Ave., Dearborn Heights, MI 48127 · (313) 436-0043');
@@ -47,17 +75,52 @@ test('member email HTML: its visible text is the stored text word for word, then
   // A text it does not recognise still shows every line, in order (never dropped).
   const odd = 'Key terms\nSomething new\n- an item\n\nA closing line';
   assert.equal(visible(memberEmailHtml(odd, { club: '9554' })), `${asLaid(odd)} ${memberEmailFooterText('9554')}`);
+  // Lines after the Next step paragraph stay with it, in order; a short list item with one "; " is not split.
+  const more = 'Key terms\nToday: $5\n- a; b. C\n\nNext step: do this\nThen that.\n\nAnd a last line';
+  assert.equal(visible(memberEmailHtml(more, {})), 'Next step: do this Then that. And a last line Key terms Today: $5 a; b. C');
 });
 
-test('member email HTML: Today set apart, the next step in its own panel, the held items only on the test site', () => {
+// Every font size the HTML sets, in px: the "font:" shorthand and any font-size (0 is the spacer cells).
+const fontSizes = (html) => [...html.replace(/<head>[\s\S]*?<\/head>/i, '').matchAll(/font(?:-size)?:[^;"]*?(\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]));
+
+test('member email HTML: the Next step lead line is the largest text; no amount is larger than body text or bold; held items only on the test site', () => {
   const real = F.memberEmailText(F.keyTerms(PLAN, { testSite: false, now: NOW }));
   const testText = F.memberEmailText(F.keyTerms(PLAN, { testSite: true, now: NOW }));
+  const stored = 'Key terms\nToday: $0\n- Covers 5 months.\n\nNext step: bring a photo ID to the front desk. These are the terms.';
+  for (const text of [real, testText, stored, withBreaks(real, '\n\n')]) {
+    const h = memberEmailHtml(text, { club: '9554' });
+    // The action first: right under the logo row, "Next step:" bold and inline, opening its own sentence (never split
+    // off as a heading), beside the red rule; its first sentence alone is the lead line.
+    assert.match(h, /logo\.png"[^>]*><\/td><\/tr>\n<tr><td [^>]*><table [^>]*><tr><td style="border-left:3px solid #e1062c;[^"]*"><div class="hx-tx" style="font:400 19px\/[^"]*"><b style="font-weight:700;">Next step:<\/b> bring a photo ID[^<.]*\.<\/div>/);
+    assert.equal((h.match(/Next step:/g) || []).length, 1);
+    assert.ok(h.indexOf('Next step:') < h.indexOf('>Key terms<'));
+    // No element is larger than the lead line, and only the lead line is that size.
+    const sizes = fontSizes(h);
+    assert.equal(Math.max(...sizes), 19);
+    assert.equal(sizes.filter((s) => s === 19).length, 1);
+    // Everything from "Key terms" down (every amount is there) is at most body size (15 px), and no amount is bold.
+    assert.ok(Math.max(...fontSizes(h.slice(h.indexOf('>Key terms<')))) <= 15);
+    for (const el of h.matchAll(/<(b|strong|h[1-6])\b[^>]*>([\s\S]*?)<\/\1>/g)) assert.ok(!el[2].includes('$'), el[0]);
+    // Each amount sits in an ordinary list line (14 px, regular weight): its own cell, or a fee line inside one.
+    let amounts = 0;
+    for (const cellHtml of h.matchAll(/<td\b([^>]*)>((?:(?!<\/td>)[\s\S])*\$(?:(?!<\/td>)[\s\S])*)<\/td>/g)) {
+      if (/<table/.test(cellHtml[2])) continue;
+      amounts += 1;
+      assert.match(cellHtml[1], /class="hx-tx" style="padding:0 0 9px;font:400 14px\//, cellHtml[0]);
+      assert.ok(!/font|<b\b|<strong/.test(cellHtml[2]), cellHtml[0]);
+    }
+    assert.ok(amounts >= 1);
+    assert.equal(h.split('$').length, text.split('$').length);   // every amount of the text is in the email
+    assert.ok(!/<h[1-6]\b/.test(h));
+  }
   const h = memberEmailHtml(real, { club: '9554' });
-  assert.match(h, /class="hx-line hx-today"[^>]*background:#fdecef/);
-  assert.match(h, />Today:<\/td><td class="hx-tx" align="right" style="font:700 30px/);
-  // "Next step:" bold and inline, opening the same paragraph (never split off as a heading).
-  assert.match(h, /class="hx-pn"[\s\S]*<div class="hx-tx"[^>]*><b style="[^"]*">Next step:<\/b> bring a photo ID/);
-  assert.equal((h.match(/Next step:/g) || []).length, 1);
+  // "Today" and the dated row are ordinary lines of the list, the same markup as the "- " items.
+  const cell = (t) => new RegExp(`<td class="hx-tx" style="padding:0 0 9px;font:400 14px/1\\.55 [^"]*">${t}</td>`);
+  assert.match(h, cell('Today: \\$139 \\(\\$70 enrollment fee, \\$69 first month\\)'));
+  assert.match(h, cell('Jan 16: \\$69 \\(then every month\\)'));
+  assert.match(h, cell('You can cancel within 3 business days of signing for a full refund\\.'));
+  // The fees one to a line, and the sentence after them as its own list item.
+  assert.match(h, /<div style="padding-top:5px;">\$20 for each guest you let in without a pass\.<\/div><\/td><\/tr><tr><td width="16"[^>]*><div [^>]*><\/div><\/td><td class="hx-tx"[^>]*>Your dues can also go up at renewal or if sales tax rises\.<\/td>/);
   assert.ok(!visible(h).includes('[late]'));
   assert.ok(visible(memberEmailHtml(testText, { club: '9554' })).includes('$[late] if a payment is more than 10 days late; $[returned] for a returned payment'));
 });
@@ -143,4 +206,57 @@ test('sending: multipart, the text part byte for byte, the HTML from it; the sal
   assert.match(join, /sendMemberConfirm\(env, \{ to: v\.member\.email, text: terms\.emailText, club \}\)/);
   assert.match(join, /sendMemberConfirm\(env, \{ to: row\.email, text: row\.confirm_text, club: row\.club \}\)/);
   assert.match(read('server/joinstore.js'), /SELECT tx, club, plan_id, plan_name, first_name, last_name, email, phone, confirm_text, confirm_tries FROM join_attempts/);
+});
+
+// Technical reviewer, 2026-12-19: the staff alert carries what a member typed.
+test('staff alert HTML: a member name and email with <script>, quotes and & are shown escaped, never as markup', () => {
+  const evil = { firstName: '<script>alert(1)</script>', lastName: 'O\'Brien "Bo" & Sons', email: '"><script>x</script>\'&@example.com', cellPhone: '3135550100' };
+  const lines = staffAlertLines({ state: 'created', club: '9554', clubName: 'Dearborn "Heights" <b>', planName: 'P & <i>Q</i>', member: evil, tx: 'x'.repeat(24) + '"<&\'abcd', sourceLabel: '<img src=x onerror=1>', heard: '"quoted" & \'single\'' });
+  const html = staffAlertHtml(lines, { SITE_URL: 'https://hypeathletics.org' });
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(html.includes('&quot;Bo&quot;'));
+  assert.ok(/O(&#39;|&#x27;)Brien/.test(html));
+  assert.ok(html.includes('&amp; Sons'));
+  assert.ok(html.includes('&quot;&gt;&lt;script&gt;x&lt;/script&gt;'));
+  assert.ok(!/<script/i.test(html));
+  assert.ok(!/<(b|i)>/.test(html));
+  assert.equal((html.match(/<img\b/g) || []).length, 1);   // the logo only: the typed <img> is text
+  assert.ok(!/onerror=1>/.test(html.replace(/&lt;img src=x onerror=1&gt;/g, '')));
+  // No typed character sits raw inside a tag: every tag is one the template wrote (its attribute values have no ", < or > ).
+  for (const tag of html.match(/<[^>]*>/g)) {
+    assert.match(tag, /^<(!doctype html|\/?[a-z]+(\s+[a-z-]+="[^"<>]*")*\s*)>$/, tag);
+    assert.ok(!/alert|Brien|Bo|Sons|example\.com|onerror|quoted|single/.test(tag), tag);
+  }
+  // Outside the tags, no raw quote or angle bracket is left (text nodes carry them only as entities).
+  const textOnly = html.replace(/<head>[\s\S]*?<\/head>/i, '').replace(/<[^>]*>/g, '');
+  assert.ok(!/["'<>]/.test(textOnly), 'raw quote or bracket in text');
+  // Still every line, word for word.
+  assert.equal(visible(html), lines.join(' ').replace(/\s+/g, ' ').trim());
+  // The member email escapes its text the same way.
+  const m = memberEmailHtml('Key terms\nToday: $<b>1</b> ("x" & \'y\')\n- <script>z</script>; a; b; "c"\n\nNext step: <i>go</i> & "sign"', { club: '9554' });
+  assert.ok(!/<script|<i>|<b>1/.test(m));
+  assert.ok(!/["'<>]/.test(m.replace(/<head>[\s\S]*?<\/head>/i, '').replace(/<[^>]*>/g, '')));
+});
+
+test('emailSite: only an https:// origin with no path, query or fragment; anything else is the default', () => {
+  const D = 'https://hypeathletics.org';
+  for (const bad of [
+    'https://evil.example/path', 'https://evil.example/email/logo.png', 'https://evil.example?x=1', 'https://evil.example/?x=1', 'https://evil.example#f',
+    'http://hypeathletics.org', 'javascript:alert(1)', 'https://a.example"onerror="x', "https://a.example'x", 'https://a.example"><script>', '', '   ', undefined, null,
+    'https://user:pw@evil.example', 'https://a.example\nhttps://b.example', 'https://a.example b', '//a.example', 'https://', 'https:///', 'https://.', 'https://-a.example', 'https://a..example',
+  ]) {
+    assert.equal(emailSite({ SITE_URL: bad }), D, String(bad));
+  }
+  assert.equal(emailSite(undefined), D);
+  assert.equal(emailSite({}), D);
+  assert.equal(emailSite({ SITE_URL: 'https://hypeathletics.xrev.co' }), 'https://hypeathletics.xrev.co');
+  assert.equal(emailSite({ SITE_URL: 'https://hypeathletics.xrev.co/' }), 'https://hypeathletics.xrev.co');   // a bare trailing slash is not a path
+  assert.equal(emailSite({ SITE_URL: ' https://HypeAthletics.org ' }), 'https://HypeAthletics.org');
+  // Whatever SITE_URL holds, the one src in each email is an https origin + /email/logo.png.
+  for (const bad of ['https://a.example"onerror="x', 'javascript:alert(1)', 'https://evil.example/p?q#r']) {
+    for (const html of [memberEmailHtml('Key terms\nToday: $0', { club: '9554', env: { SITE_URL: bad } }), staffAlertHtml(['Head', 'Name: A B'], { SITE_URL: bad })]) {
+      assert.deepEqual([...html.matchAll(/\ssrc="([^"]*)"/g)].map((x) => x[1]), [`${D}/email/logo.png`]);
+      assert.ok(!/onerror|javascript:|evil\.example/.test(html));
+    }
+  }
 });

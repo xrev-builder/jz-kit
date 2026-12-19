@@ -57,8 +57,11 @@ const PLAN = {
 test('key terms box: the other-fees line is the last item, directly above the box to tick, on every plan', () => {
   for (const testSite of [true, false]) {
     const kt = F.keyTerms(PLAN, { testSite, chosen: PLAN.addons, now: new Date('2026-12-19T15:00:00Z') });
-    assert.equal(kt.items[kt.items.length - 1], F.otherFeesLine(testSite));
-    assert.equal(kt.items[kt.items.length - 2], F.CANCEL_LINE);
+    // Counsel's other-fees line as two items (the approved break): the fees, then the dues sentence, last.
+    assert.equal(kt.items[kt.items.length - 1], F.DUES_RISE_LINE);
+    assert.equal(kt.items[kt.items.length - 2], F.otherFeesItems(testSite)[0]);
+    assert.equal(kt.items.slice(-2).join(' '), F.otherFeesLine(testSite));
+    assert.equal(kt.items[kt.items.length - 3], F.CANCEL_LINE);
     assert.deepEqual(kt.rows[0], ['Today', '$139', '$70 enrollment fee, $69 first month']);
     assert.ok(kt.items.includes('Locker: $10 a month until you cancel, billed separately.'));
   }
@@ -71,7 +74,7 @@ test('member email: the key terms box as shown, then counsel\'s next-step paragr
   assert.equal(parts.length, 2);
   assert.equal(parts[0], F.keyTermsText(kt));
   assert.ok(parts[0].startsWith('Key terms\nToday: $139 ($70 enrollment fee, $69 first month)\n'));
-  assert.ok(parts[0].endsWith(`\n- ${F.otherFeesLine(false)}`));
+  assert.ok(parts[0].endsWith(`\n- ${F.otherFeesItems(false)[0]}\n- ${F.DUES_RISE_LINE}`));
   assert.equal(parts[1], F.MEMBER_EMAIL_NEXT_STEP);
   assert.equal(text.split('To cancel, give 30 days').length - 1, 1);   // once, inside the key terms box
 });
@@ -112,7 +115,7 @@ test('terms version (ruling A): sha256 of the one shared render; the page carrie
   const c = F.termsCanonical();
   // It covers the box line, the line under it, the key terms box on both sites (the other-fees line each way), and the
   // email's next-step paragraph: a change to any of them changes the version.
-  for (const part of [F.AGREE_LINE, F.SIGN_IN_STORE_LINE, F.otherFeesLine(false), F.otherFeesLine(true), F.CANCEL_LINE, F.MEMBER_EMAIL_NEXT_STEP]) {
+  for (const part of [F.AGREE_LINE, F.SIGN_IN_STORE_LINE, F.otherFeesItems(false)[0], F.otherFeesItems(true)[0], F.DUES_RISE_LINE, F.CANCEL_LINE, F.MEMBER_EMAIL_NEXT_STEP]) {
     assert.ok(c.includes(part), part.slice(0, 40));
   }
   assert.equal(F.TERMS_LABEL, 'sign-in-store v1');
@@ -138,6 +141,29 @@ test('byte-identical (ruling D): the email\'s key terms are the page box\'s text
       assert.deepEqual(pageText.split('\n').slice(1), [...page.rows.map(([a, b, c]) => `${a}: ${b}${c ? ` (${c})` : ''}`), ...page.items.map((t) => `- ${t}`)]);
     }
   }
+});
+
+test('approved breaks (2026-12-19), made in keyTerms: the dues sentence its own item after the fees; page box items equal the email\'s "- " lines for the reference plans on both builds', () => {
+  for (const testSite of [false, true]) {
+    // The words are counsel's line exactly: the two items joined with one space.
+    const [fees, dues] = F.otherFeesItems(testSite);
+    assert.equal(`${fees} ${dues}`, F.otherFeesLine(testSite));
+    assert.equal(dues, 'Your dues can also go up at renewal or if sales tax rises.');
+    assert.ok(fees.startsWith('Other fees, only if they apply: ') && fees.endsWith(' without a pass.'));
+    for (const p of F.REF_PLANS) {
+      const kt = F.keyTerms(p, { testSite, now: F.REF_NOW });
+      // The page renders exactly kt.items, one <li> each (join.astro renderKeyTerms); the email's "- " lines are the same.
+      const emailItems = F.memberEmailText(kt).split('\n\n')[0].split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2));
+      assert.deepEqual(emailItems, kt.items, `${p.planId} ${testSite}`);
+      assert.deepEqual(kt.items.slice(-2), [fees, dues]);
+      assert.equal(F.memberEmailText(kt).split('\n').filter((l) => l === `- ${dues}`).length, 1);
+    }
+  }
+  // The page shows each fee on its own line, as the email does: line breaks only (every word and ";" kept).
+  const page = read('src/pages/join.astro');
+  assert.ok(page.includes('<ul>${kt.items.map((t: string) => `<li>${ktItem(t)}</li>`).join(\'\')}</ul>'));
+  assert.ok(page.includes("return parts.map((p, i) => `<span class=\"kt-line\">${esc(p)}${i < parts.length - 1 ? ';' : ''}</span>`).join('');"));
+  assert.match(page, /\.join-page \.keyterms \.kt-line \{ display: block; \}/);
 });
 
 test('site flag: the page uses its build\'s preview, the Worker JOIN_PREVIEW; both false on the real site, true on the test site', async () => {

@@ -473,7 +473,9 @@ const E_BODY = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const escH = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const emailSite = (env) => {
   const s = String((env && env.SITE_URL) || '').trim().replace(/\/+$/, '');
-  return /^https:\/\/[a-z0-9.-]+$/i.test(s) ? s : 'https://hypeathletics.org';
+  // An https origin only: host labels of letters, digits and inner hyphens, dot-separated; no path, query, fragment,
+  // port or sign-in part. One bare trailing slash is dropped above. Anything else: the real site.
+  return /^https:\/\/[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(s) ? s : 'https://hypeathletics.org';
 };
 // The gym line under the member email: "HYPE Wayne · 4635 Howe Rd., Wayne, MI 48184 · (734) 721-7400". '' when unknown.
 export const memberEmailFooterText = (club) => {
@@ -482,88 +484,111 @@ export const memberEmailFooterText = (club) => {
 };
 // Dark mode: clients that honour prefers-color-scheme (Apple Mail, iOS) get these; Outlook.com uses [data-ogsc]. The logo
 // sits on a black band in every mode, so it is never white on white.
-const DARK_CSS = '@media (prefers-color-scheme: dark){.hx-bg{background:#0f0f0f!important}.hx-card{background:#1a1a1a!important}'
-  + '.hx-tx{color:#f3f3f0!important}.hx-mu{color:#a8a8a2!important}.hx-pn{background:#242422!important}.hx-line{border-color:#2e2e2b!important}'
-  + '.hx-today{background:#2b1117!important}}[data-ogsc] .hx-tx{color:#f3f3f0!important}[data-ogsc] .hx-mu{color:#a8a8a2!important}';
+// Design (2026-12-19, "as clear concise and simple as possible"): one white column, no panels or tinted boxes. A
+// single red rule marks the line to act on.
+const DARK_CSS = '@media (prefers-color-scheme: dark){.hx-bg{background:#0f0f0f!important}.hx-card{background:#181818!important}'
+  + '.hx-tx{color:#f3f3f0!important}.hx-mu{color:#a8a8a2!important}.hx-line{border-color:#2e2e2b!important}}'
+  + '[data-ogsc] .hx-tx{color:#f3f3f0!important}[data-ogsc] .hx-mu{color:#a8a8a2!important}';
+const E_INK = '#141414';
+const E_MUTED = '#66665f';
+const E_RULE = '#e6e4de';
+const E_PAD = '32px';
 function emailShell(site, inner, footer = '') {
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>HYPE Athletics</title>'
     + `<style>:root{color-scheme:light dark;supported-color-schemes:light dark}${DARK_CSS}</style></head>\n`
-    + '<body class="hx-bg" style="margin:0;padding:0;background:#efeeea;">\n'
-    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="hx-bg" style="background:#efeeea;"><tr><td align="center" style="padding:24px 12px;">\n'
-    + '<table role="presentation" width="600" cellpadding="0" cellspacing="0" class="hx-card" style="width:100%;max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;">\n'
-    + `<tr><td style="background:#0a0a0a;padding:22px 28px;border-bottom:4px solid ${E_RED};"><img src="${escH(site)}/email/logo.png" width="118" alt="HYPE Athletics" style="display:block;border:0;height:auto;max-width:118px;color:#ffffff;font:700 20px ${E_HEAD};"></td></tr>\n`
+    + '<body class="hx-bg" style="margin:0;padding:0;background:#f2f1ee;">\n'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="hx-bg" style="background:#f2f1ee;"><tr><td align="center" style="padding:24px 12px;">\n'
+    + '<table role="presentation" width="600" cellpadding="0" cellspacing="0" class="hx-card" style="width:100%;max-width:600px;background:#ffffff;">\n'
+    + `<tr><td style="background:#0a0a0a;padding:20px ${E_PAD};"><img src="${escH(site)}/email/logo.png" width="118" alt="HYPE Athletics" style="display:block;border:0;height:auto;max-width:118px;color:#ffffff;font:700 16px ${E_HEAD};"></td></tr>\n`
     + inner
-    + (footer ? `<tr><td class="hx-line hx-mu" style="padding:18px 28px 24px;border-top:1px solid #e7e5df;font:400 13px/1.5 ${E_BODY};color:#6b6b66;">${footer}</td></tr>\n` : '')
+    + (footer ? `<tr><td style="padding:0 ${E_PAD} 28px;"><div class="hx-line hx-mu" style="border-top:1px solid ${E_RULE};padding-top:16px;font:400 13px/1.5 ${E_BODY};color:${E_MUTED};">${footer}</div></td></tr>\n` : '<tr><td style="font-size:0;line-height:0;height:12px;">&nbsp;</td></tr>\n')
     + '</table></td></tr></table></body></html>';
 }
-const bulletRow = (t) => `<tr><td width="18" valign="top" style="padding:9px 0 0;"><div style="width:6px;height:6px;background:${E_RED};border-radius:1px;font-size:0;line-height:0;"></div></td>`
-  + `<td class="hx-tx" style="padding:3px 0 7px;font:400 15px/1.55 ${E_BODY};color:#2b2b28;">${escH(t)}</td></tr>`;
-const para = (t, pad = '6px 28px') => `<tr><td class="hx-tx" style="padding:${pad};font:400 15px/1.6 ${E_BODY};color:#2b2b28;">${escH(t)}</td></tr>\n`;
+// Member email, round 2 (Jamal, 2026-12-19: "Why even show price. Leave it at checkout. Don't make price the star of the
+// show."). The action comes first: the "Next step:" paragraph sits right under the logo, its first sentence as the lead
+// line (the largest text in the email), the rest of it as a normal paragraph. "Key terms" follows as a quiet reference
+// list at body size: every amount is still there (the email is the member's record of the terms), none is enlarged or
+// bold. Layout only: every word of the text is shown, in the text's order inside each of the two parts.
+const E_LEAD_PX = 19;
+const E_TERM_PX = 14;
+// The fees item ("...: a; b; c. Your dues can also go up...") as [the fees, the sentence after them]: the closing
+// sentence is its own bullet (owner-approved break; the stored text gets it later, and then this finds nothing to split).
+const splitItem = (t) => {
+  const parts = t.split('; ');
+  if (parts.length < 3) return [t];
+  const m = /^(.*?\.) ([A-Z].*)$/.exec(parts[parts.length - 1]);
+  return m ? [[...parts.slice(0, -1), m[1]].join('; '), m[2]] : [t];
+};
+// A list item. One that lists several things apart with "; " (the "Other fees" item) shows one to a line, with a
+// little space between them: line breaks only, every word and semicolon still there and in order.
+const itemHtml = (t) => {
+  const parts = t.split('; ');
+  if (parts.length < 3) return escH(t);
+  return parts.map((p, i) => `<div style="${i ? 'padding-top:5px;' : ''}">${escH(p)}${i < parts.length - 1 ? ';' : ''}</div>`).join('');
+};
+const bulletRow = (t) => `<tr><td width="16" valign="top" style="padding:9px 0 0;"><div style="width:4px;height:4px;background:#a3a19a;border-radius:4px;font-size:0;line-height:0;"></div></td>`
+  + `<td class="hx-tx" style="padding:0 0 9px;font:400 ${E_TERM_PX}px/1.55 ${E_BODY};color:${E_INK};">${itemHtml(t)}</td></tr>`;
+const para = (t, pad = `14px ${E_PAD} 0`) => `<tr><td class="hx-tx" style="padding:${pad};font:400 15px/1.6 ${E_BODY};color:${E_INK};">${escH(t)}</td></tr>\n`;
 const ROW_LINE = /^(.+?): (\$\S+)(?: \((.*)\))?$/;
+const NEXT = 'Next step: ';
 
 /** The member email's HTML part, from its plain text (memberEmailText, or the stored confirm_text on a retry). */
 export function memberEmailHtml(text, { club, env } = {}) {
+  const blocks = String(text).split('\n\n');
+  const at = blocks.findIndex((b) => b.startsWith(NEXT));
   let inner = '';
-  for (const block of String(text).split('\n\n')) {
-    const lines = block.split('\n');
-    if (lines[0] === 'Key terms') {
-      inner += `<tr><td style="padding:28px 28px 10px;"><div class="hx-tx" style="font:700 30px/1.05 ${E_HEAD};text-transform:uppercase;letter-spacing:.02em;color:#0a0a0a;">Key terms</div></td></tr>\n`;
-      // Runs of rows, runs of "- " items, and any other line, in the text's own order (nothing dropped or moved).
-      const segs = [];
-      for (const l of lines.slice(1)) {
-        const kind = l.startsWith('- ') ? 'item' : ROW_LINE.test(l) ? 'row' : 'line';
-        const last = segs[segs.length - 1];
-        if (last && last.kind === kind && kind !== 'line') last.list.push(l); else segs.push({ kind, list: [l] });
-      }
-      for (const s of segs) {
-        if (s.kind === 'line') { inner += para(s.list[0]); continue; }
-        if (s.kind === 'item') {
-          inner += `<tr><td style="padding:10px 28px 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${s.list.map((l) => bulletRow(l.slice(2))).join('')}</table></td></tr>\n`;
-          continue;
-        }
-        inner += '<tr><td style="padding:4px 28px 8px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">';
-        for (const [, when, amount, what] of s.list.map((l) => ROW_LINE.exec(l))) {
-          const today = when === 'Today';
-          inner += `<tr><td class="hx-line${today ? ' hx-today' : ''}" style="padding:${today ? '14px 16px' : '12px 16px'};border-bottom:1px solid #eeece7;${today ? `background:#fdecef;border-left:4px solid ${E_RED};border-radius:6px;` : ''}">`
-            + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
-            + `<td class="hx-mu" style="font:700 13px ${E_BODY};letter-spacing:.1em;text-transform:uppercase;color:${today ? E_RED : '#6b6b66'};">${escH(when)}:</td>`
-            + `<td class="hx-tx" align="right" style="font:700 ${today ? '30px' : '22px'}/1 ${E_HEAD};color:#0a0a0a;white-space:nowrap;">${escH(amount)}</td></tr>`
-            + (what ? `<tr><td colspan="2" class="hx-mu" style="padding-top:4px;font:400 14px/1.45 ${E_BODY};color:#4a4a47;">(${escH(what)})</td></tr>` : '')
-            + '</table></td></tr>';
-        }
-        inner += '</table></td></tr>\n';
-      }
-    } else if (lines.length === 1 && lines[0].startsWith('Next step: ')) {
-      inner += `<tr><td style="padding:18px 28px 28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="hx-pn" style="background:#f6f5f2;border-left:4px solid ${E_RED};border-radius:6px;"><tr><td style="padding:16px 18px;">`
-        // "Next step:" bold and inline at the start of its own paragraph (CoS, 2026-12-19: as a heading, the body began
-        // with a lowercase "bring", which read as broken).
-        + `<div class="hx-tx" style="font:400 15px/1.6 ${E_BODY};color:#2b2b28;"><b style="font-weight:700;color:${E_RED};">Next step:</b> ${escH(lines[0].slice('Next step: '.length))}</div>`
-        + '</td></tr></table></td></tr>\n';
-    } else {
-      for (const l of lines) inner += para(l);
-    }
+  // 1. The action: from the "Next step:" paragraph to the end of the text, in order. "Next step:" bold and inline at
+  // the start of its sentence (CoS, 2026-12-19: as a heading, the body began with a lowercase "bring", which read as
+  // broken). The first sentence is the lead line beside the red rule; what follows it is ordinary paragraphs, whether
+  // the text breaks after that sentence or not.
+  if (at >= 0) {
+    const [first, ...more] = blocks.slice(at).flatMap((b) => b.split('\n')).filter((l) => l !== '');
+    const cut = first.indexOf('. ');
+    const lead = cut < 0 ? first : first.slice(0, cut + 1);
+    const rest = cut < 0 ? [] : [first.slice(cut + 2)];
+    inner += `<tr><td style="padding:30px ${E_PAD} 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="border-left:3px solid ${E_RED};padding:1px 0 1px 16px;">`
+      + `<div class="hx-tx" style="font:400 ${E_LEAD_PX}px/1.45 ${E_BODY};color:${E_INK};"><b style="font-weight:700;">Next step:</b> ${escH(lead.slice(NEXT.length))}</div>`
+      + '</td></tr></table></td></tr>\n';
+    for (const l of [...rest, ...more]) inner += para(l);
   }
+  // 2. The reference: everything before it. "Key terms" is a small quiet label; the amount rows and the "- " items are
+  // one plain list at the same size and weight.
+  for (const block of at >= 0 ? blocks.slice(0, at) : blocks) {
+    const lines = block.split('\n');
+    if (lines[0] !== 'Key terms') { for (const l of lines) inner += para(l); continue; }
+    inner += `<tr><td style="padding:28px ${E_PAD} 0;"><div class="hx-line hx-mu" style="border-top:1px solid ${E_RULE};padding-top:18px;font:700 12px/1.2 ${E_BODY};text-transform:uppercase;letter-spacing:.14em;color:${E_MUTED};">Key terms</div></td></tr>\n`;
+    let list = '';
+    const flush = () => { if (list) { inner += `<tr><td style="padding:12px ${E_PAD} 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${list}</table></td></tr>\n`; list = ''; } };
+    for (const l of lines.slice(1)) {
+      if (l.startsWith('- ')) list += splitItem(l.slice(2)).map(bulletRow).join('');
+      else if (ROW_LINE.test(l)) list += bulletRow(l);
+      else { flush(); inner += para(l); }
+    }
+    flush();
+  }
+  inner += '<tr><td style="font-size:0;line-height:0;height:18px;">&nbsp;</td></tr>\n';
   const c = EMAIL_CLUBS[String(club || '')];
-  const footer = c ? `<b class="hx-tx" style="color:#2b2b28;">${escH(c.name)}</b> · ${escH(`${c.street}, ${c.city}, ${c.region} ${c.zip}`)} · <a href="tel:${escH(c.phoneHref)}" class="hx-mu" style="color:#6b6b66;text-decoration:underline;">${escH(c.phone)}</a>` : '';
+  const footer = c ? `<b class="hx-tx" style="color:${E_INK};">${escH(c.name)}</b> · ${escH(`${c.street}, ${c.city}, ${c.region} ${c.zip}`)} · <a href="tel:${escH(c.phoneHref)}" class="hx-mu" style="color:${E_MUTED};text-decoration:underline;">${escH(c.phone)}</a>` : '';
   return emailShell(emailSite(env), inner, footer);
 }
 
 /** The staff alert's HTML part, from its own lines (staffAlertLines): the first line as the heading, counsel's and the
- * retry sentences in a panel, "Label: value" lines as a table. Every line, in order; no footer. */
+ * retry sentences beside a red rule (staff act on them), "Label: value" lines as a plain list. Every line, in order;
+ * no footer. */
 export function staffAlertHtml(lines, env) {
   const [head, ...rest] = lines;
-  let inner = `<tr><td class="hx-tx" style="padding:26px 28px 10px;font:700 21px/1.3 ${E_BODY};color:#0a0a0a;">${escH(head)}</td></tr>\n`;
+  let inner = `<tr><td class="hx-tx" style="padding:28px ${E_PAD} 6px;font:700 22px/1.3 ${E_BODY};color:#0a0a0a;">${escH(head)}</td></tr>\n`;
   let table = '';
-  const flush = () => { if (table) { inner += `<tr><td style="padding:6px 28px 26px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${table}</table></td></tr>\n`; table = ''; } };
+  const flush = () => { if (table) { inner += `<tr><td style="padding:14px ${E_PAD} 18px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${table}</table></td></tr>\n`; table = ''; } };
   for (const l of rest) {
     const m = /^([A-Z][A-Za-z ]{0,30}): (.+)$/.exec(l);
     if (m) {
-      table += `<tr><td class="hx-line hx-mu" style="padding:9px 16px 9px 0;font:400 13px ${E_BODY};color:#6b6b66;white-space:nowrap;vertical-align:top;border-bottom:1px solid #eeece7;">${escH(m[1])}:</td>`
-        + `<td class="hx-line hx-tx" style="padding:9px 0;font:600 15px/1.4 ${E_BODY};color:#141414;border-bottom:1px solid #eeece7;">${escH(m[2])}</td></tr>`;
+      table += `<tr><td class="hx-line hx-mu" style="padding:9px 16px 9px 0;font:400 14px/1.45 ${E_BODY};color:${E_MUTED};vertical-align:top;border-top:1px solid ${E_RULE};" width="30%">${escH(m[1])}:</td>`
+        + `<td class="hx-line hx-tx" style="padding:9px 0;font:600 15px/1.45 ${E_BODY};color:${E_INK};vertical-align:top;border-top:1px solid ${E_RULE};word-break:break-word;">${escH(m[2])}</td></tr>`;
     } else {
       flush();
-      inner += `<tr><td style="padding:8px 28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="hx-pn" style="background:#f6f5f2;border-left:4px solid ${E_RED};border-radius:6px;"><tr><td class="hx-tx" style="padding:14px 16px;font:400 15px/1.55 ${E_BODY};color:#2b2b28;">${escH(l)}</td></tr></table></td></tr>\n`;
+      inner += `<tr><td style="padding:12px ${E_PAD} 2px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="hx-tx" style="border-left:3px solid ${E_RED};padding:2px 0 2px 16px;font:400 16px/1.55 ${E_BODY};color:${E_INK};">${escH(l)}</td></tr></table></td></tr>\n`;
     }
   }
   flush();

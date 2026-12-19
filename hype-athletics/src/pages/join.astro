@@ -645,7 +645,14 @@ const clubs = clubIds.map((id) => {
     // No agreement link (JOIN_AGREEMENT_URL is gone, technical reviewer 2026-12-19): the agreement is signed in store.
     box.innerHTML = kt && kt.items.length ? `<p class="label">Key terms</p>
       <dl class="kt">${kt.rows.map(([a, b, c]: string[]) => `<div><dt>${esc(a)}</dt><dd class="amt">${esc(b)}</dd><dd class="what">${esc(c)}</dd></div>`).join('')}</dl>
-      <ul>${kt.items.map((t: string) => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
+      <ul>${kt.items.map((t: string) => `<li>${ktItem(t)}</li>`).join('')}</ul>` : '';
+  }
+  // An item that lists several things apart with "; " (the other-fees item) shows one to a line, as the member email
+  // does (server/joinstore.js itemHtml): line breaks only, every word and semicolon kept, in order.
+  function ktItem(t: string) {
+    const parts = t.split('; ');
+    if (parts.length < 3) return esc(t);
+    return parts.map((p, i) => `<span class="kt-line">${esc(p)}${i < parts.length - 1 ? ';' : ''}</span>`).join('');
   }
   // Step 2's top box: the chosen plan, with a Change link back to step 1.
   function renderChosen() {
@@ -1773,6 +1780,8 @@ const clubs = clubIds.map((id) => {
   .join-page .kt dd { margin: 0; }
   .join-page .kt .amt { font-weight: 700; font-variant-numeric: tabular-nums; }
   .join-page .keyterms ul { padding: 14px 0 0 18px; border-top: 1px solid var(--line); gap: 6px; font-size: 14px; line-height: 1.5; }
+  .join-page .keyterms .kt-line { display: block; }
+  .join-page .keyterms .kt-line + .kt-line { padding-top: 4px; }
   .join-page .check { padding-top: 4px; line-height: 1.45; }
   .join-page .check input { width: 22px; height: 22px; }
   /* The summary box: a short receipt. Nothing in it may widen the page. */
