@@ -14,23 +14,47 @@ const SCRIPT = SRC.slice(SRC.indexOf('>', SRC.indexOf('<script')) + 1, SRC.lastI
 function run({ gtm = '', adsPage = true, convPage = false, gpc = false, cookie = '', stored = {}, path = '/' } = {}) {
   const inserted = [];
   const store = { ...stored };
+  const listeners = { doc: [], win: [] };
   const doc = {
     cookie, referrer: '',
     getElementsByTagName: () => [{ parentNode: { insertBefore: (el) => inserted.push(el.src) } }],
     createElement: () => ({}),
-    addEventListener: () => {},
+    addEventListener: (type, fn, capture) => listeners.doc.push({ type, fn, capture }),
   };
   const ctx = {
     document: doc, navigator: { globalPrivacyControl: gpc },
-    location: { search: '', pathname: path, origin: 'https://hypeathletics.org', protocol: 'https:', href: 'https://hypeathletics.org' + path },
+    location: { search: '', pathname: path, origin: 'https://hypeathletics.org', protocol: 'https:', host: 'hypeathletics.org', href: 'https://hypeathletics.org' + path },
     localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
     URLSearchParams, URL, Date, JSON, Object,
+    addEventListener: (type, fn, capture) => listeners.win.push({ type, fn, capture }),
   };
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(`var gtm = ${JSON.stringify(gtm)}, adsPage = ${JSON.stringify(adsPage)}, convPage = ${JSON.stringify(convPage)};\n${SCRIPT}`, ctx);
-  return { ctx, inserted, dl: ctx.dataLayer, store, doc };
+  // A click as the browser runs it: document capture listeners, then the element's own handlers (pageHandler), then
+  // the window bubbling listeners.
+  const click = (el, pageHandler) => {
+    const e = { target: el };
+    listeners.doc.filter((l) => l.type === 'click' && l.capture).forEach((l) => l.fn(e));
+    if (pageHandler) pageHandler(ctx);
+    listeners.win.filter((l) => l.type === 'click' && !l.capture).forEach((l) => l.fn(e));
+  };
+  return { ctx, inserted, dl: ctx.dataLayer, store, doc, click };
 }
+// A fake <a> or <button>. ancestors: what closest() finds, by selector.
+function el({ tag = 'A', href = null, data = {}, text = '', attrs = {}, ancestors = {}, form = null, disabled = false } = {}) {
+  const all = { ...attrs, ...Object.fromEntries(Object.entries(data).map(([k, v]) => [`data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, v])) };
+  if (href != null) all.href = href;
+  const self = {
+    tagName: tag, dataset: { ...data }, textContent: text, form, disabled,
+    getAttribute: (n) => (n in all ? all[n] : null),
+    hasAttribute: (n) => n in all,
+    matches: (sel) => sel.split(',').some((s) => { s = s.trim(); const m = /^(a)?\[([a-z-]+)\]$/.exec(s); return !!m && (!m[1] || tag === 'A') && m[2] in all; }),
+    closest: (sel) => (sel === 'a, button' ? self : ancestors[sel] || null),
+  };
+  return self;
+}
+const events = (dl, from) => dl.slice(from).filter((x) => x && typeof x.event === 'string').map((x) => plain(x));
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const consentDefault = (dl) => plain(dl.find((e) => e && e[0] === 'consent' && e[1] === 'default'));
 
@@ -115,4 +139,61 @@ test('hypeTrack only pushes to the data layer; the privacy choices opt-out updat
   assert.deepEqual(plain(r.dl.at(-1)), { event: 'privacy_optout', ads_ok: false });
   assert.deepEqual(fbq, [['consent', 'revoke']]);
   assert.deepEqual(plain(r.ctx.hypeConsent()), { ad_user_data: 'denied', ad_personalization: 'denied' });
+});
+
+test('cta_click (ruling D): an untracked link or button sends exactly one generic event with text, section, domain and path', () => {
+  const r = run({ path: '/about-us/' });
+  let n = r.dl.length;
+  const long = 'Leadership '.repeat(20);
+  r.click(el({ href: '/meet-the-team/?x=1#top', text: `  ${long}  `, ancestors: { 'section[id]': { id: 'more' } } }));
+  assert.deepEqual(events(r.dl, n), [{ event: 'cta_click', link_text: long.trim().slice(0, 100), placement: 'more', page: '/about-us/', link_domain: 'hypeathletics.org', link_path: '/meet-the-team/' }]);
+  // A button with no href and no section: placement from the landmark; no link fields.
+  n = r.dl.length;
+  r.click(el({ tag: 'BUTTON', attrs: { type: 'button' }, text: 'Light mode', ancestors: { footer: {} } }));
+  assert.deepEqual(events(r.dl, n), [{ event: 'cta_click', link_text: 'Light mode', placement: 'footer', page: '/about-us/' }]);
+  // aria-label when there is no text.
+  n = r.dl.length;
+  r.click(el({ tag: 'BUTTON', attrs: { type: 'button', 'aria-label': 'Next space' } }));
+  assert.equal(events(r.dl, n)[0].link_text, 'Next space');
+});
+
+test('cta_click: never together with a named event, never for submit buttons, the insurance forms or disabled controls', () => {
+  const r = run({ path: '/' });
+  const only = (args, page) => { const n = r.dl.length; r.click(el(args), page); return events(r.dl, n).map((x) => x.event); };
+  assert.deepEqual(only({ href: '/join/', data: { track: 'join_click', placement: 'header' }, attrs: { 'data-track': 'join_click' } }), ['join_click']);
+  assert.deepEqual(only({ href: 'tel:+13134360043' }), ['phone_click']);
+  assert.deepEqual(only({ href: 'mailto:info@hypeathletics.org' }), ['email_click']);
+  assert.deepEqual(only({ href: 'sms:+13134360043' }), ['text_click']);   // contact links are never also outbound_click
+  assert.deepEqual(only({ href: 'https://www.instagram.com/x' }), ['outbound_click']);
+  // A page script that sends its own event on the click (FacilityTour tabs, the join flow): no generic one.
+  assert.deepEqual(only({ tag: 'BUTTON', attrs: { type: 'button' }, text: 'Wayne' }, (ctx) => ctx.hypeTrack('tour_location', { location: 'wayne' })), ['tour_location']);
+  // GTM's own gtm.* pushes don't count as a named event.
+  assert.deepEqual(only({ href: '/programs/', text: 'All programs' }, (ctx) => ctx.dataLayer.push({ event: 'gtm.linkClick' })), ['cta_click']);
+  assert.deepEqual(only({ tag: 'BUTTON', text: 'Request my tour', form: {} }), []);                       // submit: the form names it
+  assert.deepEqual(only({ tag: 'BUTTON', attrs: { type: 'submit' }, text: 'Send', form: {} }), []);
+  assert.deepEqual(only({ tag: 'BUTTON', attrs: { type: 'button' }, text: 'Aetna', ancestors: { '[data-no-cta]': {} } }), []);
+  assert.deepEqual(only({ tag: 'BUTTON', attrs: { type: 'button' }, text: 'Next', disabled: true }), []);
+});
+
+test('no double contact events: data-track="phone_click" on a tel link, and links whose page sends its own phone_click', () => {
+  const r = run({ path: '/join/' });
+  const only = (args, page) => { const n = r.dl.length; r.click(el(args), page); return events(r.dl, n); };
+  // AbcPlanPicker's call-to-join link: data-track phone_click on a tel: link sends one phone_click.
+  assert.deepEqual(only({ href: 'tel:+13134360043', data: { track: 'phone_click' }, attrs: { 'data-track': 'phone_click' } }).map((x) => x.event), ['phone_click']);
+  // The join page's front-desk links send phone_click with their placement themselves; the automatic one stays off.
+  for (const attr of ['data-fd-call', 'data-call']) {
+    const got = only({ href: 'tel:+13134360043', attrs: { [attr]: '' } }, (ctx) => ctx.hypeTrack('phone_click', { placement: 'join_slow' }));
+    assert.deepEqual(got, [{ event: 'phone_click', placement: 'join_slow' }], attr);
+  }
+  assert.match(SRC, /var SELF_SENT_CALL = '\[data-fd-call\], a\[data-call\]';/);
+});
+
+test('cta_click markup: the insurance picker and the insurance lead form carry data-no-cta; ANALYTICS.md names the event', () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  assert.match(read('src/pages/insurance.astro'), /<div class="picker card" data-picker data-no-cta data-json=\{data\}>/);
+  assert.match(read('src/components/LeadForm.astro'), /data-no-cta=\{kind === 'insurance' \? '' : undefined\}/);
+  assert.match(read('ANALYTICS.md'), /`cta_click`/);
+  // The generic listener is on window in the bubbling phase (after every other handler); the named one captures.
+  assert.match(SRC, /window\.addEventListener\('click', function \(e\) \{\n\s+var m = clickMark; clickMark = null;/);
+  assert.match(SRC, /\}, false\);\n<\/script>/);
 });

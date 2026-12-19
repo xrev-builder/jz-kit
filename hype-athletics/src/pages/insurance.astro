@@ -41,7 +41,9 @@ const ld = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: f
         <p class="small muted">Your health plan decides eligibility, coverage and cost. HYPE is not an insurer. Program and company names belong to their owners.</p>
       </div>
 
-      <div class="picker card" data-picker data-json={data}>
+      <!-- data-no-cta: no generic click event from anywhere in the insurer picker or its form (the insurer's name is
+           never sent to analytics; ruling D) -->
+      <div class="picker card" data-picker data-no-cta data-json={data}>
         <!-- 1 · Choose -->
         <div class="choose" data-view="pick">
           {pickGroups.map((g) => (

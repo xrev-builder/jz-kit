@@ -117,8 +117,13 @@ const convPage = pagePath(Astro.url.pathname) === '/join/' && !NEVER_AD_PAGES.ha
 
   // Outbound partners: tag with UTM so registrations and joins can be attributed to the site.
   var PARTNERS = /(^|\.)(leagueapps\.com|myiclubonline\.com|ezfacility\.com|michiganacademy\.com)$/;
+  // The data layer's length when the click began (before any event for it), for the generic click below.
+  var clickMark = null;
+  // Links whose page script sends its own phone_click (with placement) on click: the automatic one would double it.
+  var SELF_SENT_CALL = '[data-fd-call], a[data-call]';
   document.addEventListener('click', function (e) {
     var el = e.target.closest && e.target.closest('a, button');
+    clickMark = el ? { e: e, el: el, len: window.dataLayer.length } : null;
     if (!el) return;
     var d = el.dataset || {};
     var params = {};
@@ -127,12 +132,15 @@ const convPage = pagePath(Astro.url.pathname) === '/join/' && !NEVER_AD_PAGES.ha
     var href = el.getAttribute && el.getAttribute('href');
     if (d.track) window.hypeTrack(d.track, params);
     if (!href) return;
-    if (href.indexOf('tel:') === 0) window.hypeTrack('phone_click', params);
-    else if (href.indexOf('mailto:') === 0) window.hypeTrack('email_click', params);
-    else if (href.indexOf('sms:') === 0) window.hypeTrack('text_click', params);
+    // A contact link sends its contact event once: not again when data-track already named the same event, and not
+    // when the page's own script sends it (SELF_SENT_CALL).
+    var auto = href.indexOf('tel:') === 0 ? 'phone_click' : href.indexOf('mailto:') === 0 ? 'email_click' : href.indexOf('sms:') === 0 ? 'text_click' : '';
+    if (auto && d.track !== auto && !(auto === 'phone_click' && el.matches(SELF_SENT_CALL))) window.hypeTrack(auto, params);
     try {
       var u = new URL(href, location.href);
-      if (u.host !== location.host) {
+      // Web links only: a tel:, mailto: or sms: address has no host and is not an outbound link (it sent its contact
+      // event above; before 2026-12-19 it also sent outbound_click).
+      if (/^https?:$/.test(u.protocol) && u.host !== location.host) {
         if (PARTNERS.test(u.hostname)) {
           if (!u.searchParams.has('utm_source')) {
             u.searchParams.set('utm_source', 'hypeathletics.org');
@@ -147,4 +155,32 @@ const convPage = pagePath(Astro.url.pathname) === '/join/' && !NEVER_AD_PAGES.ha
       }
     } catch (err) {}
   }, true);
+
+  // One generic click event, cta_click (technical reviewer's ruling D, 2026-12-19), for an <a> or <button> whose click
+  // sent NO named event: this listener is on window in the bubbling phase, so it runs after every other click handler
+  // (the named ones above and the pages' own), and it sends cta_click only when none of them pushed an event for this
+  // click. Never for a data-track element, a submit button (its form sends the named event), anything inside
+  // [data-no-cta] (the insurance forms), or a disabled control. Params: link_text (100 characters), placement (the
+  // nearest section id, else header/nav/footer), link_domain and link_path (no query string) for links, page. Never a
+  // form field's value.
+  window.addEventListener('click', function (e) {
+    var m = clickMark; clickMark = null;
+    if (!m || m.e !== e) return;
+    var el = m.el;
+    if (el.hasAttribute('data-track') || el.disabled || el.closest('[data-no-cta]')) return;
+    if (el.tagName === 'BUTTON' && (el.getAttribute('type') || 'submit').toLowerCase() === 'submit' && el.form) return;
+    for (var i = m.len; i < window.dataLayer.length; i++) {
+      var x = window.dataLayer[i];
+      if (x && typeof x.event === 'string' && x.event.indexOf('gtm.') !== 0) return;   // a named event went for this click
+    }
+    var text = (el.textContent || '').replace(/\s+/g, ' ').trim() || el.getAttribute('aria-label') || '';
+    var sec = el.closest('section[id]');
+    var place = el.dataset.placement || (sec ? sec.id : el.closest('header') ? 'header' : el.closest('nav') ? 'nav' : el.closest('footer') ? 'footer' : '');
+    var p = { link_text: text.slice(0, 100), placement: place, page: location.pathname };
+    var href = el.getAttribute('href');
+    if (href) {
+      try { var u = new URL(href, location.href); p.link_domain = u.hostname; p.link_path = u.pathname; } catch (err) {}
+    }
+    window.hypeTrack('cta_click', p);
+  }, false);
 </script>

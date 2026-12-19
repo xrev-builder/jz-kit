@@ -29,7 +29,16 @@ Every event carries useful parameters where they apply: `placement` (which butto
 
 Other events: `tour_view` / `tour_location` (facility tour engagement), `portal_click` (member logins),
 `age_shortcut`, `form_fallback` (form couldn't send and showed call/email instead; should be 0 once
-configured), `outbound_click`, `social_click`.
+configured), `outbound_click` (web links to other sites only; never tel:, mailto: or sms:), `social_click`.
+
+Generic clicks (technical reviewer's ruling D, 2026-12-19): `cta_click` for any link or button whose click sent no
+named event. Params: `link_text` (up to 100 characters), `placement` (the nearest section's id, else
+header/nav/footer), `link_domain` and `link_path` (links only, no query string), `page`. A click never sends both a
+named event and `cta_click`: the generic listener runs after every other handler and stays quiet when any of them
+pushed an event. Never for submit buttons (their form sends the named event), disabled controls, or anything inside
+`[data-no-cta]` (the insurer picker and the insurance lead form). Contact links send their contact event once: a
+`data-track="phone_click"` tel: link no longer also sends the automatic one, and the /join/ front-desk links
+(`[data-fd-call]`, `a[data-call]`) send only the page's own `phone_click` with its placement.
 
 Sale events (/join/): `purchase` (GA4 only: transaction_id, value = amount paid today, currency, gym, plan_tab,
 plan_type, plan_term, source_channel, source_label, heard_about, items) and `ads_purchase` (value, currency,
