@@ -11,9 +11,9 @@ import {
   kindSwitchedOff, priceOff, priceOffLog, expectedCents, EXPECTED, PRICE_FLOOR_CENTS, CLUBS,
   covered, COVERED_PLANS, setCoveredForTests, abcGet, abcGetOnce, abcPost, CapReached, setAbcMeter,
 } from '../server/abc.js';
-import { abcField, payOf, termEndKnown } from '../server/join-flow.mjs';
+import { abcField, payOf, termEndKnown, SIGNUP_CONVERSION_VALUE } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale, meterAbc } from '../server/join.js';
-import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, metaName, metaCity, metaState, metaZip, metaExternalId } from '../server/joinstore.js';
+import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, META_USER_FIELDS } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 // Every plan covered for the tests written before the no_agreement rule (see ALL_COVERED below); set here too, at
@@ -754,7 +754,10 @@ test('agreement: a Meta failure never touches the note or the reply', async () =
   assert.equal((await r.json()).state, 'created');
   await Promise.all(waits);
   assert.equal(env.JOIN_DB.attempts.get(TX32).note_state, 'added');
-  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'failed');
+  // While SIGNUP_CONVERSION_VALUE is unset the sale never reaches Meta (skipped:no_value); a send that fails answers
+  // 'failed' and throws nothing.
+  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:no_value');
+  assert.equal(await sendMetaPurchase(env, { eventId: 'a'.repeat(20), value: 25, member: MEMBER, tracking: {} }), 'failed');
 });
 
 test('plans: the list is shared in D1 for 6 hours, without hashes', async () => {
@@ -1244,48 +1247,44 @@ test('Meta opt-out (B): denied and GPC skip, switch off skips, no secrets skip; 
   assert.equal(calls.length, 0);
 });
 
-test('Meta extra fields (prep/61d): each normalization, the Meta way, before hashing', () => {
-  assert.equal(metaName('  Mary-Jane '), 'maryjane');
-  assert.equal(metaName("O'Brien"), 'obrien');
-  assert.equal(metaName('ÁLVAREZ'), 'álvarez');            // letters kept (UTF-8), only punctuation goes
-  assert.equal(metaName('Mary  Ann'), 'mary ann');
-  assert.equal(metaName('...'), '');
-  assert.equal(metaCity('Dearborn Heights'), 'dearbornheights');
-  assert.equal(metaCity('St. Clair Shores'), 'stclairshores');
-  assert.equal(metaState('MI'), 'mi');
-  assert.equal(metaState(' mi.'), 'mi');
-  assert.equal(metaState('Michigan'), '');                  // only a 2-letter code is sent
-  assert.equal(metaZip('48127'), '48127');
-  assert.equal(metaZip('48127-1234'), '48127');             // first 5 digits, never ZIP+4
-  assert.equal(metaZip('4812'), '');
-  assert.equal(metaExternalId(' ' + 'E'.repeat(32) + ' '), 'e'.repeat(32));   // same value every time
-  assert.equal(metaExternalId(''), '');
-});
-
-test('Meta extra fields: exact user_data keys, every one hashed; no street, birthday, gender or plan', async () => {
+test('Meta fields (technical reviewer, 2026-12-19): exactly hashed email and phone, fbc, fbp, IP and user agent; nothing else', async () => {
+  assert.deepEqual(META_USER_FIELDS, ['em', 'ph', 'fbc', 'fbp', 'client_ip_address', 'client_user_agent']);
   mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
+  // Everything the sale could hand over, including what must never go: name, address, birthday, gender, ABC's id.
   const member = { ...MEMBER, firstName: 'Mary-Jane', lastName: "O'Brien", birthday: '1990-04-05', gender: 'Female',
     address: { addressLine1: '23302 W. Warren Ave.', city: 'Dearborn Heights', state: 'MI', zipCode: '48127' } };
   assert.equal(await sendMetaPurchase(META_ENV, { eventId: 'a'.repeat(20), value: 25, member, memberId: 'E'.repeat(32), tracking: GRANTED, ip: '203.0.113.9', userAgent: 'UA/1' }), 'sent');
-  const u = JSON.parse(calls[0].body).data[0].user_data;
-  assert.deepEqual(Object.keys(u).sort(), ['client_ip_address', 'client_user_agent', 'country', 'ct', 'em', 'external_id', 'fbc', 'fbp', 'fn', 'ln', 'ph', 'st', 'zp']);
-  assert.deepEqual(u.fn, [await sha('maryjane')]);
-  assert.deepEqual(u.ln, [await sha('obrien')]);
-  assert.deepEqual(u.ct, [await sha('dearbornheights')]);
-  assert.deepEqual(u.st, [await sha('mi')]);
-  assert.deepEqual(u.zp, [await sha('48127')]);
-  assert.deepEqual(u.country, [await sha('us')]);
-  assert.deepEqual(u.external_id, [await sha('e'.repeat(32))]);
-  for (const k of ['em', 'ph', 'fn', 'ln', 'ct', 'st', 'zp', 'country', 'external_id']) assert.match(u[k][0], /^[0-9a-f]{64}$/, k);
-  const raw = JSON.stringify(u).replace(/"[0-9a-f]{64}"/g, '"#"');   // the hashes out, so digits in them can't match
-  for (const bad of ['Mary', 'mary', 'Brien', 'Dearborn', 'dearborn', '48127', 'Warren', '23302', '1990', 'Female', 'e'.repeat(32), '"mi"', '"us"']) assert.equal(raw.includes(bad), false, bad);
+  const ev = JSON.parse(calls[0].body).data[0];
+  const u = ev.user_data;
+  assert.deepEqual(Object.keys(u).sort(), [...META_USER_FIELDS].sort());
+  assert.deepEqual(u.em, [await sha(metaEmail(MEMBER.email))]);
+  assert.deepEqual(u.ph, [await sha('13135550100')]);
+  for (const k of ['em', 'ph']) assert.match(u[k][0], /^[0-9a-f]{64}$/, k);
+  assert.deepEqual(Object.keys(ev).sort(), ['action_source', 'custom_data', 'event_id', 'event_name', 'event_source_url', 'event_time', 'user_data']);
+  assert.deepEqual(ev.custom_data, { value: 25, currency: 'USD' });
+  const raw = JSON.stringify(ev).replace(/"[0-9a-f]{64}"/g, '"#"');   // the hashes out, so digits in them can't match
+  for (const bad of ['Mary', 'mary', 'Brien', 'Dearborn', 'dearborn', '48127', 'Warren', '23302', '1990', 'Female', 'e'.repeat(32), 'E'.repeat(32), '"mi"', '"us"', 'country', 'external_id', '"fn"', '"ln"', '"ct"', '"st"', '"zp"']) {
+    assert.equal(raw.includes(bad), false, bad);
+  }
+  // With no click ids, IP or browser: only what there is, never a stand-in.
+  calls.length = 0;
+  assert.equal(await sendMetaPurchase(META_ENV, { eventId: 'b'.repeat(20), value: 25, member: MEMBER, tracking: {} }), 'sent');
+  assert.deepEqual(Object.keys(JSON.parse(calls[0].body).data[0].user_data).sort(), ['em', 'ph']);
+  // The name, city, state, ZIP and member-id helpers are gone from the code.
+  const src = readFileSync(new URL('../server/joinstore.js', import.meta.url), 'utf8');
+  for (const gone of ['metaName', 'metaCity', 'metaState', 'metaZip', 'metaExternalId', 'user.fn', 'user.country', 'user.external_id']) assert.equal(src.includes(gone), false, gone);
 });
 
-test('Meta extra fields: without an address or member id, those keys are left out; country is always sent', async () => {
+test('Meta value: the fixed sign-up value, never the price; while it is unset nothing is sent (skipped:no_value)', async () => {
   mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
-  assert.equal(await sendMetaPurchase(META_ENV, { eventId: 'a'.repeat(20), value: 25, member: MEMBER, tracking: {} }), 'sent');
-  const u = JSON.parse(calls[0].body).data[0].user_data;
-  assert.deepEqual(Object.keys(u).sort(), ['country', 'em', 'fn', 'ln', 'ph']);
+  for (const bad of [undefined, null, '25', NaN, Infinity, -1]) {
+    assert.equal(await sendMetaPurchase(META_ENV, { eventId: 'a'.repeat(20), value: bad, member: MEMBER, tracking: {} }), 'skipped:no_value', String(bad));
+  }
+  assert.equal(calls.length, 0);
+  const js = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
+  assert.match(js, /eventId, value: SIGNUP_CONVERSION_VALUE, member: v\.member, tracking: clean,/);
+  assert.equal(/dueToday[^\n]*\/ 100, member/.test(js), false, 'the price is passed as the Meta value');
+  assert.equal(/memberId: outcome\.memberId[^\n]*tracking: clean/.test(js), false, "ABC's member id is passed to Meta");
 });
 
 test('Meta extra fields: the same skips as before (opt-out, GPC, denied, under 18, insurance, switch off)', async () => {
@@ -1308,31 +1307,35 @@ test('Meta opt-out (B): blank consent sends, granted sends', async () => {
   assert.equal(calls.length, 2);
 });
 
-test('Meta: the sale sends one Purchase with the GA4 id, hashed contact only, and saves meta_state', async () => {
+test('Meta: while SIGNUP_CONVERSION_VALUE is unset, a sale sends nothing to Meta and saves skipped:no_value', async () => {
+  assert.equal(SIGNUP_CONVERSION_VALUE, null);
   mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }],
     [/graph\.facebook\.com/, { events_received: 1 }]]);
   const env = { ...READY(), ...META_ENV, JOIN_EVENT_SALT: 'pepper' };
   const sale = { ...SALE(), heard: { key: 'other', other: 'My cousin Sam' }, page: { ...GRANTED, page_path: '/join/' } };
   const r = new Request('https://hype.test/api/join/agreement', { method: 'POST', headers: { 'content-type': 'application/json', 'CF-Connecting-IP': '203.0.113.9', 'User-Agent': 'TestAgent/1' }, body: JSON.stringify(sale) });
   const d = await (await handleJoin(r, env, 'agreement')).json();
-  const metaCalls = calls.filter((c) => c.url.includes('graph.facebook.com'));
-  assert.equal(metaCalls.length, 1);
-  assert.match(metaCalls[0].url, /^https:\/\/graph\.facebook\.com\/v27\.0\/123456789012345\/events$/);   // token not in the URL
-  const sent = JSON.parse(metaCalls[0].body); const ev = sent.data[0];
+  assert.equal(d.state, 'created');
+  assert.equal(calls.filter((c) => c.url.includes('graph.facebook.com')).length, 0);
+  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:no_value');
+});
+
+test('Meta: one Purchase with the GA4 id, hashed contact only; the token never in the URL', async () => {
+  mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
+  const ID = 'c'.repeat(20);
+  assert.equal(await sendMetaPurchase(META_ENV, { eventId: ID, value: 25, member: MEMBER, tracking: GRANTED, ip: '203.0.113.9', userAgent: 'TestAgent/1', sourceUrl: 'https://hype.test/join/' }), 'sent');
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /^https:\/\/graph\.facebook\.com\/v27\.0\/123456789012345\/events$/);
+  const ev = JSON.parse(calls[0].body).data[0];
   assert.equal(ev.event_name, 'Purchase');
-  assert.equal(ev.event_id, d.report.eventId);                                // same id as the GA4 transaction_id
-  assert.equal(ev.custom_data.currency, 'USD');
+  assert.equal(ev.event_id, ID);                                // the page uses the same id as its GA4 transaction_id
   assert.deepEqual(ev.user_data.em, [await sha(metaEmail(MEMBER.email))]);
   assert.deepEqual(ev.user_data.ph, [await sha('13135550100')]);
   assert.equal(ev.user_data.client_ip_address, '203.0.113.9');
   assert.equal(ev.user_data.client_user_agent, 'TestAgent/1');
   assert.equal(ev.user_data.fbc, GRANTED.fbc);
-  assert.deepEqual(ev.user_data.fn, [await sha(metaName(MEMBER.firstName))]);
-  assert.deepEqual(ev.user_data.external_id, [await sha('e'.repeat(32))]);   // the ABC member id, from ABC's reply
-  assert.deepEqual(ev.user_data.country, [await sha('us')]);
   const outside = JSON.stringify({ ...ev, user_data: undefined });
-  for (const bad of [MEMBER.email, MEMBER.firstName, MEMBER.lastName, MEMBER.cellPhone, 'Sam', '12345', 'e'.repeat(32), TX32]) assert.equal(outside.includes(bad), false, bad);
-  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'sent');
+  for (const bad of [MEMBER.email, MEMBER.firstName, MEMBER.lastName, MEMBER.cellPhone, 'e'.repeat(32), TX32]) assert.equal(outside.includes(bad), false, bad);
 });
 
 const SALE_WITH = (env, headers = {}, body = SALE()) => handleJoin(new Request('https://hype.test/api/join/agreement',
@@ -1486,7 +1489,7 @@ test('Meta: the Sec-GPC header on the sale skips Meta, saves gpc = 1 and skipped
   assert.equal(row.meta_state, 'skipped:gpc');
 });
 
-test('Meta: the page GPC flag also counts as an opt-out; blank consent without GPC sends', async () => {
+test('Meta: the page GPC flag also counts as an opt-out; blank consent without GPC goes on (to the value check)', async () => {
   mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }],
     [/graph\.facebook\.com/, { events_received: 1 }]]);
   const env = { ...READY(), ...META_ENV };
@@ -1495,7 +1498,7 @@ test('Meta: the page GPC flag also counts as an opt-out; blank consent without G
   const env2 = { ...READY(), ...META_ENV };
   await handleJoin(req('/api/join/agreement', SALE()), env2, 'agreement');
   assert.equal(env2.JOIN_DB.attempts.get(TX32).gpc, 0);
-  assert.equal(env2.JOIN_DB.attempts.get(TX32).meta_state, 'sent');
+  assert.equal(env2.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:no_value');   // not an opt-out; the value isn't set yet
 });
 
 test('salt: live mode or a database without JOIN_EVENT_SALT is refused; it is a sale blocker', async () => {
