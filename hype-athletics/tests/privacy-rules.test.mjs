@@ -1,5 +1,6 @@
 // The privacy page (/privacy/), the footer panel and the legal reviewer's three binding rules, as code
-// (prep/privacy-page-FINAL-TEXT-2026-12-19-from-the-legal-reviewer.md, rev 5).
+// (prep/privacy-page-FINAL-TEXT-rev7-2026-12-19-from-the-legal-reviewer.md, rev 7: the hashed-data paragraph for
+// Google enhanced conversions; the rest is rev 6 unchanged).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { effectiveDate, effectiveDay, PRIVACY_EFFECTIVE_DATE } from '../src/lib/
 import { sendMetaPurchase } from '../server/joinstore.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-const LEGAL = '/home/jamal/work/xrev/clients/hype-athletics/prep/privacy-page-FINAL-TEXT-2026-12-19-from-the-legal-reviewer.md';
+const LEGAL = '/home/jamal/work/xrev/clients/hype-athletics/prep/privacy-page-FINAL-TEXT-rev7-2026-12-19-from-the-legal-reviewer.md';
 // Visible text of a piece of markup: tags out, whitespace folded.
 const text = (html) => html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 // The legal file's markdown as plain text: bold and link marks out.
