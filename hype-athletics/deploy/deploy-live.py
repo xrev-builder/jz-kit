@@ -1,41 +1,54 @@
 #!/usr/bin/env python3
 """Deploy the REAL site (hypeathletics.org) as its own Cloudflare Worker. Written 2026-12-19, NOT RUN.
 
-Rules (technical reviewer, 2026-12-19). Nobody runs this without Jamal's go; the reviewer reads it before any run.
-Nothing runs before hypeathletics.org's nameservers move to Cloudflare (DNS is at GoDaddy today).
+Rules (technical reviewer, 2026-12-19, two reviews). Nobody runs this without Jamal's go; the reviewer reads it before
+any run. Nothing runs before hypeathletics.org's nameservers move to Cloudflare (DNS is at GoDaddy today).
 
 Production is a Worker, not Pages: the same deploy/worker.js and server/ modules as the test site (deploy-preview.py
 put_worker, one module list), with its own Worker, D1 and KV in HYPE's Cloudflare account.
 
-Steps (build once with `npm run build`, no PUBLIC_PREVIEW; the build writes .astro/build-stamp.json):
+Steps (build once with `npm run build`, no PUBLIC_PREVIEW; the build writes .astro/build-stamp.json). Run from the real
+repo: the source the build saw is checked against `git archive <commit>`.
   stage                      Before launch only. Uploads dist/ to the production Worker, reachable ONLY on the staging
                              hostname (noindex). Refuses once hypeathletics.org is attached to the Worker: after launch
                              a stage would replace the live site, so it is `release` instead.
-  cutover --jamal-said-go    Launch. No build, no upload: dist/ must be byte-identical to what staging got, built at
-                             most 48 hours ago. Saves the zone's DNS (BIND export) and the apex and www records, DELETES
-                             the apex and www A, AAAA and CNAME records (today they point at GoDaddy's WordPress; mail
-                             records such as MX and TXT are never touched), attaches hypeathletics.org and www as
-                             Workers Custom Domains, waits for them to answer (certificate issuance), then removes the
-                             staging hostname. On a failed wait it prints the state and the rollback.
-  release --jamal-said-go    After launch: the live upload, with the same refusals, built-site tests and file record.
-  rollback --jamal-said-go   Undo a cutover: detaches hypeathletics.org and www from the Worker and re-creates the apex
-                             and www records exactly as saved before cutover (releases/<commit>/dns-before-cutover.json).
-                             Cloudflare keeps the certificate made for the Custom Domain (Cloudflare docs, read
-                             2026-12-19: it "is not automatically deleted").
+  cutover --plan             Read-only. Every check cutover makes, then prints exactly which DNS records it will delete
+                             (type, name, content) and which hostnames it will attach and detach, and saves that plan in
+                             releases/<commit>/cutover-plan.json. Jamal gives his go on that printout.
+  cutover --jamal-said-go    Launch. No build, no upload. Refuses unless dist/ is byte-identical to what staging got,
+                             built at most 48 hours ago, and the live records still match the saved plan exactly. Saves
+                             the zone (BIND export, checked) and the apex and www records, DELETES the apex and www A,
+                             AAAA and CNAME records (today they point at GoDaddy's WordPress; MX, TXT and every other
+                             record stay), attaches hypeathletics.org and www as Workers Custom Domains, waits for them
+                             to answer (certificate issuance, about 10 minutes at most), then detaches staging. Any
+                             failure from the first delete on prints what was done, the state, and the rollback command.
+  release --jamal-said-go    After launch: the live upload, with the same refusals, built-site tests and file record, for
+                             a build made at most 48 hours ago.
+  restore <commit>           Local only, changes nothing online: unpacks a kept release (releases/<commit>/dist.tar.gz
+                             into dist/, its stamp into .astro/). Then, with Jamal's go:
+                             HYPE_BUILD_ID=<commit> deploy-live.py release --restored --jamal-said-go
+                             (--restored waives the 48-hour limit only when dist/ is exactly that kept release).
+  rollback --jamal-said-go   Undo a cutover: detaches hypeathletics.org and www from the Worker and re-creates every
+                             apex and www record cutover removed, exactly as saved (releases/<commit>/dns-before-cutover
+                             .json). Tries each one, then prints the final state and anything still missing; exits
+                             non-zero if anything failed. Cloudflare keeps the certificate made for the Custom Domain
+                             (Cloudflare docs, read 2026-12-19: it "is not automatically deleted").
 
 Cloudflare facts used (docs read 2026-12-19): "You cannot create a Custom Domain on a hostname with an existing CNAME
 DNS record"; the docs say nothing about an existing A record, so cutover removes the apex and www A/AAAA/CNAME records
-itself, and that removal is part of what Jamal says go to. Cloudflare then creates the Custom Domain's own record.
+itself, and that removal is part of what Jamal says go to. Cloudflare then creates the Custom Domain's own record. The
+docs do not say whether detaching removes that record (unverified; rollback reports any re-create that fails).
 
 Refuses before any upload when:
-  - dist/ is not the build of this commit: .astro/build-stamp.json missing, a test-site build, uncommitted changes at
-    build time, another commit, or any file in dist/ changed since the build (point 2);
+  - dist/ is not the build of this commit: .astro/build-stamp.json missing, a test-site build, another commit, source
+    that differs from `git archive <commit>` (sourceHash; untracked or changed files included), or any file in dist/
+    changed since the build;
   - dist/index.html has the noindex tag, or the live build tests fail;
   - a sandbox or test setting is set: environment, bindings, or a secret on the Worker. The Worker's secrets are read
-    whenever the Worker exists; any API error stops the deploy (point 3);
+    whenever the Worker exists; any API error stops the deploy;
   - a write switch or JOIN_ENABLED has a value (joining stays off; production never calls ABC, tests/deploy-live);
-  - the D1 tables and columns differ from deploy/join-schema.sql (point 5);
-  - the staging hostname already has a DNS record that is not this Worker's own Custom Domain (point 9);
+  - the D1 tables and columns differ from deploy/join-schema.sql (checked before any KV namespace is made);
+  - the staging hostname already has a DNS record that is not this Worker's own Custom Domain;
   - two KV namespaces share a production title.
 Every stage and release keeps dist/ (tarball), the stamp and the record in releases/<commit>/ (the HYPE client folder,
 outside the repo; the newest 3 are kept).
@@ -43,15 +56,15 @@ outside the repo; the newest 3 are kept).
 Settings (environment; no defaults, because each is HYPE's account and the person running it chooses):
   CLOUDFLARE_API_TOKEN   its own token, entered by Jamal, scoped to HYPE's account and the hypeathletics.org zone:
                          Workers Scripts Edit, Workers KV Edit, D1 Read and query, Workers Custom Domains/Routes Edit,
-                         DNS Edit (cutover and rollback change the apex and www records; stage reads them)
+                         DNS Edit (cutover and rollback change the apex and www records; stage and --plan read them)
   HYPE_CF_ACCOUNT        HYPE's Cloudflare account id
   HYPE_CF_ZONE           the hypeathletics.org zone id
   HYPE_LIVE_STAGING_HOST the staging hostname, a subdomain of hypeathletics.org (e.g. staging.hypeathletics.org)
-  HYPE_LIVE_RELEASES     optional: the releases folder (default: the HYPE client folder's releases/)
+  HYPE_LIVE_RELEASES     optional: the releases folder (default /home/jamal/work/xrev/clients/hype-athletics/releases)
 Staging is the production Worker: a form sent there reaches HYPE's real inbox and production D1. Only Jamal-approved
 test submissions on staging.
 """
-import datetime, importlib.util, json, os, re, shutil, sqlite3, sys, tarfile, urllib.request
+import datetime, hashlib, importlib.util, io, json, os, re, shutil, sqlite3, subprocess, sys, tarfile, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location('deploy_preview', os.path.join(HERE, 'deploy-preview.py'))
@@ -79,6 +92,12 @@ SANDBOX_NAMES = ('JOIN_SANDBOX', 'JOIN_SANDBOX_WRITES', 'JOIN_SANDBOX_KEY', 'JOI
 MUST_BE_EMPTY = ('ABC_AGREEMENTS_ENABLED', 'ABC_PROSPECTS_ENABLED', 'JOIN_ENABLED')
 INTERNAL_TABLE = re.compile(r'^(sqlite_|_cf_|d1_)')
 TABLE_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+# Never source (integrations/build-stamp.mjs SKIP_DIRS and SKIP_FILE: the same lists).
+SKIP_DIRS = {'node_modules', 'dist', '.astro', '.git', '__pycache__'}
+
+
+def skip_file(name):
+    return name == '.DS_Store' or name.endswith('.bak')
 
 
 def releases_dir(env=None):
@@ -125,17 +144,43 @@ def refusals(env, index_html, bindings=(), secret_names=()):
     return out
 
 
-def stamp_problems(stamp, build, files):
-    """Point 2: dist/ must be the real-site build of this commit, unchanged since the build."""
+def hash_lines(rec):
+    """sha256 over "path<TAB>sha256\\n" lines sorted by path (integrations/build-stamp.mjs hashLines, the same text)."""
+    return hashlib.sha256(''.join(f'{k}\t{rec[k]}\n' for k in sorted(rec)).encode('utf-8')).hexdigest()
+
+
+def source_hash(build, root=None):
+    """The source hash of `build` as git has it: git archive of the project folder at that commit, with the same
+    files left out as the build stamp leaves out. Any git error stops the deploy."""
+    root = root or ROOT
+    try:
+        prefix = subprocess.run(['git', 'rev-parse', '--show-prefix'], cwd=root, capture_output=True, text=True, check=True).stdout.strip().rstrip('/')
+        raw = subprocess.run(['git', 'archive', '--format=tar', f'{build}:{prefix}'], cwd=root, capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise SystemExit(f'git archive of {build} failed ({type(e).__name__}): run this from the real repo. Nothing was uploaded.')
+    rec = {}
+    with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+        for m in tar.getmembers():
+            parts = m.name.split('/')
+            if not m.isfile() or any(p in SKIP_DIRS for p in parts[:-1]) or skip_file(parts[-1]):
+                continue
+            rec[m.name] = hashlib.sha256(tar.extractfile(m).read()).hexdigest()
+    return hash_lines(rec)
+
+
+def stamp_problems(stamp, build, files, src_hash):
+    """dist/ must be the real-site build of this commit's source, unchanged since the build. The commit name alone
+    proves nothing (an export sets it from HYPE_BUILD_ID): the source hash must match git archive of the commit."""
     if not isinstance(stamp, dict):
         return ['.astro/build-stamp.json is missing: run npm run build (no PUBLIC_PREVIEW) on this commit']
     out = []
     if stamp.get('preview'):
         out.append('the build stamp says test-site build')
-    if not stamp.get('clean'):
-        out.append('the build was made with uncommitted changes')
     if stamp.get('commit') != build:
         out.append(f'dist/ was built from {stamp.get("commit") or "an unknown commit"}, not {build}')
+    if not stamp.get('sourceHash') or stamp.get('sourceHash') != src_hash:
+        out.append(f'the source the build saw is not {build} as committed (sourceHash differs: a changed, new or '
+                   f'missing file{"" if stamp.get("clean") else "; the build was also not git-clean"})')
     want = stamp.get('files') if isinstance(stamp.get('files'), dict) else {}
     diff = same_release(want, files)
     if diff:
@@ -144,7 +189,7 @@ def stamp_problems(stamp, build, files):
 
 
 def age_problem(built_at, now=None, max_hours=MAX_AGE_HOURS):
-    """Point 10: the build day drives which programs show, so a release built too long ago is re-staged instead."""
+    """The build day drives which programs show, so a build made too long ago is built and staged again instead."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     try:
         t = datetime.datetime.fromisoformat(str(built_at).replace('Z', '+00:00'))
@@ -195,7 +240,7 @@ def expected_schema(path=SCHEMA):
 
 
 def schema_problems(expected, actual):
-    """Point 5: the D1 database has exactly the tables and columns deploy/join-schema.sql makes."""
+    """The D1 database has exactly the tables and columns deploy/join-schema.sql makes."""
     out = []
     for t in sorted(set(expected) - set(actual)):
         out.append(f'table {t} is missing')
@@ -216,7 +261,7 @@ def attached_here(domains, hostname):
 
 
 def staging_problems(records, domains, host):
-    """Point 9: the staging hostname may only carry this Worker's own Custom Domain record, nothing else."""
+    """The staging hostname may only carry this Worker's own Custom Domain record, nothing else."""
     if attached_here(domains, host):
         return []
     hits = [f'{r.get("type")} {r.get("name")}' for r in records or [] if r.get('name') == host]
@@ -226,6 +271,37 @@ def staging_problems(records, domains, host):
 def web_records(records, names=(DOMAIN, WWW)):
     """The apex and www records cutover replaces: A, AAAA and CNAME only. Mail and verification records stay."""
     return [r for r in records or [] if r.get('name') in names and r.get('type') in WEB_TYPES]
+
+
+def plan_rows(records):
+    """What a plan names for each record to delete: enough to see it and to notice any change before the go."""
+    return sorted(({'id': r.get('id'), 'type': r.get('type'), 'name': r.get('name'), 'content': r.get('content')} for r in records),
+                  key=lambda r: (r['name'] or '', r['type'] or '', r['content'] or '', r['id'] or ''))
+
+
+def zone_problems(text, to_delete):
+    """The saved zone must be a BIND file (an SOA line), not an API error, and must hold every record cutover deletes."""
+    try:
+        if isinstance(json.loads(text), dict):
+            return ['the zone export is an API reply, not a BIND file']
+    except ValueError:
+        pass
+    lines = []
+    for raw in str(text).splitlines():
+        line = raw.split(';', 1)[0].strip()
+        t = line.split()
+        if 'IN' in t:
+            i = t.index('IN')
+            if len(t) > i + 2:   # name [ttl] IN type content...
+                lines.append((t[0].rstrip('.').lower(), t[i + 1].upper(), ' '.join(t[i + 2:]).rstrip('.').lower()))
+    out = []
+    if not any(typ == 'SOA' for _, typ, _ in lines):
+        out.append('the zone export has no SOA line: it is not a BIND zone file')
+    for r in to_delete:
+        want = (str(r.get('name', '')).lower(), str(r.get('type', '')).upper(), str(r.get('content', '')).rstrip('.').lower())
+        if want not in lines:
+            out.append(f'the zone export lacks {want[1]} {want[0]} {want[2]}')
+    return out
 
 
 def restore_body(r):
@@ -294,7 +370,7 @@ def dns_records(cfg, name):
 
 
 def worker_secret_names(cfg):
-    """Point 3: no Worker yet means no secrets; once it exists, its secrets are read, and any error stops the deploy."""
+    """No Worker yet means no secrets; once it exists, its secrets are read, and any error stops the deploy."""
     scripts = dp.api('GET', f'{cfg["api"]}/workers/scripts') or []
     if not any(s.get('id') == SCRIPT for s in scripts):
         return []
@@ -351,16 +427,16 @@ def robots_header(url):
         return r.headers.get('x-robots-tag') or ''
 
 
-def load_stamp():
+def load_stamp(path=None):
     try:
-        return json.load(open(STAMP))
+        return json.load(open(path or STAMP))
     except (OSError, ValueError):
         return None
 
 
-# ---------------------------------------------------------------- steps
+# ---------------------------------------------------------------- upload steps
 
-def prepare(cfg, step):
+def prepare(cfg, step, restored=False):
     """Every check before an upload (stage or release). Uploads nothing. Returns what the upload needs."""
     if not os.path.exists(os.path.join(DIST, 'index.html')):
         raise SystemExit('dist/ is empty. Run a real-site build: npm run build (no PUBLIC_PREVIEW). Nothing was uploaded.')
@@ -368,7 +444,17 @@ def prepare(cfg, step):
     stamp = load_stamp()
     files = file_record()
     index_html = open(os.path.join(DIST, 'index.html'), encoding='utf-8').read()
-    bad = stamp_problems(stamp, build, files) + refusals(os.environ, index_html)
+    bad = stamp_problems(stamp, build, files, source_hash(build)) + refusals(os.environ, index_html)
+    if step == 'release' and not bad:
+        if restored:
+            # A kept release put back by `restore`: the age limit is waived only for exactly those files.
+            kept = load_stamp(os.path.join(cfg['releases'], build, 'record.json'))
+            if not kept or kept.get('build') != build or same_release(kept.get('files', {}), files):
+                bad.append(f'--restored: dist/ is not the kept release {build} (run: deploy-live.py restore {build})')
+        else:
+            old = age_problem(stamp.get('builtAt'))
+            if old:
+                bad.append(old)
     if bad:
         raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
     dp.check_build('live')
@@ -384,10 +470,14 @@ def prepare(cfg, step):
         if bad:
             raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
     secrets = worker_secret_names(cfg)
-    site_ns, daypass_ns, db = namespace_id(cfg, SITE_NS_TITLE), namespace_id(cfg, DAYPASS_NS_TITLE), d1_id(cfg)
+    # The database first: a schema refusal stops before any KV namespace is made.
+    db = d1_id(cfg)
     bad = schema_problems(expected_schema(), d1_schema(cfg, db))
+    if bad:
+        raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
+    site_ns, daypass_ns = namespace_id(cfg, SITE_NS_TITLE), namespace_id(cfg, DAYPASS_NS_TITLE)
     binds = bindings(build, site_ns, daypass_ns, db)
-    bad += refusals(os.environ, index_html, binds, secrets)
+    bad = refusals(os.environ, index_html, binds, secrets)
     if bad:
         raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
     return {'build': build, 'stamp': stamp, 'files': files, 'binds': binds, 'site_ns': site_ns, 'daypass_ns': daypass_ns, 'd1': db}
@@ -432,19 +522,58 @@ def stage():
     dp.check_new_worker(f'https://{cfg["staging"]}', ctx['build'])
     if 'noindex' not in robots_header(f'https://{cfg["staging"]}/'):
         raise SystemExit(f'https://{cfg["staging"]}/ answered without x-robots-tag noindex. Detach the staging domain by hand now.')
-    print(f'Staged. Review https://{cfg["staging"]}/ ; cutover only with Jamal\'s go, within {MAX_AGE_HOURS} hours of the build.')
+    print(f'Staged. Review https://{cfg["staging"]}/ ; then cutover --plan, and cutover only with Jamal\'s go, within '
+          f'{MAX_AGE_HOURS} hours of the build.')
 
 
 def release():
     need_go('release')
+    restored = '--restored' in sys.argv
     cfg = settings()
-    ctx = prepare(cfg, 'release')
-    print(f'Releasing build {ctx["build"]} to https://{DOMAIN}/')
-    keep_release(cfg, ctx, 'release')
+    ctx = prepare(cfg, 'release', restored=restored)
+    print(f'Releasing build {ctx["build"]} to https://{DOMAIN}/' + (' (a kept release, put back)' if restored else ''))
+    if not restored:
+        keep_release(cfg, ctx, 'release')
     upload(cfg, ctx)
     dp.check_new_worker(f'https://{DOMAIN}', ctx['build'])
-    print(f'Live: https://{DOMAIN}/ (build {ctx["build"]}). Earlier releases are kept in {cfg["releases"]}.')
+    print(f'Live: https://{DOMAIN}/ (build {ctx["build"]}). Kept releases: {cfg["releases"]}.\n' + release_rollback_steps(cfg))
 
+
+def release_rollback_steps(cfg):
+    kept = sorted(n for n in (os.listdir(cfg['releases']) if os.path.isdir(cfg['releases']) else [])
+                  if os.path.isfile(os.path.join(cfg['releases'], n, 'dist.tar.gz')))
+    return ('To go back to an earlier release (Jamal\'s go): python3 deploy/deploy-live.py restore <commit>, then\n'
+            '  HYPE_BUILD_ID=<commit> python3 deploy/deploy-live.py release --restored --jamal-said-go\n'
+            f'  Kept: {", ".join(kept) or "none"}')
+
+
+def restore():
+    """Local only: put a kept release back into dist/ and .astro/. Changes nothing online."""
+    build = (sys.argv[2] if len(sys.argv) > 2 else '').strip().lower()
+    if not dp.BUILD_ID_RE.match(build):
+        raise SystemExit('Usage: deploy-live.py restore <the full 40-character commit of a kept release>')
+    folder = os.path.join(releases_dir(), build)
+    tar_path, stamp_path = os.path.join(folder, 'dist.tar.gz'), os.path.join(folder, 'build-stamp.json')
+    if not (os.path.isfile(tar_path) and os.path.isfile(stamp_path)):
+        raise SystemExit(f'No kept release {build} in {releases_dir()}. Nothing changed.')
+    if os.path.isdir(DIST):
+        shutil.rmtree(DIST)
+    os.makedirs(os.path.dirname(DIST), exist_ok=True)
+    with tarfile.open(tar_path) as tar:
+        for m in tar.getmembers():   # only dist/<files>, never a path that leaves it
+            if not (m.isfile() or m.isdir()) or not (m.name == 'dist' or m.name.startswith('dist/')) or '..' in m.name.split('/'):
+                raise SystemExit(f'{tar_path} holds {m.name!r}: not a kept dist/. Nothing more was changed.')
+        try:
+            tar.extractall(os.path.dirname(DIST), filter='data')
+        except TypeError:   # Python without extraction filters; the member check above already ran
+            tar.extractall(os.path.dirname(DIST))
+    os.makedirs(os.path.dirname(STAMP), exist_ok=True)
+    shutil.copyfile(stamp_path, STAMP)
+    print(f'Put back {build} into {DIST} and {STAMP}. Next, with Jamal\'s go:\n'
+          f'  HYPE_BUILD_ID={build} python3 deploy/deploy-live.py release --restored --jamal-said-go')
+
+
+# ---------------------------------------------------------------- cutover and its rollback
 
 def rollback_steps(cfg, build):
     return (f'Rollback (Jamal\'s go): python3 deploy/deploy-live.py rollback --jamal-said-go\n'
@@ -452,10 +581,8 @@ def rollback_steps(cfg, build):
             f'{os.path.join(cfg["releases"], build, "dns-before-cutover.json")} (full zone export beside it).')
 
 
-def cutover():
-    need_go('cutover')
-    cfg = settings()
-    build = dp.build_id()
+def cutover_plan(cfg, build):
+    """Every check cutover makes, read-only. Returns the plan, the zone text and the apex/www records."""
     folder = os.path.join(cfg['releases'], build)
     path = os.path.join(folder, 'record.json')
     if not os.path.exists(path):
@@ -473,31 +600,80 @@ def cutover():
         raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing changed.')
     # The Worker on staging still answers this commit (nobody staged another since).
     dp.check_new_worker(f'https://{cfg["staging"]}', build, tries=3, need=1)
-    # Save the zone and the exact apex and www records before anything changes.
-    open(os.path.join(folder, 'zone-before-cutover.txt'), 'w').write(dp.api_text('GET', f'{cfg["zapi"]}/dns_records/export'))
     before = dns_records(cfg, DOMAIN) + dns_records(cfg, WWW)
-    json.dump(before, open(os.path.join(folder, 'dns-before-cutover.json'), 'w'), indent=1, sort_keys=True)
-    replace = web_records(before)
+    to_delete = web_records(before)
+    zone = dp.api_text('GET', f'{cfg["zapi"]}/dns_records/export')
+    bad = zone_problems(zone, to_delete)
+    if bad:
+        raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing changed.')
+    plan = {'build': build, 'delete': plan_rows(to_delete), 'attach': [DOMAIN, WWW], 'detach': [cfg['staging']]}
+    return folder, plan, zone, before
+
+
+def plan_text(plan):
+    lines = [f'Cutover plan for {plan["build"]}:']
+    lines += [f'  delete DNS record {r["type"]} {r["name"]} -> {r["content"]}' for r in plan['delete']] or ['  delete no DNS records']
+    lines += [f'  attach https://{h}/ to {SCRIPT}' for h in plan['attach']]
+    lines += [f'  detach https://{h}/ (staging) after the site answers' for h in plan['detach']]
+    return '\n'.join(lines)
+
+
+def cutover():
+    if '--plan' in sys.argv:
+        cfg = settings()
+        build = dp.build_id()
+        folder, plan, _, _ = cutover_plan(cfg, build)
+        json.dump(plan, open(os.path.join(folder, 'cutover-plan.json'), 'w'), indent=1, sort_keys=True)
+        print(plan_text(plan) + f'\nSaved as {os.path.join(folder, "cutover-plan.json")}. Nothing changed. '
+              f'Cutover runs only on Jamal\'s go on exactly this plan: cutover --jamal-said-go')
+        return
+    need_go('cutover')
+    cfg = settings()
+    build = dp.build_id()
+    folder, plan, zone, before = cutover_plan(cfg, build)
+    approved = load_stamp(os.path.join(folder, 'cutover-plan.json'))
+    if not approved:
+        raise SystemExit(f'No saved plan for {build}: run cutover --plan and show it to Jamal first. Nothing changed.')
+    if approved != plan:
+        raise SystemExit('The live DNS records or hostnames differ from the plan Jamal approved:\n'
+                         f'APPROVED\n{plan_text(approved)}\nNOW\n{plan_text(plan)}\nRun cutover --plan again. Nothing changed.')
+    # Save the zone and the exact apex and www records before anything changes, and read them back.
+    open(os.path.join(folder, 'zone-before-cutover.txt'), 'w').write(zone)
+    saved_path = os.path.join(folder, 'dns-before-cutover.json')
+    json.dump(before, open(saved_path, 'w'), indent=1, sort_keys=True)
+    kept = {r.get('id'): r for r in json.load(open(saved_path))}
+    missing = [r for r in plan['delete'] if r['id'] not in kept or plan_rows([kept[r['id']]])[0] != r]
+    if missing or zone_problems(open(os.path.join(folder, 'zone-before-cutover.txt')).read(), plan['delete']):
+        raise SystemExit(f'The saved records in {folder} do not hold every record to delete. Nothing changed.')
     print(f'Cutover of {build}. Saved the zone and {len(before)} apex/www records in {folder}.')
-    for r in replace:
-        print(f'  removing {r.get("type")} {r.get("name")} -> {r.get("content")}')
-        dp.api('DELETE', f'{cfg["zapi"]}/dns_records/{r["id"]}')
-    attach(cfg, DOMAIN)
-    attach(cfg, WWW)
-    # Point 8: certificate issuance can take minutes. Bounded wait (about 10 minutes); on failure, the state and the way back.
+    done, step = [], 'start'
     try:
+        for r in plan['delete']:
+            step = f'delete {r["type"]} {r["name"]} -> {r["content"]}'
+            dp.api('DELETE', f'{cfg["zapi"]}/dns_records/{r["id"]}')
+            done.append(step)
+            print(f'  {step}')
+        for h in plan['attach']:
+            step = f'attach {h}'
+            attach(cfg, h)
+            done.append(step)
+        # Certificate issuance can take minutes. Bounded wait (about 10 minutes).
+        step = f'wait for https://{DOMAIN}/ to answer {build}'
         dp.check_new_worker(f'https://{DOMAIN}', build, tries=60, wait=10, need=3)
+        done.append(step)
+        step = f'check https://{DOMAIN}/ has no x-robots-tag'
         hdr = robots_header(f'https://{DOMAIN}/')
-    except SystemExit as e:
-        raise SystemExit(f'{e}\nSTATE: {DOMAIN} and {WWW} are attached to {SCRIPT}; the old apex/www records are removed; '
-                         f'staging is still attached. Check https://{DOMAIN}/ by hand.\n' + rollback_steps(cfg, build))
-    except Exception as e:   # robots_header: an HTTP error or the network
-        raise SystemExit(f'{DOMAIN} answered the build, but reading its headers failed ({type(e).__name__}). STATE: both '
-                         f'domains attached, old records removed, staging still attached.\n' + rollback_steps(cfg, build))
-    if hdr:
-        raise SystemExit(f'https://{DOMAIN}/ answers x-robots-tag {hdr!r}. STATE: both domains attached, staging still '
-                         f'attached.\n' + rollback_steps(cfg, build))
-    detach(cfg, cfg['staging'])
+        if hdr:
+            raise SystemExit(f'https://{DOMAIN}/ answers x-robots-tag {hdr!r}')
+        done.append(step)
+        for h in plan['detach']:
+            step = f'detach {h}'
+            detach(cfg, h)
+            done.append(step)
+    except (SystemExit, Exception) as e:
+        raise SystemExit(f'CUTOVER STOPPED at: {step} ({type(e).__name__}: {e})\n'
+                         f'Done before the failure: {"; ".join(done) if done else "nothing"}\n'
+                         f'STATE: check https://{DOMAIN}/ by hand; the old records are saved in {saved_path}.\n' + rollback_steps(cfg, build))
     print(f'Live: https://{DOMAIN}/ (build {build}).\n' + rollback_steps(cfg, build))
 
 
@@ -515,18 +691,36 @@ def rollback():
         folder = os.path.join(cfg['releases'], hits[-1][1])
     saved = web_records(json.load(open(os.path.join(folder, 'dns-before-cutover.json'))))
     print(f'Rolling back the cutover saved in {folder}')
-    detach(cfg, DOMAIN)
-    detach(cfg, WWW)
+    failed = []
+    for h in (DOMAIN, WWW):
+        try:
+            detach(cfg, h)
+        except (SystemExit, Exception) as e:
+            failed.append(f'detach {h} ({e})')
     for r in saved:
-        dp.api('POST', f'{cfg["zapi"]}/dns_records', '-H', 'content-type: application/json', '--data', json.dumps(restore_body(r)))
-        print(f'  restored {r.get("type")} {r.get("name")} -> {r.get("content")}')
-    now = dns_records(cfg, DOMAIN) + dns_records(cfg, WWW)
-    print('Apex and www records now: ' + '; '.join(f'{r.get("type")} {r.get("name")} {r.get("content")}' for r in now))
+        try:
+            dp.api('POST', f'{cfg["zapi"]}/dns_records', '-H', 'content-type: application/json', '--data', json.dumps(restore_body(r)))
+            print(f'  restored {r.get("type")} {r.get("name")} -> {r.get("content")}')
+        except (SystemExit, Exception) as e:
+            failed.append(f're-create {r.get("type")} {r.get("name")} -> {r.get("content")} ({e})')
+    try:
+        now = dns_records(cfg, DOMAIN) + dns_records(cfg, WWW)
+        state = '; '.join(f'{r.get("type")} {r.get("name")} {r.get("content")}' for r in now) or 'none'
+        have = {(r.get('type'), r.get('name'), r.get('content')) for r in now}
+        still = [f'{r.get("type")} {r.get("name")} -> {r.get("content")}' for r in saved if (r.get('type'), r.get('name'), r.get('content')) not in have]
+    except (SystemExit, Exception) as e:
+        state, still = f'could not be read ({e})', ['unknown: read the zone by hand']
+    print(f'Apex and www records now: {state}')
+    if failed or still:
+        raise SystemExit('ROLLBACK INCOMPLETE.\n  Failed: ' + ('; '.join(failed) or 'none') + '\n  Still missing: '
+                         + ('; '.join(still) or 'none') + f'\n  The saved records and the zone export are in {folder}.')
+    print('Rollback complete.')
 
 
 if __name__ == '__main__':
-    steps = {'stage': stage, 'cutover': cutover, 'release': release, 'rollback': rollback}
+    steps = {'stage': stage, 'cutover': cutover, 'release': release, 'restore': restore, 'rollback': rollback}
     step = sys.argv[1] if len(sys.argv) > 1 else ''
     if step not in steps:
-        raise SystemExit('Usage: deploy-live.py stage | cutover --jamal-said-go | release --jamal-said-go | rollback --jamal-said-go')
+        raise SystemExit('Usage: deploy-live.py stage | cutover --plan | cutover --jamal-said-go | release --jamal-said-go '
+                         '[--restored] | restore <commit> | rollback --jamal-said-go')
     steps[step]()

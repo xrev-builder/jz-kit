@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { namesSandbox, handleJoin } from '../server/join.js';
-import { commitOf, fileRecord } from '../integrations/build-stamp.mjs';
+import { commitOf, fileRecord, sourceHash, hashLines } from '../integrations/build-stamp.mjs';
+import { createHash } from 'node:crypto';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SRC = readFileSync(join(ROOT, 'deploy', 'deploy-live.py'), 'utf8');
@@ -88,32 +89,84 @@ test('deploy-live point 2: dist/ must be the real-site build of this commit, unc
   const o = runPy([
     `W = ${JSON.stringify(W)}`,
     'files = {"index.html": "1", "og/a.jpg": "2"}',
-    'good = {"commit": W, "clean": True, "preview": False, "builtAt": "2026-12-19T12:00:00Z", "files": dict(files)}',
+    'H = "h" * 64',
+    'good = {"commit": W, "clean": True, "sourceHash": H, "preview": False, "builtAt": "2026-12-19T12:00:00Z", "files": dict(files)}',
     'print(json.dumps({',
-    '  "good": dl.stamp_problems(good, W, files),',
-    '  "none": dl.stamp_problems(None, W, files),',
-    '  "older": dl.stamp_problems({**good, "commit": "b" * 40}, W, files),',
-    '  "dirty": dl.stamp_problems({**good, "clean": False}, W, files),',
-    '  "preview": dl.stamp_problems({**good, "preview": True}, W, files),',
-    '  "changed": dl.stamp_problems(good, W, {**files, "og/a.jpg": "3", "new.html": "4"}),',
+    '  "good": dl.stamp_problems(good, W, files, H),',
+    '  "none": dl.stamp_problems(None, W, files, H),',
+    '  "older": dl.stamp_problems({**good, "commit": "b" * 40}, W, files, H),',
+    '  "exportOk": dl.stamp_problems({**good, "clean": False}, W, files, H),',
+    '  "source": dl.stamp_problems(good, W, files, "x" * 64),',
+    '  "exportChanged": dl.stamp_problems({**good, "clean": False}, W, files, "x" * 64),',
+    '  "noHash": dl.stamp_problems({k: v for k, v in good.items() if k != "sourceHash"}, W, files, H),',
+    '  "preview": dl.stamp_problems({**good, "preview": True}, W, files, H),',
+    '  "changed": dl.stamp_problems(good, W, {**files, "og/a.jpg": "3", "new.html": "4"}, H),',
     '}))',
   ].join('\n'));
   assert.deepEqual(o.good, []);
   assert.match(o.none.join(), /build-stamp\.json is missing/);
   assert.match(o.older.join(), new RegExp(`built from b{40}, not ${W}`));
-  assert.match(o.dirty.join(), /uncommitted changes/);
+  // An export (no git, so not git-clean) passes only on a matching source hash; the commit name alone proves nothing.
+  assert.deepEqual(o.exportOk, []);
+  assert.match(o.source.join(), /sourceHash differs/);
+  assert.match(o.exportChanged.join(), /sourceHash differs: a changed, new or missing file; the build was also not git-clean/);
+  assert.match(o.noHash.join(), /sourceHash differs/);
   assert.match(o.preview.join(), /test-site build/);
   assert.match(o.changed.join(), /2 files in dist\/ differ from the build/);
 });
 
-test('build stamp: the commit (HYPE_BUILD_ID or clean HEAD) and every dist/ file, written last in the build', async () => {
+test('build stamp: clean only from a real git status with untracked files; HYPE_BUILD_ID never makes a build clean', async () => {
   const W = 'c'.repeat(40);
-  assert.deepEqual(commitOf('/x', { HYPE_BUILD_ID: W }), { commit: W, clean: true });
-  assert.deepEqual(commitOf('/x', { HYPE_BUILD_ID: 'abc' }), { commit: '', clean: false });
-  const git = (out) => (cmd, args) => (args[0] === 'rev-parse' ? `${W}\n` : out);
-  assert.deepEqual(commitOf('/x', {}, git('')), { commit: W, clean: true });
-  assert.deepEqual(commitOf('/x', {}, git(' M src/x.ts\n')), { commit: W, clean: false });
-  assert.deepEqual(commitOf('/x', {}, () => { throw new Error('no git'); }), { commit: '', clean: false });
+  const seen = [];
+  const git = (head, status) => (cmd, args) => { seen.push(args.join(' ')); return args[0] === 'rev-parse' ? `${head}\n` : status; };
+  const noGit = () => { throw new Error('no git'); };
+  assert.deepEqual(commitOf('/x', { HYPE_BUILD_ID: W }, noGit), { commit: W, clean: false });   // an export
+  assert.deepEqual(commitOf('/x', { HYPE_BUILD_ID: 'abc' }, noGit), { commit: '', clean: false });
+  assert.deepEqual(commitOf('/x', { HYPE_BUILD_ID: W }, git(W, '')), { commit: W, clean: true });
+  assert.deepEqual(commitOf('/x', { HYPE_BUILD_ID: W }, git('d'.repeat(40), '')), { commit: W, clean: false });   // HEAD is another commit
+  assert.deepEqual(commitOf('/x', {}, git(W, '')), { commit: W, clean: true });
+  assert.deepEqual(commitOf('/x', {}, git(W, ' M src/x.ts\n')), { commit: W, clean: false });
+  assert.deepEqual(commitOf('/x', {}, git(W, '?? src/pages/new-page.astro\n')), { commit: W, clean: false });   // untracked counts
+  assert.deepEqual(commitOf('/x', {}, noGit), { commit: '', clean: false });
+  assert.ok(seen.includes('status --porcelain --untracked-files=normal -- .'), seen.join(' | '));
+  assert.equal(seen.some((s) => s.includes('untracked-files=no')), false);
+  // The source hash skips what is never source: node_modules, dist, .astro, .git, __pycache__, .DS_Store, *.bak.
+  const s = mkdtempSync(join(tmpdir(), 'src-'));
+  for (const dir of ['src', 'node_modules/x', 'dist', '.astro', 'deploy/__pycache__']) mkdirSync(join(s, dir), { recursive: true });
+  writeFileSync(join(s, 'src', 'a.ts'), 'a');
+  const before = await sourceHash(s);
+  for (const f of ['node_modules/x/i.js', 'dist/index.html', '.astro/build-stamp.json', 'deploy/__pycache__/m.pyc', 'src/.DS_Store', 'src/a.ts.bak']) writeFileSync(join(s, f), 'junk');
+  assert.equal(await sourceHash(s), before);
+  writeFileSync(join(s, 'src', 'a.ts'), 'b');
+  assert.notEqual(await sourceHash(s), before);
+  assert.equal(hashLines({ 'b.txt': '2', 'a.txt': '1' }), createHash('sha256').update('a.txt\t1\nb.txt\t2\n').digest('hex'));
+});
+
+test('build stamp point 2: the build and deploy-live hash the same source; one changed byte or a new file is refused', { skip: noPy }, async () => {
+  // A real repo with the project in a subfolder, as in the real one.
+  const repo = mkdtempSync(join(tmpdir(), 'repo-'));
+  const P = join(repo, 'hype-athletics');
+  for (const dir of ['src/pages', 'deploy', 'node_modules/x']) mkdirSync(join(P, dir), { recursive: true });
+  writeFileSync(join(P, '.gitignore'), 'node_modules/\ndist/\n.astro/\n__pycache__/\n');
+  writeFileSync(join(P, 'src/pages/index.astro'), '<h1>home</h1>\n');
+  writeFileSync(join(P, 'deploy/x.py'), 'print(1)\n');
+  writeFileSync(join(P, 'node_modules/x/i.js'), 'ignored');
+  writeFileSync(join(repo, 'README.md'), 'outside the project');
+  const g = (...a) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd: repo, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  g('init', '-q'); g('add', '-A'); g('commit', '-q', '-m', 'x');
+  const C = g('log', '-1', '--format=%H');
+  const py = () => runPy(`print(json.dumps(dl.source_hash(${JSON.stringify(C)}, root=${JSON.stringify(P)})))`);
+  const fromGit = py();
+  assert.equal(await sourceHash(P), fromGit, 'the build and deploy-live disagree on the same source');
+  writeFileSync(join(P, 'src/pages/index.astro'), '<h1>homE</h1>\n');   // one changed byte, not committed
+  assert.notEqual(await sourceHash(P), fromGit);
+  writeFileSync(join(P, 'src/pages/index.astro'), '<h1>home</h1>\n');
+  writeFileSync(join(P, 'src/pages/new.astro'), 'new');                 // a new file, never committed
+  assert.notEqual(await sourceHash(P), fromGit);
+  assert.equal(py(), fromGit);   // git's side never changes with the working tree
+});
+
+test('build stamp: every dist/ file, written last in the build', async () => {
   const d = mkdtempSync(join(tmpdir(), 'stamp-'));
   mkdirSync(join(d, 'og'));
   writeFileSync(join(d, 'index.html'), 'home'); writeFileSync(join(d, 'og', 'a.jpg'), 'jpg'); writeFileSync(join(d, '_headers'), 'x');
@@ -215,9 +268,12 @@ const PREPARE = (scenario) => runPy([
   'open(os.path.join(dist, "index.html"), "w").write("<html>home</html>")',
   'dl.DIST = dist; dl.STAMP = os.path.join(d, "stamp.json")',
   'files = dl.file_record()',
-  'json.dump({"commit": S.get("stampCommit", W), "clean": True, "preview": False, "builtAt": "2026-12-19T12:00:00Z", "files": files}, open(dl.STAMP, "w"))',
+  'now = datetime.datetime.now(datetime.timezone.utc)',
+  'built = (now - datetime.timedelta(hours=S.get("ageHours", 1))).isoformat()',
+  'json.dump({"commit": S.get("stampCommit", W), "clean": True, "sourceHash": "h" * 64, "preview": False, "builtAt": built, "files": files}, open(dl.STAMP, "w"))',
   'if S.get("touch"): open(os.path.join(dist, "index.html"), "w").write("<html>changed</html>")',
   'dl.dp.build_id = lambda: W',
+  'dl.source_hash = lambda build: S.get("gitHash", "h" * 64)   # git archive of the commit (tested for real above)',
   'dl.dp.check_build = lambda mode: None',
   'exp = dl.expected_schema()',
   'if S.get("dropColumn"): exp = {**exp, "join_attempts": [c for c in exp["join_attempts"] if c != "opt_out"]}',
@@ -238,12 +294,20 @@ const PREPARE = (scenario) => runPy([
   '  if url.endswith("/secrets"):',
   '    if S.get("secretsFail"): raise SystemExit("GET secrets failed: [{\\"code\\": 10000, \\"message\\": \\"Authentication error\\"}]")',
   '    return [{"name": n, "type": "secret_text"} for n in S.get("secrets", [])]',
-  '  if "/storage/kv/namespaces" in url: return [{"id": "site1", "title": dl.SITE_NS_TITLE}, {"id": "dp1", "title": dl.DAYPASS_NS_TITLE}]',
+  '  if "/storage/kv/namespaces" in url: return [] if S.get("noNs") else [{"id": "site1", "title": dl.SITE_NS_TITLE}, {"id": "dp1", "title": dl.DAYPASS_NS_TITLE}]',
   '  if "/d1/database?name=" in url: return [{"name": dl.D1_NAME, "uuid": "db1"}]',
   '  raise AssertionError("unexpected " + url)',
   'dl.dp.api = api',
+  'if S.get("kept") is not None:   # a kept release record, as keep_release writes it',
+  '  os.makedirs(os.path.join(d, W), exist_ok=True)',
+  '  json.dump({"build": W, "files": files if S["kept"] == "same" else {**files, "x.html": "9"}}, open(os.path.join(d, W, "record.json"), "w"))',
+  'if S.get("viaRestore"):   # keep the release, spoil dist/ and the stamp, then put the kept release back',
+  '  dl.keep_release(cfg, {"build": W, "stamp": json.load(open(dl.STAMP)), "files": files, "site_ns": "s", "daypass_ns": "p", "d1": "db1"}, "release")',
+  '  open(os.path.join(dist, "index.html"), "w").write("junk"); open(os.path.join(dist, "extra.html"), "w").write("x"); open(dl.STAMP, "w").write("{}")',
+  '  os.environ["HYPE_LIVE_RELEASES"] = d; sys.argv = ["deploy-live.py", "restore", W]',
+  '  dl.restore()',
   'try:',
-  '  ctx = dl.prepare(cfg, S.get("step", "stage")); out = {"ok": True, "d1": ctx["d1"], "kv": [ctx["site_ns"], ctx["daypass_ns"]]}',
+  '  ctx = dl.prepare(cfg, S.get("step", "stage"), restored=bool(S.get("restored"))); out = {"ok": True, "d1": ctx["d1"], "kv": [ctx["site_ns"], ctx["daypass_ns"]]}',
   'except SystemExit as e:',
   '  out = {"ok": False, "msg": str(e)}',
   'out["writes"] = writes; out["secretsRead"] = any(u.endswith("/secrets") for u in reads)',
@@ -280,17 +344,208 @@ test('deploy-live point 1: stage refuses once hypeathletics.org is attached; rel
   ].join('\n'));
   for (const step of ['release', 'cutover', 'rollback']) assert.match(o[step], new RegExp(`^${step} changes the live site: run it only with Jamal's go`));
   const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def rollback_steps('));
-  for (const step of ["need_go('release')", "prepare(cfg, 'release')", "keep_release(cfg, ctx, 'release')", 'upload(cfg, ctx)', "dp.check_new_worker(f'https://{DOMAIN}'"]) {
+  for (const step of ["need_go('release')", "prepare(cfg, 'release', restored=restored)", "keep_release(cfg, ctx, 'release')", 'upload(cfg, ctx)', "dp.check_new_worker(f'https://{DOMAIN}'"]) {
     assert.ok(rel.includes(step), step);
   }
 });
 
-test('deploy-live point 2 in prepare: another commit\'s dist/, or a file changed after the build, is refused', { skip: noPy }, () => {
+test('deploy-live point 2 in prepare: another commit\'s dist/, other source, or a file changed after the build, is refused', { skip: noPy }, () => {
   const a = PREPARE({ stampCommit: 'b'.repeat(40) });
   assert.match(a.msg, /dist\/ was built from b{40}/);
   const b = PREPARE({ touch: true });
   assert.match(b.msg, /1 files in dist\/ differ from the build/);
-  for (const x of [a, b]) assert.deepEqual(x.writes, []);
+  const c = PREPARE({ gitHash: 'x'.repeat(64) });
+  assert.match(c.msg, /sourceHash differs/);
+  for (const x of [a, b, c]) assert.deepEqual(x.writes, []);
+});
+
+test('deploy-live review 2 point 7: a release, too, refuses a build more than 48 hours old (a stage does not)', { skip: noPy }, () => {
+  const r = PREPARE({ step: 'release', live: true, ageHours: 49 });
+  assert.match(r.msg, /built 49 hours ago \(limit 48\)/);
+  assert.deepEqual(r.writes, []);
+  assert.equal(PREPARE({ step: 'release', live: true, ageHours: 47 }).ok, true);
+  assert.equal(PREPARE({ ageHours: 49 }).ok, true);   // stage: cutover itself refuses a stale stage
+});
+
+test('deploy-live review 2 point 7: a restored release passes prepare(release) with the age waived, only when dist/ is exactly the kept one', { skip: noPy }, () => {
+  const a = PREPARE({ step: 'release', live: true, ageHours: 100, viaRestore: true, restored: true });
+  assert.equal(a.ok, true, a.msg);
+  assert.deepEqual(a.writes, []);
+  assert.equal(PREPARE({ step: 'release', live: true, ageHours: 100, kept: 'same', restored: true }).ok, true);
+  const b = PREPARE({ step: 'release', live: true, ageHours: 100, kept: 'differs', restored: true });
+  assert.match(b.msg, /--restored: dist\/ is not the kept release a{40}/);
+  const c = PREPARE({ step: 'release', live: true, ageHours: 100, restored: true });
+  assert.match(c.msg, /--restored: dist\/ is not the kept release/);
+  const d = PREPARE({ step: 'release', live: true, ageHours: 100, kept: 'same' });   // kept, but not asked as a restore
+  assert.match(d.msg, /built 100 hours ago/);
+  for (const x of [b, c, d]) assert.deepEqual(x.writes, []);
+  // restore is local: it never calls Cloudflare.
+  const rs = SRC.slice(SRC.indexOf('def restore():'), SRC.indexOf('# ------', SRC.indexOf('def restore():')));
+  for (const no of ['dp.api(', 'attach(', 'upload(', 'put_worker']) assert.equal(rs.includes(no), false, `restore calls ${no}`);
+});
+
+// cutover end to end against a stateful fake Cloudflare: --plan, then the go. Every change is a numbered step; the
+// fake fails the step S.failAt (0-based) so each one can be shown to stop with the state and the rollback.
+const ZONE = [
+  '; exported by the fake',
+  'hypeathletics.org.\t3600\tIN\tSOA\tns1.cloudflare.com. dns.cloudflare.com. 2 10000 2400 604800 3600',
+  'hypeathletics.org.\t1\tIN\tA\t1.2.3.4',
+  'hypeathletics.org.\t1\tIN\tMX\t10 mail.example.net.',
+  'www.hypeathletics.org.\t1\tIN\tCNAME\thypeathletics.org.',
+].join('\n');
+const CUTOVER = (scenario) => runPy([
+  `S = json.loads(${JSON.stringify(JSON.stringify({ zone: ZONE, ...scenario }))})`,
+  `W = ${JSON.stringify('a'.repeat(40))}`,
+  'import contextlib, io',
+  'd = tempfile.mkdtemp(); dist = os.path.join(d, "dist"); os.makedirs(dist); rel = os.path.join(d, "rel")',
+  'open(os.path.join(dist, "index.html"), "w").write("<html>home</html>")',
+  'dl.DIST = dist; files = dl.file_record(); os.makedirs(os.path.join(rel, W))',
+  'now = datetime.datetime.now(datetime.timezone.utc)',
+  'json.dump({"build": W, "builtAt": (now - datetime.timedelta(hours=1)).isoformat(), "files": files}, open(os.path.join(rel, W, "record.json"), "w"))',
+  'dl.dp.build_id = lambda: W',
+  'cfg = dl.settings({"CLOUDFLARE_API_TOKEN": "t", "HYPE_CF_ACCOUNT": "acc", "HYPE_CF_ZONE": "zone", "HYPE_LIVE_STAGING_HOST": "staging.hypeathletics.org", "HYPE_LIVE_RELEASES": rel})',
+  'for k, v in {"CLOUDFLARE_API_TOKEN": "t", "HYPE_CF_ACCOUNT": "acc", "HYPE_CF_ZONE": "zone", "HYPE_LIVE_STAGING_HOST": "staging.hypeathletics.org", "HYPE_LIVE_RELEASES": rel}.items(): os.environ[k] = v',
+  'recs = [{"id": "r1", "type": "A", "name": "hypeathletics.org", "content": "1.2.3.4", "ttl": 1, "proxied": True},',
+  '        {"id": "r2", "type": "MX", "name": "hypeathletics.org", "content": "mail.example.net", "priority": 10, "ttl": 1},',
+  '        {"id": "r3", "type": "CNAME", "name": "www.hypeathletics.org", "content": "hypeathletics.org", "ttl": 1, "proxied": True}]',
+  'doms = [{"id": "dom-s", "hostname": "staging.hypeathletics.org", "service": dl.SCRIPT}]',
+  'steps, writes, fail = [], [], {"at": None}',
+  'def step(name):',
+  '  if fail["at"] is not None and fail["at"] == len(steps): raise SystemExit("fake failure: " + name)',
+  '  steps.append(name)',
+  'def api(method, url, *args):',
+  '  if method != "GET": writes.append(method + " " + url)',
+  '  if url.endswith("/workers/scripts"): return [{"id": "other"}]',
+  '  if "dns_records?name.exact=" in url:',
+  '    name = url.split("name.exact=")[1].split("&")[0]; return [dict(r) for r in recs if r["name"] == name]',
+  '  if method == "DELETE" and "/dns_records/" in url:',
+  '    rid = url.rsplit("/", 1)[1]; step("DELETE " + rid); recs[:] = [r for r in recs if r["id"] != rid]; return {}',
+  '  if method == "POST" and url.endswith("/dns_records"):',
+  '    body = json.loads(args[-1]); step("POST " + body["type"] + " " + body["name"])',
+  '    if body["type"] in S.get("rbFail", []): raise SystemExit("fake re-create failure")',
+  '    recs.append({**body, "id": "n" + str(len(recs))}); return {}',
+  '  if "workers/domains?hostname=" in url:',
+  '    h = url.split("hostname=")[1]; return [x for x in doms if x["hostname"] == h]',
+  '  if method == "PUT" and url.endswith("/workers/domains"):',
+  '    h = json.loads(args[-1])["hostname"]; step("PUT " + h); doms.append({"id": "dom-" + h, "hostname": h, "service": dl.SCRIPT}); return {}',
+  '  if method == "DELETE" and "/workers/domains/" in url:',
+  '    did = url.rsplit("/", 1)[1]; step("DELETE " + did)',
+  '    if S.get("rbDetachFail") and did != "dom-s": raise SystemExit("fake detach failure")',
+  '    doms[:] = [x for x in doms if x["id"] != did]; return {}',
+  '  raise AssertionError("unexpected " + method + " " + url)',
+  'dl.dp.api = api',
+  'dl.dp.api_text = lambda method, url, *a: S["zone"]',
+  'def wait(base, want, **k):',
+  '  if "staging" not in base: step("wait " + base)',
+  'dl.dp.check_new_worker = wait',
+  'def robots(url): step("robots"); return S.get("robots", "")',
+  'dl.robots_header = robots',
+  'out = {}',
+  'def run(name, argv):',
+  '  sys.argv = ["deploy-live.py"] + argv; buf = io.StringIO()',
+  '  try:',
+  '    with contextlib.redirect_stdout(buf): getattr(dl, name)()',
+  '    out[name] = {"ok": True, "text": buf.getvalue()}',
+  '  except SystemExit as e:',
+  '    out[name] = {"ok": False, "msg": str(e), "text": buf.getvalue()}',
+  'if not S.get("noPlan"):',
+  '  run("cutover", ["cutover", "--plan"]); out["plan"] = out.pop("cutover"); out["planWrites"] = list(writes)',
+  'if S.get("changeAfterPlan"):   # someone changed the apex record (and so the zone) after Jamal saw the plan',
+  '  for r in recs:',
+  '    if r["id"] == "r1": r["content"] = "5.6.7.8"',
+  '  S["zone"] = S["zone"].replace("1.2.3.4", "5.6.7.8")',
+  'fail["at"] = S.get("failAt")',
+  'run("cutover", ["cutover", "--jamal-said-go"])',
+  'out["steps"] = list(steps); out["writes"] = list(writes)',
+  'p = os.path.join(rel, W, "cutover-plan.json"); out["planFile"] = json.load(open(p)) if os.path.exists(p) else None',
+  'out["saved"] = os.path.exists(os.path.join(rel, W, "dns-before-cutover.json"))',
+  'if S.get("rollback"):',
+  '  fail["at"] = None; steps.clear(); run("rollback", ["rollback", "--jamal-said-go"]); out["rbSteps"] = list(steps)',
+  '  out["recs"] = sorted(r["type"] + " " + r["name"] + " " + r["content"] for r in recs)',
+  'print(json.dumps(out))',
+].join('\n'));
+
+const CUT_STEPS = ['DELETE r1', 'DELETE r3', 'PUT hypeathletics.org', 'PUT www.hypeathletics.org', 'wait https://hypeathletics.org', 'robots', 'DELETE dom-s'];
+
+test('cutover --plan is read-only, names each record to delete and each hostname, and saves the plan', { skip: noPy }, () => {
+  const o = CUTOVER({ failAt: 0 });   // the go run is stopped at its first change; this test is about the plan
+  assert.equal(o.plan.ok, true, o.plan.msg);
+  assert.deepEqual(o.planWrites, []);
+  assert.match(o.plan.text, /delete DNS record A hypeathletics\.org -> 1\.2\.3\.4\n  delete DNS record CNAME www\.hypeathletics\.org -> hypeathletics\.org\n/);
+  assert.match(o.plan.text, /attach https:\/\/hypeathletics\.org\/ to hype-athletics-live\n  attach https:\/\/www\.hypeathletics\.org\/ to hype-athletics-live\n  detach https:\/\/staging\.hypeathletics\.org\/ \(staging\)/);
+  assert.doesNotMatch(o.plan.text, /MX/);
+  assert.match(o.plan.text, /Nothing changed\./);
+  assert.deepEqual(o.planFile.delete.map((r) => r.id), ['r1', 'r3']);
+  assert.deepEqual(o.planFile.attach, ['hypeathletics.org', 'www.hypeathletics.org']);
+  assert.deepEqual(o.planFile.detach, ['staging.hypeathletics.org']);
+});
+
+test('cutover --jamal-said-go refuses without the saved plan, or when the live records differ from it; nothing changes', { skip: noPy }, () => {
+  const a = CUTOVER({ noPlan: true });
+  assert.match(a.cutover.msg, /No saved plan for a{40}: run cutover --plan and show it to Jamal first\. Nothing changed\./);
+  const b = CUTOVER({ changeAfterPlan: true });
+  assert.match(b.cutover.msg, /differ from the plan Jamal approved:\nAPPROVED\n[\s\S]*1\.2\.3\.4[\s\S]*NOW\n[\s\S]*5\.6\.7\.8/);
+  for (const x of [a, b]) { assert.deepEqual(x.steps, []); assert.deepEqual(x.writes, []); assert.equal(x.saved, false); }
+});
+
+test('cutover: the zone export must be a BIND file holding every record to delete (checked in the plan and the go)', { skip: noPy }, () => {
+  const cases = {
+    apiReply: '{"success": false, "errors": [{"code": 10000, "message": "Authentication error"}]}',
+    noSoa: ZONE.split('\n').filter((l) => !l.includes('SOA')).join('\n'),
+    noWww: ZONE.split('\n').filter((l) => !l.startsWith('www.')).join('\n'),
+  };
+  const want = { apiReply: /an API reply, not a BIND file/, noSoa: /no SOA line/, noWww: /lacks CNAME www\.hypeathletics\.org hypeathletics\.org/ };
+  for (const [k, zone] of Object.entries(cases)) {
+    const o = CUTOVER({ zone });
+    assert.match(o.plan.msg, want[k], k);
+    assert.match(o.cutover.msg, want[k], k);
+    assert.deepEqual(o.writes, [], k);
+    assert.equal(o.planFile, null, k);
+  }
+  assert.match(SRC, /zone_problems\(open\(os\.path\.join\(folder, 'zone-before-cutover\.txt'\)\)\.read\(\), plan\['delete'\]\)/, 'the saved zone is read back');
+});
+
+test('cutover safety net: a failure at each change in turn stops with what was done, the state and the rollback', { skip: noPy }, () => {
+  const ok = CUTOVER({});
+  assert.equal(ok.cutover.ok, true, ok.cutover.msg);
+  assert.deepEqual(ok.steps, CUT_STEPS);
+  assert.match(ok.cutover.text, /Live: https:\/\/hypeathletics\.org\/[\s\S]*rollback --jamal-said-go/);
+  for (let k = 0; k < CUT_STEPS.length; k++) {
+    const o = CUTOVER({ failAt: k });
+    const m = o.cutover.msg || '';
+    assert.equal(o.cutover.ok, false, `step ${k}`);
+    assert.deepEqual(o.steps, CUT_STEPS.slice(0, k), `step ${k}`);
+    assert.match(m, /^CUTOVER STOPPED at: /, `step ${k}`);
+    assert.match(m, k === 0 ? /Done before the failure: nothing\n/ : /Done before the failure: \S/, `step ${k}`);
+    assert.match(m, /STATE: check https:\/\/hypeathletics\.org\/ by hand; the old records are saved in \S+dns-before-cutover\.json/, `step ${k}`);
+    assert.match(m, /Rollback \(Jamal's go\): python3 deploy\/deploy-live\.py rollback --jamal-said-go/, `step ${k}`);
+    assert.equal(o.saved, true, `step ${k}`);
+  }
+  const r = CUTOVER({ robots: 'noindex' });
+  assert.match(r.cutover.msg, /CUTOVER STOPPED at: check https:\/\/hypeathletics\.org\/ has no x-robots-tag[\s\S]*Rollback/);
+});
+
+test('rollback re-creates every saved record, keeps going past failures, and prints the final state', { skip: noPy }, () => {
+  const ok = CUTOVER({ rollback: true });
+  assert.equal(ok.rollback.ok, true, ok.rollback.msg);
+  assert.deepEqual(ok.rbSteps, ['DELETE dom-hypeathletics.org', 'DELETE dom-www.hypeathletics.org', 'POST A hypeathletics.org', 'POST CNAME www.hypeathletics.org']);
+  assert.deepEqual(ok.recs, ['A hypeathletics.org 1.2.3.4', 'CNAME www.hypeathletics.org hypeathletics.org', 'MX hypeathletics.org mail.example.net']);
+  assert.match(ok.rollback.text, /Apex and www records now: [\s\S]*Rollback complete\./);
+  const bad = CUTOVER({ rollback: true, rbFail: ['A'], rbDetachFail: true });
+  assert.equal(bad.rollback.ok, false);
+  // Both detaches and both re-creates were tried, though the first of each failed.
+  assert.deepEqual(bad.rbSteps, ['DELETE dom-hypeathletics.org', 'DELETE dom-www.hypeathletics.org', 'POST A hypeathletics.org', 'POST CNAME www.hypeathletics.org']);
+  assert.match(bad.rollback.msg, /^ROLLBACK INCOMPLETE\.\n  Failed: detach hypeathletics\.org \(fake detach failure\); detach www\.hypeathletics\.org \(fake detach failure\); re-create A hypeathletics\.org -> 1\.2\.3\.4 \(fake re-create failure\)\n  Still missing: A hypeathletics\.org -> 1\.2\.3\.4\n/);
+  assert.match(bad.rollback.text, /Apex and www records now: .*CNAME www\.hypeathletics\.org hypeathletics\.org/);
+});
+
+test('deploy-live nit: a D1 schema refusal comes before any KV namespace is made', { skip: noPy }, () => {
+  const a = PREPARE({ dropColumn: true, noNs: true });
+  assert.match(a.msg, /join_attempts lacks opt_out/);
+  assert.deepEqual(a.writes, []);   // no POST to make a namespace
+  const b = PREPARE({ noNs: true });
+  assert.equal(b.ok, true, b.msg);
+  assert.equal(b.writes.filter(([m, u]) => m === 'POST' && u.endsWith('/storage/kv/namespaces')).length, 2);
 });
 
 test('deploy-live point 3: a failed secrets read stops the deploy; a sandbox secret is refused', { skip: noPy }, () => {
@@ -314,10 +569,11 @@ test('deploy-live points 5 and 9 in prepare: a D1 column missing, or a staging h
 test('deploy-live: the order of steps, and what it never does', () => {
   const stage = SRC.slice(SRC.indexOf('def stage():'), SRC.indexOf('def release():'));
   const prep = SRC.slice(SRC.indexOf('def prepare('), SRC.indexOf('def keep_release('));
+  const plan = SRC.slice(SRC.indexOf('def cutover_plan('), SRC.indexOf('def plan_text('));
   const cut = SRC.slice(SRC.indexOf('def cutover():'), SRC.indexOf('def rollback():'));
-  // prepare: stamp and refusals, the live build tests, then the account; uploads nothing.
+  // prepare: stamp and refusals, the live build tests, then the account; the database before any namespace.
   let from = -1;
-  for (const step of ['stamp_problems(stamp, build, files)', "dp.check_build('live')", 'attached_here(domains(cfg, DOMAIN), DOMAIN)', 'staging_problems(', 'worker_secret_names(cfg)', 'schema_problems(expected_schema(), d1_schema(cfg, db))']) {
+  for (const step of ['stamp_problems(stamp, build, files, source_hash(build))', "dp.check_build('live')", 'attached_here(domains(cfg, DOMAIN), DOMAIN)', 'staging_problems(', 'worker_secret_names(cfg)', 'schema_problems(expected_schema(), d1_schema(cfg, db))', 'namespace_id(cfg, SITE_NS_TITLE)']) {
     const i = prep.indexOf(step); assert.ok(i > from, `prepare: ${step} out of order or missing`); from = i;
   }
   for (const no of ['upload(', 'upload_files', 'put_worker', 'attach(', "'DELETE'", "'PUT'"]) assert.equal(prep.includes(no), false, `prepare calls ${no}`);
@@ -331,15 +587,18 @@ test('deploy-live: the order of steps, and what it never does', () => {
   assert.match(SRC, /json\.dumps\(\[\{'cron': PURGE_CRON\}\]\)/);
   assert.match(SRC, /^PURGE_CRON = '0 9 \* \* 1'/m);
   assert.match(SRC, /'\{"enabled": false\}'/);
-  // cutover: the go, the same files, fresh, saved DNS, then replace web records, attach, a bounded wait, then staging off.
+  // The cutover plan (read-only): the same files, fresh, staging answering, then the records and a checked zone.
   from = -1;
-  for (const step of ["need_go('cutover')", 'same_release(', 'age_problem(', "dns_records/export'", "'dns-before-cutover.json'", 'web_records(before)', "dp.api('DELETE', f'{cfg[\"zapi\"]}/dns_records/", 'attach(cfg, DOMAIN)', 'attach(cfg, WWW)', 'tries=60, wait=10', "detach(cfg, cfg['staging'])"]) {
+  for (const step of ['same_release(', 'age_problem(', 'worker_secret_names(cfg)', 'dp.check_new_worker(', 'web_records(before)', "dns_records/export'", 'zone_problems(zone, to_delete)']) {
+    const i = plan.indexOf(step); assert.ok(i > from, `cutover_plan: ${step} out of order or missing`); from = i;
+  }
+  for (const no of ["'DELETE'", "'PUT'", "'POST'", 'attach(', 'detach(', 'put_worker', 'upload', 'check_build', 'npm']) assert.equal(plan.includes(no), false, `cutover_plan does ${no}`);
+  // cutover: --plan returns before the go check; the go, the approved plan, saved DNS read back, then the changes.
+  from = -1;
+  for (const step of ["if '--plan' in sys.argv:", 'return', "need_go('cutover')", 'cutover_plan(cfg, build)', 'if approved != plan:', "'dns-before-cutover.json'", 'try:', "dp.api('DELETE', f'{cfg[\"zapi\"]}/dns_records/", 'attach(cfg, h)', 'tries=60, wait=10', 'detach(cfg, h)', 'except (SystemExit, Exception) as e:']) {
     const i = cut.indexOf(step); assert.ok(i > from, `cutover: ${step} out of order or missing`); from = i;
   }
   for (const no of ['put_worker', 'upload', 'check_build', 'npm']) assert.equal(cut.includes(no), false, `cutover calls ${no}`);
-  // Point 8: a failed wait prints the state and the rollback.
-  assert.match(cut, /except SystemExit as e:\s*raise SystemExit\(f'\{e\}\\nSTATE: /);
-  assert.ok((cut.match(/rollback_steps\(cfg, build\)/g) || []).length >= 3);
   // The live deploy never reads the old Pages files, and serves no _headers file.
   assert.equal(/functions\/|'functions'|_headers'\)/.test(SRC.replace(/^#.*$/gm, '').replace(/"""[\s\S]*?"""/, '')), false);
   const prev = readFileSync(join(ROOT, 'deploy', 'deploy-preview.py'), 'utf8');

@@ -56,11 +56,17 @@ The deploy ends by warming both gyms' saved plan lists (`deploy/warm_plans.py`),
 Production is a Worker, not Pages (technical reviewer, 2026-12-19): the same `deploy/worker.js` and `server/` modules
 as the test site, with its own Worker, D1 and KV in HYPE's Cloudflare account. `deploy/deploy-live.py` is written and
 NOT RUN: the reviewer reads it first, and nobody runs it without Jamal's go. Build once (`npm run build`, no
-`PUBLIC_PREVIEW`; the build writes `.astro/build-stamp.json`, which ties dist/ to its commit), then `stage` (before
-launch only; staging hostname, noindex) and, on Jamal's go, `cutover --jamal-said-go` (replaces the apex and www web
-records, attaches hypeathletics.org and www, removes staging). After launch: `release --jamal-said-go`; to undo a
-cutover: `rollback --jamal-said-go`. Each stage and release is kept in the HYPE client folder's `releases/` (newest 3).
-Its docstring lists the settings, the token's scopes and every refusal.
+`PUBLIC_PREVIEW`; the build writes `.astro/build-stamp.json`, which ties dist/ to its commit and to a hash of the source
+it saw; deploy-live recomputes that hash from `git archive` of the commit and refuses on any difference), then `stage`
+(before launch only; staging hostname, noindex), then `cutover --plan` (read-only: prints the exact DNS records it would
+delete and the hostnames it would attach and detach, and saves that plan) and, on Jamal's go on that plan,
+`cutover --jamal-said-go` (refuses if the live records changed since the plan; replaces the apex and www web records,
+attaches hypeathletics.org and www, removes staging; any failure prints what was done and the rollback). After launch:
+`release --jamal-said-go` (a build at most 48 hours old). To go back to an earlier release: `restore <commit>` (local
+only), then `HYPE_BUILD_ID=<commit> ... release --restored --jamal-said-go`. To undo a cutover: `rollback --jamal-said-go`
+(tries every record, then prints what is still missing). Each stage and release is kept in the HYPE client folder's
+`releases/` (newest 3). Its docstring lists the settings, the token's scopes and every refusal. After launch, not
+before: HSTS and the full CSP (reviewer's note).
 DNS is NOT on Cloudflare yet: as of 2026-12-15 the nameservers are GoDaddy (ns05/ns06.domaincontrol.com), and the
 Google Workspace email records live there. Nothing runs before the domain is on Cloudflare.
 
