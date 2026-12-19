@@ -363,10 +363,12 @@ export const NEW_YEAR_2027 = {
   // Prices differ by gym (two HYPE flyers, brand/flyers/hype-flyer-new-year-2027-*; prep/57 update 2026-12-16).
   // Dearborn Heights: the "two locations" flyer. Wayne: the "Wayne only special" flyer, which wins for Wayne.
   offers: {
+    // priceLine: the fallback card's price line (shown only when no ABC plan matched the card), the legal reviewer's
+    // words byte for byte (2026-12-19), in place of "$27 down".
     '9554': [
-      { key: 'individual', name: 'Individual', down: 2700, monthly: 2700 },
-      { key: 'couple', name: 'Couple', down: 2700, monthly: 6000 },
-      { key: 'family', name: 'Family', down: 2700, monthly: 9900 },
+      { key: 'individual', name: 'Individual', down: 2700, monthly: 2700, priceLine: 'Individual plan: $27 enrollment, $27/month ($54 due at sign-up)' },
+      { key: 'couple', name: 'Couple', down: 2700, monthly: 6000, priceLine: 'Couple plan: $27 enrollment, $60/month ($87 due at sign-up)' },
+      { key: 'family', name: 'Family', down: 2700, monthly: 9900, priceLine: 'Family plan: $27 enrollment, $99/month ($126 due at sign-up)' },
     ],
     '9553': [
       { key: 'individual', name: 'Individual', down: 2700, monthly: 1500 },
@@ -377,12 +379,15 @@ export const NEW_YEAR_2027 = {
   // Fine print, word for word in meaning from both flyers. Shown on the offer cards and the review step. The legal
   // reviewer (2026-12-19): the dates, the 12-month plan and the $40 yearly fee are backed by ABC or the post; "New
   // memberships only" and "Can't be combined" are HYPE's own flyer terms, kept for Jamal to see on the test site.
+  // Order and the renewal line: the legal reviewer's fallback-card file, byte for byte (2026-12-19;
+  // tests/fixtures/new-year-2027-join-fallback-card-wording.txt). The renewal amounts are ABC's (tests/new-year.test.mjs).
   finePrint: [
     'Offer runs January 1 to 10, 2027.',
-    'New memberships only.',
-    'Can’t be combined with any other offer.',
     'Requires a 12-month installment plan.',
+    'After 12 months, renews month to month at $40 / $69 / $109.',
     'All memberships carry a $40 annual maintenance fee, due June 1.',
+    'New memberships only.',
+    'Can\'t be combined with any other offer.',
   ],
   termMonths: 12,   // "requires a 12-month installment plan": a plan ABC says is another length never matches
   // ABC planId per club and offer. A planId only counts if ABC returns that plan and its amounts equal the flyer.
@@ -439,7 +444,7 @@ export function promoState(plans, club, today, promo = NEW_YEAR_2027, opts = {})
         const hits = plans.filter((p) => NEW_YEAR_NAME.test(p.name) && OFFER_NAME[o.key].test(p.name) && amountsMatch(p));
         plan = hits.length === 1 ? hits[0] : null;   // two candidates: don't guess
       }
-      return { key: o.key, name: o.name, down: o.down, monthly: o.monthly, planId: plan ? plan.planId : null };
+      return { key: o.key, name: o.name, down: o.down, monthly: o.monthly, priceLine: o.priceLine || '', planId: plan ? plan.planId : null };
     }),
   };
 }

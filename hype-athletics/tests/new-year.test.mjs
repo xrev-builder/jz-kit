@@ -101,3 +101,40 @@ test('Wayne: last year\'s in-club "New Years ... 20.26" plans never match a 2027
   const s = promoState(wayne, '9553', IN, both, { preview: true });
   assert.deepEqual(s.offers.map((o) => o.planId), [null, null, null]);
 });
+
+// ---------------------------------------------------------------- The legal reviewer's fallback card and fine print
+// tests/fixtures/new-year-2027-join-fallback-card-wording.txt is a copy of prep/new-year-2027-join-fallback-card-
+// wording-2026-12-19-from-the-legal-reviewer.txt.
+const FB = readFileSync(new URL('./fixtures/new-year-2027-join-fallback-card-wording.txt', import.meta.url), 'utf8').split('\n');
+const FB_PRICES = FB.filter((l) => l.startsWith('- ')).map((l) => l.slice(2));
+const FB_FINE = FB.filter((l) => /^\d\. /.test(l)).map((l) => l.replace(/^\d\. /, ''));
+
+test('fallback card and fine print: the reviewer\'s words byte for byte, in order', () => {
+  assert.equal(FB_PRICES.length, 3);
+  assert.equal(FB_FINE.length, 6);
+  assert.deepEqual(NEW_YEAR_2027.offers['9554'].map((o) => o.priceLine), FB_PRICES);
+  assert.deepEqual(NEW_YEAR_2027.finePrint, FB_FINE);
+  // The card reaches the page with its line; the old "$27 down" is gone.
+  const s = promoState([], '9554', IN, NEW_YEAR_2027, { preview: true });
+  assert.deepEqual(s.offers.map((o) => [o.planId, o.priceLine]), FB_PRICES.map((l) => [null, l]));
+  assert.deepEqual(s.finePrint, FB_FINE);
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.ok(page.includes('${o.priceLine ? `<span class="plan-due">${esc(o.priceLine)}</span>` : \'\'}'));
+  assert.equal(/\$\{money\(o\.down\)\} down/.test(page), false);
+});
+
+test('fallback card and fine print: every amount in the words equals ABC\'s read (enrollment, monthly, due at sign-up, renewal, yearly fee)', () => {
+  const amounts = (s) => (s.match(/\$\d+/g) || []).map((x) => Number(x.slice(1)) * 100);
+  for (const [i, p] of DH.entries()) {
+    const enroll = p.dueToday.lines.find((l) => l.name === 'Enrollment Fee').total;
+    assert.deepEqual(amounts(FB_PRICES[i]), [enroll, p.dues[0].amount, p.dueToday.total], FB_PRICES[i]);
+  }
+  const renew = FB_FINE.find((l) => l.startsWith('After 12 months'));
+  assert.deepEqual(amounts(renew), DH.map((p) => p.renewal.amount));
+  assert.deepEqual(DH.map((p) => p.termMonths), [12, 12, 12]);
+  const fee = FB_FINE.find((l) => /annual maintenance fee/.test(l));
+  for (const p of DH) assert.ok(p.fees.some((f) => f.amount === amounts(fee)[0] && /^06\/01\//.test(f.due)), p.name);
+  // The dates line matches the offer's own dates.
+  assert.deepEqual([NEW_YEAR_2027.start, NEW_YEAR_2027.end], ['2027-01-01', '2027-01-10']);
+  assert.equal(FB_FINE[0], 'Offer runs January 1 to 10, 2027.');
+});

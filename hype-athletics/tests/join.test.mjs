@@ -368,7 +368,7 @@ test('offer cards switch over by name when ABC shows only some of the New Year p
   // "Requires a 12-month installment plan": a month-to-month plan at the right price still doesn't match.
   const mtmCouple = NY('b'.repeat(32), 'New Year Couple', '60.00', { termInMonths: 1 });
   assert.equal(promoState([mtmCouple], '9554', '2027-01-02', byName).offers[1].planId, null);
-  assert.equal(s.finePrint.length, 5);
+  assert.equal(s.finePrint.length, 6);   // the legal reviewer added the renewal line (2026-12-19)
   // The real offer: Dearborn Heights only; Wayne shows nothing, even switched on and inside the dates.
   assert.deepEqual(NEW_YEAR_2027.clubs, ['9554']);
   assert.deepEqual(promoState([wCouple], '9553', '2027-01-02', ON), { active: false });

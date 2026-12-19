@@ -664,7 +664,7 @@ const clubs = clubIds.map((id) => {
       return `<div class="plan offer-card soon"><span class="plan-body">
         <span class="plan-name">${esc(o.name)}</span>
         <span class="plan-price"><b>${money(o.monthly)}</b><span class="per">/mo</span></span>
-        <span class="plan-due">${money(o.down)} down</span>
+        ${o.priceLine ? `<span class="plan-due">${esc(o.priceLine)}</span>` : ''}
         <span class="plan-terms">Call the front desk to join at this price.</span></span></div>`;
     }).join('');
     return `<div class="promo-banner"><p class="eyebrow red">${esc(fmtDay(promo.start))} to ${esc(fmtDay(promo.end))}</p><p class="display h3">${esc(promo.title)}</p></div>

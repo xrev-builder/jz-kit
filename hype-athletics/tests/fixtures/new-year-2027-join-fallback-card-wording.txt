@@ -1,0 +1,20 @@
+New Year 2027 join option: fallback card wording
+From the legal reviewer, 2026-12-19. Test site only until Jamal's word. Dearborn Heights only.
+(The legal reviewer is not a lawyer; this is a draft for Jamal's review.)
+
+Fallback card price lines, word for word (replace "$27 down"):
+- Individual plan: $27 enrollment, $27/month ($54 due at sign-up)
+- Couple plan: $27 enrollment, $60/month ($87 due at sign-up)
+- Family plan: $27 enrollment, $99/month ($126 due at sign-up)
+
+Fine print: the five flyer lines PASS as written. Add one line straight after
+"Requires a 12-month installment plan.":
+After 12 months, renews month to month at $40 / $69 / $109.
+
+Resulting fine print, in order:
+1. Offer runs January 1 to 10, 2027.
+2. Requires a 12-month installment plan.
+3. After 12 months, renews month to month at $40 / $69 / $109.
+4. All memberships carry a $40 annual maintenance fee, due June 1.
+5. New memberships only.
+6. Can't be combined with any other offer.
