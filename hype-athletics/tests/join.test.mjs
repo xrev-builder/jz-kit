@@ -1119,7 +1119,7 @@ test('agreement: Senior plan refused under 59, before anything reaches ABC', asy
   const SENIOR = '4b6afc41172043bba62f3908097a35ca';
   // Senior's typed $29 on every dues schedule and the first-month line, so the price guard passes and the age rule decides.
   const base = withYearly(SAMPLE.detail[MTM_ID]);
-  const detail = { ...base, planId: SENIOR, planName: 'Senior - 12 Months Term', agreementTerm: 'Installment', planValidation: 5,
+  const detail = { ...base, planId: SENIOR, planName: 'Senior - 12 Months Term', agreementTerm: 'Installment', termInMonths: 12, planValidation: 5,
     downPayments: base.downPayments.map((d) => (/^first month/i.test(d.name) ? { ...d, total: '29.00' } : d)),
     schedules: base.schedules.map((s) => (s.profitCenter === 'Dues' ? { ...s, scheduleAmount: '29.00' } : s)),
     renewalInformation: { term: 'Auto Renew to Open', paymentAmount: '29.00', renewalFrequency: 'Monthly' } };
@@ -2493,7 +2493,8 @@ test('pay in full (counsel round 2): no fee override, "Includes your $40 yearly 
   assert.equal(fees.length, 1); assert.equal(fees[0].amount, 4000); assert.equal(fees[0].due, 'Due January 1');
   // A fee that isn't the yearly fee keeps ABC's own date.
   assert.deepEqual(shownFees({ dueToday: { lines: [] }, fees: [{ name: 'Key card', amount: 500, due: '01/20/2027' }] }), [{ name: 'Key card', amount: 500, due: '01/20/2027' }]);
-  assert.match(src, /return `for \$\{months\(Number\(p\.termMonths\) \|\| 12\)\}`;/);
+  // ABC's length only, never a guessed 12 (technical reviewer, 2026-12-19).
+  assert.match(src, /&& termKnown\(p\)\) return `for \$\{months\(p\.termMonths\)\}`;/);
   assert.match(src, /return 'first month';/);
   assert.match(src, /return 'yearly fee';/);
   assert.match(src, /`\$\{money\(l\.total\)\} \$\{plainLine\(l\.name, p\)\}`/);

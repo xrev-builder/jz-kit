@@ -5,7 +5,7 @@
 // Sources: hype-athletics/prep/54 (how to use the API), prep/56 (the 3 plans open online), ABC's spec in
 // research/abc-api-spec-2026-12-15/. "INFERRED" marks a reading ABC has not confirmed.
 
-import { abcField, payOf, ageOn, familyAdultsOff } from './join-flow.mjs';   // ABC's text formats and the plan kind, shared with the page
+import { abcField, payOf, ageOn, familyAdultsOff, termKnown } from './join-flow.mjs';   // ABC's text formats and the plan kind, shared with the page
 import { MEMBERSHIP_TIERS } from './membership-tiers.mjs';   // the site's typed prices, for the price guard
 
 export const BASE = 'https://api.abcfinancial.com/rest';
@@ -195,11 +195,17 @@ export function freqOff(p) {
 // used: ABC sends 12 on HYPE's open month-to-month plans and 5 on the sandbox's open plan, so it can't tell open from
 // fixed. The sandbox override (pay, server/abc.js withServerFields) goes through payOf too, so it must agree as well.
 const KIND_TERMS = Object.freeze({ mtm: ['Open'], term: ['Installment', 'Cash', 'Paid in full'], pif: ['Installment', 'Cash', 'Paid in full'], onemonth: ['Installment', 'Cash', 'Paid in full'] });
+// Length (technical reviewer, 2026-12-19): a 12-month term or pay-in-full plan is named by ABC's own length
+// (termInMonths, join-flow.mjs termText). One whose length is not a whole number above 0 is taken off too: the site
+// never guesses a length (the old "|| 12" is gone).
+const NEEDS_LENGTH = new Set(['term', 'pif']);
 export function kindOff(p) {
   if (!p) return [];
   const kind = payOf(p);
   const ok = KIND_TERMS[kind] || [];
-  return ok.includes(p.term) ? [] : [{ kind, abcTerm: String(p.term || '') }];
+  if (!ok.includes(p.term)) return [{ kind, abcTerm: String(p.term || '') }];
+  if (NEEDS_LENGTH.has(kind) && !termKnown(p)) return [{ kind, abcTerm: String(p.term || ''), termMonths: p.termMonths ?? null }];
+  return [];
 }
 
 // A due-today locker line (ABC names it "Lockers Paid In Full" on pay-in-full plans) that is above $0 or has no readable

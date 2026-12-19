@@ -62,6 +62,35 @@ test('plan words: every listed plan has one name, and the term is ABC\'s own len
   assert.equal(planTitle({ offerName: 'New Year $25' }), 'New Year $25, New Year special');
 });
 
+// Refuse, never guess (technical reviewer, 2026-12-19): a 12-month term or pay-in-full plan whose ABC length is not a
+// whole number above 0 is taken off (kindOff, applied at /plans, /prices and the sale); no word guesses "12".
+test('plan length: a term or pay-in-full plan with no whole length from ABC is taken off, and nothing says 12 for it', async () => {
+  const { kindOff } = await import('../server/abc.js');
+  const { termText, termKnown, earlyEndLine } = await import('../server/join-flow.mjs');
+  const plans = allPlans();
+  const term = plans.find((x) => x.id === '52148a47fd584eebb15e7406b05cacd5').p;
+  const pif = plans.find((x) => x.id === 'ea7670c254c646068e9b641c197f3cc0').p;
+  const mtm = plans.find((x) => x.id === 'd088fd4dbd01421ab41bedb627535d01').p;
+  for (const p of [term, pif]) {
+    assert.deepEqual(kindOff(p), [], p.name);
+    for (const bad of [null, undefined, 0, -12, 1.5, '12', NaN]) {
+      const q = { ...p, termMonths: bad };
+      assert.equal(termKnown(q), false, String(bad));
+      assert.equal(kindOff(q).length, 1, `${p.name} with ${String(bad)}`);
+      assert.equal(termText(q), '');
+    }
+  }
+  assert.equal(earlyEndLine({ ...term, termMonths: null }), '');
+  // Month to month never needs a length (ABC sends 12 on HYPE's MTM plans anyway).
+  assert.deepEqual(kindOff({ ...mtm, termMonths: null }), []);
+  // Every plan on the lists today has its length.
+  for (const { club, id, p } of plans) assert.deepEqual(kindOff(p), [], `${club} ${id}`);
+  // The page and the shared rules have no "|| 12" left.
+  for (const f of ['../server/join-flow.mjs', '../src/pages/join.astro']) {
+    assert.equal(/termMonths\)?\s*\|\|\s*12/.test(readFileSync(new URL(f, import.meta.url), 'utf8')), false, f);
+  }
+});
+
 // The page: each place a plan is named takes its words from those three, and the page has no words of its own.
 const fn = (name) => {
   const at = PAGE.indexOf(`function ${name}(`);

@@ -89,11 +89,12 @@ export const CANCEL_LINE = 'To cancel, give 30 days’ written notice to the clu
 // pay in full's month-to-month renewal at the group's MTM price.
 export const THREE_DAY_LINE = 'You can cancel within 3 business days of signing for a full refund.';
 const monthsText = (n) => `${n} ${n === 1 ? 'month' : 'months'}`;
-export const earlyEndLine = (p) => (payOf(p) === 'term' && monthlyOf(p)
-  ? `Ending the ${monthsText(Number(p.termMonths) || 12)} early costs 50% of your remaining dues.` : '');
+// Both need ABC's length (termKnown); a plan without one is never offered (kindOff), so neither guesses one.
+export const earlyEndLine = (p) => (payOf(p) === 'term' && monthlyOf(p) && termKnown(p)
+  ? `Ending the ${monthsText(p.termMonths)} early costs 50% of your remaining dues.` : '');
 export function pifEndLine(plans, p) {
-  const m = pifRenewalMonthly(plans, p); if (m == null) return '';
-  return `After ${monthsText(Number(p.termMonths) || 12)}, it continues month to month at ${money(m)} a month on the same card, until you cancel. No refund after the 3-day cancel period.`;
+  const m = pifRenewalMonthly(plans, p); if (m == null || !termKnown(p)) return '';
+  return `After ${monthsText(p.termMonths)}, it continues month to month at ${money(m)} a month on the same card, until you cancel. No refund after the 3-day cancel period.`;
 }
 
 // The yearly fee's date comes from each plan's own ABC fee, through counsel's exact-name list (server/abc.js FEE_RULES,
@@ -296,8 +297,12 @@ export function cardPrice(p) {
   const total = p && p.dueToday ? p.dueToday.total : null;
   return { cents: total, text: money(total), per: oneMonthTerms(p) ? 'for one month' : 'once' };
 }
-// The term, only when the plan has one ("12 months"); month to month and the rest say nothing here.
-export const termText = (p) => (payOf(p) === 'term' ? monthsText(Number(p.termMonths) || 12) : '');
+// ABC's length in months, when it is a whole number above 0 (technical reviewer, 2026-12-19: refuse, never guess).
+// A term or pay-in-full plan without one is taken off (server/abc.js kindOff), so it never reaches these words.
+export const termKnown = (p) => Boolean(p) && Number.isInteger(p.termMonths) && p.termMonths > 0;
+// The term, only when the plan has one ("12 months"); month to month and the rest say nothing here. No length from
+// ABC: '' (never "12").
+export const termText = (p) => (payOf(p) === 'term' && termKnown(p) ? monthsText(p.termMonths) : '');
 
 // ---------------------------------------------------------------- the plan's name, everywhere it is shown
 // ONE source for who a plan is for and how long or how it is paid (technical reviewer, 2026-12-19, after the practice
