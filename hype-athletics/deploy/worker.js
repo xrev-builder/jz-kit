@@ -32,9 +32,10 @@ const SECURITY = {
 };
 
 // Edge cache for KV files (technical reviewer, 2026-12-19, a cutover blocker: the free plan allows 100,000 KV reads a
-// day, and every image and font was a KV read). Used only for a GET with no Range header, of a file in this build
+// day, and every image and font was a KV read). Used only for a GET, with or without Range, of a file in this build
 // (inBuild, checked first, so a held or removed file still answers 404) that is not a text file (SITE_TEXT: pages, CSS,
-// JS, build.txt, the 404 page; never cached) and not html. HEAD and Range requests (video) go to KV as before.
+// JS, build.txt, the 404 page; never cached) and not html. HEAD goes to KV as before. A Range request is answered
+// from the cached full file; only the full body is ever put, never a 206 or a slice.
 // The key is a synthetic address on the same host made of the build id (SITE_TEXT['build.txt'], the deployed commit),
 // the file's sha256 from ASSETS and its path: the query string is never part of it (so ?v= cannot fill the cache), a new
 // deploy never meets an old copy, and changed bytes never share a key. No build id: no cache. Only the bytes come from
@@ -45,7 +46,9 @@ const HASH = /^[0-9a-f]{64}$/;
 const BUILD_ID = /^[0-9a-f]{7,40}$/.test(String(SITE_TEXT['build.txt'] || '').trim()) ? String(SITE_TEXT['build.txt']).trim() : '';
 function edgeKey(request, url, key) {
   const h = ASSETS[key];
-  if (!BUILD_ID || request.method !== 'GET' || request.headers.has('range')) return null;
+  // A Range request (iPhones fetch video only that way) uses the same key: the full file comes from the cache (or KV,
+  // then the full 200 body is put), and the code below cuts the 206 from it. A slice is never put.
+  if (!BUILD_ID || request.method !== 'GET') return null;
   if (typeof h !== 'string' || !HASH.test(h) || /\.html$/i.test(key) || key === 'build.txt' || Object.prototype.hasOwnProperty.call(SITE_TEXT, key)) return null;
   return new Request(`${url.origin}/__kv-cache/${BUILD_ID}/${h}/${encodeURI(key)}`);
 }

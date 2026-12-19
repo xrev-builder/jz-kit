@@ -110,7 +110,7 @@ test('edge cache: a file not in the build answers 404 even with a cached copy un
   assert.deepEqual(f.puts, []);
 });
 
-test('edge cache: html, build.txt, the 404 page, /api/, HEAD and Range requests never touch the cache', async () => {
+test('edge cache: html, build.txt, the 404 page, /api/ and HEAD never touch the cache', async () => {
   const f = fakes();
   const worker = await loadWorker({ siteText: SITE_TEXT, assets: ASSETS });
   const get = (p, init) => worker.fetch(new Request(`https://hypeathletics.xrev.co${p}`, init), f.env, f.ctx);
@@ -120,22 +120,50 @@ test('edge cache: html, build.txt, the 404 page, /api/, HEAD and Range requests 
   assert.equal((await get('/api/nothing')).status, 404);
   assert.equal((await get('/api/lead', { method: 'POST', body: '{}' })).status, 503);
   assert.equal((await get('/og/a.jpg', { method: 'HEAD' })).status, 200);
-  // Video: Range requests go to KV and are answered as before (206 with the slice); never cached.
-  const part = await get('/v/clip.mp4', { headers: { range: 'bytes=2-5' } });
-  assert.equal(part.status, 206);
-  assert.equal(Buffer.from(await part.arrayBuffer()).toString(), '2345');
-  assert.equal(part.headers.get('content-range'), 'bytes 2-5/10');
-  await get('/v/clip.mp4', { headers: { range: 'bytes=0-' } });
   await f.settle();
   assert.deepEqual([f.matches, f.puts], [[], []]);
-  assert.deepEqual(f.kvGets, ['og/a.jpg', 'v/clip.mp4', 'v/clip.mp4']);   // HEAD and the two ranges, from KV as before
-  // A full GET of the video (no Range) is cached like any file, and keeps its range headers.
-  const full = await get('/v/clip.mp4'); await f.settle();
-  const again = await get('/v/clip.mp4');
-  assert.deepEqual(headerList(full), headerList(again));
-  assert.equal(again.headers.get('accept-ranges'), 'bytes');
-  assert.equal(again.headers.get('content-length'), '10');
-  assert.equal(f.kvGets.filter((k) => k === 'v/clip.mp4').length, 3);
+  assert.deepEqual(f.kvGets, ['og/a.jpg']);   // HEAD, from KV as before
+});
+
+const VIDEO_KEY = `https://hypeathletics.xrev.co/__kv-cache/${BUILD}/${H.mp4}/v/clip.mp4`;
+test('edge cache: video Range requests are cut from the cached full file; only the full body is ever put', async () => {
+  for (const firstRange of ['bytes=2-5', null]) {   // the first fetch ranged (an iPhone) or full
+    const f = fakes();
+    const worker = await loadWorker({ siteText: SITE_TEXT, assets: ASSETS });
+    const get = (range) => worker.fetch(new Request('https://hypeathletics.xrev.co/v/clip.mp4', range ? { headers: { range } } : {}), f.env, f.ctx);
+    const first = await get(firstRange); await f.settle();
+    assert.equal(first.status, firstRange ? 206 : 200);
+    assert.equal(Buffer.from(await first.arrayBuffer()).toString(), firstRange ? '2345' : '0123456789');
+    assert.deepEqual(f.kvGets, ['v/clip.mp4']);
+    // One put, of the full 200 body, under the key with no Range in it.
+    assert.deepEqual(f.puts.map((p) => [p.url, p.status]), [[VIDEO_KEY, 200]]);
+    assert.equal(Buffer.from(f.store.get(VIDEO_KEY).body).toString(), '0123456789');
+    // A second bytes=2-5: no KV read, still 206 with the right range.
+    const part = await get('bytes=2-5'); await f.settle();
+    assert.equal(part.status, 206);
+    assert.equal(Buffer.from(await part.arrayBuffer()).toString(), '2345');
+    assert.equal(part.headers.get('content-range'), 'bytes 2-5/10');
+    assert.equal(part.headers.get('content-length'), '4');
+    assert.equal(part.headers.get('accept-ranges'), 'bytes');
+    // bytes=0- is the whole body; a suffix range and an unsatisfiable one still answer as before.
+    const all = await get('bytes=0-');
+    assert.equal(all.status, 206);
+    assert.equal(Buffer.from(await all.arrayBuffer()).toString(), '0123456789');
+    assert.equal(all.headers.get('content-range'), 'bytes 0-9/10');
+    const tail = await get('bytes=-3');
+    assert.equal(Buffer.from(await tail.arrayBuffer()).toString(), '789');
+    const bad = await get('bytes=20-30');
+    assert.equal(bad.status, 416);
+    assert.equal(bad.headers.get('content-range'), 'bytes */10');
+    // A full GET after the ranges: from the cache, the same headers as ever.
+    const full = await get(null); await f.settle();
+    assert.equal(full.status, 200);
+    assert.equal(full.headers.get('content-length'), '10');
+    assert.equal(Buffer.from(await full.arrayBuffer()).toString(), '0123456789');
+    assert.deepEqual(f.kvGets, ['v/clip.mp4']);   // one KV read in all
+    assert.equal(f.puts.length, 1);               // never a 206 or a slice
+    assert.equal(Buffer.from(f.store.get(VIDEO_KEY).body).toString(), '0123456789');
+  }
 });
 
 test('edge cache: the source keeps inBuild first and the browser headers unchanged', () => {
