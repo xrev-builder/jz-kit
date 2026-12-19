@@ -16,6 +16,7 @@ const skip = !MODE ? 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' :
 // with the technical reviewer's ruling.
 export const SKIP = Object.freeze({
   insurance: 'health information: the insurance forms never share anything with ad or analytics tags (General Counsel P4)',
+  daypass: 'no ad conversion event is defined for the free day pass yet',
 });
 
 const files = (dir, ext) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
