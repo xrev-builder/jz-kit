@@ -37,23 +37,38 @@ event_id only; pushed only when the server allows ads for that sale and the brow
 
 ## The GTM container (HYPE's account; set up there, not in this code)
 
-The site pushes, before GTM loads, on every page: `ads_page` (true only on the pages in `src/lib/pixel-pages.mjs`)
-and `ads_ok` (`ads_page` and no opt-out and no Global Privacy Control), and the Google consent default (ad_storage,
-ad_user_data, ad_personalization denied unless `ads_ok`; analytics_storage granted). The container must:
+HYPE's container: GTM-TLDQ7VB4, passed as `PUBLIC_GTM_ID` on real-site builds only (the test site gets none). The
+full build spec is the technical reviewer's
+(`/home/jamal/work/xrev/clients/hype-athletics/research/gtm-container-spec-2026-12-19-from-the-technical-reviewer.md`);
+this section must agree with it.
 
-1. **GA4**: Google tag on All Pages; GA4 event tags for the funnel events above and `purchase` (with items). Cross-domain
-   linking for hypedearborn.leagueapps.com, hypewayne.leagueapps.com and signup.myiclubonline.com (was in the old
-   gtag config).
-2. **Meta Pixel and Google Ads (every tag, including remarketing and conversion linker)**: fire only when the data-layer
-   variable `ads_ok` equals true. That trigger condition is what keeps them off /insurance/, health and children's
-   pages, and off for anyone who opted out or sends GPC (the legal reviewer's binding rule 1; the privacy page's
-   "Your choices" depends on it). Never fire on `purchase`; Google Ads conversion fires on `ads_purchase`
-   (value, currency, transaction id = event_id). /join/ is not an ad page, so no Meta Pixel loads there: Meta gets
-   the sale from the server (Conversions API, same event id).
-3. Meta event mapping (Pixel, on ad pages only): `join_start` → InitiateCheckout, `lead_submit` → Lead,
+The site pushes, before GTM loads, on every page: `ads_page` (true only on the pages in `src/lib/pixel-pages.mjs`)
+and `ads_ok` (`ads_page` and no opt-out and no Global Privacy Control). On /join/ only it also pushes `ads_conv_ok`
+(no opt-out and no GPC). The Google consent default (analytics_storage always granted):
+- `ads_ok` true: ad_storage, ad_user_data and ad_personalization granted.
+- /join/ with `ads_conv_ok` true: ad_storage and ad_user_data granted, ad_personalization denied (measurement only, no
+  remarketing).
+- Otherwise all three denied.
+
+The container must:
+
+1. **GA4**: Google tag on All Pages (Initialization); GA4 event tags for the funnel events above and `purchase` (flat
+   parameters, mapped by data-layer variable, with items). Cross-domain linking for hypedearborn.leagueapps.com,
+   hypewayne.leagueapps.com and signup.myiclubonline.com, in the GA4 data stream's tag settings.
+2. **Meta Pixel and Google Ads remarketing**: fire only on a page view where `ads_ok` equals true. That trigger
+   condition keeps them off /join/, /insurance/, health and children's pages, and off for anyone who opted out or
+   sends GPC (the legal reviewer's binding rule 1; the privacy page's "Your choices" depends on it).
+3. **Google Ads conversion and Conversion Linker on `ads_purchase`** (value, currency, transaction id = event_id). The
+   site pushes `ads_purchase` only on /join/, only when the server allowed ads for that sale (no GPC, opt-out, denied
+   consent, minor or insurance plan) and the browser shows no opt-out, and Google's consent default there is the
+   measurement-only one above. The conversion never fires on `purchase`. The Conversion Linker also fires on the
+   `ads_ok` page view. No Meta Pixel loads on /join/: Meta gets the sale from the server (Conversions API, same event
+   id). Do not import the GA4 purchase into Google Ads (it would count the sale twice).
+4. Meta event mapping (Pixel, on `ads_ok` pages only): `join_start` → InitiateCheckout, `lead_submit` → Lead,
    `tour_submit` → Schedule, `program_register_click` → AddToCart, `donate_click` → Donate, phone/email → Contact.
    Never `insurance_submit`.
-4. On `privacy_optout` the site updates consent to denied and pauses any loaded pixel (fbq consent revoke).
+5. On `privacy_optout` the site updates consent to denied (on /join/ too) and pauses any loaded pixel (fbq consent
+   revoke).
 
 Not in the site's code: the CSP allows frames only from ABC's pay page and Cloudflare Turnstile (public/_headers,
 deploy/worker.js). If a Google or Meta tag needs an iframe, its host must be added there first (unverified which).

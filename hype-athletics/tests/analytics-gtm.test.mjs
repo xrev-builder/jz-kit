@@ -11,7 +11,7 @@ const SRC = readFileSync(new URL('../src/components/Analytics.astro', import.met
 const FRONT = SRC.split('---')[1];
 const SCRIPT = SRC.slice(SRC.indexOf('>', SRC.indexOf('<script')) + 1, SRC.lastIndexOf('</script>'));
 
-function run({ gtm = '', adsPage = true, gpc = false, cookie = '', stored = {}, path = '/' } = {}) {
+function run({ gtm = '', adsPage = true, convPage = false, gpc = false, cookie = '', stored = {}, path = '/' } = {}) {
   const inserted = [];
   const store = { ...stored };
   const doc = {
@@ -28,7 +28,7 @@ function run({ gtm = '', adsPage = true, gpc = false, cookie = '', stored = {}, 
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`var gtm = ${JSON.stringify(gtm)}, adsPage = ${JSON.stringify(adsPage)};\n${SCRIPT}`, ctx);
+  vm.runInContext(`var gtm = ${JSON.stringify(gtm)}, adsPage = ${JSON.stringify(adsPage)}, convPage = ${JSON.stringify(convPage)};\n${SCRIPT}`, ctx);
   return { ctx, inserted, dl: ctx.dataLayer, store, doc };
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -71,6 +71,35 @@ test('ads off: not an ad page (/insurance/ and the rest), opted out, or GPC; GA4
   }
   // The page list decides ads_page: the Meta pixel allowlist, which leaves out /insurance/ and /join/.
   assert.match(FRONT, /const adsPage = pixelAllowedOn\(Astro\.url\.pathname\);/);
+});
+
+test('/join/ (technical reviewer, 2026-12-19): ads_conv_ok and measurement-only consent; ads_ok stays false; GPC or opt-out denies all', async () => {
+  assert.match(FRONT, /const convPage = pagePath\(Astro\.url\.pathname\) === '\/join\/' && !NEVER_AD_PAGES\.has\(pagePath\(Astro\.url\.pathname\)\);/);
+  assert.match(SRC, /define:vars=\{\{ gtm, adsPage, convPage \}\}/);
+  // The page flags as the build sets them for /join/: not an ad page, a conversion page.
+  const { pixelAllowedOn, NEVER_AD_PAGES } = await import('../src/lib/pixel-pages.mjs');
+  assert.equal(pixelAllowedOn('/join/'), false);
+  assert.equal(NEVER_AD_PAGES.has('/join/'), false);
+  const JOIN = { gtm: 'GTM-ABC1234', adsPage: false, convPage: true, path: '/join/' };
+  {
+    const { dl } = run(JOIN);
+    assert.deepEqual(consentDefault(dl)[2], { analytics_storage: 'granted', ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'denied' });
+    assert.deepEqual(plain(dl.find((e) => e && 'ads_ok' in e && !e.event)), { ads_page: false, ads_ok: false, ads_conv_ok: true });
+  }
+  const denied = { analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
+  for (const [name, opts] of [['GPC', { gpc: true }], ['opt-out cookie', { cookie: 'hype_dns=1' }], ['opt-out in storage', { stored: { hype_dns: '1' } }]]) {
+    const { dl } = run({ ...JOIN, ...opts });
+    assert.deepEqual(consentDefault(dl)[2], denied, name);
+    assert.deepEqual(plain(dl.find((e) => e && 'ads_ok' in e && !e.event)), { ads_page: false, ads_ok: false, ads_conv_ok: false }, name);
+  }
+  // Opting out on /join/ takes the conversion consent back at once.
+  const r = run(JOIN);
+  r.ctx.hypeDoNotSell(true);
+  assert.deepEqual(plain(r.dl.at(-2))[2], { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
+  assert.deepEqual(plain(r.dl.at(-1)), { event: 'privacy_optout', ads_ok: false, ads_conv_ok: false });
+  // Any other page: no ads_conv_ok key at all.
+  assert.equal('ads_conv_ok' in plain(run({ gtm: 'GTM-ABC1234' }).dl.find((e) => e && 'ads_ok' in e && !e.event)), false);
+  assert.equal('ads_conv_ok' in plain(run({ gtm: 'GTM-ABC1234', adsPage: false, path: '/insurance/' }).dl.find((e) => e && 'ads_ok' in e && !e.event)), false);
 });
 
 test('hypeTrack only pushes to the data layer; the privacy choices opt-out updates consent, tells GTM and pauses a pixel', () => {

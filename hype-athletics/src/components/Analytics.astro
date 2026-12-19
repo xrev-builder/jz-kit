@@ -12,12 +12,18 @@
 //   ads_ok    ads_page, and the visitor has not opted out (privacy choices panel) and sends no Global Privacy Control
 // Google consent mode gets the same answer by default (ad_storage, ad_user_data, ad_personalization denied unless
 // ads_ok), so Google's own tags hold back too. analytics_storage stays granted: GA4 may still count the visit.
-import { pixelAllowedOn } from '../lib/pixel-pages.mjs';
+// /join/ (technical reviewer, 2026-12-19): not an ad page (no Meta pixel, no remarketing), but the Google Ads purchase
+// conversion must be able to fire there. So on /join/ only (never a NEVER_AD_PAGES page) a third value:
+//   ads_conv_ok  no Global Privacy Control and no opt-out
+// and, when it is true, the consent default is measurement only: ad_storage and ad_user_data granted,
+// ad_personalization denied (no remarketing). ads_ok stays false there.
+import { pixelAllowedOn, pagePath, NEVER_AD_PAGES } from '../lib/pixel-pages.mjs';
 const raw = String(import.meta.env.PUBLIC_GTM_ID ?? '').trim();
 const gtm = /^GTM-[A-Z0-9]{4,12}$/.test(raw) ? raw : '';
 const adsPage = pixelAllowedOn(Astro.url.pathname);
+const convPage = pagePath(Astro.url.pathname) === '/join/' && !NEVER_AD_PAGES.has(pagePath(Astro.url.pathname));
 ---
-<script is:inline define:vars={{ gtm, adsPage }}>
+<script is:inline define:vars={{ gtm, adsPage, convPage }}>
   window.dataLayer = window.dataLayer || [];
   window.gtag = function () { window.dataLayer.push(arguments); };
 
@@ -65,15 +71,25 @@ const adsPage = pixelAllowedOn(Astro.url.pathname);
   };
   var adOptOut = function () { return navigator.globalPrivacyControl === true || window.hypeConsent().ad_user_data === 'denied'; };
   var adsOk = function () { return adsPage && !adOptOut(); };
-  var adConsent = function (ok) { var v = ok ? 'granted' : 'denied'; return { ad_storage: v, ad_user_data: v, ad_personalization: v }; };
+  var convOk = function () { return convPage && !adOptOut(); };
+  // Full ad consent on an ad page; measurement only (no personalization) on /join/; otherwise all denied.
+  var adConsent = function () {
+    if (adsOk()) return { ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted' };
+    if (convOk()) return { ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'denied' };
+    return { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
+  };
+  // The page's ad answer for the container; ads_conv_ok only on /join/.
+  var adAnswer = function () { var a = { ads_page: adsPage, ads_ok: adsOk() }; if (convPage) a.ads_conv_ok = convOk(); return a; };
 
   window.hypeDoNotSell = function (on) {
     var secure = location.protocol === 'https:' ? '; Secure' : '';
     document.cookie = on ? 'hype_dns=1; Max-Age=63072000; Path=/; SameSite=Lax' + secure : 'hype_dns=; Max-Age=0; Path=/; SameSite=Lax' + secure;
     try { on ? localStorage.setItem('hype_dns', '1') : localStorage.removeItem('hype_dns'); } catch (e) {}
     // Tell Google and the container now; from the next page on, ads_ok is false before GTM loads.
-    window.gtag('consent', 'update', adConsent(adsOk()));
-    window.dataLayer.push({ event: on ? 'privacy_optout' : 'privacy_optin', ads_ok: adsOk() });
+    window.gtag('consent', 'update', adConsent());
+    var said = { event: on ? 'privacy_optout' : 'privacy_optin', ads_ok: adsOk() };
+    if (convPage) said.ads_conv_ok = convOk();
+    window.dataLayer.push(said);
     // A Meta Pixel the container already loaded on this page: pause it. Meta, "Cookie Consent"
     // (developers.facebook.com/docs/meta-pixel/implementation/gdpr, read 2026-12-16): fbq('consent','revoke') pauses
     // "sending Pixel fires to Facebook" and fbq('consent','grant') resumes. Grant never while GPC is on.
@@ -86,8 +102,8 @@ const adsPage = pixelAllowedOn(Astro.url.pathname);
   try { if (localStorage.getItem('hype_dns') === '1' && !/(?:^|;\s*)hype_dns=1(?:;|$)/.test(document.cookie)) document.cookie = 'hype_dns=1; Max-Age=63072000; Path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); } catch (e) {}
 
   // Before GTM: the consent default and the page's ad answer, so every tag sees them from its first moment.
-  window.gtag('consent', 'default', Object.assign({ analytics_storage: 'granted' }, adConsent(adsOk())));
-  window.dataLayer.push({ ads_page: adsPage, ads_ok: adsOk() });
+  window.gtag('consent', 'default', Object.assign({ analytics_storage: 'granted' }, adConsent()));
+  window.dataLayer.push(adAnswer());
 
   if (gtm) {
     (function (w, d, s, l, i) {
