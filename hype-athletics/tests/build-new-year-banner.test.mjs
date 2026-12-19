@@ -44,5 +44,8 @@ test('test-site build: the banner is on the home page only, built hidden, with t
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/'/g, '&#39;');
   for (const w of [B.eyebrow, B.line, ...B.items, B.small, B.button.label]) assert.ok(home.includes(w) || home.includes(esc(w)), w);
   assert.ok(home.includes('href="tel:+13134360043"'));
+  // Three plan tiles, each with the reviewer's whole line for screen readers.
+  assert.equal((home.match(/<li class="ny-plan"/g) || []).length, 3);
+  for (const item of B.items) assert.ok(home.includes(`<span class="sr-only">${item}</span>`), item);
   for (const f of pages.filter((p) => p !== join(DIST, 'index.html'))) assert.equal(readFileSync(f, 'utf8').includes('data-ny-banner'), false, f);
 });

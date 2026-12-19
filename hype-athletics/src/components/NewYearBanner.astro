@@ -1,10 +1,15 @@
 ---
-// New Year 2027 home banner (commit B, 2026-12-19): the words live in src/data/new-year-banner.mjs (the legal
-// reviewer's file, byte for byte). Built only on the test site, or on the real site once realSiteEnabled is true
-// (Jamal's go; never a timer). While it isn't built, NOTHING of it reaches the page: the markup, the script and the
-// styles all sit inside the one condition below (inline, so no bundled file or shared stylesheet carries them; the
-// real-site build test checks for any trace). Built hidden: the script shows it on Detroit's date through January 10,
-// and the button only from January 1 to January 10. Without the script it never shows.
+// New Year 2027 home banner (commit B, 2026-12-19; redesigned 2026-12-19 on Jamal's ask "redesign this section so it
+// looks nice ... follow design of the site"). The words live in src/data/new-year-banner.mjs (the legal reviewer's
+// file, byte for byte). The design only splits each plan line at its commas into a tile (name, enrollment, monthly
+// price), the same words in the same order with the commas left to the layout; nothing is added. Each tile also
+// carries the reviewer's whole line for screen readers (sr-only), so the line is in the page exactly as written. It borrows the site's own parts: the plan summary's
+// accent-glow card (AbcPlanPicker), the display face for prices, the eyebrow, the skewed button.
+// Built only on the test site, or on the real site once realSiteEnabled is true (Jamal's go; never a timer). While it
+// isn't built, NOTHING of it reaches the page: the markup, the script and the styles all sit inside the one condition
+// below (inline, so no bundled file or shared stylesheet carries them; the real-site build test checks for any trace).
+// Built hidden: the script shows it on Detroit's date through January 10, and the button only from January 1 to
+// January 10. Without the script it never shows.
 // The button opens the checkout for Dearborn Heights (joinHref, the site's one rule for join buttons); it is left out
 // when the checkout isn't shown on this build.
 // The test site only: ?banner-date=YYYY-MM-DD shows the banner as it would look that day (the button state).
@@ -16,21 +21,52 @@ import { joinHref, joinCheckoutShown } from '../data/site';
 const testSite = isTestSiteBuild();
 const show = testSite || B.realSiteEnabled === true;
 const [before, after] = B.footer.split(B.phone);
+// "Individual plan, $27 enrollment, $27/month" -> name, enrollment, "$27" + "/month". The tile's text reads the same.
+const tiles = B.items.map((item) => {
+  const [name, enrollment, monthly] = item.split(', ');
+  const cut = monthly.indexOf('/');
+  return { item, name, enrollment, amount: monthly.slice(0, cut), per: monthly.slice(cut) };
+});
 const css = `
-.ny-banner { padding-block: 28px; background: var(--accent-soft); border-block: 1px solid var(--line); }
-.ny-in { display: grid; gap: 16px; }
-.ny-head > *, .ny-plans > *, .ny-act > * { margin: 0; }
-.ny-head { display: grid; gap: 6px; }
-.ny-line { font-weight: 600; }
-.ny-plans { display: grid; gap: 8px; }
-.ny-items { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
-.ny-act { display: grid; gap: 10px; align-content: start; }
-.ny-btn { width: 100%; justify-content: center; }
-.ny-btn[hidden] { display: none; }
-.ny-foot a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-@media (min-width: 900px) {
-  .ny-in { grid-template-columns: 1.1fr 1.3fr .9fr; align-items: center; gap: 32px; }
-  .ny-btn { width: auto; justify-self: start; }
+.ny-banner { padding-block: 48px; }
+.ny-card {
+  position: relative; overflow: hidden; display: grid; gap: 28px;
+  padding: 28px 20px; border-radius: var(--r-18); background: var(--surface); border: 1px solid var(--line);
+  background-image: radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%);
+}
+.ny-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--accent); }
+.ny-head { display: grid; gap: 12px; }
+.ny-title { font-size: clamp(var(--t-40), 5vw, var(--t-64)); }
+.ny-line { font-size: var(--t-18); font-weight: 500; color: var(--fg-2); }
+.ny-plans { list-style: none; display: grid; gap: 10px; }
+.ny-plan {
+  display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'name price' 'enr price'; align-items: center;
+  gap: 2px 16px; padding: 14px 16px; border-radius: var(--r-10); border: 1px solid var(--line-strong); background: var(--bg-2);
+}
+.ny-name { grid-area: name; font-weight: 600; }
+.ny-enr { grid-area: enr; font-size: var(--t-13); color: var(--fg-3); }
+.ny-price { grid-area: price; display: flex; align-items: flex-end; font-family: var(--font-display); font-style: italic; font-weight: 600; line-height: .85; }
+.ny-amt { font-size: var(--t-40); font-variant-numeric: tabular-nums; }
+.ny-per { font-family: var(--font-body); font-style: normal; font-weight: 500; font-size: var(--t-14); color: var(--fg-3); margin: 0 0 4px 4px; }
+.ny-fine { display: grid; gap: 16px; padding-top: 20px; border-top: 1px solid var(--line); }
+.ny-small { color: var(--fg-3); max-width: 70ch; }
+.ny-act { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.ny-btn { width: 100%; }
+.ny-foot { color: var(--fg-2); }
+.ny-foot a { color: var(--fg); text-decoration-color: var(--accent); text-decoration-thickness: 2px; }
+@media (min-width: 640px) {
+  .ny-card { padding: 40px; }
+  .ny-plans { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .ny-plan { grid-template-columns: 1fr; grid-template-areas: 'name' 'price' 'enr'; align-content: start; gap: 6px; padding: 20px; }
+  .ny-price { margin-top: 10px; }
+  .ny-amt { font-size: var(--t-64); }
+  .ny-per { font-size: var(--t-16); margin-bottom: 6px; }
+  .ny-btn { width: auto; }
+}
+@media (min-width: 1000px) {
+  .ny-banner { padding-block: 64px; }
+  .ny-card { grid-template-columns: minmax(0, .9fr) minmax(0, 1.5fr); column-gap: 48px; padding: 48px; align-items: center; }
+  .ny-fine { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 40px; }
 }`;
 const js = `(() => {
   const el = document.querySelector('[data-ny-banner]');
@@ -53,21 +89,32 @@ const js = `(() => {
     <style is:inline set:html={css} />
     <section class="ny-banner" data-ny-banner data-show-until={B.showUntil} data-button-from={B.buttonFrom} data-button-until={B.buttonUntil}
       data-test-site={testSite ? '1' : undefined} aria-labelledby="ny-banner-h" hidden>
-      <div class="wrap ny-in">
-        <div class="ny-head">
-          <p class="eyebrow red">{B.eyebrow}</p>
-          <h2 class="display h3" id="ny-banner-h">{B.heading}</h2>
-          <p class="ny-line">{B.line}</p>
-        </div>
-        <div class="ny-plans">
-          <ul class="ny-items">{B.items.map((t) => <li>{t}</li>)}</ul>
-          <p class="ny-small small muted">{B.small}</p>
-        </div>
-        <div class="ny-act">
-          {joinCheckoutShown && (
-            <a href={joinHref('dearborn-heights')} class="btn btn-primary ny-btn" data-ny-button data-track="join_click" data-placement="ny_banner" hidden>{B.button.label}<Icon name="ArrowRight" size={16} /></a>
-          )}
-          <p class="ny-foot small">{before}<a href={`tel:+1${B.phone.replace(/\D/g, '')}`}>{B.phone}</a>{after}</p>
+      <div class="wrap">
+        <div class="ny-card">
+          <div class="ny-head">
+            <p class="eyebrow red">{B.eyebrow}</p>
+            <h2 class="display ny-title" id="ny-banner-h">{B.heading}</h2>
+            <p class="ny-line">{B.line}</p>
+          </div>
+          <ul class="ny-items ny-plans">
+            {tiles.map((t) => (
+              <li class="ny-plan">
+                <span class="sr-only">{t.item}</span>
+                <span class="ny-name" aria-hidden="true">{t.name}</span>
+                <span class="ny-enr" aria-hidden="true">{t.enrollment}</span>
+                <span class="ny-price" aria-hidden="true"><span class="ny-amt">{t.amount}</span><span class="ny-per">{t.per}</span></span>
+              </li>
+            ))}
+          </ul>
+          <div class="ny-fine">
+            <p class="ny-small small">{B.small}</p>
+            <div class="ny-act">
+              {joinCheckoutShown && (
+                <a href={joinHref('dearborn-heights')} class="btn btn-primary btn-lg ny-btn" data-ny-button data-track="join_click" data-placement="ny_banner" hidden>{B.button.label}<Icon name="ArrowRight" size={16} /></a>
+              )}
+              <p class="ny-foot small">{before}<a href={`tel:+1${B.phone.replace(/\D/g, '')}`}>{B.phone}</a>{after}</p>
+            </div>
+          </div>
         </div>
       </div>
     </section>

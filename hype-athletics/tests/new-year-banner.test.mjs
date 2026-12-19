@@ -18,7 +18,15 @@ test('the words: exactly the legal reviewer\'s file, in order, byte for byte', (
   assert.equal(WORDS.length, 9);
   assert.deepEqual([B.eyebrow, B.heading, B.line, ...B.items, B.small, B.footer, B.button.label], WORDS);
   // The button follows the site's join rule for Dearborn Heights (/join/ accepts only the gym names).
-  assert.match(read('src/components/NewYearBanner.astro'), /\{joinCheckoutShown && \(\n\s+<a href=\{joinHref\('dearborn-heights'\)\} class="btn btn-primary ny-btn" data-ny-button/);
+  assert.match(read('src/components/NewYearBanner.astro'), /\{joinCheckoutShown && \(\n\s+<a href=\{joinHref\('dearborn-heights'\)\} class="btn btn-primary btn-lg ny-btn" data-ny-button/);
+  // The tiles split each plan line at its commas; the pieces put back together are the reviewer's line exactly, and the
+  // whole line is in each tile for screen readers.
+  for (const item of B.items) {
+    const [name, enrollment, monthly] = item.split(', ');
+    assert.equal([name, enrollment, monthly].join(', '), item);
+    assert.match(monthly, /^\$\d+\/month$/);
+  }
+  assert.match(read('src/components/NewYearBanner.astro'), /<span class="sr-only">\{t\.item\}<\/span>/);
   assert.ok(B.footer.includes(B.phone));
   assert.equal(B.footer.split(B.phone).length, 2);   // the phone appears once (it becomes the call link)
   assert.equal(/Wayne|Howe/.test(JSON.stringify(B)), false);   // Dearborn Heights only until ABC has a Wayne 2027 plan
