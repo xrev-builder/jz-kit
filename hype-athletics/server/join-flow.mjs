@@ -562,6 +562,94 @@ export const AGREE_WHY_LINE = 'You can agree once the membership agreement has l
 // Counsel, 2026-12-17: "the membership agreement", not "the terms" (the key terms box above did load).
 export const TERMS_FAILED_LINE = 'We couldn’t load the membership agreement. Try again, or call the front desk to join.';
 
+// SIGN THE AGREEMENT IN STORE (General Counsel, first written 2026-12-18, corrected 2026-12-19; Jamal, 2026-12-19: the
+// member's email comes from the site, ABC's own agreement email is off, HYPE's other fees are listed). Word for word
+// from prep/checkout-sign-in-store-wording-2026-12-19-from-the-legal-reviewer.txt, straight apostrophes as written
+// there; tests/sign-in-store.test.mjs pins every string to that file. Change no word without a new text from counsel.
+// 1. The box the person ticks before paying.
+export const AGREE_LINE = 'I am 18 or older and agree to the key terms above, including that HYPE will charge my payment method as shown until I cancel.';
+// 2. The line under the box.
+export const SIGN_IN_STORE_LINE = "You'll sign HYPE's membership agreement at the front desk when you pick up your membership card. It has no charges beyond those shown above. It also includes HYPE's club rules, an injury waiver, and an agreement to settle disputes by arbitration instead of in court. If you choose not to sign it, we'll cancel your membership and refund what you paid.";
+// 3. The confirmation screen after paying. where: counsel's "[gym, address]", e.g. "HYPE Wayne, 4635 Howe Rd, Wayne".
+export const CONFIRM_SCREEN_LINE = (where) => `You're in. Bring a photo ID to the front desk at ${where} to pick up your membership card and sign your membership agreement. We emailed you the terms you agreed to.`;
+// 4. The member's confirmation email, from the site: the subject, then the key terms box exactly as shown at checkout
+// (its last item is the other-fees line, 6), then these two paragraphs.
+export const MEMBER_EMAIL_SUBJECT = 'Your HYPE membership: your terms and next step';
+export const MEMBER_EMAIL_NEXT_STEP = "Next step: bring a photo ID to the front desk to pick up your membership card and sign your membership agreement. These are the terms you agreed to online. The agreement you sign has no charges beyond those listed here. It also includes HYPE's club rules, an injury waiver, and an agreement to settle disputes by arbitration instead of in court. If you choose not to sign it, we'll cancel your membership and refund what you paid.";
+export const MEMBER_EMAIL_CANCEL = "To cancel, give 30 days' written notice to the club, or fill out the cancellation form at the front desk.";
+// 5. Added to the staff email when someone joins online (server/joinstore.js alertStaff, state 'created').
+export const STAFF_SIGN_LINE = 'This member joined online and still needs to sign the membership agreement when they pick up their card. Print the agreement for their plan. Give the member a copy of the signed agreement. If the member does not want to sign it, cancel the membership and refund in full, and tell the manager.';
+// 6. The other-fees line: the last item in the key terms box (directly above the box to tick) and in the member email.
+// The late-payment and returned-payment amounts are not in ABC or HYPE's 2023 form: placeholders on the test site; on
+// the real site those two items are left out (HYPE does not charge them to online members) until HYPE gives the amounts.
+const OTHER_FEES_HEAD = 'Other fees, only if they apply: ';
+const OTHER_FEES_TAIL = ' Your dues can also go up at renewal or if sales tax rises.';
+const OTHER_FEES_ITEMS = [
+  '$49 to switch to a lower-priced plan',
+  '$5 for each month you freeze (up to 3 months a year)',
+  '$25 to reactivate after 30 days unpaid',
+  '$10 a month more if you stop or change your automatic payments',
+  { held: '$[late] if a payment is more than 10 days late' },
+  { held: '$[returned] for a returned payment' },
+  '$20 for each guest you let in without a pass',
+];
+export const otherFeesLine = (testSite) => `${OTHER_FEES_HEAD}${OTHER_FEES_ITEMS
+  .filter((x) => typeof x === 'string' || testSite === true).map((x) => (typeof x === 'string' ? x : x.held)).join('; ')}.${OTHER_FEES_TAIL}`;
+
+// THE KEY TERMS BOX (moved here from join.astro so the member email shows exactly what the checkout showed).
+// rows: [when, amount, what]; items: the bullet lines, the other-fees line last. ABC's numbers only.
+// opts: groupPlans (the plan's group, for pay in full's renewal), chosen (the add-ons picked, ABC's objects),
+// testSite (true on a test-site build or Worker), now (the clock).
+const monthsWord = (n) => `${n} ${n === 1 ? 'month' : 'months'}`;
+export const feeIncludedLine = (p) => (feeInToday(p) ? `Includes your ${money(todayFeeLine(p).total)} yearly fee.` : '');
+// ABC's down-payment line names in plain words (no "PIF"): "enrollment fee", "first month", "for 12 months", "yearly fee".
+export function plainLine(name, p) {
+  const n = String(name || '').trim();
+  // ABC's length only (termKnown); without it, ABC's own line name below, never a guessed "12 months".
+  if (/paid\s*in\s*full\s*dues|\bpif\b.*dues/i.test(n) && termKnown(p)) return `for ${monthsWord(p.termMonths)}`;
+  if (/first\s*month/i.test(n)) return 'first month';
+  if (YEARLY_FEE_LINE.test(n)) return 'yearly fee';
+  return n.toLowerCase();
+}
+// Every add-on says how often, from ABC's schedule: monthly when ABC marks it recurring or gives more than one payment.
+export const addonWhen = (a) => (a.recurring || Number(a.payments) > 1 ? 'a month' : 'one time');
+export function keyTerms(p, { groupPlans = [], chosen = [], testSite = false, now = new Date() } = {}) {
+  if (!p) return null;
+  const om = oneMonthTerms(p, now);
+  if (om) return { rows: om.rows, items: [...om.bullets, otherFeesLine(testSite)] };
+  const d = firstDues(p); const key = payOf(p);
+  const fee = feeShort(p);
+  const r = p.renewal && Number(p.renewal.amount) > 0 ? p.renewal.amount : 0;
+  // Today's amount with ABC's own lines (counsel R3), then the next payments in date order (counsel R4, C1).
+  const parts = ((p.dueToday && p.dueToday.lines) || []).filter((l) => (l.total || 0) > 0).map((l) => `${money(l.total)} ${plainLine(l.name, p)}`);
+  const n = nextPayments(p, now);
+  const rows = [['Today', money(p.dueToday.total), parts.join(', ')]];
+  if (n && n.fee) rows.push([n.fee.on, money(n.fee.amount), n.fee.when ? `yearly fee, ${n.fee.when}` : `yearly fee each ${n.fee.day}, while you’re a member`]);
+  if (n) rows.push([n.firstDue, money(n.monthly), 'then every month']);
+  const items = [
+    feeIncludedLine(p),
+    [key === 'term' && d && p.termMonths ? `${monthsWord(Number(p.termMonths))} at ${money(d.amount)} a month.` : '',
+      key === 'term' && r ? `Month to month after that, at ${money(r)} a month, until you cancel.` : ''].filter(Boolean).join(' '),
+    key === 'mtm' && d ? `Month to month at ${money(d.amount)} a month until you cancel.` : '',
+    !d && Number(p.termMonths) > 1 ? `Covers ${monthsWord(Number(p.termMonths))}.` : '',
+    fee && !(n && n.fee) ? `${fee.replace(/^./, (x) => x.toUpperCase())}.` : '',   // the dated row above already says it
+    key === 'pif' ? pifEndLine(groupPlans, p) : '',
+    ...(chosen || []).map((a) => `${a.description || a.name}: ${money(a.amount)} ${addonWhen(a)}${addonWhen(a) === 'a month' ? ' until you cancel' : ''}, billed separately.`),
+    earlyEndLine(p),   // counsel round 3, 12-month plans
+    THREE_DAY_LINE,    // counsel round 3, every plan
+    CANCEL_LINE,       // every plan, always
+    otherFeesLine(testSite),   // counsel 2026-12-19: last item in the box, directly above the box to tick
+  ].filter(Boolean);
+  return { rows, items };
+}
+// The same box as plain text, for the member email: "Key terms", one line per row, then one "- " line per item.
+export function keyTermsText(kt) {
+  if (!kt) return '';
+  return ['Key terms', ...kt.rows.map(([a, b, c]) => `${a}: ${b}${c ? ` (${c})` : ''}`), ...kt.items.map((t) => `- ${t}`)].join('\n');
+}
+// The member's confirmation email as plain text: the key terms box, then counsel's two paragraphs.
+export const memberEmailText = (kt) => [keyTermsText(kt), MEMBER_EMAIL_NEXT_STEP, MEMBER_EMAIL_CANCEL].join('\n\n');
+
 // Who a plan covers, as the checkout's summary says it (join.astro): Family "You and up to N more (N+1 people)".
 export const familyCovers = (extra) => (Number.isInteger(extra) && extra > 0 ? `You and up to ${extra} more (${extra + 1} people)` : '');
 

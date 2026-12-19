@@ -7,7 +7,7 @@
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import { joinOnlineEnabled, locations } from '../data/site';
-import { HEARD_OPTIONS } from '../../server/join-flow.mjs';
+import { HEARD_OPTIONS, AGREE_LINE, SIGN_IN_STORE_LINE } from '../../server/join-flow.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
 const preview = isTestSiteBuild();
 if (!joinOnlineEnabled && !preview) return Astro.redirect('/membership/');
@@ -154,9 +154,11 @@ const clubs = clubIds.map((id) => {
                   <iframe class="terms-frame" title="Membership agreement terms" sandbox="" referrerpolicy="no-referrer" data-terms hidden></iframe>
                   <div class="small terms-facts" data-terms-missing hidden></div>
                 </details>
-                <!-- Word for word from General Counsel, 2026-12-16 (R6, every plan; R5 withdrawn in round 3). Never pre-ticked. -->
+                <!-- Word for word from General Counsel (sign the agreement in store, 2026-12-19: AGREE_LINE and the line
+                     under it, SIGN_IN_STORE_LINE, in server/join-flow.mjs). Never pre-ticked. -->
                 <!-- Locked until the agreement has loaded (counsel, 2026-12-17); the reason shows under it and is read out. -->
-                <label class="check"><input type="checkbox" data-agree disabled aria-describedby="j-agree-why" /> <span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span></label>
+                <label class="check"><input type="checkbox" data-agree disabled aria-describedby="j-agree-why j-sign-in-store" /> <span data-agree-text>{AGREE_LINE}</span></label>
+                <p class="small sign-in-store" id="j-sign-in-store" data-sign-in-store>{SIGN_IN_STORE_LINE}</p>
                 <p class="small muted agree-why" id="j-agree-why" data-agree-why aria-live="polite">You can agree once the membership agreement has loaded.</p>
               </div>
 
@@ -250,7 +252,8 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown } from '../lib/join-flow.mjs';
+    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown,
+    keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE } from '../lib/join-flow.mjs';
   import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
   import { pricesFor, type GymId } from '../lib/join-prices';
   type Json = Record<string, any>;
@@ -469,16 +472,8 @@ const clubs = clubIds.map((id) => {
   // (feeShort, server/join-flow.mjs; ABC's date, General Counsel final wording, 2026-12-16).
   // Pay in full, where today's payment already has a yearly-fee line: only "Includes your $40 yearly fee." with no
   // next-fee date (General Counsel R1/R2, 2026-12-16). Pay in full is off online for now (JOIN_PIF_ENABLED).
-  const feeIncluded = (p: Json) => (feeInToday(p) ? `Includes your ${money(todayFeeLine(p).total)} yearly fee.` : '');
-  // ABC's down-payment line names in plain words (no "PIF"): "enrollment fee", "first month", "for 12 months", "yearly fee".
-  function plainLine(name: string, p: Json) {
-    const n = String(name || '').trim();
-    // ABC's length only (termKnown); without it, ABC's own line name below, never a guessed "12 months".
-    if (/paid\s*in\s*full\s*dues|\bpif\b.*dues/i.test(n) && termKnown(p)) return `for ${months(p.termMonths)}`;
-    if (/first\s*month/i.test(n)) return 'first month';
-    if (YEARLY_FEE_LINE.test(n)) return 'yearly fee';
-    return n.toLowerCase();
-  }
+  // feeIncluded (feeIncludedLine) and plainLine, ABC's down-payment line names in plain words: server/join-flow.mjs, the
+  // one copy the member email uses too.
   // End of term in plain words (General Counsel, 2026-12-16). 12-month plans are only offered with ABC's renewal amount
   // (termEndKnown). Pay in full renews month to month on the same card at ABC's MTM price for the same group
   // (pifRenewalMonthly); pay in full without one is never offered (offerable).
@@ -644,41 +639,15 @@ const clubs = clubIds.map((id) => {
     // The consent label: counsel's One Month wording for a pass, the standard label (as written in the HTML) otherwise.
     const om = oneMonthTerms(p);
     $('[data-agree-text]').textContent = om ? om.label : AGREE_DEFAULT;
-    if (om) {
-      const link1 = agreementLink();
-      box.innerHTML = `<p class="label">Key terms</p>
-        <dl class="kt">${om.rows.map(([a, b, c]) => `<div><dt>${esc(a)}</dt><dd class="amt">${esc(b)}</dd><dd class="what">${esc(c)}</dd></div>`).join('')}</dl>
-        <ul>${om.bullets.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`
-        + (link1 ? `<p class="small"><a href="${esc(link1)}" target="_blank" rel="noopener">Read the full membership agreement</a></p>` : '');
-      return;
-    }
-    const d = firstDues(p); const key = payOf(p);
-    const fee = feeShort(p);
+    // The box itself: keyTerms (server/join-flow.mjs), the same function the member's confirmation email uses, so the
+    // email shows exactly what was shown here. Its last item is counsel's other-fees line (placeholders for the two
+    // fees HYPE hasn't given only on the test site; left out on the real site).
     const chosen = p.addons.filter((a: Json) => st.addons.has(a.name) && !a.held);
-    const r = p.renewal && Number(p.renewal.amount) > 0 ? p.renewal.amount : 0;
-    // Today's amount with ABC's own lines (counsel R3), then the next payments in date order (counsel R4, C1).
-    const parts = p.dueToday.lines.filter((l: Json) => (l.total || 0) > 0).map((l: Json) => `${money(l.total)} ${plainLine(l.name, p)}`);
-    const n = nextPayments(p);
-    const rows: string[][] = [['Today', money(p.dueToday.total), parts.join(', ')]];
-    if (n && n.fee) rows.push([n.fee.on, money(n.fee.amount), n.fee.when ? `yearly fee, ${n.fee.when}` : `yearly fee each ${n.fee.day}, while you’re a member`]);
-    if (n) rows.push([n.firstDue, money(n.monthly), 'then every month']);
-    const items = [
-      feeIncluded(p),
-      [key === 'term' && d && p.termMonths ? `${months(Number(p.termMonths))} at ${money(d.amount)} a month.` : '',
-        key === 'term' && r ? `Month to month after that, at ${money(r)} a month, until you cancel.` : ''].filter(Boolean).join(' '),
-      key === 'mtm' && d ? `Month to month at ${money(d.amount)} a month until you cancel.` : '',
-      !d && Number(p.termMonths) > 1 ? `Covers ${months(Number(p.termMonths))}.` : '',
-      fee && !(n && n.fee) ? `${fee.replace(/^./, (x) => x.toUpperCase())}.` : '',   // the dated row above already says it
-      key === 'pif' ? endOfTerm(p) : '',
-      ...chosen.map((a: Json) => `${a.description || a.name}: ${money(a.amount)} ${addonWhen(a)}${addonWhen(a) === 'a month' ? ' until you cancel' : ''}, billed separately.`),
-      earlyEndLine(p),   // counsel round 3, 12-month plans
-      THREE_DAY_LINE,    // counsel round 3, every plan
-      CANCEL_LINE,   // every plan, always
-    ].filter(Boolean);
+    const kt = keyTerms(p, { groupPlans: st.groupPlans || [], chosen, testSite: preview });
     const link = agreementLink();
-    box.innerHTML = items.length ? `<p class="label">Key terms</p>
-      <dl class="kt">${rows.map(([a, b, c]) => `<div><dt>${esc(a)}</dt><dd class="amt">${esc(b)}</dd><dd class="what">${esc(c)}</dd></div>`).join('')}</dl>
-      <ul>${items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`
+    box.innerHTML = kt && kt.items.length ? `<p class="label">Key terms</p>
+      <dl class="kt">${kt.rows.map(([a, b, c]: string[]) => `<div><dt>${esc(a)}</dt><dd class="amt">${esc(b)}</dd><dd class="what">${esc(c)}</dd></div>`).join('')}</dl>
+      <ul>${kt.items.map((t: string) => `<li>${esc(t)}</li>`).join('')}</ul>`
       + (link ? `<p class="small"><a href="${esc(link)}" target="_blank" rel="noopener">Read the full membership agreement</a></p>` : '') : '';
   }
   // Step 2's top box: the chosen plan, with a Change link back to step 1.
@@ -748,7 +717,7 @@ const clubs = clubIds.map((id) => {
   }
   // Every add-on says how often, from ABC's schedule: monthly when ABC marks it recurring or gives more than one
   // payment, otherwise "once". (Before, a one-time add-on showed a bare price next to a monthly one.)
-  const addonWhen = (a: Json) => (a.recurring || Number(a.payments) > 1 ? 'a month' : 'one time');
+  // (addonWhen: server/join-flow.mjs.)
   function renderAddons() {
     // Held add-ons (server/abc.js HELD_ADDONS, e.g. "Cc fee") are never shown.
     const list = st.plan.addons.filter((a: Json) => !a.held);
@@ -1322,7 +1291,9 @@ const clubs = clubIds.map((id) => {
     const c = clubInfo();
     const first = (st.member && st.member.firstName) || '';
     const T: Json = {
-      created: [first ? `Welcome to HYPE, ${first}!` : 'Welcome to HYPE!', `You’re a member of HYPE ${c.name}. Your agreement is on its way to your email.`],
+      // Counsel's confirmation screen (sign the agreement in store, 2026-12-19), its "[gym, address]" from the gym's own
+      // facts. ABC's agreement email is off (server/abc.js); the site emails the terms (server/joinstore.js).
+      created: [first ? `Welcome to HYPE, ${first}!` : 'Welcome to HYPE!', CONFIRM_SCREEN_LINE(`HYPE ${c.name}, ${c.street}, ${c.city}`)],
       queued: ['We’ve got your sign-up', 'A staff member needs to finish one step, usually because the name on the card doesn’t match or the member is under age. We’ll contact you. Please don’t sign up again.'],
       check: ['We’re confirming your sign-up', 'This took longer than usual, so our staff will confirm it and contact you. Please don’t sign up again; you won’t be charged twice.'],
       prospect: ['You’re on your way', `We saved your details. The HYPE ${c.name} front desk will contact you to finish payment.`],
@@ -1803,6 +1774,7 @@ const clubs = clubIds.map((id) => {
   .join-page .tl-what { font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
   .join-page .tl-what small { display: block; font-size: 13px; font-weight: 400; color: var(--fg-3); }
   .join-page .agree-why { margin: 6px 0 0; }
+  .join-page .sign-in-store { margin: 8px 0 0; color: var(--fg-2); }
   .join-page .agree-why[hidden] { display: none; }
   .join-page .pick .due-parts { margin: 0; font-size: 15px; line-height: 1.45; color: var(--fg); overflow-wrap: anywhere; }
   .join-page .pick .after { margin: 0 !important; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.45; color: var(--fg-2); }

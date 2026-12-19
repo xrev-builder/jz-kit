@@ -45,9 +45,10 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   -- found (found, none, unknown). Set once; a row is never looked up twice. Existing databases: deploy/join-migrate.sh
   recon_at TEXT, recon_result TEXT,
   -- Emails about this sign-up, one pair per email (server/joinstore.js saveEmailResult): <name>_sent is 1 when Resend
-  -- accepted it, 0 when it did not; <name>_status is Resend's HTTP status (0: no answer). NULL: never tried. Only the
-  -- staff alert today ('alert'); the member's confirmation email will add its own pair the same way.
-  alert_sent INTEGER, alert_status INTEGER
+  -- accepted it, 0 when it did not; <name>_status is Resend's HTTP status (0: no answer). NULL: never tried. The staff
+  -- alert ('alert') and the member's confirmation email ('confirm', 2026-12-19).
+  alert_sent INTEGER, alert_status INTEGER,
+  confirm_sent INTEGER, confirm_status INTEGER
 );
 CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at);
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);

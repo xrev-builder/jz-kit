@@ -34,10 +34,10 @@ import {
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
 } from './abc.js';
-import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
+import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue, keyTerms } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
-  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, saveEmailResult, cleanTracking, sourceNote, adsUploadOk } from './joinstore.js';
+  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -680,6 +680,21 @@ async function route(request, env, action, ctx) {
         let result = 'failed';
         try { await abcBudget(env); const r = await abcPost(env, club, `/members/${outcome.memberId}/notes`, { note: { text } }, NOTE_TIMEOUT_MS); result = r && r.ok ? 'added' : r && r.timedOut ? 'timeout' : 'failed'; } catch { result = 'failed'; }
         try { await saveNoteResult(env.JOIN_DB, tx, result); } catch { /* nothing else to do */ }
+      })());
+    }
+    // The member's confirmation email (counsel's sign-in-store wording, 2026-12-19): ABC's own agreement email is off,
+    // so the site sends the terms they agreed to. Only for a sale ABC created, one try, after the reply; its result is
+    // saved on our record (confirm_sent, confirm_status) and a failure is logged with no personal data.
+    if (outcome.state === 'created') {
+      const allowedAddons = new Set(Array.isArray(body.addons) ? body.addons.map(String) : []);
+      const kt = keyTerms(plan, { groupPlans: list.plans || [], chosen: plan.addons.filter((a) => !a.held && allowedAddons.has(a.name)), testSite: env.JOIN_PREVIEW === 'true' });
+      await later((async () => {
+        let mail = { sent: 0, status: 0 };
+        try { mail = await sendMemberConfirm(env, { member: v.member, kt }); } catch { mail = { sent: 0, status: 0 }; }
+        if (!mail || mail.sent !== 1) {
+          try { console.log('join-confirm-failed', JSON.stringify({ club, status: (mail && mail.status) || 0 })); } catch { /* logging only */ }
+        }
+        try { await saveEmailResult(env.JOIN_DB, tx, 'confirm', mail || { sent: 0, status: 0 }); } catch { /* columns missing until the migration: the log line stands */ }
       })());
     }
     // Meta Conversions API Purchase (Jamal, 2026-12-16: "Yes, full Meta setup"). Server only, one try, after the

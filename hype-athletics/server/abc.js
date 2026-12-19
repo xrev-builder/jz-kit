@@ -551,8 +551,9 @@ export function safePayPageUrl(raw, accountTypes) {
 export class AgreementInputError extends Error {}
 
 // Build the POST /members/agreements body. Payment only through payPageBillingInfo (never typed card or bank fields).
-// sendAgreementEmail "true": ABC emails the member a copy of their agreement (Jamal's decision, 2026-12-16, via the
-// Chief of Staff). It only fires on a real sale, which still needs his go. Booleans are strings in ABC's API.
+// sendAgreementEmail "false": ABC's own agreement email is OFF (Jamal, 2026-12-19, via the Chief of Staff, replacing
+// his 2026-12-16 "true"). The member signs HYPE's agreement at the front desk, and the site emails them the terms they
+// agreed to (server/joinstore.js sendMemberConfirm). Booleans are strings in ABC's API.
 // Two settings a real test join may need changed (CTO: a config change, not a code change), read by agreementSwitches:
 //   ABC_TX_DASHES="true"        sends Pay Page ids as 8-4-4-4-12 with dashes (default: 32 characters, no dashes)
 //   ABC_SEND_DUES_SCHEDULES="true"  also lists the plan's dues schedules by name in `schedules` (code 0024 says
@@ -614,7 +615,7 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
     paymentPlanId: plan.planId,
     planValidationHash: String(hash),
     activePresale: 'false',
-    sendAgreementEmail: 'true',
+    sendAgreementEmail: 'false',
     agreementContactInfo: contact,
   };
   if (campaignId) body.campaignId = String(campaignId);

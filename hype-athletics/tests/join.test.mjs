@@ -186,7 +186,7 @@ test('decodeTerms reads base64 UTF-8 HTML', () => {
 test('card sign-up with money due today and recurring dues', () => {
   const b = buildAgreementBody({ plan: MTM, hash: -102505, member: MEMBER, addons: ['Locker', 'Cc fee', 'Nope'], payment: { transactionId: TX, paymentType: 'Credit Card' } });
   assert.equal(b.planValidationHash, '-102505');
-  assert.equal(b.sendAgreementEmail, 'true');
+  assert.equal(b.sendAgreementEmail, 'false');   // ABC's own agreement email is off; the site emails the terms (2026-12-19)
   assert.equal(b.activePresale, 'false');
   assert.equal(b.schedules, undefined);                            // held (Locker, Cc fee) and unknown add-ons never go
   assert.deepEqual(b.payPageBillingInfo, {
@@ -470,10 +470,14 @@ class FakeD1 {
           return { meta: { changes: 0 } };
         }
         if (/UPDATE join_attempts SET note_state/.test(sql)) { const r = db.attempts.get(a[0]); if (r) r.note_state = a[1]; return {}; }
-        // saveEmailResult (the staff alert's record); 'alert' is the only name with columns today.
+        // saveEmailResult: the staff alert's record and the member's confirmation email's record.
         if (/^UPDATE join_attempts SET alert_sent = \?2, alert_status = \?3 WHERE tx = \?1$/.test(sql)) {
           db.log.push(`email:alert:${a[1]}:${a[2]}`);
           const r = db.attempts.get(a[0]); if (r) Object.assign(r, { alert_sent: a[1], alert_status: a[2] }); return {};
+        }
+        if (/^UPDATE join_attempts SET confirm_sent = \?2, confirm_status = \?3 WHERE tx = \?1$/.test(sql)) {
+          db.log.push(`email:confirm:${a[1]}:${a[2]}`);
+          const r = db.attempts.get(a[0]); if (r) Object.assign(r, { confirm_sent: a[1], confirm_status: a[2] }); return {};
         }
         if (/UPDATE join_attempts SET recon_at/.test(sql)) {   // markReconciled: once per row
           const r = db.attempts.get(a[0]);
@@ -678,7 +682,8 @@ test('agreement: a staff alert Resend refuses (4xx or 5xx) or never answers is r
     assert.equal(row.alert_sent, 0, label);
     assert.equal(row.alert_status, status, label);
     assert.equal(abcPosts().length, 1, `${label}: one ABC sale call, never a second`);
-    assert.equal(calls.filter((c) => c.url.includes('api.resend.com')).length, 1, `${label}: the alert is tried once, never retried`);
+    assert.equal(calls.filter((c) => c.url.includes('api.resend.com') && JSON.parse(c.body).subject.includes('Online sign-up')).length, 1, `${label}: the alert is tried once, never retried`);
+    assert.equal(calls.filter((c) => c.url.includes('api.resend.com') && JSON.parse(c.body).subject.includes('Your HYPE membership')).length, 1, `${label}: the member email is tried once, never retried`);
     const line = logs.filter((l) => l.startsWith('join-alert-failed'));
     assert.equal(line.length, 1, label);
     assert.deepEqual(JSON.parse(line[0].slice('join-alert-failed '.length)), { club: '9554', state: 'created', status }, label);
@@ -688,7 +693,7 @@ test('agreement: a staff alert Resend refuses (4xx or 5xx) or never answers is r
 
 test('saveEmailResult: only named email records have columns; Resend status only, never a body', async () => {
   const { saveEmailResult, EMAIL_RECORDS } = await import('../server/joinstore.js');
-  assert.deepEqual([...EMAIL_RECORDS], ['alert']);
+  assert.deepEqual([...EMAIL_RECORDS], ['alert', 'confirm']);
   const db = new FakeD1(); db.attempts.set('t1', { tx: 't1', state: 'created' });
   await saveEmailResult(db, 't1', 'alert', { sent: 1, status: 202 });
   assert.deepEqual([db.attempts.get('t1').alert_sent, db.attempts.get('t1').alert_status], [1, 202]);
@@ -697,9 +702,10 @@ test('saveEmailResult: only named email records have columns; Resend status only
   await assert.rejects(saveEmailResult(db, 't1', 'state', { sent: 1, status: 200 }), /no email record/);
   // The columns exist in the schema and the migration adds them.
   const schema = readFileSync(new URL('../deploy/join-schema.sql', import.meta.url), 'utf8');
-  assert.match(schema, /alert_sent INTEGER, alert_status INTEGER/);
+  assert.match(schema, /alert_sent INTEGER, alert_status INTEGER,\n  confirm_sent INTEGER, confirm_status INTEGER/);
   const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
-  assert.match(migrate, /alert_sent alert_status"/);
+  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status"/);
+  assert.match(migrate, /alert_sent\|alert_status\|confirm_sent\|confirm_status\) type="INTEGER"/);
 });
 
 test('agreement: every source field saved, hashes for Data Manager, one source note to ABC; junk dropped', async () => {
@@ -1582,7 +1588,7 @@ test('agreement: fresh hash, one POST, never retried on time-out; result saved a
   assert.equal(abcPosts().length, 1);
   const sent = JSON.parse(abcPosts()[0].body);
   assert.equal(sent.planValidationHash, '-42');
-  assert.equal(sent.sendAgreementEmail, 'true');   // ABC emails the member their agreement (Jamal, 2026-12-16)
+  assert.equal(sent.sendAgreementEmail, 'false');   // ABC's agreement email off; the site emails the terms (Jamal, 2026-12-19)
   assert.equal(env.JOIN_DB.attempts.get(TX32).state, 'check');
   assert.ok(calls.some((c) => c.url.includes('api.resend.com')));
 });
@@ -2131,7 +2137,8 @@ test('fee rule: a renamed fee in ABC hides the plan, is named in feeOff, and the
 
 // ---------------------------------------------------------------- ABC wiring audit fixes (2026-12-16)
 
-const alerts = () => calls.filter((c) => c.url.includes('api.resend.com')).map((c) => JSON.parse(c.body).text);
+// Staff alerts only (subject "Online sign-up: <state>"), not the member's confirmation email.
+const alerts = () => calls.filter((c) => c.url.includes('api.resend.com') && JSON.parse(c.body).subject.includes('Online sign-up')).map((c) => JSON.parse(c.body).text);
 
 test('audit 1: the visitor leaves mid-call; the ABC call, our record and the staff alert still finish under waitUntil', async () => {
   const ac = new AbortController();
@@ -2513,7 +2520,9 @@ test('pay in full (counsel round 2): no fee override, "Includes your $40 yearly 
   assert.equal(pifFee.abcName, undefined);
   assert.equal(normalizePlan(saved['9554 Couple - 12 Months Term']).fees.find((f) => f.amount > 0).due, 'Due January 1');
   const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
-  assert.match(src, /`Includes your \$\{money\(todayFeeLine\(p\)\.total\)\} yearly fee\.`/);
+  // The key terms box lives in server/join-flow.mjs since 2026-12-19 (keyTerms: the page and the member email share it).
+  const flow = readFileSync(new URL('../server/join-flow.mjs', import.meta.url), 'utf8');
+  assert.match(flow, /`Includes your \$\{money\(todayFeeLine\(p\)\.total\)\} yearly fee\.`/);
   assert.ok(!/next due \$\{day\}/.test(src), 'no next-fee date for pay in full');
   // Behavior, from the shared module the page imports: pay in full with the fee in today's payment shows no fee lines;
   // other plans show ABC's fee, the yearly one due January 1.
@@ -2528,11 +2537,12 @@ test('pay in full (counsel round 2): no fee override, "Includes your $40 yearly 
   // A fee that isn't the yearly fee keeps ABC's own date.
   assert.deepEqual(shownFees({ dueToday: { lines: [] }, fees: [{ name: 'Key card', amount: 500, due: '01/20/2027' }] }), [{ name: 'Key card', amount: 500, due: '01/20/2027' }]);
   // ABC's length only, never a guessed 12 (technical reviewer, 2026-12-19).
-  assert.match(src, /&& termKnown\(p\)\) return `for \$\{months\(p\.termMonths\)\}`;/);
-  assert.match(src, /return 'first month';/);
-  assert.match(src, /return 'yearly fee';/);
-  assert.match(src, /`\$\{money\(l\.total\)\} \$\{plainLine\(l\.name, p\)\}`/);
-  assert.match(src, /parts\.join\(', '\)/);
+  assert.match(flow, /&& termKnown\(p\)\) return `for \$\{monthsWord\(p\.termMonths\)\}`;/);
+  assert.match(flow, /return 'first month';/);
+  assert.match(flow, /return 'yearly fee';/);
+  assert.match(flow, /`\$\{money\(l\.total\)\} \$\{plainLine\(l\.name, p\)\}`/);
+  assert.match(flow, /parts\.join\(', '\)/);
+  assert.match(src, /const kt = keyTerms\(p, \{ groupPlans: st\.groupPlans \|\| \[\], chosen, testSite: preview \}\);/);
   assert.ok(!src.includes('First monthly payment on'));
   // Consent label: R5 (pay in full) withdrawn in counsel round 3; every plan uses R6, fixed in the HTML. The one
   // exception (counsel, 2026-12-17): a One Month pass swaps in its own label from server/join-flow.mjs, and back to
@@ -2543,7 +2553,8 @@ test('pay in full (counsel round 2): no fee override, "Includes your $40 yearly 
   assert.match(src, /const om = oneMonthTerms\(p\);\s*\n\s*\$\('\[data-agree-text\]'\)\.textContent = om \? om\.label : AGREE_DEFAULT;/);
   assert.match(src, /const AGREE_DEFAULT = root\.querySelector\('\[data-agree-text\]'\)\?\.textContent \|\| '';/);
   assert.ok(!/data-agree-text\]'\)\.(innerHTML|innerText)|data-agree-text[^\n]*\.append/.test(src));
-  assert.ok(src.includes('<span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span>'));
+  // Since 2026-12-19 the standard label is counsel's sign-in-store AGREE_LINE (server/join-flow.mjs), placed in the HTML.
+  assert.ok(src.includes('<span data-agree-text>{AGREE_LINE}</span>'));
   // A pay-in-full plan carrying a second yearly fee (in today's payment AND as a club fee): no saving claimed.
   const { payCompare } = await import('../src/lib/join-flow.mjs');
   const T = { name: 'Individual - 12 Months Term', tab: 'single', termMonths: 12, dueToday: { total: 8900, lines: [] }, dues: [{ amount: 4000, payments: '11' }], fees: [{ amount: 4000 }], totalContractValue: 56900 };
@@ -2811,16 +2822,19 @@ test('join page copy (prep/64): ID name line, trust line, key terms, steps named
   // General Counsel, 2026-12-16: the consent label word for word, never pre-ticked; "until you cancel" on ongoing
   // charges. (The fee and cancel wording is tested through join-flow.mjs, in 'counsel final wording' below.)
   // Since 2026-12-17 (counsel) the box also starts disabled until the agreement loads, with its reason linked.
-  assert.ok(src.includes('<input type="checkbox" data-agree disabled aria-describedby="j-agree-why" /> <span data-agree-text>I am 18 or older and agree to the key terms above and the membership agreement, including that HYPE will charge my payment method as shown until I cancel.</span>'));
+  // Since 2026-12-19 (counsel, sign the agreement in store): AGREE_LINE, and the sign-in-store line under it is linked too.
+  assert.ok(src.includes('<input type="checkbox" data-agree disabled aria-describedby="j-agree-why j-sign-in-store" /> <span data-agree-text>{AGREE_LINE}</span>'));
   const agreeTags = src.match(/<input[^>]*\bdata-agree\b[^>]*>/g) || [];
   assert.equal(agreeTags.length, 1);
   assert.doesNotMatch(agreeTags[0], /\bchecked\b/);   // never pre-ticked
+  // The key terms box is built by keyTerms in server/join-flow.mjs since 2026-12-19 (shared with the member email).
+  const flow = readFileSync(new URL('../server/join-flow.mjs', import.meta.url), 'utf8');
   assert.match(src, /a month until you cancel\./);
-  assert.match(src, /a month, until you cancel\./);
-  assert.ok(!src.includes('unless you renew'));
+  assert.match(flow, /a month, until you cancel\./);
+  assert.ok(!src.includes('unless you renew') && !flow.includes('unless you renew'));
   // Key terms open with three dated rows (2026-12-16 redesign): today's amount with ABC's own lines, then the next payments.
-  assert.match(src, /\[\['Today', money\(p\.dueToday\.total\), parts\.join\(', '\)\]\]/);
-  assert.match(src, /yearly fee each \$\{n\.fee\.day\}, while you’re a member/);
+  assert.match(flow, /\[\['Today', money\(p\.dueToday\.total\), parts\.join\(', '\)\]\]/);
+  assert.match(flow, /yearly fee each \$\{n\.fee\.day\}, while you’re a member/);
   assert.match(src, /Next: your info/);
   assert.match(src, /data-keyterms/);
   assert.match(src, /<span>Membership<\/span>.*<span>Your info<\/span>.*<span>Payment<\/span>/);

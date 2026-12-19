@@ -7,6 +7,8 @@
 // consent) and SHA-256 of the email and phone normalized Google's way, for a later Data Manager upload.
 // No card or bank details, no extra people's details, no birthday or address.
 
+import { STAFF_SIGN_LINE, MEMBER_EMAIL_SUBJECT, memberEmailText } from './join-flow.mjs';
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LIVE_STATES = ['pending', 'created', 'queued', 'check'];   // an "error" (confirmed before any charge) may retry
 
@@ -434,6 +436,8 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
   }[state] || `Online sign-up: ${state}`;
   const lines = [
     what, '',
+    // Counsel's sign-in-store sentence for staff (2026-12-19), on every sale.
+    ...(state === 'created' ? [STAFF_SIGN_LINE] : []),
     `Club: ${clubName} (${club})`, `Plan: ${planName}`,
     `Name: ${member.firstName} ${member.lastName}`, `Email: ${member.email || ''}`, `Mobile: ${member.cellPhone || ''}`,
     code ? `ABC code: ${code}` : '',
@@ -454,10 +458,31 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
   } catch { return { sent: 0, status: 0 }; }
 }
 
+// The member's confirmation email (General Counsel's sign-in-store wording, 2026-12-19; Jamal: the member's email comes
+// from the site, ABC's own agreement email is off). Sent once, to the member's own address, only for a sale ABC
+// created: counsel's subject, the key terms box exactly as the checkout showed it (kt: keyTerms in
+// server/join-flow.mjs, built by the Worker from the same fresh plan), then counsel's next-step and cancel paragraphs.
+// Plain text; no agreement number, member id or Pay Page id. "[TEST] " before the subject on the test site, as the
+// staff alert. Returns { sent, status } like alertStaff; never retried, and it never changes the sale's outcome.
+export async function sendMemberConfirm(env, { member, kt }) {
+  const to = String((member && member.email) || '').trim();
+  const key = env.LEAD_RESEND_API_KEY;
+  if (!to || !key || !kt) return { sent: 0, status: 0 };
+  const test = env.JOIN_PREVIEW === 'true' ? '[TEST] ' : '';
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to: [to], subject: `${test}${MEMBER_EMAIL_SUBJECT}`, text: memberEmailText(kt) }),
+    });
+    return { sent: res.ok ? 1 : 0, status: Number(res.status) || 0 };
+  } catch { return { sent: 0, status: 0 }; }
+}
+
 // What became of an email about one sign-up (CTO, 2026-12-18): <which>_sent 1 or 0 and Resend's HTTP status, never its
-// body. Only the names on this list have columns (deploy/join-schema.sql); the member's confirmation email will be the
-// next ('confirm', with its own two columns and a migration).
-export const EMAIL_RECORDS = Object.freeze(['alert']);
+// body. Only the names on this list have columns (deploy/join-schema.sql): the staff alert and the member's
+// confirmation email ('confirm', 2026-12-19; existing databases: deploy/join-migrate.sh).
+export const EMAIL_RECORDS = Object.freeze(['alert', 'confirm']);
 export async function saveEmailResult(db, tx, which, { sent, status } = {}) {
   if (!EMAIL_RECORDS.includes(which)) throw new Error(`no email record named ${which}`);
   const s = Number(status);
