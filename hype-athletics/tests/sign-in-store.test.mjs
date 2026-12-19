@@ -21,7 +21,12 @@ test('each string is the legal reviewer\'s text, byte for byte', () => {
   const subject = (FILE.match(/^Subject: "(.*)"$/m) || [])[1];
   assert.equal(F.MEMBER_EMAIL_SUBJECT, subject);
   assert.equal(F.MEMBER_EMAIL_NEXT_STEP, quoted('4. CONFIRMATION EMAIL', 0));
-  assert.equal(F.MEMBER_EMAIL_CANCEL, quoted('4. CONFIRMATION EMAIL', 1));
+  // Heading 4 says the standalone cancel paragraph was removed (counsel, 2026-12-19); none is quoted under it, and the
+  // code has none.
+  assert.match(FILE, /^4\. CONFIRMATION EMAIL .*standalone cancel paragraph REMOVED 2026-12-19\)/m);
+  const four = FILE.slice(FILE.indexOf('4. CONFIRMATION EMAIL'), FILE.indexOf('5. ADDED TO THE EMAIL STAFF GET'));
+  assert.equal([...four.matchAll(/^"(.*)"$/gm)].length, 1);
+  assert.equal('MEMBER_EMAIL_CANCEL' in F, false);
   assert.equal(F.STAFF_SIGN_LINE, quoted('5. ADDED TO THE EMAIL STAFF GET'));
   // 6: the test site shows the file's line exactly, placeholders and all.
   assert.equal(F.otherFeesLine(true), quoted('6. OTHER-FEES LINE'));
@@ -52,16 +57,16 @@ test('key terms box: the other-fees line is the last item, directly above the bo
   }
 });
 
-test('member email: the key terms box as shown, then counsel\'s two paragraphs; no ids', () => {
+test('member email: the key terms box as shown, then counsel\'s next-step paragraph; the cancel line once; no ids', () => {
   const kt = F.keyTerms(PLAN, { testSite: false, now: new Date('2026-12-19T15:00:00Z') });
   const text = F.memberEmailText(kt);
   const parts = text.split('\n\n');
-  assert.equal(parts.length, 3);
+  assert.equal(parts.length, 2);
   assert.equal(parts[0], F.keyTermsText(kt));
   assert.ok(parts[0].startsWith('Key terms\nToday: $139 ($70 enrollment fee, $69 first month)\n'));
   assert.ok(parts[0].endsWith(`\n- ${F.otherFeesLine(false)}`));
   assert.equal(parts[1], F.MEMBER_EMAIL_NEXT_STEP);
-  assert.equal(parts[2], F.MEMBER_EMAIL_CANCEL);
+  assert.equal(text.split('To cancel, give 30 days').length - 1, 1);   // once, inside the key terms box
 });
 
 test('wiring: the page, the Worker, the staff alert and ABC\'s own email', () => {
@@ -69,7 +74,13 @@ test('wiring: the page, the Worker, the staff alert and ABC\'s own email', () =>
   assert.ok(page.includes('<span data-agree-text>{AGREE_LINE}</span>'));
   assert.match(page, /<p class="small sign-in-store" id="j-sign-in-store" data-sign-in-store>\{SIGN_IN_STORE_LINE\}<\/p>/);
   // The line sits directly under the box to tick.
-  assert.ok(page.indexOf('data-sign-in-store') > page.indexOf('<span data-agree-text>') && page.indexOf('data-sign-in-store') < page.indexOf('data-agree-why'));
+  assert.ok(page.includes('<span data-agree-text>{AGREE_LINE}</span></label>\n                <p class="small sign-in-store" id="j-sign-in-store" data-sign-in-store>'));
+  // Counsel, 2026-12-19: no agreement panel and no lock on /join/; the box is tickable from the start; no ABC agreement
+  // read from the page.
+  assert.ok(page.includes('<input type="checkbox" data-agree aria-describedby="j-sign-in-store" />'));
+  for (const gone of ['data-terms-panel', 'data-terms ', 'data-terms-missing', 'data-agree-why', 'loadTerms', 'agreeLock', 'termsOk', '/api/join/terms', 'readTerms', 'TERMS_GUARD_LINE', 'AGREE_WHY_LINE', 'terms_open']) {
+    assert.equal(page.includes(gone), false, gone);
+  }
   assert.match(page, /CONFIRM_SCREEN_LINE\(`HYPE \$\{c\.name\}, \$\{c\.street\}, \$\{c\.city\}`\)/);
   assert.ok(!page.includes('Your agreement is on its way to your email'));
   assert.match(page, /keyTerms\(p, \{ groupPlans: st\.groupPlans \|\| \[\], chosen, testSite: preview \}\)/);

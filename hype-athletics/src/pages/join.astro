@@ -149,17 +149,13 @@ const clubs = clubIds.map((id) => {
               <div class="agreement">
                 <!-- Key terms in plain view, above the unticked box (prep/64 item 10). Built from ABC's numbers. -->
                 <div class="keyterms" data-keyterms></div>
-                <details class="terms-panel" data-terms-panel>
-                  <summary><Icon name="FileText" size={18} /><span>Membership agreement</span><span class="muted small">Full terms</span></summary>
-                  <iframe class="terms-frame" title="Membership agreement terms" sandbox="" referrerpolicy="no-referrer" data-terms hidden></iframe>
-                  <div class="small terms-facts" data-terms-missing hidden></div>
-                </details>
+                <!-- No agreement panel and no lock (General Counsel, 2026-12-19): the tick agrees to the key terms above;
+                     the membership agreement is signed at the front desk. ABC's online agreement text said $25 where our
+                     terms say $40 and was empty for 20 plans, so the panel could show conflicting terms or block a sale. -->
                 <!-- Word for word from General Counsel (sign the agreement in store, 2026-12-19: AGREE_LINE and the line
                      under it, SIGN_IN_STORE_LINE, in server/join-flow.mjs). Never pre-ticked. -->
-                <!-- Locked until the agreement has loaded (counsel, 2026-12-17); the reason shows under it and is read out. -->
-                <label class="check"><input type="checkbox" data-agree disabled aria-describedby="j-agree-why j-sign-in-store" /> <span data-agree-text>{AGREE_LINE}</span></label>
+                <label class="check"><input type="checkbox" data-agree aria-describedby="j-sign-in-store" /> <span data-agree-text>{AGREE_LINE}</span></label>
                 <p class="small sign-in-store" id="j-sign-in-store" data-sign-in-store>{SIGN_IN_STORE_LINE}</p>
-                <p class="small muted agree-why" id="j-agree-why" data-agree-why aria-live="polite">You can agree once the membership agreement has loaded.</p>
               </div>
 
               <p class="err" data-err role="alert" hidden></p>
@@ -252,7 +248,7 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown,
+    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown,
     keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE } from '../lib/join-flow.mjs';
   import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
   import { pricesFor, type GymId } from '../lib/join-prices';
@@ -291,7 +287,7 @@ const clubs = clubIds.map((id) => {
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
   // money comes from server/join-flow.mjs (one copy, tested there).
 
-  const st: Json = { club: null, data: null, plan: null, addons: new Set<string>(), member: null, submitting: false, done: false, termsOk: false, step: 'plan', detailsStarted: false, draftChoice: 'card', firstPay: null, cardEntered: false,
+  const st: Json = { club: null, data: null, plan: null, addons: new Set<string>(), member: null, submitting: false, done: false, step: 'plan', detailsStarted: false, draftChoice: 'card', firstPay: null, cardEntered: false,
     who: 'me', partner: false, pay: 'term', open: false };
   let tsToken = '';
   const clubInfo = () => CLUBS.find((c) => c.number === st.club) || CLUBS[0];
@@ -706,14 +702,13 @@ const clubs = clubIds.map((id) => {
   }
   function pickPlan(id: string) {
     st.plan = st.data.plans.find((p: Json) => p.planId === id);
-    st.termsOk = false; tsToken = ''; st.addons.clear(); err('plan', '');
+    tsToken = ''; st.addons.clear(); err('plan', '');
     if (!st.plan) return;
     if (st.plan.fields.unknownRequired.length) { err('plan', 'This plan needs a few details our front desk will take with you. Please call to join on this plan.'); st.plan = null; return; }
     track('plan_select', { location: clubInfo().id, plan_id: st.plan.planId, due_today: (st.plan.dueToday.total || 0) / 100 });
     renderAddons();
     renderSummary();
-    prepareDetails();
-    loadTerms();
+    prepareDetails();   // also unticks the agree box for the new plan
   }
   // Every add-on says how often, from ABC's schedule: monthly when ABC marks it recurring or gives more than one
   // payment, otherwise "once". (Before, a one-time add-on showed a bare price next to a monthly one.)
@@ -938,8 +933,6 @@ const clubs = clubIds.map((id) => {
     if (v) track('heard_select', { answer: v });   // the option key only, never the typed text
   });
   $('[data-agree]').addEventListener('change', (e) => { if ((e.target as HTMLInputElement).checked) track('terms_accept', { plan_id: st.plan?.planId }); });
-  $('[data-terms-panel]').addEventListener('toggle', (e) => { if ((e.target as HTMLDetailsElement).open) track('terms_open', { plan_id: st.plan?.planId }); });
-
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     err('details', '');
@@ -973,7 +966,6 @@ const clubs = clubIds.map((id) => {
         err('details', `This plan is for members ${st.plan.minAge} and over. Please go back and choose another plan, or call the front desk.`); return;
       }
     }
-    if (!st.termsOk) { err('details', TERMS_GUARD_LINE); return; }
     if (!($('[data-agree]') as HTMLInputElement).checked) { err('details', 'Please read and agree to the membership agreement.'); ($('[data-agree]') as HTMLInputElement).focus(); return; }
     st.secondaries = people;
     st.member = m;
@@ -985,55 +977,8 @@ const clubs = clubIds.map((id) => {
     Promise.resolve(st.plan.noCard ? prepareNoCard() : preparePay()).finally(() => { go.classList.remove('is-busy'); go.removeAttribute('aria-busy'); go.disabled = false; go.innerHTML = label; });
   });
 
-  // The agree box follows the agreement panel (counsel, 2026-12-17): locked and unticked while it loads or after a
-  // failed load, with the reason shown and read out; tickable only once the read is 'html' or 'none' (agreeReady).
-  function agreeLock(ready: boolean) {
-    const a = $('[data-agree]') as HTMLInputElement;
-    a.disabled = !ready; if (!ready) a.checked = false;
-    const why = $('[data-agree-why]') as HTMLElement; why.textContent = AGREE_WHY_LINE; why.hidden = ready;
-    if (ready) a.removeAttribute('aria-describedby'); else a.setAttribute('aria-describedby', 'j-agree-why');
-  }
-  async function loadTerms() {
-    const fr = $('[data-terms]') as HTMLIFrameElement;
-    const miss = $('[data-terms-missing]');
-    fr.hidden = true; miss.hidden = true;
-    st.termsOk = false;   // fresh for every plan and every load
-    agreeLock(false);     // and the agree box with it (a tick from before a failed reload is taken off)
-    const forPlan = st.plan.planId;
-    // Fail closed (CTO, 2026-12-17): a failed, timed-out or unreadable read keeps termsOk false, with a retry.
-    const got = await readTerms(fetch, `/api/join/terms?club=${encodeURIComponent(st.club)}&plan=${encodeURIComponent(forPlan)}`);
-    if (!st.plan || st.plan.planId !== forPlan) return;   // the plan changed while loading: that load sets it
-    agreeLock(agreeReady(got.state));
-    // A guard line from an earlier Continue goes once the agreement has loaded (only that line, never another error).
-    const slot = $('[data-step="details"] [data-err]');
-    if (slot && errorAfterTerms(slot.textContent || '', got.state) !== (slot.textContent || '')) err('details', '');
-    if (got.state === 'failed') {
-      miss.innerHTML = `<p>${esc(TERMS_FAILED_LINE)}</p><p><button type="button" class="btn btn-secondary" data-terms-retry>Try again</button></p>`;
-      miss.hidden = false;
-      $('[data-terms-retry]', miss)?.addEventListener('click', () => loadTerms());
-      return;
-    }
-    const html = got.html;
-    if (!html) {
-      // In-club plans carry no agreement text in ABC. Show the plan's own facts from ABC and HYPE's policies page
-      // (Chief of Staff, 2026-12-16). What else the agreement step needs is flagged to Jamal before any real sale.
-      const p = st.plan;
-      const facts = [
-        termLine(p),
-        p.termMonths && recurring(p) && !/mtm|month\s*to\s*month/i.test(p.name || '') ? `Term: ${p.termMonths} months.` : '',
-        ...shownFees(p).map((f: Json) => `${f.name}: ${money(f.amount)}${f.due ? `, ${f.due.replace(/^Due /, 'due ')}` : ''}.`),
-        feeIncluded(p),
-        p.renewal && Number(p.renewal.amount) > 0 ? `After the term: ${money(p.renewal.amount)}${/month/i.test(p.renewal.frequency || '') ? ' a month' : ''}.` : '',
-        p.minAge ? `For members ${p.minAge} and over. Bring a photo ID to your first visit.` : '',
-      ].filter(Boolean);
-      miss.innerHTML = `<p><b>Your membership terms</b></p><ul>${facts.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-        <p>Membership rules and policies: <a href="/policies-2/" target="_blank" rel="noopener">HYPE policies</a>.</p>`;
-      miss.hidden = false; st.termsOk = true; return;
-    }
-    // ABC's HTML in a sandboxed frame: no scripts, no forms, no access to this page.
-    fr.srcdoc = `<!doctype html><meta charset="utf-8"><base target="_blank"><style>body{font:15px/1.55 system-ui,sans-serif;margin:16px;color:#111;background:#fff}img{max-width:100%;height:auto}</style>${html}`;
-    fr.hidden = false; st.termsOk = true;
-  }
+  // No agreement panel, no lock and no ABC agreement read on this page (General Counsel, 2026-12-19): the box is
+  // tickable from the start and agrees to the key terms shown above it; the agreement is signed at the front desk.
 
   // ------------------------------------------------------------ 3 · pay
   function turnstile() {
@@ -1486,18 +1431,6 @@ const clubs = clubIds.map((id) => {
 
   /* Agreement: terms on the same screen, folded */
   .join-page .agreement { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
-  .join-page .terms-panel { border: 1px solid var(--line); border-radius: var(--r-10); }
-  .join-page .terms-panel summary { display: flex; align-items: center; gap: 10px; padding: 14px 16px; min-height: 52px; cursor: pointer; list-style: none; }
-  .join-page .terms-panel summary::-webkit-details-marker { display: none; }
-  .join-page .terms-panel summary .muted { margin-left: auto; }
-  .join-page .terms-panel[open] summary { border-bottom: 1px solid var(--line); }
-  .join-page .terms-panel > p { margin: 12px 16px; }
-  .join-page .terms-facts { padding: 12px 16px; display: grid; gap: 8px; }
-  .join-page .terms-facts[hidden] { display: none; }
-  .join-page .terms-facts > * { margin: 0; }
-  .join-page .terms-facts ul { padding-left: 18px; display: grid; gap: 4px; }
-  .join-page .terms-frame { display: block; width: 100%; height: 360px; border: 0; background: #fff; border-radius: 0 0 var(--r-10) var(--r-10); }
-  .join-page .terms-frame[hidden] { display: none; }
   .join-page .check { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding-top: 12px; cursor: pointer; }
   .join-page .check input, .join-page .addon input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); flex-shrink: 0; }
 
@@ -1773,9 +1706,7 @@ const clubs = clubIds.map((id) => {
   .join-page .tl-when { color: var(--fg-2); }
   .join-page .tl-what { font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
   .join-page .tl-what small { display: block; font-size: 13px; font-weight: 400; color: var(--fg-3); }
-  .join-page .agree-why { margin: 6px 0 0; }
   .join-page .sign-in-store { margin: 8px 0 0; color: var(--fg-2); }
-  .join-page .agree-why[hidden] { display: none; }
   .join-page .pick .due-parts { margin: 0; font-size: 15px; line-height: 1.45; color: var(--fg); overflow-wrap: anywhere; }
   .join-page .pick .after { margin: 0 !important; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.45; color: var(--fg-2); }
   .join-page .price b, .join-page .tl-what { animation: jsp-swap 220ms ease-out; }
@@ -1820,7 +1751,6 @@ const clubs = clubIds.map((id) => {
   .join-page .kt dd { margin: 0; }
   .join-page .kt .amt { font-weight: 700; font-variant-numeric: tabular-nums; }
   .join-page .keyterms ul { padding: 14px 0 0 18px; border-top: 1px solid var(--line); gap: 6px; font-size: 14px; line-height: 1.5; }
-  .join-page .terms-panel { border-color: var(--line-strong); border-radius: 14px; }
   .join-page .check { padding-top: 4px; line-height: 1.45; }
   .join-page .check input { width: 22px; height: 22px; }
   /* The summary box: a short receipt. Nothing in it may widen the page. */
@@ -1849,8 +1779,6 @@ const clubs = clubIds.map((id) => {
   .join-page [data-step="details"] > h2 { margin: 12px 0 0; }
   .join-page [data-step="details"] > p { margin: -8px 0 0; }
   .join-page .chosen-in b { font-size: 15px; }
-  .join-page .terms-panel summary span { white-space: nowrap; }
-  .join-page .terms-panel summary { font-size: 15px; }
   @media (max-width: 559px) {
     .join-page .actions-end { flex-direction: column-reverse; align-items: stretch; gap: 4px; padding-inline: 6px; }
     .join-page .actions-end .btn-primary { width: 100%; }

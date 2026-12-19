@@ -744,10 +744,13 @@ test('agreement: the ABC note runs in waitUntil when the platform gives one', as
   const env = READY(); const waits = [];
   const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement', { waitUntil: (p) => waits.push(p) });
   assert.equal((await r.json()).state, 'created');
-  // Three background jobs: the ABC call with its record and staff alert (one promise), the ABC note, the Meta Purchase.
-  assert.equal(waits.length, 3);
+  // Four background jobs: the ABC call with its record and staff alert (one promise), the ABC note, the member's
+  // confirmation email (since 2026-12-19), the Meta Purchase.
+  assert.equal(waits.length, 4);
   await Promise.all(waits);
   assert.equal(env.JOIN_DB.attempts.get(TX32).note_state, 'added');
+  assert.deepEqual([env.JOIN_DB.attempts.get(TX32).confirm_sent, env.JOIN_DB.attempts.get(TX32).confirm_status], [1, 200]);
+  assert.equal(calls.filter((c) => c.url.includes('api.resend.com') && JSON.parse(c.body).subject.includes('Your HYPE membership')).length, 1);
   assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:disabled');   // META_CAPI_ENABLED is off by default
 });
 
@@ -2772,7 +2775,8 @@ test('yearly fee date is ABC\'s own whatever the join month (no join-month switc
 test('the checkbox gates payment: main button and sticky bar both go through the same submit check (R7)', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
-  const handler = src.slice(src.indexOf("form.addEventListener('submit'"), src.indexOf('async function loadTerms'));
+  const start = src.indexOf("form.addEventListener('submit'");
+  const handler = src.slice(start, src.indexOf('// ------------------------------------------------------------ 3 · pay', start));
   const agree = handler.indexOf("if (!($('[data-agree]') as HTMLInputElement).checked)");
   assert.ok(agree > 0, 'the submit handler checks the box');
   assert.ok(agree < handler.indexOf('preparePay()'), 'and refuses before the payment step is prepared');
@@ -2822,8 +2826,9 @@ test('join page copy (prep/64): ID name line, trust line, key terms, steps named
   // General Counsel, 2026-12-16: the consent label word for word, never pre-ticked; "until you cancel" on ongoing
   // charges. (The fee and cancel wording is tested through join-flow.mjs, in 'counsel final wording' below.)
   // Since 2026-12-17 (counsel) the box also starts disabled until the agreement loads, with its reason linked.
-  // Since 2026-12-19 (counsel, sign the agreement in store): AGREE_LINE, and the sign-in-store line under it is linked too.
-  assert.ok(src.includes('<input type="checkbox" data-agree disabled aria-describedby="j-agree-why j-sign-in-store" /> <span data-agree-text>{AGREE_LINE}</span>'));
+  // Since 2026-12-19 (counsel, sign the agreement in store): AGREE_LINE, the sign-in-store line under it linked, and no
+  // lock (the agreement panel is gone; the box is tickable from the start).
+  assert.ok(src.includes('<input type="checkbox" data-agree aria-describedby="j-sign-in-store" /> <span data-agree-text>{AGREE_LINE}</span>'));
   const agreeTags = src.match(/<input[^>]*\bdata-agree\b[^>]*>/g) || [];
   assert.equal(agreeTags.length, 1);
   assert.doesNotMatch(agreeTags[0], /\bchecked\b/);   // never pre-ticked

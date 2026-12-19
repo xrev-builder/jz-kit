@@ -573,10 +573,10 @@ export const SIGN_IN_STORE_LINE = "You'll sign HYPE's membership agreement at th
 // 3. The confirmation screen after paying. where: counsel's "[gym, address]", e.g. "HYPE Wayne, 4635 Howe Rd, Wayne".
 export const CONFIRM_SCREEN_LINE = (where) => `You're in. Bring a photo ID to the front desk at ${where} to pick up your membership card and sign your membership agreement. We emailed you the terms you agreed to.`;
 // 4. The member's confirmation email, from the site: the subject, then the key terms box exactly as shown at checkout
-// (its last item is the other-fees line, 6), then these two paragraphs.
+// (its last item is the other-fees line, 6), then the next-step paragraph. No standalone cancel paragraph (counsel,
+// 2026-12-19: the cancel line is already in the key terms box, so the email says it once).
 export const MEMBER_EMAIL_SUBJECT = 'Your HYPE membership: your terms and next step';
 export const MEMBER_EMAIL_NEXT_STEP = "Next step: bring a photo ID to the front desk to pick up your membership card and sign your membership agreement. These are the terms you agreed to online. The agreement you sign has no charges beyond those listed here. It also includes HYPE's club rules, an injury waiver, and an agreement to settle disputes by arbitration instead of in court. If you choose not to sign it, we'll cancel your membership and refund what you paid.";
-export const MEMBER_EMAIL_CANCEL = "To cancel, give 30 days' written notice to the club, or fill out the cancellation form at the front desk.";
 // 5. Added to the staff email when someone joins online (server/joinstore.js alertStaff, state 'created').
 export const STAFF_SIGN_LINE = 'This member joined online and still needs to sign the membership agreement when they pick up their card. Print the agreement for their plan. Give the member a copy of the signed agreement. If the member does not want to sign it, cancel the membership and refund in full, and tell the manager.';
 // 6. The other-fees line: the last item in the key terms box (directly above the box to tick) and in the member email.
@@ -647,8 +647,9 @@ export function keyTermsText(kt) {
   if (!kt) return '';
   return ['Key terms', ...kt.rows.map(([a, b, c]) => `${a}: ${b}${c ? ` (${c})` : ''}`), ...kt.items.map((t) => `- ${t}`)].join('\n');
 }
-// The member's confirmation email as plain text: the key terms box, then counsel's two paragraphs.
-export const memberEmailText = (kt) => [keyTermsText(kt), MEMBER_EMAIL_NEXT_STEP, MEMBER_EMAIL_CANCEL].join('\n\n');
+// The member's confirmation email as plain text: the key terms box (the cancel line inside it), then counsel's
+// next-step paragraph.
+export const memberEmailText = (kt) => [keyTermsText(kt), MEMBER_EMAIL_NEXT_STEP].join('\n\n');
 
 // Who a plan covers, as the checkout's summary says it (join.astro): Family "You and up to N more (N+1 people)".
 export const familyCovers = (extra) => (Number.isInteger(extra) && extra > 0 ? `You and up to ${extra} more (${extra + 1} people)` : '');

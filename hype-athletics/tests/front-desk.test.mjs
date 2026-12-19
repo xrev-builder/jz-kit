@@ -222,7 +222,8 @@ test('plans read: /join/ wires the timeout, the attempt number and Try again', (
   assert.match(JOIN, /\$\('\[data-fd-retry\]', box\)\?\.addEventListener\('click', \(\) => \{ if \(st\.club === n\) loadClubPlans\(n\); \}\);/);
   const card = frontDeskCard(DH, { place: 'join', retry: true, date: MONDAY });
   assert.ok(card.includes(`data-fd-retry>${TRY_AGAIN}</button>`) && TRY_AGAIN === 'Try again');
-  assert.ok(JOIN.includes('data-terms-retry>Try again</button>'), 'the same label the agreement panel uses');
+  // (The agreement panel's own Try again went with the panel, General Counsel 2026-12-19.)
+  assert.ok(!JOIN.includes('data-terms-retry'), 'the agreement panel is gone from /join/');
   assert.ok(!frontDeskCard(DH, { place: 'join', date: MONDAY }).includes('data-fd-retry'), 'no Try again unless the read failed');
   clean(card, 'timeout card');
 });
