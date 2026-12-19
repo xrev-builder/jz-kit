@@ -1246,8 +1246,8 @@ test('Meta opt-out (B): denied and GPC skip, switch off skips, no secrets skip; 
   assert.equal(calls.length, 0);
 });
 
-test('Meta fields (technical reviewer, 2026-12-19): exactly hashed email and phone, fbc, fbp, IP and user agent; nothing else', async () => {
-  assert.deepEqual(META_USER_FIELDS, ['em', 'ph', 'fbc', 'fbp', 'client_ip_address', 'client_user_agent']);
+test('Meta fields (counsel\'s PASS set): hashed email, phone, name, city, state, ZIP, country, plus fbc, fbp, IP, user agent; nothing else', async () => {
+  assert.deepEqual(META_USER_FIELDS, ['em', 'ph', 'fn', 'ln', 'ct', 'st', 'zp', 'country', 'fbc', 'fbp', 'client_ip_address', 'client_user_agent']);
   mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
   // Everything the sale could hand over, including what must never go: name, address, birthday, gender, ABC's id.
   const member = { ...MEMBER, firstName: 'Mary-Jane', lastName: "O'Brien", birthday: '1990-04-05', gender: 'Female',
@@ -1258,20 +1258,29 @@ test('Meta fields (technical reviewer, 2026-12-19): exactly hashed email and pho
   assert.deepEqual(Object.keys(u).sort(), [...META_USER_FIELDS].sort());
   assert.deepEqual(u.em, [await sha(metaEmail(MEMBER.email))]);
   assert.deepEqual(u.ph, [await sha('13135550100')]);
-  for (const k of ['em', 'ph']) assert.match(u[k][0], /^[0-9a-f]{64}$/, k);
+  assert.deepEqual(u.fn, [await sha('maryjane')]);          // Meta: lower case, punctuation removed
+  assert.deepEqual(u.ln, [await sha('obrien')]);
+  assert.deepEqual(u.ct, [await sha('dearbornheights')]);   // Meta: no spaces
+  assert.deepEqual(u.st, [await sha('mi')]);
+  assert.deepEqual(u.zp, [await sha('48127')]);
+  assert.deepEqual(u.country, [await sha('us')]);
+  for (const k of ['em', 'ph', 'fn', 'ln', 'ct', 'st', 'zp', 'country']) assert.match(u[k][0], /^[0-9a-f]{64}$/, k);
   assert.deepEqual(Object.keys(ev).sort(), ['action_source', 'custom_data', 'event_id', 'event_name', 'event_source_url', 'event_time', 'user_data']);
   assert.deepEqual(ev.custom_data, { value: 25, currency: 'USD' });
   const raw = JSON.stringify(ev).replace(/"[0-9a-f]{64}"/g, '"#"');   // the hashes out, so digits in them can't match
-  for (const bad of ['Mary', 'mary', 'Brien', 'Dearborn', 'dearborn', '48127', 'Warren', '23302', '1990', 'Female', 'e'.repeat(32), 'E'.repeat(32), '"mi"', '"us"', 'country', 'external_id', '"fn"', '"ln"', '"ct"', '"st"', '"zp"']) {
+  // Never plain: name, address, street, birthday, gender, ABC's member id, an external_id.
+  for (const bad of ['Mary', 'mary', 'Brien', 'Dearborn', 'dearborn', '48127', 'Warren', '23302', '1990', 'Female', 'e'.repeat(32), 'E'.repeat(32), '"mi"', '"us"', 'external_id', 'birthday', 'gender', '"db"', '"ge"']) {
     assert.equal(raw.includes(bad), false, bad);
   }
-  // With no click ids, IP or browser: only what there is, never a stand-in.
+  // With no address, click ids, IP or browser: only what there is (country always), never a stand-in.
   calls.length = 0;
   assert.equal(await sendMetaPurchase(META_ENV, { eventId: 'b'.repeat(20), value: 25, member: MEMBER, tracking: {} }), 'sent');
-  assert.deepEqual(Object.keys(JSON.parse(calls[0].body).data[0].user_data).sort(), ['em', 'ph']);
-  // The name, city, state, ZIP and member-id helpers are gone from the code.
+  assert.deepEqual(Object.keys(JSON.parse(calls[0].body).data[0].user_data).sort(), ['country', 'em', 'fn', 'ln', 'ph']);
+  // ABC's member id and any external id stay out of the code.
   const src = readFileSync(new URL('../server/joinstore.js', import.meta.url), 'utf8');
-  for (const gone of ['metaName', 'metaCity', 'metaState', 'metaZip', 'metaExternalId', 'user.fn', 'user.country', 'user.external_id']) assert.equal(src.includes(gone), false, gone);
+  for (const gone of ['metaExternalId', 'user.external_id']) assert.equal(src.includes(gone), false, gone);
+  const js = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
+  assert.equal(/sendMetaPurchase\(env, \{[^}]*memberId/.test(js), false, "ABC's member id is passed to Meta");
 });
 
 test('Meta value: the amount paid today (saleValue); an unreadable value sends nothing (skipped:no_value)', async () => {

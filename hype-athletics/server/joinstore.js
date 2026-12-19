@@ -313,8 +313,15 @@ export const adsUploadOk = (tracking = {}, clean = {}) =>
   (tracking.gpc || tracking.optOut || tracking.minor || tracking.insurance || clean.consent_ad_user_data === 'denied') ? 0 : 1;
 
 // META_CAPI_ENABLED is off by default and stays off until General Counsel answers (CTO, 2026-12-16).
-// The name, city, state, ZIP and member-id helpers were removed with those fields (technical reviewer, 2026-12-19).
-export const META_USER_FIELDS = ['em', 'ph', 'fbc', 'fbp', 'client_ip_address', 'client_user_agent'];
+// Meta's normalization for customer information parameters, before hashing (prep/61d). Empty means "don't send".
+export const metaName = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
+export const metaCity = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+export const metaState = (s) => { const v = String(s || '').toLowerCase().replace(/[^a-z]/g, ''); return /^[a-z]{2}$/.test(v) ? v : ''; };
+export const metaZip = (s) => { const d = String(s || '').replace(/\D/g, ''); return d.length >= 5 ? d.slice(0, 5) : ''; };
+// General Counsel's PASS set (prep/61d), restored 2026-12-19 (technical reviewer re-ruled after Jamal's direction):
+// hashed email, phone, first and last name, city, state, ZIP and country, plus fbc, fbp, IP and user agent.
+// No external_id is sent: ABC's member id never goes, and no other id is needed.
+export const META_USER_FIELDS = ['em', 'ph', 'fn', 'ln', 'ct', 'st', 'zp', 'country', 'fbc', 'fbp', 'client_ip_address', 'client_user_agent'];
 
 export async function sendMetaPurchase(env, { eventId, value, member, tracking = {}, gpc = false, optOut = false, minor = false, insurance = false, ip = '', userAgent = '', sourceUrl = '', claim = null, now = new Date() }) {
   if (String(env.META_CAPI_ENABLED || '').toLowerCase() !== 'true') return 'skipped:disabled';
@@ -328,14 +335,21 @@ export async function sendMetaPurchase(env, { eventId, value, member, tracking =
   // value: the amount paid today (saleValue in server/join-flow.mjs), passed in by the sale. Unreadable: nothing is sent.
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return 'skipped:no_value';
   if (!/^[0-9a-f]{20}$/.test(String(eventId || ''))) return 'skipped:no_event_id';
-  // Exactly these user_data fields (technical reviewer, 2026-12-19, narrowing General Counsel's prep/61d allowance):
-  // the paying adult's email and phone, normalized the Meta way and SHA-256 hashed here, at send time; fbc, fbp, the
-  // client IP and user agent. Never name, city, state, ZIP, country, ABC's member id, street, birthday, gender or plan.
-  // The same field set applies to any Google enhanced conversions or offline import (none exists in this code).
+  // Exactly META_USER_FIELDS: the paying adult's email, phone, first and last name, city, state, ZIP (5 digits) and
+  // country, each normalized the Meta way and SHA-256 hashed here, at send time, and read only from the sign-up being
+  // sent (nothing new is stored for ads); fbc, fbp, the client IP and user agent. Never street, birthday, gender, plan
+  // or ABC's member id.
   const user = {};
   const m = member || {};
   const em = metaEmail(m.email); if (em) user.em = [await sha256(em)];
   const ph = metaPhone(m.cellPhone); if (ph) user.ph = [await sha256(ph)];
+  const fn = metaName(m.firstName); if (fn) user.fn = [await sha256(fn)];
+  const ln = metaName(m.lastName); if (ln) user.ln = [await sha256(ln)];
+  const a = m.address || {};   // validateMember keeps the address under member.address (only when the plan asks)
+  const ct = metaCity(a.city); if (ct) user.ct = [await sha256(ct)];
+  const stt = metaState(a.state); if (stt) user.st = [await sha256(stt)];
+  const zp = metaZip(a.zipCode); if (zp) user.zp = [await sha256(zp)];
+  user.country = [await sha256('us')];   // always sent (Meta), hashed (General Counsel)
   const fbc = tracking.fbc || fbcFromClick(tracking);
   if (fbc) user.fbc = fbc;
   if (tracking.fbp) user.fbp = tracking.fbp;
