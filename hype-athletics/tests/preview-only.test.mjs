@@ -204,5 +204,11 @@ test('the md5 list is the files as they are in the repo', async () => {
 test('astro.config runs the step', () => {
   const cfg = readFileSync(new URL('../astro.config.mjs', import.meta.url), 'utf8');
   assert.match(cfg, /import previewOnly from '\.\/integrations\/preview-only\.mjs';/);
-  assert.match(cfg, /integrations: \[[^\n]*previewOnly\(\)\]/);
+  // previewOnly is the last step that changes dist/; only buildStamp follows it, and it writes nothing into dist/
+  // (it records dist/ as the strip left it, under .astro/; integrations/build-stamp.mjs).
+  assert.match(cfg, /integrations: \[[^\n]*previewOnly\(\), buildStamp\(\)\]/);
+  const stamp = readFileSync(new URL('../integrations/build-stamp.mjs', import.meta.url), 'utf8');
+  const writes = stamp.match(/\b(writeFile|mkdir|rm|rmdir|unlink|rename|copyFile|cp|appendFile|truncate|createWriteStream)(Sync)?\(join\([^)]*\)/g) || [];
+  assert.deepEqual(writes, ["mkdir(join(root, '.astro')", "writeFile(join(root, '.astro', 'build-stamp.json')"]);
+  assert.equal((stamp.match(/\b(writeFile|mkdir|rm|rmdir|unlink|rename|copyFile|cp|appendFile|truncate|createWriteStream)(Sync)?\(/g) || []).length, 2, 'build-stamp writes only .astro/build-stamp.json');
 });

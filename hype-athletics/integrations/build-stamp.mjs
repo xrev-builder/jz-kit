@@ -3,7 +3,7 @@
 // Writes .astro/build-stamp.json (outside dist/, like og-sources.json):
 //   commit   HYPE_BUILD_ID if set (a clean export without .git), else git HEAD; '' when neither is known
 //   clean    true when HYPE_BUILD_ID was given, or the tracked files had no uncommitted changes at build time
-//   preview  true for a test-site build (PUBLIC_PREVIEW exactly "1", src/lib/build-mode.mjs)
+//   preview  true for a test-site build (src/lib/build-mode.mjs isTestSiteBuildNode, the one reader of the setting)
 //   builtAt  when the build finished (ISO); the live deploy refuses a release built more than 48 hours earlier
 //   buildDate HYPE_BUILD_DATE as given ('' when unset)
 //   files    every file in dist/, path -> sha256, as the build left it
@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isTestSiteBuildNode } from '../src/lib/build-mode.mjs';
 
 const HASH_RE = /^[0-9a-f]{40}$/;
 
@@ -54,7 +55,7 @@ export default function buildStamp() {
         const root = fileURLToPath(new URL('../', import.meta.url));
         const { commit, clean } = commitOf(root);
         const stamp = {
-          commit, clean, preview: process.env.PUBLIC_PREVIEW === '1', builtAt: new Date().toISOString(),
+          commit, clean, preview: isTestSiteBuildNode(), builtAt: new Date().toISOString(),
           buildDate: String(process.env.HYPE_BUILD_DATE || ''), files: await fileRecord(dist),
         };
         await mkdir(join(root, '.astro'), { recursive: true });

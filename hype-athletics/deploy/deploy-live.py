@@ -67,7 +67,8 @@ WWW = 'www.' + DOMAIN
 SITE_NS_TITLE = 'hype-athletics-live-site'
 DAYPASS_NS_TITLE = 'hype-athletics-live-daypass'
 D1_NAME = 'hype-join-live'
-CLIENT_DIR = os.path.normpath(os.path.join(ROOT, '..', '..'))   # site/hype-athletics -> the HYPE client folder
+# Fixed, not worked out from this file's place: tests and builds also run from clean exports elsewhere (CoS, 2026-12-19).
+RELEASES = '/home/jamal/work/xrev/clients/hype-athletics/releases'   # the HYPE client folder, outside the repo
 KEEP_RELEASES = 3
 MAX_AGE_HOURS = 48
 WEB_TYPES = ('A', 'AAAA', 'CNAME')   # the only apex and www records cutover replaces; MX, TXT and the rest stay
@@ -82,7 +83,7 @@ TABLE_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
 def releases_dir(env=None):
     env = os.environ if env is None else env
-    return str(env.get('HYPE_LIVE_RELEASES', '')).strip() or os.path.join(CLIENT_DIR, 'releases')
+    return str(env.get('HYPE_LIVE_RELEASES', '')).strip() or RELEASES
 
 
 def settings(env=None):

@@ -69,16 +69,18 @@ test('deploy-live: settings are required, staging is a subdomain other than www,
     'base = {"CLOUDFLARE_API_TOKEN": "t", "HYPE_CF_ACCOUNT": "acc", "HYPE_CF_ZONE": "zone"}',
     'print(json.dumps({"r": [tryit({}), tryit({**base, "HYPE_LIVE_STAGING_HOST": "staging.hypeathletics.org"}),',
     '  tryit({**base, "HYPE_LIVE_STAGING_HOST": "www.hypeathletics.org"}), tryit({**base, "HYPE_LIVE_STAGING_HOST": "hypeathletics.xrev.co"}),',
-    '  tryit({**base, "HYPE_LIVE_STAGING_HOST": "hypeathletics.org"})], "rel": dl.releases_dir({}), "root": dl.ROOT}))',
+    '  tryit({**base, "HYPE_LIVE_STAGING_HOST": "hypeathletics.org"})], "rel": dl.releases_dir({}),',
+    '  "override": dl.releases_dir({"HYPE_LIVE_RELEASES": "/elsewhere/releases"}), "blank": dl.releases_dir({"HYPE_LIVE_RELEASES": "  "})}))',
   ].join('\n'));
   const [none, ok, www, other, apex] = o.r;
   assert.match(none, /^STOP: Missing settings: CLOUDFLARE_API_TOKEN, HYPE_CF_ACCOUNT, HYPE_CF_ZONE, HYPE_LIVE_STAGING_HOST/);
   assert.equal(ok, 'staging.hypeathletics.org');
   for (const x of [www, other, apex]) assert.match(x, /^STOP: HYPE_LIVE_STAGING_HOST must be a subdomain/);
-  // Durable and outside the repo (reviewer): the HYPE client folder's releases/, not the site folder or a temp folder.
-  assert.ok(o.rel.endsWith('/clients/hype-athletics/releases'), o.rel);
-  assert.equal(o.rel.startsWith(o.root), false);
-  assert.equal(/\/tmp\//.test(o.rel), false);
+  // Durable and outside the repo (reviewer): the HYPE client folder's releases/, a fixed absolute path, so a run from a
+  // clean export elsewhere still keeps its releases there. An environment value overrides it; a blank one does not.
+  assert.equal(o.rel, '/home/jamal/work/xrev/clients/hype-athletics/releases');
+  assert.equal(o.override, '/elsewhere/releases');
+  assert.equal(o.blank, '/home/jamal/work/xrev/clients/hype-athletics/releases');
 });
 
 test('deploy-live point 2: dist/ must be the real-site build of this commit, unchanged since the build', { skip: noPy }, () => {
@@ -206,7 +208,8 @@ test('deploy-live: releases keep the newest 3; two KV namespaces with one title 
 
 // prepare() end to end against a fake Cloudflare API: every refusal before any write. Points 1, 2, 3, 5 and 9.
 const PREPARE = (scenario) => runPy([
-  `S = ${JSON.stringify(scenario)}`,
+  // JSON in, as a string: JSON's true/false/null are not Python (json.loads turns them into True/False/None).
+  `S = json.loads(${JSON.stringify(JSON.stringify(scenario))})`,
   `W = ${JSON.stringify('a'.repeat(40))}`,
   'd = tempfile.mkdtemp(); dist = os.path.join(d, "dist"); os.makedirs(dist)',
   'open(os.path.join(dist, "index.html"), "w").write("<html>home</html>")',
