@@ -105,7 +105,8 @@ test('emergency contact goes to ABC when given, and is checked', () => {
 test('each gym sells only the plan ids on its own list', () => {
   const shared = { planId: '52148a47fd584eebb15e7406b05cacd5', name: 'individual - 12 Month Term', term: 'Installment' };   // DH online single
   // dues: Wayne's typed Couple price ($45), which the price guard requires (CTO, 2026-12-17).
-  const wOnly = { planId: 'af7ef0b9a58e4b748e3ca99a5c948207', name: 'Wayne Only Couple - 12 Months Term', term: 'Installment', frequency: 'Monthly', dues: [{ amount: 4500 }],
+  // termMonths: ABC's length, 12 in the 2026-12-17 read of this plan (a term plan without one is taken off, kindOff).
+  const wOnly = { planId: 'af7ef0b9a58e4b748e3ca99a5c948207', name: 'Wayne Only Couple - 12 Months Term', term: 'Installment', termMonths: 12, frequency: 'Monthly', dues: [{ amount: 4500 }],
     fees: [{ name: 'Annual maintenance fee', rule: 'jan1', month: 1, day: 1, amount: 4000 }] };   // the yearly fee (fee_missing)
   const wFamMtm = { planId: '20fbbad02ae748d7ad732e73c8f9e058', name: 'Family MTM' };   // $1,090 setup error
   const promo = { planId: '051ac7060ba9489b86813d991822f8b6', name: 'New Years Couple 20.26' };

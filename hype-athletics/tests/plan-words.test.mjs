@@ -100,7 +100,10 @@ const fn = (name) => {
 };
 
 test('plan words: the card, step 2, the summary and the done screen name the plan only through join-flow.mjs', () => {
-  assert.match(PAGE, /import \{[^}]*\bpayWord, whoWord, planTitle \}[^;]*from '\.\.\/lib\/join-flow\.mjs'/);
+  // The names come from the page's join-flow import, in any order.
+  const imp = (PAGE.match(/import \{([^}]*)\}\s*from '\.\.\/lib\/join-flow\.mjs'/) || [])[1] || '';
+  const names = imp.split(',').map((s) => s.trim());
+  for (const n of ['payWord', 'whoWord', 'planTitle']) assert.ok(names.includes(n), `join.astro does not import ${n} from join-flow`);
   const card = fn('offerCard');
   assert.match(card, /whoWord\(main\)/);
   assert.match(card, /payWord\(o\.plan\)/);
