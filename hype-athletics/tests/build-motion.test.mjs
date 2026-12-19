@@ -61,6 +61,29 @@ test('either build: the home page stylesheets hide the phone hero pause control 
   assert.ok(own, 'no .hero-toggle[hidden] rule');
 });
 
+// The phone hero video's zoom (Jamal's phone screenshot, 2026-12-19; the Chief of Staff's frame tests): scale 1.5 from
+// 50% 70%. Only the video is transformed: the pause control and the words are not inside it and carry no transform.
+test('either build: the phone hero video is zoomed 1.5 from 50% 70%; the pause control and the words are not transformed', { skip }, () => {
+  const html = read('index.html');
+  const css = [...[...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map((m) => read(m[1].replace(/^\//, ''))),
+    ...[...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1])].join('\n');
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sels: sel.split(',').map((s) => s.trim()), body }));
+  // A selector that is the element itself: the class with attributes only (Astro's scope attribute), no descendant.
+  const self = (cls) => (s) => new RegExp(`^\\.${cls}(?:\\[[^\\]]*\\])*$`).test(s);
+  const video = rules.filter((r) => r.sels.some(self('hero-video')));
+  assert.ok(video.some((r) => /transform:\s*scale\(1\.5\)/.test(r.body)), 'no scale(1.5) on .hero-video');
+  assert.ok(video.some((r) => /transform-origin:\s*50%\s+70%/.test(r.body)), 'no transform-origin 50% 70% on .hero-video');
+  for (const cls of ['hero-toggle', 'hero-in', 'hero-h', 'btn-row']) {
+    const hit = rules.filter((r) => r.sels.some((s) => new RegExp(`\\.${cls}\\b`).test(s)) && /(^|;)\s*transform\s*:/.test(r.body));
+    assert.deepEqual(hit.map((r) => r.sels.join(',')), [], `.${cls} has a transform`);
+  }
+  // The video holds nothing: the pause control and the words sit outside it.
+  const hero = (html.match(/<section\b[^>]*class="hero"[\s\S]*?<\/section>/) || [''])[0];
+  const vid = (hero.match(/<video\b[^>]*data-hero-phone[^>]*>[\s\S]*?<\/video>/) || [''])[0];
+  assert.match(vid, /^<video\b[^>]*><\/video>$/);
+  assert.ok(hero.indexOf('data-hero-phone-toggle') > hero.indexOf('</video>'), 'the pause control comes after the video');
+});
+
 test('either build: every tour is marked for the switch', { skip }, () => {
   for (const p of ['index.html', 'facilities/index.html', 'membership/index.html'].filter((x) => existsSync(join(DIST, x)))) {
     const tours = read(p).match(/<div\b[^>]*data-tour\b[^>]*>/g) || [];

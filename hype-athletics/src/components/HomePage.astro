@@ -255,6 +255,10 @@ const ld = {
      fails. */
   .hero-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--d-enter) var(--ease); }
   .hero-video:global(.playing) { opacity: 1; }
+  /* Zoomed so the room fills the phone frame (Jamal's phone screenshot, 2026-12-19: the top half was ceiling; the Chief
+     of Staff's frame tests: cuts about 23% off the top and 10% off the bottom). Same file. Only the video moves: the
+     pause button and the words are siblings outside it, and .hero clips the overflow. */
+  .hero-video { transform: scale(1.5); transform-origin: 50% 70%; }
   /* Video is phones only (Jamal, 2026-12-05: desktop goes back to the photo slideshow). */
   @media (min-width: 720px) { .hero-video, .hero-toggle { display: none !important; } }
   /* Its pause control: 44 px, top right of the hero (the photo label there is hidden while the video is on phones). */
