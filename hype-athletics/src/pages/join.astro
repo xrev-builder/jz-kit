@@ -1068,7 +1068,7 @@ const clubs = clubIds.map((id) => {
     const key = root.dataset.turnstile;
     if (!key || (window as any).turnstile) return render();
     const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.onload = render; document.head.appendChild(s);
-    function render() { const t = (window as any).turnstile; if (key && t && !$('[data-ts]').childElementCount) t.render($('[data-ts]'), { sitekey: key, callback: (v: string) => (tsToken = v) }); }
+    function render() { const t = (window as any).turnstile; if (key && t && !$('[data-ts]').childElementCount) t.render($('[data-ts]'), { sitekey: key, theme: 'dark', callback: (v: string) => (tsToken = v) }); }
   }
   function resetTurnstile() {
     tsToken = '';   // a token works once: every attempt gets a fresh one

@@ -6,5 +6,5 @@
 // Without PUBLIC_TURNSTILE_SITE_KEY at build, nothing is rendered and no token is sent.
 const siteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? '';
 ---
-{siteKey && <div class="cf-turnstile" data-sitekey={siteKey} data-theme="auto" data-lead-turnstile></div>}
+{siteKey && <div class="cf-turnstile" data-sitekey={siteKey} data-theme="dark" data-lead-turnstile></div>}
 {siteKey && <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>}

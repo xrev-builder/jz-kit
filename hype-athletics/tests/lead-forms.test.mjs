@@ -63,6 +63,23 @@ test('stripComments: a comment never counts as a call or a widget; code and URLs
   assert.equal(/\bpostLead\s*\(/.test(lt.s), false);
 });
 
+// Dark theme, pinned (Chief of Staff, 2026-12-19): every spam-check widget the site draws, in markup or by turnstile.render.
+test('every spam-check widget is pinned to the dark theme; none says "auto"', () => {
+  const lt = SRC.find(({ f }) => f === 'src/components/LeadTurnstile.astro');
+  assert.match(lt.s, /class="cf-turnstile"[^>]*data-theme="dark"/);
+  const jn = SRC.find(({ f }) => f === 'src/pages/join.astro');
+  // join.astro: t.render($('[data-ts]'), { sitekey, theme, callback }), where t is window.turnstile.
+  const renders = [...jn.s.matchAll(/\.render\(\s*\$\('\[data-ts\]'\)\s*,\s*(\{[^}]*\})/g)].map((m) => m[1]);
+  assert.equal(renders.length, 1, 'join.astro renders the widget once');
+  for (const r of renders) assert.match(r, /theme:\s*'dark'/, r);
+  for (const { f, s } of SRC) {
+    if (!/cf-turnstile|challenges\.cloudflare\.com\/turnstile/.test(s)) continue;
+    assert.equal(/data-theme=["']auto["']|theme:\s*["']auto["']/.test(s), false, `${f} sets the widget to "auto"`);
+    // Every widget in markup carries data-theme="dark".
+    for (const m of s.matchAll(/<div[^>]*class="cf-turnstile"[^>]*>/g)) assert.match(m[0], /data-theme="dark"/, `${f}: ${m[0]}`);
+  }
+});
+
 test('the production _headers: on every page with a form, any CSP lets challenges.cloudflare.com load in script-src and frame-src', () => {
   const headers = readFileSync(join(ROOT, 'public/_headers'), 'utf8');
   for (const page of FORM_PAGES) {
