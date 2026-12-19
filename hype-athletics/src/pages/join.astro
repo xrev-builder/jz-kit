@@ -252,7 +252,8 @@ const clubs = clubIds.map((id) => {
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
     firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, AGREE_MISSING_LINE, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown,
-    keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE } from '../lib/join-flow.mjs';
+    keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE, planTab } from '../lib/join-flow.mjs';
+  import { saleUserData, pushWithUserData } from '../lib/user-data.mjs';
   import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
   import { pricesFor, type GymId } from '../lib/join-prices';
   type Json = Record<string, any>;
@@ -1236,7 +1237,12 @@ const clubs = clubIds.map((id) => {
     const w = window as any;
     const optedOut = (navigator as any).globalPrivacyControl === true || w.hypeConsent?.().ad_user_data === 'denied';
     const ads = report.ads === true && !optedOut ? adsPurchaseParams(id, st.plan) : null;
-    if (ads) w.hypeTrack?.('ads_purchase', ads, { meta: false });
+    // Enhanced conversions (ruling A): the member's contact details go with ads_purchase only, as their own message
+    // before it and cleared after it, never with 'purchase' (GA4). Skipped unless ads_conv_ok and the plan isn't senior.
+    if (ads && w.dataLayer) {
+      const ud = saleUserData({ adsOk: true, convOk: w.hypeAdAnswer?.().ads_conv_ok === true, planTab: planTab(st.plan), member: st.member });
+      pushWithUserData(w.dataLayer, ud, { event: 'ads_purchase', ...ads });
+    }
   }
 
   // ------------------------------------------------------------ result

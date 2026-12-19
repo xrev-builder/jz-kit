@@ -90,6 +90,7 @@ const locOptions = kind === 'rental'
 
 <script>
   import { postLead } from '../lib/lead-post';
+  import { leadUserData, pushWithUserData } from '../lib/user-data.mjs';
   const CONTACTS: Record<string, { tel: string; telLabel: string; email: string }> = {
     'dearborn-heights': { tel: '+13134360043', telLabel: '(313) 436-0043', email: 'info@hypeathletics.org' },
     'wayne': { tel: '+17347217400', telLabel: '(734) 721-7400', email: 'jstrange@hypeathletics.org' },
@@ -131,7 +132,14 @@ const locOptions = kind === 'rental'
       try {
         const res = await postLead(form, payload);   // adds the spam check's token (src/lib/lead-post.ts)
         if (!res.ok) throw new Error(String(res.status));
-        (window as any).hypeTrack?.(form.dataset.event || 'lead_submit', { kind, location: payload.location });
+        // Enhanced conversions (ruling A): tour and rental only, only when the page's ads_ok is true; the contact
+        // details go as their own message before the event and are cleared after it (src/lib/user-data.mjs).
+        const w = window as any;
+        const event = { event: form.dataset.event || 'lead_submit', kind, location: payload.location };
+        if (w.dataLayer) {
+          const ud = leadUserData({ kind, adsOk: w.hypeAdAnswer?.().ads_ok === true, email: fd.get('email'), phone: fd.get('phone') });
+          pushWithUserData(w.dataLayer, ud, event);
+        }
         [...form.children].forEach((el) => { if (!(el as HTMLElement).hasAttribute('data-done')) (el as HTMLElement).hidden = true; });
         const done = form.querySelector<HTMLElement>('[data-done]')!; done.hidden = false; done.focus();
       } catch {

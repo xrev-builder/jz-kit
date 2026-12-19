@@ -80,6 +80,8 @@ const convPage = pagePath(Astro.url.pathname) === '/join/' && !NEVER_AD_PAGES.ha
   };
   // The page's ad answer for the container; ads_conv_ok only on /join/.
   var adAnswer = function () { var a = { ads_page: adsPage, ads_ok: adsOk() }; if (convPage) a.ads_conv_ok = convOk(); return a; };
+  // The same answer, read fresh, for the page's own scripts (enhanced conversions, src/lib/user-data.mjs).
+  window.hypeAdAnswer = adAnswer;
 
   window.hypeDoNotSell = function (on) {
     var secure = location.protocol === 'https:' ? '; Secure' : '';

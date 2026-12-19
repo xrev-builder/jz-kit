@@ -79,7 +79,8 @@ test('ads purchase (Meta, Google Ads): value, currency and the event id only; ne
   const body = PAGE.slice(at, PAGE.indexOf('\n  }', at));
   assert.match(body, /const optedOut = \(navigator as any\)\.globalPrivacyControl === true \|\| w\.hypeConsent\?\.\(\)\.ad_user_data === 'denied';/);
   assert.match(body, /const ads = report\.ads === true && !optedOut \? adsPurchaseParams\(id, st\.plan\) : null;/);
-  assert.match(body, /if \(ads\) w\.hypeTrack\?\.\('ads_purchase', ads, \{ meta: false \}\);/);
+  // Enhanced conversions (ruling A): pushed with the member's contact details as their own message, then cleared.
+  assert.match(body, /if \(ads && w\.dataLayer\) \{\n\s+const ud = saleUserData\(\{ adsOk: true, convOk: w\.hypeAdAnswer\?\.\(\)\.ads_conv_ok === true, planTab: planTab\(st\.plan\), member: st\.member \}\);\n\s+pushWithUserData\(w\.dataLayer, ud, \{ event: 'ads_purchase', \.\.\.ads \}\);/);
   assert.ok(body.indexOf("'ads_purchase'") > body.indexOf("hypeTrack?.('purchase'"), 'after the sandbox and once-only checks');
 });
 
