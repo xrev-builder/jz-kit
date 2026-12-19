@@ -743,8 +743,25 @@ test('deploy-live: the order of steps, and what it never does', () => {
   const prev = readFileSync(join(ROOT, 'deploy', 'deploy-preview.py'), 'utf8');
   assert.match(prev, /if key not in \('_redirects', '_headers'\):/);
   assert.equal(/functions\//.test(prev.replace(/^\s*#.*$/gm, '')), false);
-  // Never the plan refresh or the 15-minute follow-up on production (Jamal's yes needed).
-  assert.equal(/PLANS_REFRESH|\*\/15/.test(SRC.replace(/"""[\s\S]*?"""/, '')), false);
+  // Never the plan refresh on production (Jamal's yes needed). The 15-minute follow-up only with release --joining-on
+  // (technical reviewer, 2026-12-19): one definition, used only by crons(joining), and upload passes ctx['joining'],
+  // which prepare sets from the joining flag that only release reads (stage and cutover refuse --joining-on).
+  const code = SRC.replace(/"""[\s\S]*?"""/g, '').replace(/#.*$/gm, '');
+  assert.equal(/PLANS_REFRESH/.test(code), false);
+  assert.deepEqual(code.match(/\*\/15/g), ['*/15']);
+  assert.match(code, /^RECON_CRON = '\*\/15 \* \* \* \*'$/m);
+  assert.deepEqual(code.match(/RECON_CRON/g).length, 2);   // the definition and crons() only
+  assert.match(code, /def crons\(joining\):\n\s+return \[\{'cron': PURGE_CRON\}\] \+ \(\[\{'cron': RECON_CRON\}\] if joining else \[\]\)/);
+  assert.deepEqual(code.match(/crons\(/g).length, 2);   // defined once, called once (upload)
+  assert.match(code, /json\.dumps\(crons\(ctx\.get\('joining'\)\)\)/);
+  assert.equal(/joining\s*=\s*True/.test(code), false);   // never switched on in code
+  const rel2 = code.slice(code.indexOf('def release():'), code.indexOf('def release_rollback_steps('));
+  assert.match(rel2, /joining = '--joining-on' in sys\.argv/);
+  for (const fn of ['def stage():', 'def cutover():']) {
+    const at = code.indexOf(fn); const body = code.slice(at, code.indexOf('\ndef ', at + 1));
+    assert.equal(/joining-on|joining=True|joining=joining/.test(body), false, fn);
+  }
+  assert.match(stage, /prepare\(cfg, 'stage'\)/);
   // The token never goes on curl's command line (reviewer, not blocking): one curl path, through a header file.
   assert.equal(/'-H', f'authorization/.test(prev), false);
   assert.equal((prev.match(/\['curl', /g) || []).length, 1);
