@@ -1,5 +1,5 @@
 {
- "buildDate": "2026-12-17",
+ "buildDate": "2026-12-19",
  "pages": {
   "404.html": "dh-courts",
   "about-us/index.html": "team-girls",
@@ -36,8 +36,6 @@
   "privacy/index.html": "dh-courts",
   "programs/big-shooters-winter-2027/index.html": "dh-courts",
   "programs/drop-in-pickleball/index.html": "dh-courts",
-  "programs/friday-futsal-3-6/index.html": "dh-turf",
-  "programs/friday-futsal-7-13/index.html": "dh-turf",
   "programs/fundamental-basketball-clinic-winter-2027/index.html": "dh-courts",
   "programs/hype-skillz-jamey-petree/index.html": "team-elite",
   "programs/index.html": "dh-courts",
@@ -52,7 +50,6 @@
   "programs/tae-kwon-do-youth-mwf/index.html": "dh-courts",
   "programs/tae-kwon-do-youth-tue-thu/index.html": "dh-courts",
   "programs/wayne-gymnastics/index.html": "wayne-courts",
-  "programs/wayne-hype-up-classic/index.html": "wayne-courts",
   "programs/wayne-karate/index.html": "wayne-courts",
   "programs/wayne-winter-break-camp/index.html": "wayne-courts",
   "programs/wayne-winter-league-2027/index.html": "wayne-courts",
