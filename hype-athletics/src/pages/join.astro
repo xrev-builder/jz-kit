@@ -250,7 +250,7 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE } from '../lib/join-flow.mjs';
+    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle } from '../lib/join-flow.mjs';
   import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
   import { pricesFor, type GymId } from '../lib/join-prices';
   type Json = Record<string, any>;
@@ -449,7 +449,8 @@ const clubs = clubIds.map((id) => {
   // Simpler flow (Jamal, 2026-12-16): who it is for (chips; Senior has a Just me / With partner switch), then ONE
   // card, the 12-month membership by default, with the other ways to pay folded behind a link. The card's plan is
   // the chosen plan. Grouping rules: src/lib/join-flow.mjs (tested). Me + 1 plans are never offered.
-  const PAY_WORD: Json = { term: '12-month membership', mtm: 'Month to month', pif: 'Pay in full', onemonth: 'One month' };
+  // A plan's name on the card, step 2, the summary and the done screen: payWord, whoWord and planTitle in
+  // server/join-flow.mjs, one source (technical reviewer, 2026-12-19). whoLabel is only for a choice with no plan.
   const whoLabel = () => groupKey(st.who, st.partner) === 'senior2' ? 'Senior 59+, with partner'
     : st.who === 'veteran' ? 'Veteran' : (WHO.find(([k]) => k === st.who) || [null, 'Just me'])[1];
   const months = (n: number) => `${n} ${n === 1 ? 'month' : 'months'}`;
@@ -460,7 +461,6 @@ const clubs = clubIds.map((id) => {
     // Family: no line here (General Counsel, 2026-12-17); the summary's line says who counts (familyRuleLine), once.
     return ({ couple: 'You and your partner.' } as Json)[key] || '';
   }
-  const cardTitle = (p: Json) => p.offerName ? headline(p) : PAY_WORD[payOf(p)];
   // Jamal, 2026-12-16: show the pay-in-full discount, and what month to month costs extra next to the 12-month
   // membership. Every amount is ABC's (payCompare in src/lib/join-flow.mjs, tested); nothing is shown if it isn't real.
   const cmpOf = (p: Json) => payCompare(st.groupPlans || [], whoOf(p));
@@ -521,7 +521,6 @@ const clubs = clubIds.map((id) => {
   }
   // The one card: the price once, big; the ways to pay as a switch (12 months first); then the timeline for the picked
   // one. Save $X and what month to month costs extra stay on the switch (Jamal).
-  const payShort = (o: Json) => (o.pay === 'term' ? months(Number(o.plan.termMonths) || 12) : PAY_WORD[o.pay]);
   function offerCard(main: Json, others: Json[]) {
     const all = [{ pay: payOf(main), plan: main }, ...others].sort((a, b) => PAY_ORDER.indexOf(a.pay) - PAY_ORDER.indexOf(b.pay));
     const c = cmpOf(main);
@@ -529,16 +528,16 @@ const clubs = clubIds.map((id) => {
       : o.pay === 'mtm' && (c.mtmToday || c.mtmMonthly) ? `<small class="warn">${[c.mtmToday ? `${money(c.mtmToday)} more to start` : '', c.mtmMonthly ? `+${money(c.mtmMonthly)} a month` : ''].filter(Boolean).join(', ')}</small>`
       : o.pay === 'term' ? '<small>commitment</small>' : '');
     const opt = (o: Json) => { const on = o.plan.planId === main.planId;
-      return `<button type="button" role="radio" aria-checked="${on}" data-pay="${esc(o.pay)}"><span>${esc(payShort(o))}</span>${sub(o)}</button>`; };
+      return `<button type="button" role="radio" aria-checked="${on}" data-pay="${esc(o.pay)}"><span>${esc(payWord(o.plan))}</span>${sub(o)}</button>`; };
     return `<div class="pick on" data-main="${esc(main.planId)}">
       ${main.offerLabel ? `<span class="offer-tag mono">${esc(main.offerLabel)}</span>` : ''}
       <div class="pick-top">
-        <p class="pick-name" id="q-pay">${esc(whoLabel())}</p>
+        <p class="pick-name" id="q-pay">${esc(whoWord(main))}</p>
         <p class="price"><b>${esc(cardPrice(main).text)}</b><span>${esc(cardPrice(main).per)}</span></p>
         ${oneMonthTerms(main) && oneMonthTerms(main)!.feeLine ? `<p class="small">${esc(oneMonthTerms(main)!.feeLine)}</p>` : ''}
       </div>
       ${all.length > 1 ? `<div class="seg pay-seg" role="radiogroup" aria-label="How long">${'<span class="seg-pill" aria-hidden="true"></span>'}${all.map(opt).join('')}</div>`
-        : `<p class="pay-one">${esc(PAY_WORD[payOf(main)])}</p>`}
+        : `<p class="pay-one">${esc(payWord(main))}</p>`}
       ${timeline(main)}
     </div>`;   // No ABC agreementDescription or note here: ABC sends them base64-encoded, and they printed raw.
   }
@@ -687,7 +686,7 @@ const clubs = clubIds.map((id) => {
   function renderChosen() {
     const p = st.plan; const box = $('[data-chosen]'); if (!p) { box.innerHTML = ''; return; }
     box.innerHTML = `<div class="chosen-in"><span class="chosen-mark" aria-hidden="true"></span>
-      <p><b>${esc(p.offerName ? headline(p) : `${whoLabel()} · ${payShort({ pay: payOf(p), plan: p })}`)}</b><span class="muted small">${esc(clubInfo().name)} · ${money(p.dueToday.total)} today</span></p>
+      <p><b>${esc(planTitle(p))}</b><span class="muted small">${esc(clubInfo().name)} · ${money(p.dueToday.total)} today</span></p>
       <button type="button" class="linkish small" data-change>Change</button></div>`;
     $('[data-change]', box).addEventListener('click', () => show('plan'));
     renderKeyTerms();
@@ -709,13 +708,6 @@ const clubs = clubIds.map((id) => {
   }
   const finePrint = (lines: string[] = []) => lines.length ? `<ul class="fine-print small muted">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : '';
 
-  function headline(p: Json) {
-    if (p.offerName) return `${p.offerName}, New Year special`;
-    const term = !recurring(p) ? (Number(p.termMonths) === 1 ? 'One month' : 'Paid in full')
-      : /mtm|month\s*to\s*month/i.test(p.name || '') ? 'Month to month'
-      : p.termMonths ? `${p.termMonths}-month membership` : 'Month to month';
-    return `${typeOf(p)} · ${term}`;
-  }
   // One plain sentence: what you pay today and after. Built only from ABC's numbers.
   function termLine(p: Json) {
     const d = firstDues(p); const today = money(p.dueToday.total);
@@ -733,7 +725,7 @@ const clubs = clubIds.map((id) => {
       <input type="radio" name="plan" value="${esc(p.planId)}" data-plan />
       <span class="plan-body">
         ${p.offerLabel ? `<span class="offer mono">${esc(p.offerLabel)}</span>` : ''}
-        <span class="plan-name">${esc(headline(p))}</span>
+        <span class="plan-name">${esc(planTitle(p))}</span>
         <span class="plan-price">${price}</span>
         ${d ? `<span class="plan-due">Due today <b>${money(p.dueToday.total)}</b></span>` : ''}
         <span class="plan-terms">${esc(termLine(p))}</span>
@@ -823,7 +815,7 @@ const clubs = clubIds.map((id) => {
       pm ? line('Works out to', `${money(pm)}/mo<span class="muted small">over ${months(Number(p.termMonths))}, fees included</span>`) : '',
     ].filter(Boolean).join('');
     $('[data-summary]').innerHTML = `
-      <p class="sum-plan"><b>${esc(p.offerName ? headline(p) : `${whoLabel()} · ${cardTitle(p)}`)}</b><span class="muted small">HYPE ${esc(clubInfo().name)}${covers ? ` · ${esc(covers)}` : ''}</span></p>
+      <p class="sum-plan"><b>${esc(planTitle(p))}</b><span class="muted small">HYPE ${esc(clubInfo().name)}${covers ? ` · ${esc(covers)}` : ''}</span></p>
       <dl class="lines">
         ${due.lines.filter((l: Json) => (l.total || 0) > 0).map((l: Json) => line(esc(plainLine(l.name, p).replace(/^./, (x) => x.toUpperCase())), money(l.total))).join('')}
         ${line('Due today', money(due.total), 'total')}
@@ -1298,7 +1290,7 @@ const clubs = clubIds.map((id) => {
     const key = `hype_join_sale_${id}`;
     try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* storage blocked: send once anyway */ }
     const p = st.plan; const value = (p.dueToday.total || 0) / 100;
-    const term = headline(p).split(' · ')[1] || '';
+    const term = p.offerName ? planTitle(p) : payWord(p);
     track('purchase', {
       transaction_id: id, value, currency: 'USD',
       gym: clubInfo().id, plan_tab: p.tab || kindOf(p), plan_type: typeOf(p), plan_term: term,
@@ -1327,7 +1319,7 @@ const clubs = clubIds.map((id) => {
     $('[data-result-icon]').classList.toggle('warn', state !== 'created' && state !== 'prospect');
     const facts: string[] = [];
     if (res.agreementNumber) facts.push(`<div><dt>Agreement number</dt><dd class="mono">${esc(res.agreementNumber)}</dd></div>`);
-    if (st.plan) facts.push(`<div><dt>Plan</dt><dd>${esc(headline(st.plan))}</dd></div>`);
+    if (st.plan) facts.push(`<div><dt>Plan</dt><dd>${esc(planTitle(st.plan))}</dd></div>`);
     if (st.plan && state === 'created') {
       facts.push(`<div><dt>Paid today</dt><dd>${money(st.plan.dueToday.total)}</dd></div>`);
       // Same date order as the key terms (counsel C1): the yearly fee first when it comes before the first monthly payment.

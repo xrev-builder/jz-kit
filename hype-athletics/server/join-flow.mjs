@@ -299,6 +299,18 @@ export function cardPrice(p) {
 // The term, only when the plan has one ("12 months"); month to month and the rest say nothing here.
 export const termText = (p) => (payOf(p) === 'term' ? monthsText(Number(p.termMonths) || 12) : '');
 
+// ---------------------------------------------------------------- the plan's name, everywhere it is shown
+// ONE source for who a plan is for and how long or how it is paid (technical reviewer, 2026-12-19, after the practice
+// plan read "5 months" on the card, "12-month membership" in the summary and "Single · Paid in full" when done). The
+// plan card, the step 2 box, the summary, the done screen and any confirmation email to the member use these and
+// nothing else. The term length is ABC's termInMonths (termText); the other words are the card's own.
+const PAY_WORDS = { mtm: 'Month to month', pif: 'Pay in full', onemonth: 'One month' };
+export const payWord = (p) => (payOf(p) === 'term' ? termText(p) : PAY_WORDS[payOf(p)]);
+const WHO_WORDS = { ...Object.fromEntries(WHO), senior2: 'Senior 59+, with partner', veteran: 'Veteran' };
+export const whoWord = (p) => WHO_WORDS[whoOf(p)] || WHO_WORDS.me;
+// "Just me · 12 months". A New Year card keeps its offer's own name.
+export const planTitle = (p) => (p && p.offerName ? `${p.offerName}, New Year special` : `${whoWord(p)} · ${payWord(p)}`);
+
 // The fees named next to an in-page price (General Counsel, 2026-12-17), from the same ABC plan the price comes from.
 // Each fee is cents when known, 0 when the plan is known to have none, or null when it can't be read (CTO).
 // enroll: today's "Enrollment Fee" line (0: today's lines are readable and have no such line, or it is $0).
