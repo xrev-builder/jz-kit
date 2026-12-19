@@ -22,7 +22,9 @@ export const NEW_YEAR_BANNER = Object.freeze({
   small: '12-month membership, first month due at sign-up. Then month to month at $40 / $69 / $109. $40 yearly fee each June 1.',
   footer: 'HYPE Dearborn Hts. 23302 W. Warren Ave., 313-436-0043',
   phone: '313-436-0043',
-  button: Object.freeze({ label: 'Join Dearborn Heights', href: '/join/?club=9554' }),
+  // The button's address is the site's own join rule for Dearborn Heights (src/components/NewYearBanner.astro joinHref),
+  // /join/?club=dearborn-heights while the checkout is shown; /join/ accepts only the gym names, not ABC's club number.
+  button: Object.freeze({ label: 'Join Dearborn Heights' }),
   // The typed amounts in the words above, in cents, with the ABC plan each comes from (NEW_YEAR_2027.planIds['9554']).
   // tests/new-year-banner.test.mjs checks every one against ABC's read; a change in ABC fails the test before a deploy.
   typed: Object.freeze({

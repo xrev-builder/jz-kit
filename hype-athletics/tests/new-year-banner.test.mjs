@@ -17,7 +17,8 @@ const plan = (key) => normalizePlan(ABC[`9554/${NEW_YEAR_2027.planIds['9554'][ke
 test('the words: exactly the legal reviewer\'s file, in order, byte for byte', () => {
   assert.equal(WORDS.length, 9);
   assert.deepEqual([B.eyebrow, B.heading, B.line, ...B.items, B.small, B.footer, B.button.label], WORDS);
-  assert.equal(B.button.href, '/join/?club=9554');
+  // The button follows the site's join rule for Dearborn Heights (/join/ accepts only the gym names).
+  assert.match(read('src/components/NewYearBanner.astro'), /\{joinCheckoutShown && \(\n\s+<a href=\{joinHref\('dearborn-heights'\)\} class="btn btn-primary ny-btn" data-ny-button/);
   assert.ok(B.footer.includes(B.phone));
   assert.equal(B.footer.split(B.phone).length, 2);   // the phone appears once (it becomes the call link)
   assert.equal(/Wayne|Howe/.test(JSON.stringify(B)), false);   // Dearborn Heights only until ABC has a Wayne 2027 plan
@@ -34,6 +35,11 @@ test('the switch: off on the real site (Jamal\'s go, never a timer); built on th
   assert.match(c, /if \(el\.dataset\.testSite === '1'\) \{\n\s+const d = new URLSearchParams\(location\.search\)\.get\('banner-date'\);/);
   assert.match(c, /data-test-site=\{testSite \? '1' : undefined\}/);
   assert.equal(/setTimeout|setInterval|Date\.parse/.test(c), false);
+  // Nothing of it in a build without it: no bundled <script> or <style> block; both are inline, inside the condition.
+  const body = c.slice(c.lastIndexOf('---') + 3);
+  assert.equal(/<script>|<style>/.test(c), false);
+  assert.match(body, /^\n\{show && \(\n  <>\n    <style is:inline set:html=\{css\} \/>/);
+  assert.match(body, /<script is:inline set:html=\{js\} \/>\n  <\/>\n\)\}\n$/);
   const home = read('src/components/HomePage.astro');
   assert.match(home, /<NewYearBanner \/>\n\n  <!-- 1b · The next event/);
   assert.ok(home.indexOf('<NewYearBanner />') > home.indexOf('</section>'));   // under the hero
@@ -52,6 +58,7 @@ test('the dates: shown through January 10 (Detroit); the button only January 1 t
   const c = read('src/components/NewYearBanner.astro');
   assert.match(c, /new Date\(\)\.toLocaleDateString\('en-CA', \{ timeZone: 'America\/Detroit' \}\)/);
   assert.match(c, /today <= showUntil\) \{\n\s+el\.hidden = false;/);
+  assert.match(c, /\/\^\\\\d\{4\}-\\\\d\{2\}-\\\\d\{2\}\$\/\.test\(today\)/);   // the regex survives the template string
   assert.match(c, /btn\.hidden = !\(today >= buttonFrom && today <= buttonUntil\);/);
 });
 
@@ -63,7 +70,8 @@ test('every typed amount equals ABC\'s read: enrollment, monthly, the renewal af
     assert.equal(p.dues[0].amount, t.monthly, key);
     assert.equal(p.renewal.amount, t.after, key);
     assert.equal(p.termMonths, 12, key);
-    assert.ok(p.fees.some((f) => f.amount === B.typed.yearlyFee && /06\/01\//.test(f.due)), key);
+    // feeShown keeps ABC's name as abcName and the date as month/day/year (`due` becomes the shown "Due June 1, 2027").
+    assert.ok(p.fees.some((f) => f.abcName === 'Annual Fee - June 1st' && f.amount === B.typed.yearlyFee && f.month === 6 && f.day === 1 && !f.off), key);
   }
   // The words carry exactly these amounts.
   const [i, c, f] = ['individual', 'couple', 'family'].map((k) => B.typed[k]);

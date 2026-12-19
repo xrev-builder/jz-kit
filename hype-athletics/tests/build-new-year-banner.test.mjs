@@ -1,0 +1,48 @@
+// The New Year 2027 home banner, checked on a BUILT site (dist/). Run after a build, naming which build it is:
+//   PUBLIC_PREVIEW=1 npm run build && HYPE_BUILD=preview node --test tests/build-new-year-banner.test.mjs
+//   npm run build && HYPE_BUILD=live node --test tests/build-new-year-banner.test.mjs
+// Without HYPE_BUILD (plain `npm test`) these tests are skipped, because dist/ may be stale or missing.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { NEW_YEAR_BANNER as B } from '../src/data/new-year-banner.mjs';
+
+const MODE = process.env.HYPE_BUILD;
+const DIST = process.env.HYPE_DIST || 'dist';
+const skip = !MODE ? 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' : false;
+const files = (dir, ext) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+  const p = join(dir, e.name);
+  return e.isDirectory() ? files(p, ext) : (ext.some((x) => e.name.endsWith(x)) ? [p] : []);
+});
+// Every trace the banner could leave: its markup, its script, its class names and its words.
+const TRACES = ['data-ny-banner', 'banner-date', 'ny-banner', 'ny-btn', 'ny-items', 'ny_banner', '.ny-', B.heading, B.line, B.small];
+
+test('real-site build, banner off: no page, script or stylesheet carries any trace of it', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
+  assert.equal(B.realSiteEnabled, false, 'this test is for the switch off; update it when Jamal turns the banner on');
+  assert.ok(existsSync(DIST), `${DIST}/ is missing: build first`);
+  const all = files(DIST, ['.html', '.css', '.js', '.mjs', '.txt', '.xml']);
+  assert.ok(all.some((f) => f.endsWith(join(DIST, 'index.html'))));
+  for (const f of all) {
+    const text = readFileSync(f, 'utf8');
+    for (const t of TRACES) assert.equal(text.includes(t), false, `${f} carries "${t}"`);
+  }
+});
+
+test('test-site build: the banner is on the home page only, built hidden, with the reviewer\'s words and the Dearborn Heights checkout', { skip: skip || (MODE !== 'preview' && 'preview only') }, () => {
+  assert.ok(existsSync(DIST), `${DIST}/ is missing: build first`);
+  const pages = files(DIST, ['.html']);
+  const home = readFileSync(join(DIST, 'index.html'), 'utf8');
+  const tag = (home.match(/<section class="ny-banner"[^>]*>/) || [])[0] || '';
+  assert.ok(tag, 'no banner on the home page');
+  assert.match(tag, /\shidden(\s|>)/);
+  assert.match(tag, /data-show-until="2027-01-10"/);
+  assert.match(tag, /data-test-site="1"/);
+  const btn = (home.match(/<a [^>]*data-ny-button[^>]*>/) || [])[0] || '';
+  assert.match(btn, /href="\/join\/\?club=dearborn-heights"/);
+  assert.match(btn, /\shidden(\s|>)/);
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/'/g, '&#39;');
+  for (const w of [B.eyebrow, B.line, ...B.items, B.small, B.button.label]) assert.ok(home.includes(w) || home.includes(esc(w)), w);
+  assert.ok(home.includes('href="tel:+13134360043"'));
+  for (const f of pages.filter((p) => p !== join(DIST, 'index.html'))) assert.equal(readFileSync(f, 'utf8').includes('data-ny-banner'), false, f);
+});

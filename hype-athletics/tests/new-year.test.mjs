@@ -133,7 +133,8 @@ test('fallback card and fine print: every amount in the words equals ABC\'s read
   assert.deepEqual(amounts(renew), DH.map((p) => p.renewal.amount));
   assert.deepEqual(DH.map((p) => p.termMonths), [12, 12, 12]);
   const fee = FB_FINE.find((l) => /annual maintenance fee/.test(l));
-  for (const p of DH) assert.ok(p.fees.some((f) => f.amount === amounts(fee)[0] && /^06\/01\//.test(f.due)), p.name);
+  // feeShown keeps ABC's name as abcName and the date as month/day (`due` becomes the shown "Due June 1, 2027").
+  for (const p of DH) assert.ok(p.fees.some((f) => f.abcName === 'Annual Fee - June 1st' && f.amount === amounts(fee)[0] && f.month === 6 && f.day === 1 && !f.off), p.name);
   // The dates line matches the offer's own dates.
   assert.deepEqual([NEW_YEAR_2027.start, NEW_YEAR_2027.end], ['2027-01-01', '2027-01-10']);
   assert.equal(FB_FINE[0], 'Offer runs January 1 to 10, 2027.');
