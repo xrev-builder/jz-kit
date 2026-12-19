@@ -396,6 +396,16 @@ export function purchaseParams(transactionId, gym, source = {}, plan = null) {
   return { transaction_id: transactionId, value, currency: 'USD', gym, ...f, ...s, items: [item] };
 }
 
+// What Meta and Google Ads get for a sale (technical reviewer, 2026-12-19): value, currency and the event id ONLY,
+// never a plan name, tab or term (platform policy on health and age signals). The page pushes it as its own
+// data-layer event, 'ads_purchase', only when the server's report says ads: true (no GPC, opt-out, denied consent,
+// minor or insurance plan: the same skips as the Meta server event) and the browser shows no opt-out either.
+export function adsPurchaseParams(eventId, plan) {
+  const value = saleValue(plan);
+  if (value === null || !/^[0-9a-f]{20}$/.test(String(eventId || ''))) return null;
+  return { value, currency: 'USD', event_id: eventId };
+}
+
 // "Just me · 12 months". A New Year card keeps its offer's own name.
 export const planTitle = (p) => (p && p.offerName ? `${p.offerName}, New Year special` : `${whoWord(p)} · ${payWord(p)}`);
 

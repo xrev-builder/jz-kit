@@ -37,7 +37,7 @@ import {
 import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
-  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, saveEmailResult, cleanTracking, sourceNote } from './joinstore.js';
+  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, saveEmailResult, cleanTracking, sourceNote, adsUploadOk } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -706,8 +706,11 @@ async function route(request, env, action, ctx) {
     // For the page's one analytics sale event (CTO): an opaque id, and report names only. Never a name, email,
     // phone, the typed "Other" words, the ABC agreement number, member id or Pay Page id.
     // No report for a sandbox sale: the page sends no GA4 purchase for it.
+    // ads: whether the page may send the ads-only purchase (Meta, Google Ads): the same skips as the Meta server event
+    // (GPC, the privacy-choices opt-out, denied consent, a minor, an insurance plan), never the reasons themselves.
     const report = outcome.state === 'created' && !CLUBS[club].sandbox
-      ? { eventId, channel: source.channel || '', sourceLabel: source.label || '', heard: heard ? heard.label : '' }
+      ? { eventId, channel: source.channel || '', sourceLabel: source.label || '', heard: heard ? heard.label : '',
+        ads: adsUploadOk({ gpc, optOut, minor, insurance }, clean) === 1 }
       : undefined;
     // Sandbox only: the run log that settles the open points (what ABC answered, what we sent), in the reply and in
     // the Worker log (wrangler tail). Shapes and names only, never a person's details.

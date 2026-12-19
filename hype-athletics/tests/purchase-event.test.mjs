@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { purchaseParams, purchaseSource, saleValue, planFacts, planTab, PLAN_TABS, CHANNELS, HEARD_OPTIONS, SOURCE_LABELS, HEARD_NOT_ANSWERED } from '../server/join-flow.mjs';
+import { purchaseParams, adsPurchaseParams, purchaseSource, saleValue, planFacts, planTab, PLAN_TABS, CHANNELS, HEARD_OPTIONS, SOURCE_LABELS, HEARD_NOT_ANSWERED } from '../server/join-flow.mjs';
 import * as abc from '../server/abc.js';
 
 const PAGE = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
@@ -63,6 +63,24 @@ test('purchase event: source_channel, source_label and heard_about only ever tak
   assert.equal(abc.CHANNELS, CHANNELS);
   assert.equal(abc.HEARD_OPTIONS, HEARD_OPTIONS);
   assert.equal(abc.sourceChannel({ gclid: 'x' }), 'google_ads');
+});
+
+test('ads purchase (Meta, Google Ads): value, currency and the event id only; never plan facts', () => {
+  const a = adsPurchaseParams(ID, PLAN);
+  assert.deepEqual(a, { value: 139, currency: 'USD', event_id: ID });
+  for (const p of [{ ...PLAN, name: 'Senior Couple MTM', tab: 'senior' }, { ...PLAN, name: 'Family MTM', tab: 'family' }]) {
+    assert.deepEqual(Object.keys(adsPurchaseParams(ID, p)), ['value', 'currency', 'event_id']);
+    assert.equal(/senior|family|single|month|plan|couple/i.test(JSON.stringify(adsPurchaseParams(ID, p))), false);
+  }
+  assert.equal(adsPurchaseParams('not-an-id', PLAN), null);
+  assert.equal(adsPurchaseParams(ID, { dueToday: {} }), null);
+  // The page sends it only on the server's ads: true and with no opt-out in this browser, as its own event.
+  const at = PAGE.indexOf('function saleEvent(');
+  const body = PAGE.slice(at, PAGE.indexOf('\n  }', at));
+  assert.match(body, /const optedOut = \(navigator as any\)\.globalPrivacyControl === true \|\| w\.hypeConsent\?\.\(\)\.ad_user_data === 'denied';/);
+  assert.match(body, /const ads = report\.ads === true && !optedOut \? adsPurchaseParams\(id, st\.plan\) : null;/);
+  assert.match(body, /if \(ads\) w\.hypeTrack\?\.\('ads_purchase', ads, \{ meta: false \}\);/);
+  assert.ok(body.indexOf("'ads_purchase'") > body.indexOf("hypeTrack?.('purchase'"), 'after the sandbox and once-only checks');
 });
 
 test('purchase event: the page sends purchaseParams as it is, once, never with the page address', () => {

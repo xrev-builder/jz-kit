@@ -1493,6 +1493,23 @@ test('Meta: the Sec-GPC header on the sale skips Meta, saves gpc = 1 and skipped
   assert.equal(row.meta_state, 'skipped:gpc');
 });
 
+test('sale report: ads is true only with no GPC, opt-out, denied consent, minor or insurance plan; never the reason', async () => {
+  const one = async (headers = {}, body = SALE()) => {
+    mockAbc(META_ROUTES());
+    return (await (await SALE_WITH({ ...READY() }, headers, body)).json()).report;
+  };
+  const ok = await one();
+  assert.equal(ok.ads, true);
+  assert.deepEqual(Object.keys(ok).sort(), ['ads', 'channel', 'eventId', 'heard', 'sourceLabel']);
+  assert.equal((await one({ 'Sec-GPC': '1' })).ads, false);
+  assert.equal((await one({ Cookie: 'hype_dns=1' })).ads, false);
+  assert.equal((await one({}, { ...SALE(), page: { consent_ad_user_data: 'denied' } })).ads, false);
+  const js = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
+  assert.match(js, /ads: adsUploadOk\(\{ gpc, optOut, minor, insurance \}, clean\) === 1/);
+  assert.equal(adsUploadOk({ minor: true }, {}), 0);
+  assert.equal(adsUploadOk({ insurance: true }, {}), 0);
+});
+
 test('Meta: the page GPC flag also counts as an opt-out; blank consent without GPC is sent', async () => {
   mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }],
     [/graph\.facebook\.com/, { events_received: 1 }]]);

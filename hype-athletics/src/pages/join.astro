@@ -250,7 +250,7 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, sourceChannel, termKnown } from '../lib/join-flow.mjs';
+    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown } from '../lib/join-flow.mjs';
   import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
   import { pricesFor, type GymId } from '../lib/join-prices';
   type Json = Record<string, any>;
@@ -1307,6 +1307,12 @@ const clubs = clubIds.map((id) => {
     const key = `hype_join_sale_${id}`;
     try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* storage blocked: send once anyway */ }
     (window as any).hypeTrack?.('purchase', params, { meta: false });
+    // Meta and Google Ads (through GTM): value, currency and the event id only, as its own event. Only when the server
+    // says ads: true (no GPC, opt-out, denied consent, minor or insurance plan) and this browser shows no opt-out.
+    const w = window as any;
+    const optedOut = (navigator as any).globalPrivacyControl === true || w.hypeConsent?.().ad_user_data === 'denied';
+    const ads = report.ads === true && !optedOut ? adsPurchaseParams(id, st.plan) : null;
+    if (ads) w.hypeTrack?.('ads_purchase', ads, { meta: false });
   }
 
   // ------------------------------------------------------------ result
