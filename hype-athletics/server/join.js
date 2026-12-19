@@ -32,7 +32,7 @@
 
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, validateMember, normalizeTransactionId,
-  payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
+  payPageUrl, buildAgreementBody, validateSecondaries, promoState, promoOn, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
@@ -131,9 +131,13 @@ async function cached(key, fn) {
 }
 
 // Raw plan detail from ABC (includes planValidation). Server use only.
+// The test Worker only (JOIN_PREVIEW): a New Year plan id is read with ignorePlanAvailabilityWindow=true, so the test
+// site sees HYPE's plans before they start on 2027-01-01 (ABC spec: "return all active plans - including those from the
+// past and future"). Never on the real site, where those plans are read only inside their own dates.
+const windowFlag = (env, club, planId) => (env.JOIN_PREVIEW === 'true' && promoIdsFor(club, env).includes(planId) ? '?ignorePlanAvailabilityWindow=true' : '');
 async function planDetail(env, club, planId) {
   if (!live(env)) return SAMPLE.detail[planId] || null;
-  const r = await get(env, club, `/clubs/plans/${encodeURIComponent(planId)}`);
+  const r = await get(env, club, `/clubs/plans/${encodeURIComponent(planId)}${windowFlag(env, club, planId)}`);
   return r.ok && r.body ? r.body.paymentPlan || null : null;
 }
 
@@ -151,11 +155,14 @@ async function loadPlans(env, club) {
   return d && Array.isArray(d.plans) ? { ...d, plans: d.plans.map((p) => withServerFields(p, env, club)) } : d;
 }
 
-// The plan ids one ABC read of a gym asks for: its listed plans plus any New Year plan ids (empty today), at most 24.
+// The plan ids one ABC read of a gym asks for: its listed plans plus the New Year plan ids, at most 24. The New Year
+// ids only while the offer is switched on for this Worker (the real site: `enabled`; the test Worker: JOIN_PREVIEW and
+// `previewEnabled`), so the real site spends no ABC call on them while it is off.
 // One read costs 1 + this many ABC calls (/clubs and each plan).
-function planIdsFor(club) {
-  const promoIds = Object.values(NEW_YEAR_2027.planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id)));
-  return [...new Set([...Object.keys(ALLOWED_PLANS[club] || {}), ...promoIds])].slice(0, 24);
+const promoIdsFor = (club, env) => (promoOn(NEW_YEAR_2027, { preview: Boolean(env && env.JOIN_PREVIEW === 'true') })
+  ? Object.values(NEW_YEAR_2027.planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id))) : []);
+function planIdsFor(club, env) {
+  return [...new Set([...Object.keys(ALLOWED_PLANS[club] || {}), ...promoIdsFor(club, env)])].slice(0, 24);
 }
 
 async function loadPlansCached(env, club, { force = false } = {}) {
@@ -202,7 +209,7 @@ async function loadPlansCached(env, club, { force = false } = {}) {
   async function readPlansFromAbc() {
     // Each listed plan read by id (GET /clubs/plans/{planId}); in-club plans are not in ABC's default online list.
     // Plus any New Year plan ids set for this gym (empty today); those sell only through the offer's own gate.
-    const ids = planIdsFor(club);
+    const ids = planIdsFor(club, env);
     const [c, ...details] = await Promise.all([get(env, club, '/clubs'), ...ids.map((id) => planDetail(env, club, id))]);
     if (!details.some(Boolean)) return { error: 'abc_unavailable' };
     return {
@@ -392,7 +399,7 @@ async function pricesFor(env, club, now = new Date(), request = null) {
   // adds on every read (as loadPlans does for /plans), so "can /join/ sell it" is decided the same.
   data = { ...data, plans: data.plans.filter((p) => p && (clubAllows(club, p) || isPromoPlan(p))).map((p) => withServerFields(p, env, club)) };
   const offOf = (fn, k) => data.plans.map((p) => ({ planId: p.planId, [k]: fn(p) })).filter((x) => x[k].length);
-  const promo = promoState(data.plans, club, todayFor(env));
+  const promo = promoState(data.plans, club, todayFor(env), undefined, { preview: previewSite(env, request) });
   const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
   const plans = listedPlans(env, data.plans, { off: offOf(feeOff, 'fees'), offFreq: offOf(freqOff, 'freq'), offKind: offOf(kindOff, 'kind'), offPrice: offOf((p) => priceOff(p, club, undefined, kindSwitches(env, request)), 'price'), offered })
     .filter((p) => !offered.has(p.planId));   // the regular card, as /join/ shows it under any offer card
@@ -439,7 +446,7 @@ async function route(request, env, action, ctx) {
     if (data.error) return json(502, { error: data.error });
     // New Year offer: dates checked here on the server, Detroit time. New Year plans are listed only when their card
     // matched them inside the dates; outside, only the regular plans.
-    const promo = promoState(data.plans, club, todayFor(env));
+    const promo = promoState(data.plans, club, todayFor(env), undefined, { preview: previewSite(env, request) });
     const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
     // A plan whose ABC fee isn't on counsel's exact list is left out, and named in feeOff and the Worker log so a
     // renamed fee in ABC can't empty the page silently (General Counsel, 2026-12-16).
@@ -847,7 +854,7 @@ export async function refreshPlanLists(env, { log = (o) => console.log(JSON.stri
   for (const club of PLANS_REFRESH_CLUBS) {
     let used = 0;
     try { used = await readCounter(env.JOIN_DB, `abc:${detroitDate()}`); } catch { used = Infinity; }   // unknown: don't spend
-    const cost = 1 + planIdsFor(club).length;
+    const cost = 1 + planIdsFor(club, env).length;
     if (used + cost > abcCap(env) - saleReserve(env)) {
       out.push({ club, state: 'budget' }); log({ event: 'plans_refresh', club, state: 'budget' });
       break;   // the budget is spent for today: no gym after this one either

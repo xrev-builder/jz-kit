@@ -347,14 +347,19 @@ function additionalCount(v) {
 // first payment date, fees or tax, who Family covers, who qualifies, cancellation) comes from the ABC plan itself
 // once HYPE creates it, and is listed as "needs Jamal" in prep/58 until then.
 export const NEW_YEAR_2027 = {
-  // OFF: Jamal, 2026-12-16: "do not show the new years special on there until i tell you to." While off, no banner,
-  // no cards, and New Year plans are neither listed nor sold, whatever the date. Turn on only on his word.
+  // REAL SITE OFF: Jamal, 2026-12-19: "leave the site as is right now". While off, the real site shows no cards, and
+  // New Year plans are neither listed nor sold there, whatever the date. Turn on only on his word, never by a timer.
   enabled: false,
+  // TEST SITE ON (Chief of Staff, 2026-12-19, commit A): the test site only (previewSite: JOIN_PREVIEW and its own
+  // host), still only inside the dates below (JOIN_TEST_DATE fakes the date there). Nothing set on live can reach it.
+  previewEnabled: true,
   id: 'ny2027',
   title: 'New Year’s Membership Special',
   start: '2027-01-01',   // first day, Detroit time
   end: '2027-01-10',     // last day, Detroit time
-  clubs: ['9554', '9553'],
+  // Dearborn Heights only: ABC has no Wayne 2027 plan (read 2026-12-19 15:20), so Wayne shows no New Year option.
+  // Wayne's flyer amounts stay below for when HYPE adds plans and Jamal settles its prices.
+  clubs: ['9554'],
   // Prices differ by gym (two HYPE flyers, brand/flyers/hype-flyer-new-year-2027-*; prep/57 update 2026-12-16).
   // Dearborn Heights: the "two locations" flyer. Wayne: the "Wayne only special" flyer, which wins for Wayne.
   offers: {
@@ -369,7 +374,9 @@ export const NEW_YEAR_2027 = {
       { key: 'family', name: 'Family', down: 2700, monthly: 6900 },
     ],
   },
-  // Fine print, word for word in meaning from both flyers. Shown on the offer cards and the review step.
+  // Fine print, word for word in meaning from both flyers. Shown on the offer cards and the review step. The legal
+  // reviewer (2026-12-19): the dates, the 12-month plan and the $40 yearly fee are backed by ABC or the post; "New
+  // memberships only" and "Can't be combined" are HYPE's own flyer terms, kept for Jamal to see on the test site.
   finePrint: [
     'Offer runs January 1 to 10, 2027.',
     'New memberships only.',
@@ -378,13 +385,23 @@ export const NEW_YEAR_2027 = {
     'All memberships carry a $40 annual maintenance fee, due June 1.',
   ],
   termMonths: 12,   // "requires a 12-month installment plan": a plan ABC says is another length never matches
-  // ABC planId per club and offer, filled in when HYPE turns the matching plans on for online sale. Empty: every
-  // card says "coming soon". A planId only counts if ABC returns that plan and its amounts equal the flyer.
+  // ABC planId per club and offer. A planId only counts if ABC returns that plan and its amounts equal the flyer.
+  // 9554: HYPE's in-club plans, read 2026-12-19 15:20 with ignorePlanAvailabilityWindow (they start 2027-01-01;
+  // tests/fixtures/abc-new-year-2027-plans-2026-12-19.json). They are not on OPEN_PLANS, so the real site would still
+  // refuse them (not_open) even when switched on, until counsel's notes add them.
   planIds: {
-    '9554': { /* individual: '', couple: '', family: '' */ },
-    '9553': { /* individual: '', couple: '', family: '' */ },
+    '9554': {
+      individual: '86b978b7a52b455ba107e73079407035',   // New Year Special - 2027
+      couple: 'ef304f42cc0b4625b3b9fa975a800458',       // New Year Couple - 2027
+      family: 'dd8d6fef40904cbb8459b080a425391d',       // New Year Family - 2027
+    },
+    '9553': { /* none: ABC has no Wayne 2027 plan */ },
   },
 };
+
+// Is the offer switched on for this request? The real site: `enabled` only. The test site (opts.preview, from
+// previewSite): also `previewEnabled`. The dates are checked separately (promoState).
+export const promoOn = (promo = NEW_YEAR_2027, opts = {}) => promo.enabled === true || (opts && opts.preview === true && promo.previewEnabled === true);
 
 // Today's date in Detroit as YYYY-MM-DD.
 export function detroitDate(now = new Date()) {
@@ -395,17 +412,24 @@ export function detroitDate(now = new Date()) {
 const firstMonthly = (plan) => { const d = plan.dues.find((x) => (x.amount || 0) > 0); return d ? d.amount : null; };
 
 // Which offer cards to show, and which ABC plan each one sells. A card is available only when its planId is set,
-// ABC returned that plan for this club, and ABC's due-today and first recurring amounts equal the flyer exactly.
-// Never falls back to a regular plan.
-export function promoState(plans, club, today, promo = NEW_YEAR_2027) {
-  const active = promo.enabled === true && promo.clubs.includes(String(club)) && today >= promo.start && today <= promo.end;
+// ABC returned that plan for this club, and ABC's amounts equal the flyer exactly. Never falls back to a regular plan.
+// The flyer's "$27 down" is ABC's Enrollment Fee; ABC also collects the first month at sign-up (read 2026-12-19:
+// $27 + $27 = $54, $27 + $60 = $87, $27 + $99 = $126). So: the Enrollment Fee line equals `down`, the First Month
+// Dues line and the first billed month equal `monthly`, due today is their sum, the term is 12 months, and ABC
+// renews the plan (renewal with a price), so the key terms can state what it costs after the 12 months.
+// opts.preview: the test site (previewSite), where previewEnabled also switches it on.
+const lineTotal = (p, re) => { const l = (p.dueToday.lines || []).filter((x) => re.test(x.name)); return l.length === 1 ? l[0].total : null; };
+export function promoState(plans, club, today, promo = NEW_YEAR_2027, opts = {}) {
+  const active = promoOn(promo, opts) && promo.clubs.includes(String(club)) && today >= promo.start && today <= promo.end;
   if (!active) return { active: false };
   const ids = (promo.planIds && promo.planIds[String(club)]) || {};
   return {
     active: true, id: promo.id, title: promo.title, start: promo.start, end: promo.end, finePrint: promo.finePrint || [],
     offers: (promo.offers[String(club)] || []).map((o) => {
-      const amountsMatch = (p) => p.dueToday.total === o.down && firstMonthly(p) === o.monthly
-        && (!promo.termMonths || p.termMonths === null || p.termMonths === promo.termMonths);
+      const amountsMatch = (p) => lineTotal(p, /^enrollment fee$/i) === o.down && lineTotal(p, /^first month dues$/i) === o.monthly
+        && p.dueToday.total === o.down + o.monthly && (p.dueToday.lines || []).length === 2 && firstMonthly(p) === o.monthly
+        && Boolean(p.renewal && p.renewal.term && p.renewal.term !== 'None' && Number.isInteger(p.renewal.amount) && p.renewal.amount > 0)
+        && (!promo.termMonths || p.termMonths === promo.termMonths);
       // 1) The planId set by hand. 2) Until then, a plan ABC returns whose name says New Year and this offer's kind
       // (HYPE is creating them as inactive; they go active Jan 1). Either way the amounts must equal the flyer.
       // Each offer is matched on its own, so one, two or three cards can switch over.
@@ -1044,7 +1068,7 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, 
   // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
   // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
   if (!isPromoPlan(p, promo)) return clubAllows(club, p) ? p : null;
-  const s = promoState(plans, club, today, promo);
+  const s = promoState(plans, club, today, promo, { preview: opts && opts.preview === true });
   return s.active && s.offers.some((o) => o.planId === planId) ? p : null;
 }
 

@@ -1,0 +1,103 @@
+// New Year 2027 offer, against HYPE's own three Dearborn Heights plans as ABC showed them (read 2026-12-19 15:20 with
+// ignorePlanAvailabilityWindow: they start 2027-01-01). Commit A (Chief of Staff, 2026-12-19): test site only; the
+// real site stays off (Jamal: "leave the site as is right now"). Runs with the REAL OPEN_PLANS (own process, no seam).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { normalizePlan, promoState, sellablePlan, NEW_YEAR_2027, promoOn, priceOff, feeOff, freqOff, kindOff } from '../server/abc.js';
+import { keyTerms, keyTermsText, money } from '../server/join-flow.mjs';
+
+const READ = JSON.parse(readFileSync(new URL('./fixtures/abc-new-year-2027-plans-2026-12-19.json', import.meta.url), 'utf8'));
+const raw = (club, id) => READ.details[`${club}/${id}`].body.paymentPlan;
+const IDS = { individual: '86b978b7a52b455ba107e73079407035', couple: 'ef304f42cc0b4625b3b9fa975a800458', family: 'dd8d6fef40904cbb8459b080a425391d' };
+const DH = Object.values(IDS).map((id) => normalizePlan(raw('9554', id)));
+const IN = '2027-01-05';
+
+test('switches: the real site is off, the test site on; Dearborn Heights only; January 1 to 10, Detroit dates', () => {
+  assert.equal(NEW_YEAR_2027.enabled, false);
+  assert.equal(NEW_YEAR_2027.previewEnabled, true);
+  assert.deepEqual(NEW_YEAR_2027.clubs, ['9554']);
+  assert.deepEqual([NEW_YEAR_2027.start, NEW_YEAR_2027.end], ['2027-01-01', '2027-01-10']);
+  assert.equal(promoOn(NEW_YEAR_2027), false);
+  assert.equal(promoOn(NEW_YEAR_2027, { preview: true }), true);
+  for (const notPreview of [undefined, {}, { preview: 'true' }, { preview: 1 }]) assert.equal(promoOn(NEW_YEAR_2027, notPreview), false, JSON.stringify(notPreview));
+  assert.deepEqual(NEW_YEAR_2027.planIds['9554'], IDS);
+  assert.deepEqual(NEW_YEAR_2027.planIds['9553'], {});
+});
+
+test('HYPE\'s three plans, as read: $27 enrollment plus the first month today, 11 more months, then ABC renews at $40 / $69 / $109', () => {
+  assert.deepEqual(DH.map((p) => p.name), ['New Year Special - 2027', 'New Year Couple - 2027', 'New Year Family - 2027']);
+  assert.deepEqual(DH.map((p) => p.dueToday.lines.map((l) => [l.name, l.total])),
+    [[['Enrollment Fee', 2700], ['First Month Dues', 2700]], [['Enrollment Fee', 2700], ['First Month Dues', 6000]], [['Enrollment Fee', 2700], ['First Month Dues', 9900]]]);
+  assert.deepEqual(DH.map((p) => p.dueToday.total), [5400, 8700, 12600]);
+  assert.deepEqual(DH.map((p) => [p.dues[0].amount, p.dues[0].payments]), [[2700, '11'], [6000, '11'], [9900, '11']]);
+  assert.deepEqual(DH.map((p) => [p.renewal.term, p.renewal.amount, p.renewal.frequency]),
+    [['Auto Renew to Open', 4000, 'Monthly'], ['Auto Renew to Open', 6900, 'Monthly'], ['Auto Renew to Open', 10900, 'Monthly']]);
+  assert.deepEqual(DH.map((p) => p.termMonths), [12, 12, 12]);
+  // The flyer's amounts in the code are these: down = the Enrollment Fee, monthly = the first month and each month after.
+  assert.deepEqual(NEW_YEAR_2027.offers['9554'].map((o) => [o.key, o.down, o.monthly]), [['individual', 2700, 2700], ['couple', 2700, 6000], ['family', 2700, 9900]]);
+  // Counsel's fee, frequency and kind rules all pass as read.
+  for (const p of DH) assert.deepEqual([feeOff(p), freqOff(p), kindOff(p)], [[], [], []], p.name);
+});
+
+test('test site, inside the dates: each card sells exactly its own plan; outside the dates or on the real site, nothing', () => {
+  const s = promoState(DH, '9554', IN, NEW_YEAR_2027, { preview: true });
+  assert.equal(s.active, true);
+  assert.deepEqual(s.offers.map((o) => [o.key, o.planId]), [['individual', IDS.individual], ['couple', IDS.couple], ['family', IDS.family]]);
+  for (const id of Object.values(IDS)) {
+    assert.equal(sellablePlan(DH, id, '9554', IN, NEW_YEAR_2027, { preview: true }).planId, id);
+    for (const day of ['2026-12-19', '2026-12-31', '2027-01-11']) assert.equal(sellablePlan(DH, id, '9554', day, NEW_YEAR_2027, { preview: true }), null, `${id} ${day}`);
+    assert.equal(sellablePlan(DH, id, '9554', IN, NEW_YEAR_2027), null, `${id} real site`);
+  }
+  assert.equal(promoState(DH, '9554', '2027-01-01', NEW_YEAR_2027, { preview: true }).active, true);
+  assert.equal(promoState(DH, '9554', '2027-01-10', NEW_YEAR_2027, { preview: true }).active, true);
+  assert.deepEqual(promoState(DH, '9554', IN, NEW_YEAR_2027), { active: false });
+  assert.deepEqual(promoState(DH, '9553', IN, NEW_YEAR_2027, { preview: true }), { active: false });   // no Wayne option
+});
+
+test('even switched on, the real site still refuses them: not on OPEN_PLANS (not_open) until counsel\'s notes add them', () => {
+  const on = { ...NEW_YEAR_2027, enabled: true };
+  for (const p of DH) {
+    assert.deepEqual(priceOff(p, '9554', on).map((x) => x.reason), ['not_open'], p.name);
+    assert.equal(sellablePlan(DH, p.planId, '9554', IN, on), null, p.name);
+  }
+});
+
+test('the amount rule: any change from the read takes the card off (never a guess)', () => {
+  const base = raw('9554', IDS.couple);
+  const variants = {
+    'first month $61': { downPayments: [base.downPayments[0], { ...base.downPayments[1], total: '$61.00' }] },
+    'enrollment $28': { downPayments: [{ ...base.downPayments[0], total: '$28.00' }, base.downPayments[1]], downPaymentTotalAmount: '$88.00' },
+    'total only $27': { downPaymentTotalAmount: '$27.00' },
+    'a third line today': { downPayments: [...base.downPayments, { name: 'Processing', total: '$0.00', tax: '$0.00' }] },
+    'monthly $59': { schedules: [{ ...base.schedules[0], scheduleAmount: '$59.00' }, ...base.schedules.slice(1)] },
+    'no renewal': { renewalInformation: undefined },
+    'renewal None': { renewalInformation: { ...base.renewalInformation, term: 'None' } },
+    'renewal $0': { renewalInformation: { ...base.renewalInformation, paymentAmount: '$0.00' } },
+    '6 months': { termInMonths: 6 },
+    'no length': { termInMonths: undefined },
+  };
+  for (const [name, change] of Object.entries(variants)) {
+    const p = normalizePlan({ ...base, ...change });
+    const s = promoState([DH[0], p, DH[2]], '9554', IN, NEW_YEAR_2027, { preview: true });
+    assert.deepEqual(s.offers.map((o) => o.planId), [IDS.individual, null, IDS.family], name);
+  }
+});
+
+test('key terms on the card: ABC\'s own renewal price after the 12 months ($40 / $69 / $109), never a typed number', () => {
+  const now = new Date('2027-01-05T17:00:00Z');
+  for (const [p, after, monthly] of [[DH[0], 4000, 2700], [DH[1], 6900, 6000], [DH[2], 10900, 9900]]) {
+    const text = keyTermsText(keyTerms(p, { testSite: true, now }));
+    assert.ok(text.includes(`Month to month after that, at ${money(after)} a month, until you cancel.`), `${p.name}: ${text}`);
+    assert.ok(text.includes(` at ${money(monthly)} a month.`), p.name);
+    assert.ok(text.includes(`Today: ${money(2700 + monthly)}`), p.name);
+  }
+});
+
+test('Wayne: last year\'s in-club "New Years ... 20.26" plans never match a 2027 card', () => {
+  const wayne = Object.keys(READ.details).filter((k) => k.startsWith('9553/')).map((k) => normalizePlan(READ.details[k].body.paymentPlan));
+  assert.equal(wayne.length, 3);
+  const both = { ...NEW_YEAR_2027, clubs: ['9554', '9553'] };
+  const s = promoState(wayne, '9553', IN, both, { preview: true });
+  assert.deepEqual(s.offers.map((o) => o.planId), [null, null, null]);
+});

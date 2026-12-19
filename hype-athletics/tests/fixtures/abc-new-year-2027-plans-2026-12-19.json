@@ -1,0 +1,2839 @@
+{
+ "read_at": "2026-12-19T15:13",
+ "lists": {
+  "9554?ignorePlanAvailabilityWindow=true": {
+   "status": 200,
+   "plans": [
+    {
+     "planName": "Individual 1 Year PIF",
+     "planId": "ea7670c254c646068e9b641c197f3cc0",
+     "agreementDescription": "PHA+SW5kaXZpZHVhbCAtIFBhaWQgSW4gRnVsbDwvcD4=",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-22",
+     "onlinePlanDisplayLocation": "All",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual MTM",
+     "planId": "d088fd4dbd01421ab41bedb627535d01",
+     "agreementDescription": "PHA+SW5kaXZpZHVhbCBNb250aCB0byBNb250aDwvcD4KPHA+Tm8gQ29tbWl0dG1lbnQhITwvcD4K\nPHA+QWNjZXNzIHRvIEZyZWUgR3JvdXAgQ2xhc3NlczwvcD4KPHA+RnJlZSBDaGlsZCBDYXJlPC9w\nPg==",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-23",
+     "onlinePlanDisplayLocation": "All",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "individual - 12 Month Term",
+     "planId": "52148a47fd584eebb15e7406b05cacd5",
+     "agreementDescription": "PHA+SW5kaXZpZHVhbCAxMiBNb250aHMgVGVybTwvcD4=",
+     "limitedAvailability": "false",
+     "onlinePlanDisplayLocation": "All",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    }
+   ]
+  },
+  "9554?ignorePlanAvailabilityWindow=true&inClubPlans=true": {
+   "status": 200,
+   "plans": [
+    {
+     "planName": "Active and Fit",
+     "planId": "8d0f3a570a34461a8bd731fb531240b9",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "CBL COUPLE",
+     "planId": "5819c758c4684b24a697f2c92bb34a6b",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "CBL FAMILY",
+     "planId": "985867030c8c4b0ebbcd6dac55cefce6",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "CBL IND PROMO",
+     "planId": "30729a03ab8048d4896dc364a3585cde",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Couple - 12 Months Term",
+     "planId": "29174b883efe4ceb8a7e1c5a10f37c18",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Couple - Paid In Full",
+     "planId": "0c15892cb5754468abb81c794eef58d4",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Couple MTM",
+     "planId": "d8351cb661544f1d828c695b55cc5ab9",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Dearborn Heights Police",
+     "planId": "45fd2628372b455eb5381a2e91c36557",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "individual - MTM",
+     "planId": "9a1347c1aa3d4302ba9c6cebbbdd20ab",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Family - 12 Months Term",
+     "planId": "5be264942bb1471c8dbb35f548b82790",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Family - Back to School",
+     "planId": "861cadd00728431794417b6c24059a62",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Family - Paid In Full",
+     "planId": "83d30f303d4e48979f7416035c95b87a",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Family MTM",
+     "planId": "92aa717568f0424cb62070335daf0a14",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Fathers Day Special",
+     "planId": "4592cfaebc0d440e885925f6b99a3ee1",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Gympass",
+     "planId": "19f2dd5c96ae4a3bb984e4ca79a1513e",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual +1 - 12 Month Term",
+     "planId": "acaeec54d3f5499e94a9fcc34f45cbc6",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual +1 - Paid In Full",
+     "planId": "3eda6abe0f4c4b20b252079abf52cada",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual +1 MTM",
+     "planId": "a72f7d392e0a43fd804ad7dd49b76b53",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual - 12 Month Term",
+     "planId": "e039ad74db1f46da823d3d988bd421d1",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual - Back To School",
+     "planId": "e21b23b0e0b0459a9a80f89fdd29db54",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual - One Month",
+     "planId": "70175f9996d440ef96e903305cc96e16",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual - Paid In Full",
+     "planId": "1368b1372ffa4205bc25a2855fb849fe",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual MTM",
+     "planId": "73b35905f3714f5aa68f9c306fdba645",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "MASTER AGREEMENT MTM",
+     "planId": "8e56768245064c4a88f1d6c447883528",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "New Year Couple - 2027",
+     "planId": "ef304f42cc0b4625b3b9fa975a800458",
+     "limitedAvailability": "false",
+     "planStartDate": "2027-01-01",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "New Year Family - 2027",
+     "planId": "dd8d6fef40904cbb8459b080a425391d",
+     "limitedAvailability": "false",
+     "planStartDate": "2027-01-01",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "New Year Special - 2027",
+     "planId": "86b978b7a52b455ba107e73079407035",
+     "limitedAvailability": "false",
+     "planStartDate": "2027-01-01",
+     "planEndDate": "2027-01-10",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Peerfit",
+     "planId": "7f57a39864c342a29419ef3bc25da5f8",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Prime",
+     "planId": "7d1dc709556e41bab011bb38bd1aa748",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Renew Active",
+     "planId": "a753f90a344e40509fba96d627f6072a",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior - 12 Months Term",
+     "planId": "4b6afc41172043bba62f3908097a35ca",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior - Paid In Full",
+     "planId": "510e63b5c47d4d31b992ed3bb484a437",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior Couple - 12 Months Term",
+     "planId": "f3cbe1005c3c405eb6b2f0794b501e29",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior Couple - Paid In Full",
+     "planId": "7fefbf1a84f64bcabb6454b939f865d5",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior Couple MTM",
+     "planId": "67b9788f0dc844bc92d2ec3aba3feea4",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior MTM",
+     "planId": "29181d62d3da4e20bd8c3ca1b9f12dc6",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Silver and Fit",
+     "planId": "c389f3cbd8c64906a5af3103d0110e06",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Silver Sneakers",
+     "planId": "b4edf27db7f145cba232198716593f25",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Student Special",
+     "planId": "da7daa933b8947219944c09dc2e7ec7c",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Summer Special",
+     "planId": "cb1cce08fb6945ff9a6e081e9a7126bd",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Divine Child Track",
+     "planId": "41e408c42dff441d962a1082a6374c56",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Veteran Individual - 12 Months Term",
+     "planId": "47ef7942120d4c12812bfcfdcb4afb63",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    }
+   ]
+  },
+  "9553?ignorePlanAvailabilityWindow=true": {
+   "status": 200,
+   "plans": [
+    {
+     "planName": "Individual 1 Year PIF",
+     "planId": "ea7670c254c646068e9b641c197f3cc0",
+     "agreementDescription": "PHA+SW5kaXZpZHVhbCAtIFBhaWQgSW4gRnVsbDwvcD4=",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-22",
+     "onlinePlanDisplayLocation": "All",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual MTM",
+     "planId": "d088fd4dbd01421ab41bedb627535d01",
+     "agreementDescription": "PHA+SW5kaXZpZHVhbCBNb250aCB0byBNb250aDwvcD4KPHA+Tm8gQ29tbWl0dG1lbnQhITwvcD4K\nPHA+QWNjZXNzIHRvIEZyZWUgR3JvdXAgQ2xhc3NlczwvcD4KPHA+RnJlZSBDaGlsZCBDYXJlPC9w\nPg==",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-23",
+     "onlinePlanDisplayLocation": "All",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "individual - 12 Month Term",
+     "planId": "52148a47fd584eebb15e7406b05cacd5",
+     "agreementDescription": "PHA+SW5kaXZpZHVhbCAxMiBNb250aHMgVGVybTwvcD4=",
+     "limitedAvailability": "false",
+     "onlinePlanDisplayLocation": "All",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    }
+   ]
+  },
+  "9553?ignorePlanAvailabilityWindow=true&inClubPlans=true": {
+   "status": 200,
+   "plans": [
+    {
+     "planName": "11 Year Promo",
+     "planId": "604289b255e74e708580f63c31b37135",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Active and Fit",
+     "planId": "dc4ff7a565f94fc798730b49bc192ea7",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Bright Therapy Couple",
+     "planId": "cf48fe47c3dc42509aa9eb9498d0a112",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Bright Therapy Family Membership",
+     "planId": "70c8d44d36174f42b381af69757fddb2",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Bright Therapy Indvidual",
+     "planId": "1c7a654a6ce2489d8e7da3a4283c4855",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Couple -  Wayne Black Friday PIF",
+     "planId": "396a163363174a3686248fe68f9b058e",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Couple - 12 Months Term",
+     "planId": "3ff610d03a3741f59ad00536029cd91c",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Couple - Black Friday 20% 1 Year",
+     "planId": "e0863624e68d48419f7e6c8e117b1fc4",
+     "limitedAvailability": "false",
+     "planEndDate": "2022-11-28",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Couple - March Madness",
+     "planId": "625432a4293f4b5394ba997073f9e7e7",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Couple - Paid In Full",
+     "planId": "33daf417fa214eaf863c79e634bbf3b9",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Couple - Wayne Black Friday 20% 1 Year",
+     "planId": "8ef1331740a64835ab7c4d11bd0da6e0",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Couple MTM",
+     "planId": "0250ac01943b4b418289736ae783a9b4",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Family - 12 Months Term",
+     "planId": "fa448b28fafa46519bdb014e01f78ab8",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Family - March Madness",
+     "planId": "f35467bc45854b3389abb941887bf7aa",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Family - Paid In Full",
+     "planId": "3b3794659aac4f8eb8c7294e1514d48e",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Family - Wayne Black Friday 20% 1 Year",
+     "planId": "261f85cc296f45e2840287ce9dd2f257",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Family - Wayne Black Friday PIF",
+     "planId": "3d66e3f875514f49ade57d8bfaeb614b",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Family MTM",
+     "planId": "20fbbad02ae748d7ad732e73c8f9e058",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Fan Membership",
+     "planId": "cc108b6f95c44f2ea1d12a8a0812c79e",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Fathers Day Special",
+     "planId": "a1f684b58aa54e658b2f21e52109caf3",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Golling Chevrolet Member",
+     "planId": "dff100d2f0224d36937857f90e4ff9bf",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Gympass",
+     "planId": "83fba24ddb6747219e2217a0e73084c4",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual +1 - 12 Month Term",
+     "planId": "3413fd39b55c4b079899b6b6dd9f38c0",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual +1 - Black Friday 20% 1 Year",
+     "planId": "394243d564a34e8d9d512f8bf05b439d",
+     "limitedAvailability": "false",
+     "planEndDate": "2022-11-28",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual +1 - Black Friday PIF",
+     "planId": "4eebc17282d84e4f8bd8e19d434f65a6",
+     "limitedAvailability": "false",
+     "planEndDate": "2022-11-28",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual +1 - March Madness",
+     "planId": "43418b9fd76e4f6aba1800502afa8f4b",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual +1 - Paid In Full",
+     "planId": "d8d32d1ffc234cf4a675ba32ee37a87c",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual +1 MTM",
+     "planId": "7913f484b7d74d309fcdba2e44807883",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual - 12 Months Term",
+     "planId": "6ceab706edd74997b3df2e805dcfdb6a",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual - March Madness",
+     "planId": "f595d39a68314a04bd5fa3201efad57e",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual - One Month",
+     "planId": "82d6c2a99ac641b8a0b2f2b3464f889c",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual - Paid In Full",
+     "planId": "53755100b6464063affeaa6dc937314c",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual - Wayne Black Friday 20% 1 year",
+     "planId": "7cdffe7fc8dc4989b924d44988a98dec",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual - Wayne Black Friday PIF",
+     "planId": "77645ae434fa426b90b6b51d1825c245",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Individual MTM",
+     "planId": "695c69f9643048d8b23156b980e54cc7",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Legacy Family Individual",
+     "planId": "b1fdeda9306f4037b4c1e993d1503ad1",
+     "limitedAvailability": "true",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Legacy Family Individual PIF",
+     "planId": "59dada26f971461a8235c8c6a51ddd2b",
+     "limitedAvailability": "true",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "MASTER AGREEMENT MTM",
+     "planId": "8f09d76c6a084f55b03f1612f61ca3c5",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "New Years Couple 20.26",
+     "planId": "051ac7060ba9489b86813d991822f8b6",
+     "limitedAvailability": "false",
+     "planStartDate": "2023-01-02",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "New Years Family 20.26",
+     "planId": "d5179f18e153428faddff850616d11bf",
+     "limitedAvailability": "false",
+     "planStartDate": "2023-01-02",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "New Years Special 20.26",
+     "planId": "6352cdaca0284796a90aa8330df2881e",
+     "limitedAvailability": "false",
+     "planStartDate": "2023-01-02",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Peerfit",
+     "planId": "27aef61c7d514e1981a37d096a07548a",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Prime",
+     "planId": "e3359d69296a45e5ae597ea4a88826f8",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Renew Active",
+     "planId": "5e7eb68da9894869ab05f1503600ddae",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior - 12 Months Term",
+     "planId": "5ab04d5d701f4e0baa71b75c1d35c291",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior - March Madness",
+     "planId": "f4eb5defcd7341d38dc8e5ed951d2387",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior - Paid In Full",
+     "planId": "b0dfad4d94ca4d88b414e0d6575c0afe",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior - Wayne Black Friday 20% 1 Year",
+     "planId": "bc81bd0eb3d2461aa7c53610dc6c6824",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior - Wayne Black Friday PIF",
+     "planId": "45e48cc7b9724f0999bb440a7b105927",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior Couple -  Wayne Black Friday 20% 1 Year",
+     "planId": "3bc5cc2d9922402e9d19968ffc0a13d3",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior Couple - 12 Months Term",
+     "planId": "c07be22700dd4d2fa54bc220f7f784c4",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior Couple - March Madness",
+     "planId": "da07583d69084a909c70b92880899f5c",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior Couple - Paid In Full",
+     "planId": "3dc8c31f373c42fcb7e36624c2921290",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior Couple - Wayne Black Friday PIF",
+     "planId": "cd21f71a92574ea5b3348a8ef970a72c",
+     "limitedAvailability": "false",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior Couple MTM",
+     "planId": "cbca04404cfe488ba466362812195035",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Senior MTM",
+     "planId": "668b74c423a147f3ace4aa12039b2bf9",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Silver and Fit",
+     "planId": "3ef8b091c6c24995afadc1aaebfd2309",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Silver Sneakers",
+     "planId": "fb66aa36829242a68b1dfcf6007eb640",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-15",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Summer Special",
+     "planId": "a5ba03d5316a41da8e633eb7c794b1e3",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-11",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Summer Special",
+     "planId": "af0e65719f1a4cf28713c26ce86d2ae5",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Trunk or Treat Special",
+     "planId": "bb1b20aa45e444768b3704d3bb87bc08",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Trunk or Treat Family Special",
+     "planId": "5ec32088f1314f6fbe9ef8cb2a3e108c",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Veteran Individual - 12 Months Term",
+     "planId": "9e2c7166332949a0a7f50f5956511dab",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Wayne Only Couple - 12 Months Term",
+     "planId": "af7ef0b9a58e4b748e3ca99a5c948207",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Wayne Only Family - 12 Months Term",
+     "planId": "94dc5725d95247d091682782050089f1",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "true",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Wayne Only Individual - 12 Month Term",
+     "planId": "93e8f8d6052c42bc9c45f8cd637407df",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Wayne Only Individual - MTM",
+     "planId": "dbfe1592a94946ac9d1409cc9528ee27",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Wayne Only Individual - PIF",
+     "planId": "d678bbe4525c438d84f1841fd2b48f1c",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Wayne Only Senior - 12 Months Term",
+     "planId": "c39dee8a27a3438abee810b7b06bf67a",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Wayne Protect and Serve",
+     "planId": "2372f80cc75b4621bc16d23482194bbf",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Wayne Westland Employee Family Special",
+     "planId": "7e03432122be43e58381bd895f774056",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    },
+    {
+     "planName": "Wayne Westland Employee Special",
+     "planId": "50b12472e35e4df992130bd7c7ce7fc6",
+     "limitedAvailability": "false",
+     "planStartDate": "2018-10-03",
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "false",
+     "mobilePaymentPlan": "false"
+    }
+   ]
+  }
+ },
+ "details": {
+  "9554/ef304f42cc0b4625b3b9fa975a800458": {
+   "status": 200,
+   "body": {
+    "status": {
+     "message": "success",
+     "count": "1",
+     "messageCode": "API-CLU-PLN-0000"
+    },
+    "request": {
+     "clubNumber": "9554",
+     "planId": "ef304f42cc0b4625b3b9fa975a800458"
+    },
+    "paymentPlan": {
+     "planName": "New Year Couple - 2027",
+     "planId": "ef304f42cc0b4625b3b9fa975a800458",
+     "active": true,
+     "membershipType": "Couple",
+     "agreementTerm": "Installment",
+     "scheduleFrequency": "Monthly",
+     "termInMonths": 12,
+     "termInDays": 0,
+     "dueDay": "0",
+     "firstDueDate": "01/19/2027",
+     "activePresale": false,
+     "expirationDate": "12/19/2027",
+     "onlineSignupAllowedPaymentMethods": "ALL",
+     "preferredPaymentMethod": "EFT",
+     "totalContractValue": "$787.00",
+     "downPaymentName": "Down Payment",
+     "downPaymentTotalAmount": "$87.00",
+     "downPayments": [
+      {
+       "name": "Enrollment Fee",
+       "subTotal": "$27.00",
+       "tax": "$0.00",
+       "total": "$27.00"
+      },
+      {
+       "name": "First Month Dues",
+       "subTotal": "$60.00",
+       "tax": "$0.00",
+       "total": "$60.00"
+      }
+     ],
+     "scheduleTotalAmount": "$60.00",
+     "schedules": [
+      {
+       "profitCenter": "Dues",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$60.00",
+       "schedulePreTaxAmount": "$60.00",
+       "numberOfPayments": "11",
+       "recurring": false,
+       "addon": false,
+       "defaultChecked": true
+      },
+      {
+       "profitCenter": "Cc fee",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$3.00",
+       "schedulePreTaxAmount": "$3.00",
+       "numberOfPayments": "Recurring",
+       "recurring": true,
+       "addon": true,
+       "defaultChecked": false
+      },
+      {
+       "profitCenter": "Locker",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$15.00",
+       "schedulePreTaxAmount": "$15.00",
+       "numberOfPayments": "Recurring",
+       "recurring": true,
+       "addon": true,
+       "defaultChecked": false
+      }
+     ],
+     "renewalInformation": {
+      "term": "Auto Renew to Open",
+      "paymentAmount": "$69.00",
+      "renewalFrequency": "Monthly"
+     },
+     "userDefinedFields": [
+      {
+       "field": "UDF: Rewards Program",
+       "table": 0,
+       "index": 17,
+       "type": "Text",
+       "required": false,
+       "values": ""
+      }
+     ],
+     "clubFeeTotalAmount": "$40.00",
+     "clubFees": [
+      {
+       "feeDueDate": "06/01/2027",
+       "feeName": "Annual Fee - June 1st",
+       "feeAmount": "$40.00",
+       "feeApply": true,
+       "feeRecurring": true
+      }
+     ],
+     "fieldOption": [
+      {
+       "fieldOptionCode": "firstName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "middleInitial",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "lastName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "street",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "country",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "city",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "state",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "zip",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "birthDate",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "gender",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "email",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "dl",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "salesPersonId",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "promotion",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "homeNumber",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "cellNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "employer",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "workNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "workExt",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "emergencyContactFirstName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactLastName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactExtension",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "healthwaysId",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingEmails",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingSMS",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingDirectMail",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingPushNotifications",
+       "state": "hide"
+      }
+     ],
+     "planValidation": -872501138,
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "1",
+     "secondaryFieldOptions": {
+      "fieldOption": [
+       {
+        "fieldOptionCode": "firstName",
+        "fieldOptionState": "show"
+       },
+       {
+        "fieldOptionCode": "middleInitial",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "lastName",
+        "fieldOptionState": "show"
+       },
+       {
+        "fieldOptionCode": "street",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "country",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "city",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "state",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "zip",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "birthDate",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "gender",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "email",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "dl",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "homeNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "cellNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "employer",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "workNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "workExt",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactFirstName",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactLastName",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactExtension",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "healthwaysId",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingEmails",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingSMS",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingDirectMail",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingPushNotifications",
+        "fieldOptionState": "hide"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "9554/dd8d6fef40904cbb8459b080a425391d": {
+   "status": 200,
+   "body": {
+    "status": {
+     "message": "success",
+     "count": "1",
+     "messageCode": "API-CLU-PLN-0000"
+    },
+    "request": {
+     "clubNumber": "9554",
+     "planId": "dd8d6fef40904cbb8459b080a425391d"
+    },
+    "paymentPlan": {
+     "planName": "New Year Family - 2027",
+     "planId": "dd8d6fef40904cbb8459b080a425391d",
+     "active": true,
+     "membershipType": "Family",
+     "agreementTerm": "Installment",
+     "scheduleFrequency": "Monthly",
+     "termInMonths": 12,
+     "termInDays": 0,
+     "dueDay": "0",
+     "firstDueDate": "01/19/2027",
+     "activePresale": false,
+     "expirationDate": "12/19/2027",
+     "onlineSignupAllowedPaymentMethods": "ALL",
+     "preferredPaymentMethod": "EFT",
+     "totalContractValue": "$1,255.00",
+     "downPaymentName": "Down Payment",
+     "downPaymentTotalAmount": "$126.00",
+     "downPayments": [
+      {
+       "name": "Enrollment Fee",
+       "subTotal": "$27.00",
+       "tax": "$0.00",
+       "total": "$27.00"
+      },
+      {
+       "name": "First Month Dues",
+       "subTotal": "$99.00",
+       "tax": "$0.00",
+       "total": "$99.00"
+      }
+     ],
+     "scheduleTotalAmount": "$99.00",
+     "schedules": [
+      {
+       "profitCenter": "Dues",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$99.00",
+       "schedulePreTaxAmount": "$99.00",
+       "numberOfPayments": "11",
+       "recurring": false,
+       "addon": false,
+       "defaultChecked": true
+      },
+      {
+       "profitCenter": "Cc fee",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$3.00",
+       "schedulePreTaxAmount": "$3.00",
+       "numberOfPayments": "Recurring",
+       "recurring": true,
+       "addon": true,
+       "defaultChecked": false
+      },
+      {
+       "profitCenter": "Locker",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$15.00",
+       "schedulePreTaxAmount": "$15.00",
+       "numberOfPayments": "Recurring",
+       "recurring": true,
+       "addon": true,
+       "defaultChecked": false
+      }
+     ],
+     "renewalInformation": {
+      "term": "Auto Renew to Open",
+      "paymentAmount": "$109.00",
+      "renewalFrequency": "Monthly"
+     },
+     "userDefinedFields": [
+      {
+       "field": "UDF: Rewards Program",
+       "table": 0,
+       "index": 17,
+       "type": "Text",
+       "required": false,
+       "values": ""
+      }
+     ],
+     "clubFeeTotalAmount": "$40.00",
+     "clubFees": [
+      {
+       "feeDueDate": "06/01/2027",
+       "feeName": "Annual Fee - June 1st",
+       "feeAmount": "$40.00",
+       "feeApply": true,
+       "feeRecurring": true
+      }
+     ],
+     "fieldOption": [
+      {
+       "fieldOptionCode": "firstName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "middleInitial",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "lastName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "street",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "country",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "city",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "state",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "zip",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "birthDate",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "gender",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "email",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "dl",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "salesPersonId",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "promotion",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "homeNumber",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "cellNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "employer",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "workNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "workExt",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "emergencyContactFirstName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactLastName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactExtension",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "healthwaysId",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingEmails",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingSMS",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingDirectMail",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingPushNotifications",
+       "state": "hide"
+      }
+     ],
+     "planValidation": 196777706,
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "6",
+     "secondaryFieldOptions": {
+      "fieldOption": [
+       {
+        "fieldOptionCode": "firstName",
+        "fieldOptionState": "show"
+       },
+       {
+        "fieldOptionCode": "middleInitial",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "lastName",
+        "fieldOptionState": "show"
+       },
+       {
+        "fieldOptionCode": "street",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "country",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "city",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "state",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "zip",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "birthDate",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "gender",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "email",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "dl",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "homeNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "cellNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "employer",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "workNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "workExt",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactFirstName",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactLastName",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactExtension",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "healthwaysId",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingEmails",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingSMS",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingDirectMail",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingPushNotifications",
+        "fieldOptionState": "hide"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "9554/86b978b7a52b455ba107e73079407035": {
+   "status": 200,
+   "body": {
+    "status": {
+     "message": "success",
+     "count": "1",
+     "messageCode": "API-CLU-PLN-0000"
+    },
+    "request": {
+     "clubNumber": "9554",
+     "planId": "86b978b7a52b455ba107e73079407035"
+    },
+    "paymentPlan": {
+     "planName": "New Year Special - 2027",
+     "planId": "86b978b7a52b455ba107e73079407035",
+     "active": true,
+     "membershipType": "Individual",
+     "agreementTerm": "Installment",
+     "scheduleFrequency": "Monthly",
+     "termInMonths": 12,
+     "termInDays": 0,
+     "dueDay": "0",
+     "firstDueDate": "01/19/2027",
+     "activePresale": false,
+     "expirationDate": "12/19/2027",
+     "onlineSignupAllowedPaymentMethods": "ALL",
+     "preferredPaymentMethod": "EFT",
+     "totalContractValue": "$391.00",
+     "downPaymentName": "Down Payment",
+     "downPaymentTotalAmount": "$54.00",
+     "downPayments": [
+      {
+       "name": "Enrollment Fee",
+       "subTotal": "$27.00",
+       "tax": "$0.00",
+       "total": "$27.00"
+      },
+      {
+       "name": "First Month Dues",
+       "subTotal": "$27.00",
+       "tax": "$0.00",
+       "total": "$27.00"
+      }
+     ],
+     "scheduleTotalAmount": "$27.00",
+     "schedules": [
+      {
+       "profitCenter": "Dues",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$27.00",
+       "schedulePreTaxAmount": "$27.00",
+       "numberOfPayments": "11",
+       "recurring": false,
+       "addon": false,
+       "defaultChecked": true
+      },
+      {
+       "profitCenter": "Cc fee",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$3.00",
+       "schedulePreTaxAmount": "$3.00",
+       "numberOfPayments": "Recurring",
+       "recurring": true,
+       "addon": true,
+       "defaultChecked": false
+      },
+      {
+       "profitCenter": "Locker",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$15.00",
+       "schedulePreTaxAmount": "$15.00",
+       "numberOfPayments": "Recurring",
+       "recurring": true,
+       "addon": true,
+       "defaultChecked": false
+      }
+     ],
+     "renewalInformation": {
+      "term": "Auto Renew to Open",
+      "paymentAmount": "$40.00",
+      "renewalFrequency": "Monthly"
+     },
+     "userDefinedFields": [
+      {
+       "field": "UDF: Rewards Program",
+       "table": 0,
+       "index": 17,
+       "type": "Text",
+       "required": false,
+       "values": ""
+      }
+     ],
+     "clubFeeTotalAmount": "$40.00",
+     "clubFees": [
+      {
+       "feeDueDate": "06/01/2027",
+       "feeName": "Annual Fee - June 1st",
+       "feeAmount": "$40.00",
+       "feeApply": true,
+       "feeRecurring": true
+      }
+     ],
+     "fieldOption": [
+      {
+       "fieldOptionCode": "firstName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "middleInitial",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "lastName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "street",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "country",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "city",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "state",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "zip",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "birthDate",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "gender",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "email",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "dl",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "salesPersonId",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "promotion",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "homeNumber",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "cellNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "employer",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "workNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "workExt",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "emergencyContactFirstName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactLastName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactExtension",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "healthwaysId",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingEmails",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingSMS",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingDirectMail",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingPushNotifications",
+       "state": "hide"
+      }
+     ],
+     "planValidation": -1207479944,
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "0"
+    }
+   }
+  },
+  "9553/051ac7060ba9489b86813d991822f8b6": {
+   "status": 200,
+   "body": {
+    "status": {
+     "message": "success",
+     "count": "1",
+     "messageCode": "API-CLU-PLN-0000"
+    },
+    "request": {
+     "clubNumber": "9553",
+     "planId": "051ac7060ba9489b86813d991822f8b6"
+    },
+    "paymentPlan": {
+     "planName": "New Years Couple 20.26",
+     "planId": "051ac7060ba9489b86813d991822f8b6",
+     "active": true,
+     "membershipType": "Wayne Only",
+     "agreementTerm": "Installment",
+     "scheduleFrequency": "Monthly",
+     "termInMonths": 12,
+     "termInDays": 0,
+     "dueDay": "0",
+     "firstDueDate": "01/19/2027",
+     "activePresale": false,
+     "expirationDate": "12/19/2027",
+     "onlineSignupAllowedPaymentMethods": "ALL",
+     "preferredPaymentMethod": "EFT",
+     "totalContractValue": "$558.00",
+     "downPaymentName": "Down Payment",
+     "downPaymentTotalAmount": "$23.00",
+     "downPayments": [
+      {
+       "name": "Enrollment Fee",
+       "subTotal": "$0.00",
+       "tax": "$0.00",
+       "total": "$0.00"
+      },
+      {
+       "name": "First Month Dues",
+       "subTotal": "$23.00",
+       "tax": "$0.00",
+       "total": "$23.00"
+      }
+     ],
+     "scheduleTotalAmount": "$45.00",
+     "schedules": [
+      {
+       "profitCenter": "Dues",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$45.00",
+       "schedulePreTaxAmount": "$45.00",
+       "numberOfPayments": "11",
+       "recurring": false,
+       "addon": false,
+       "defaultChecked": true
+      },
+      {
+       "profitCenter": "Locker",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$10.00",
+       "schedulePreTaxAmount": "$10.00",
+       "numberOfPayments": "11",
+       "recurring": false,
+       "addon": true,
+       "defaultChecked": false
+      }
+     ],
+     "renewalInformation": {
+      "term": "Auto Renew to Open",
+      "paymentAmount": "$45.00",
+      "renewalFrequency": "Monthly"
+     },
+     "userDefinedFields": [
+      {
+       "field": "UDF: Rewards Program",
+       "table": 0,
+       "index": 17,
+       "type": "Text",
+       "required": false,
+       "values": ""
+      }
+     ],
+     "clubFeeTotalAmount": "$40.00",
+     "clubFees": [
+      {
+       "feeDueDate": "06/01/2027",
+       "feeName": "Annual Fee - June 1st",
+       "feeAmount": "$40.00",
+       "feeApply": true,
+       "feeRecurring": true
+      }
+     ],
+     "fieldOption": [
+      {
+       "fieldOptionCode": "firstName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "middleInitial",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "lastName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "street",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "country",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "city",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "state",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "zip",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "birthDate",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "gender",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "email",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "dl",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "salesPersonId",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "promotion",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "homeNumber",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "cellNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "employer",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "workNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "workExt",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "emergencyContactFirstName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactLastName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactExtension",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "healthwaysId",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingEmails",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingSMS",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingDirectMail",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingPushNotifications",
+       "state": "hide"
+      }
+     ],
+     "planValidation": 991593805,
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "1",
+     "secondaryFieldOptions": {
+      "fieldOption": [
+       {
+        "fieldOptionCode": "firstName",
+        "fieldOptionState": "show"
+       },
+       {
+        "fieldOptionCode": "middleInitial",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "lastName",
+        "fieldOptionState": "show"
+       },
+       {
+        "fieldOptionCode": "street",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "country",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "city",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "state",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "zip",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "birthDate",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "gender",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "email",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "dl",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "homeNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "cellNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "employer",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "workNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "workExt",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactFirstName",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactLastName",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactExtension",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "healthwaysId",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingEmails",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingSMS",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingDirectMail",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingPushNotifications",
+        "fieldOptionState": "hide"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "9553/d5179f18e153428faddff850616d11bf": {
+   "status": 200,
+   "body": {
+    "status": {
+     "message": "success",
+     "count": "1",
+     "messageCode": "API-CLU-PLN-0000"
+    },
+    "request": {
+     "clubNumber": "9553",
+     "planId": "d5179f18e153428faddff850616d11bf"
+    },
+    "paymentPlan": {
+     "planName": "New Years Family 20.26",
+     "planId": "d5179f18e153428faddff850616d11bf",
+     "active": true,
+     "membershipType": "Wayne Only",
+     "agreementTerm": "Installment",
+     "scheduleFrequency": "Monthly",
+     "termInMonths": 12,
+     "termInDays": 0,
+     "dueDay": "0",
+     "firstDueDate": "01/19/2027",
+     "activePresale": false,
+     "expirationDate": "12/19/2027",
+     "onlineSignupAllowedPaymentMethods": "ALL",
+     "preferredPaymentMethod": "EFT",
+     "totalContractValue": "$949.00",
+     "downPaymentName": "Down Payment",
+     "downPaymentTotalAmount": "$40.00",
+     "downPayments": [
+      {
+       "name": "Enrollment Fee",
+       "subTotal": "$0.00",
+       "tax": "$0.00",
+       "total": "$0.00"
+      },
+      {
+       "name": "First Month Dues",
+       "subTotal": "$40.00",
+       "tax": "$0.00",
+       "total": "$40.00"
+      }
+     ],
+     "scheduleTotalAmount": "$79.00",
+     "schedules": [
+      {
+       "profitCenter": "Dues",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$79.00",
+       "schedulePreTaxAmount": "$79.00",
+       "numberOfPayments": "11",
+       "recurring": false,
+       "addon": false,
+       "defaultChecked": true
+      },
+      {
+       "profitCenter": "Locker",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$10.00",
+       "schedulePreTaxAmount": "$10.00",
+       "numberOfPayments": "11",
+       "recurring": false,
+       "addon": true,
+       "defaultChecked": false
+      }
+     ],
+     "renewalInformation": {
+      "term": "Auto Renew to Open",
+      "paymentAmount": "$79.00",
+      "renewalFrequency": "Monthly"
+     },
+     "userDefinedFields": [
+      {
+       "field": "UDF: Rewards Program",
+       "table": 0,
+       "index": 17,
+       "type": "Text",
+       "required": false,
+       "values": ""
+      }
+     ],
+     "clubFeeTotalAmount": "$40.00",
+     "clubFees": [
+      {
+       "feeDueDate": "06/01/2027",
+       "feeName": "Annual Fee - June 1st",
+       "feeAmount": "$40.00",
+       "feeApply": true,
+       "feeRecurring": true
+      }
+     ],
+     "fieldOption": [
+      {
+       "fieldOptionCode": "firstName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "middleInitial",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "lastName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "street",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "country",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "city",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "state",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "zip",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "birthDate",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "gender",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "email",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "dl",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "salesPersonId",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "promotion",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "homeNumber",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "cellNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "employer",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "workNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "workExt",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "emergencyContactFirstName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactLastName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactExtension",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "healthwaysId",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingEmails",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingSMS",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingDirectMail",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingPushNotifications",
+       "state": "hide"
+      }
+     ],
+     "planValidation": -1714476202,
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "6",
+     "secondaryFieldOptions": {
+      "fieldOption": [
+       {
+        "fieldOptionCode": "firstName",
+        "fieldOptionState": "show"
+       },
+       {
+        "fieldOptionCode": "middleInitial",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "lastName",
+        "fieldOptionState": "show"
+       },
+       {
+        "fieldOptionCode": "street",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "country",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "city",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "state",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "zip",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "birthDate",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "gender",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "email",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "dl",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "homeNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "cellNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "employer",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "workNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "workExt",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactFirstName",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactLastName",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactNumber",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "emergencyContactExtension",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "healthwaysId",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingEmails",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingSMS",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingDirectMail",
+        "fieldOptionState": "hide"
+       },
+       {
+        "fieldOptionCode": "marketingPushNotifications",
+        "fieldOptionState": "hide"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "9553/6352cdaca0284796a90aa8330df2881e": {
+   "status": 200,
+   "body": {
+    "status": {
+     "message": "success",
+     "count": "1",
+     "messageCode": "API-CLU-PLN-0000"
+    },
+    "request": {
+     "clubNumber": "9553",
+     "planId": "6352cdaca0284796a90aa8330df2881e"
+    },
+    "paymentPlan": {
+     "planName": "New Years Special 20.26",
+     "planId": "6352cdaca0284796a90aa8330df2881e",
+     "active": true,
+     "membershipType": "Wayne Only",
+     "agreementTerm": "Installment",
+     "scheduleFrequency": "Monthly",
+     "termInMonths": 12,
+     "termInDays": 0,
+     "dueDay": "0",
+     "firstDueDate": "01/19/2027",
+     "activePresale": false,
+     "expirationDate": "12/19/2027",
+     "onlineSignupAllowedPaymentMethods": "ALL",
+     "preferredPaymentMethod": "EFT",
+     "totalContractValue": "$335.26",
+     "downPaymentName": "Down Payment",
+     "downPaymentTotalAmount": "$20.26",
+     "downPayments": [
+      {
+       "name": "Enrollment Fee",
+       "subTotal": "$0.00",
+       "tax": "$0.00",
+       "total": "$0.00"
+      },
+      {
+       "name": "First Month Dues",
+       "subTotal": "$20.26",
+       "tax": "$0.00",
+       "total": "$20.26"
+      }
+     ],
+     "scheduleTotalAmount": "$25.00",
+     "schedules": [
+      {
+       "profitCenter": "Dues",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$25.00",
+       "schedulePreTaxAmount": "$25.00",
+       "numberOfPayments": "11",
+       "recurring": false,
+       "addon": false,
+       "defaultChecked": true
+      },
+      {
+       "profitCenter": "Locker",
+       "scheduleDueDate": "01/19/2027",
+       "scheduleAmount": "$10.00",
+       "schedulePreTaxAmount": "$10.00",
+       "numberOfPayments": "11",
+       "recurring": false,
+       "addon": true,
+       "defaultChecked": false
+      }
+     ],
+     "renewalInformation": {
+      "term": "Auto Renew to Open",
+      "paymentAmount": "$25.00",
+      "renewalFrequency": "Monthly"
+     },
+     "userDefinedFields": [
+      {
+       "field": "UDF: Rewards Program",
+       "table": 0,
+       "index": 17,
+       "type": "Text",
+       "required": false,
+       "values": ""
+      }
+     ],
+     "clubFeeTotalAmount": "$40.00",
+     "clubFees": [
+      {
+       "feeDueDate": "06/01/2027",
+       "feeName": "Annual Fee - June 1st",
+       "feeAmount": "$40.00",
+       "feeApply": true,
+       "feeRecurring": true
+      }
+     ],
+     "fieldOption": [
+      {
+       "fieldOptionCode": "firstName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "middleInitial",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "lastName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "street",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "country",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "city",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "state",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "zip",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "birthDate",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "gender",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "email",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "dl",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "salesPersonId",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "promotion",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "homeNumber",
+       "state": "required"
+      },
+      {
+       "fieldOptionCode": "cellNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "employer",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "workNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "workExt",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "emergencyContactFirstName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactLastName",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactNumber",
+       "state": "show"
+      },
+      {
+       "fieldOptionCode": "emergencyContactExtension",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "healthwaysId",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingEmails",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingSMS",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingDirectMail",
+       "state": "hide"
+      },
+      {
+       "fieldOptionCode": "marketingPushNotifications",
+       "state": "hide"
+      }
+     ],
+     "planValidation": -273816615,
+     "corporatePlanOnly": "false",
+     "additionalMembersAllowed": "0"
+    }
+   }
+  }
+ },
+ "billed_requests": 10
+}
