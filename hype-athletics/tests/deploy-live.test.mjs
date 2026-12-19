@@ -294,7 +294,7 @@ const PREPARE = (scenario) => runPy([
   'files = dl.file_record()',
   'now = datetime.datetime.now(datetime.timezone.utc)',
   'built = (now - datetime.timedelta(hours=S.get("ageHours", 1))).isoformat()',
-  'json.dump({"commit": S.get("stampCommit", W), "clean": True, "sourceHash": "h" * 64, "preview": False, "builtAt": built, "files": files}, open(dl.STAMP, "w"))',
+  'json.dump({"commit": S.get("stampCommit", W), "clean": True, "sourceHash": "h" * 64, "preview": False, "builtAt": built, "privacyDate": S.get("privacyDate", "2026-12-19"), "files": files}, open(dl.STAMP, "w"))',
   'if S.get("touch"): open(os.path.join(dist, "index.html"), "w").write("<html>changed</html>")',
   'dl.dp.build_id = lambda: W',
   'dl.source_hash = lambda build: S.get("gitHash", "h" * 64)   # git archive of the commit (tested for real above)',

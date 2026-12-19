@@ -15,7 +15,8 @@ const fromEnv = () => (typeof process !== 'undefined' && process.env ? String(pr
 // with neither set.
 export function effectiveDay(testSite, set = fromEnv() || PRIVACY_EFFECTIVE_DATE) {
   const day = String(set || '').trim();
-  if (day && !(ISO.test(day) && new Date(`${day}T12:00:00Z`).toISOString().slice(0, 10) === day)) {
+  const t = ISO.test(day) ? new Date(`${day}T12:00:00Z`) : null;
+  if (day && !(t && !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === day)) {
     throw new Error(`The privacy effective date must be a real date as YYYY-MM-DD, got "${day}" (HYPE_PRIVACY_EFFECTIVE_DATE or src/lib/privacy-date.mjs)`);
   }
   if (!day && !testSite) throw new Error('No privacy effective date: a real-site build needs HYPE_PRIVACY_EFFECTIVE_DATE or PRIVACY_EFFECTIVE_DATE (src/lib/privacy-date.mjs)');
