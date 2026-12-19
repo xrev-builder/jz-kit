@@ -319,7 +319,10 @@ const clubs = clubIds.map((id) => {
     renderSummary();
     if (opts.focus !== false) {
       const h = $(`[data-step="${step}"] h2`);
-      h?.focus({ preventScroll: true });
+      // A hidden heading can't take focus (no-card plans hide #h-pay, noCardCopy): focus the step itself instead, so
+      // focus never lands nowhere (technical reviewer, 2026-12-19).
+      if (h && !h.hidden) h.focus({ preventScroll: true });
+      else { const sec = $(`[data-step="${step}"]`) as HTMLElement | null; if (sec) { sec.tabIndex = -1; sec.focus({ preventScroll: true }); } }
       // Scroll to the progress bar (or the result), clear of the fixed site header.
       const top = step === 'done' ? $('[data-step="done"]') : $('[data-progress]');
       const y = top ? top.getBoundingClientRect().top : 0;

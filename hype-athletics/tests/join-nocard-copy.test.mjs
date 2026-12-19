@@ -35,3 +35,12 @@ test('no-card copy: one switch sets all four, from the plan\'s noCard, on every 
   assert.ok(nc.length > 0);
   assert.equal(/card goes|secure payment|pay on HYPE/i.test(nc), false);
 });
+
+test('no-card copy: with the step heading hidden, opening a step focuses the step itself, never nowhere', () => {
+  const from = PAGE.indexOf('const h = $(`[data-step="${step}"] h2`);');
+  assert.ok(from > 0, 'no step heading focus');
+  const body = PAGE.slice(from, PAGE.indexOf('// Scroll to the progress bar', from));
+  assert.ok(body.includes('if (h && !h.hidden) h.focus({ preventScroll: true });'));
+  assert.ok(body.includes('else { const sec = $(`[data-step="${step}"]`) as HTMLElement | null; if (sec) { sec.tabIndex = -1; sec.focus({ preventScroll: true }); } }'));
+  assert.equal(PAGE.includes('h?.focus('), false, 'a bare h?.focus() can focus a hidden heading');
+});
