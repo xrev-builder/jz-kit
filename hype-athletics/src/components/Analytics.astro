@@ -1,29 +1,34 @@
 ---
-// Tracking layer. Every vendor is optional and switched on by an environment variable at build time:
-//   PUBLIC_GA4_ID=G-XXXX   PUBLIC_META_PIXEL_ID=123   PUBLIC_CF_BEACON_TOKEN=abc
-// Events (see ANALYTICS.md) are pushed to window.dataLayer either way, so GTM can be added later.
+// Tracking layer: Google Tag Manager is the ONLY tag (Jamal's direction, 2026-12-19, via the Chief of Staff). GA4,
+// Google Ads and the Meta Pixel are set up inside HYPE's GTM container, never loaded here. ANALYTICS.md lists what the
+// container needs (tags, triggers, the variables below).
+//   PUBLIC_GTM_ID=GTM-XXXXXXX   read at build time. Unset or malformed: nothing loads at all (no tag, no request).
+// Events are pushed to window.dataLayer either way (hypeTrack), so they exist the moment the container is added.
+//
+// Ad pages (General Counsel P1 and P2; the legal reviewer's binding rule 1, 2026-12-19): the Meta Pixel and Google Ads
+// tags may run only on the pages in src/lib/pixel-pages.mjs. /insurance/, health, children's and every unlisted page
+// are off; GA4 may run everywhere. This page tells the container with two data-layer values, set before GTM loads:
+//   ads_page  this page is on the ad list
+//   ads_ok    ads_page, and the visitor has not opted out (privacy choices panel) and sends no Global Privacy Control
+// Google consent mode gets the same answer by default (ad_storage, ad_user_data, ad_personalization denied unless
+// ads_ok), so Google's own tags hold back too. analytics_storage stays granted: GA4 may still count the visit.
 import { pixelAllowedOn } from '../lib/pixel-pages.mjs';
-const ga = import.meta.env.PUBLIC_GA4_ID ?? '';
-// Meta Pixel only on the pages General Counsel allowed (src/lib/pixel-pages.mjs). Decided at build time: a page off
-// the list gets an empty pixel id, so the pixel code never runs there.
-const pixel = pixelAllowedOn(Astro.url.pathname) ? (import.meta.env.PUBLIC_META_PIXEL_ID ?? '') : '';
-const cf = import.meta.env.PUBLIC_CF_BEACON_TOKEN ?? '';
+const raw = String(import.meta.env.PUBLIC_GTM_ID ?? '').trim();
+const gtm = /^GTM-[A-Z0-9]{4,12}$/.test(raw) ? raw : '';
+const adsPage = pixelAllowedOn(Astro.url.pathname);
 ---
-<script is:inline define:vars={{ ga, pixel, cf }}>
+<script is:inline define:vars={{ gtm, adsPage }}>
   window.dataLayer = window.dataLayer || [];
   window.gtag = function () { window.dataLayer.push(arguments); };
-  var META = { join_start: 'InitiateCheckout', lead_submit: 'Lead', tour_submit: 'Schedule', phone_click: 'Contact', email_click: 'Contact', donate_click: 'Donate', program_register_click: 'AddToCart' };
 
-  // opts.meta === false: the event never goes to Meta (used for the join sale event, CTO 2026-12-16).
-  window.hypeTrack = function (name, params, opts) {
-    params = params || {};
-    window.dataLayer.push(Object.assign({ event: name }, params));
-    if (ga) window.gtag('event', name, params);
-    if (opts && opts.meta === false) return;
-    if (pixel && window.fbq) { META[name] ? window.fbq('track', META[name], params) : window.fbq('trackCustom', name, params); }
+  // Every event goes to the data layer, and only there. GTM decides which tags hear it. The third argument is kept for
+  // old callers and ignored: Meta and Google Ads tags in the container listen only to the events ANALYTICS.md names
+  // (never 'purchase', which carries plan facts for GA4; they use 'ads_purchase').
+  window.hypeTrack = function (name, params) {
+    window.dataLayer.push(Object.assign({ event: name }, params || {}));
   };
 
-  // Where this visitor came from. Saved on the first page they see and sent with any form they submit,
+  // Where this visitor came from. Saved on the first page they see and sent with the rental and tour forms,
   // so every lead carries its source (campaign tags, ad click IDs, referring site, first page).
   (function () {
     var KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid'];
@@ -50,64 +55,46 @@ const cf = import.meta.env.PUBLIC_CF_BEACON_TOKEN ?? '';
     window.hypeSource = function () { return store.get() || saved || {}; };
   })();
 
-  // Ad consent, US opt-out (Jamal chose B, 2026-12-16; legal is double-checking before launch).
-  // HOOK for a "Do not sell or share my info" choice (wording pending legal): window.hypeDoNotSell(true) saves the
-  // visitor's no; window.hypeConsent() then reports ad_user_data and ad_personalization as 'denied', which the
-  // sign-up sends to the server (Meta then skips: skipped:denied). No answer means allowed.
-  // Saved two ways (General Counsel): a first-party cookie hype_dns=1 for 2 years, which the SERVER reads on every
-  // sign-up (skipped:optout), and the localStorage flag. Clearing removes both.
-  // Google too (CTO; General Counsel E4): while a no or GPC stands, Google consent mode gets ad_storage, ad_user_data
-  // and ad_personalization 'denied' on every page. GA4 keeps running for analytics (analytics_storage is untouched).
-  var googleDenied = function () { window.gtag('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' }); };
-  window.hypeDoNotSell = function (on) {
-    if (on) googleDenied();
-    // Meta pixel already loaded on this page: pause it. Meta, "Cookie Consent"
-    // (developers.facebook.com/docs/meta-pixel/implementation/gdpr, read 2026-12-16): fbq('consent','revoke') pauses
-    // "sending Pixel fires to Facebook" and fbq('consent','grant') resumes; "You need to call revoke on every page".
-    // From the next page on, the pixel isn't loaded at all while the no stands (adOptOut below), which is stronger.
-    // Grant only undoes a revoke made on this same page, and never while GPC is on.
-    if (window.fbq) {
-      if (on) window.fbq('consent', 'revoke');
-      else if (navigator.globalPrivacyControl !== true) window.fbq('consent', 'grant');
-    }
-    var secure = location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = on ? 'hype_dns=1; Max-Age=63072000; Path=/; SameSite=Lax' + secure : 'hype_dns=; Max-Age=0; Path=/; SameSite=Lax' + secure;
-    try { on ? localStorage.setItem('hype_dns', '1') : localStorage.removeItem('hype_dns'); } catch (e) {}
-  };
+  // Opt-out model (Jamal, 2026-12-16 and 2026-12-19): no consent wall; "Your privacy choices" in the footer and Global
+  // Privacy Control are the opt-out. A no is saved two ways (General Counsel): a first-party cookie hype_dns=1 for 2
+  // years, which the SERVER reads on every sign-up (skipped:optout), and the localStorage flag. Clearing removes both.
   window.hypeConsent = function () {
     var no = /(?:^|;\s*)hype_dns=1(?:;|$)/.test(document.cookie);
     try { no = no || localStorage.getItem('hype_dns') === '1'; } catch (e) {}
     return no ? { ad_user_data: 'denied', ad_personalization: 'denied' } : {};
   };
-  // A no saved only in localStorage (older hook) also gets the cookie, so the server sees it.
-  try { if (localStorage.getItem('hype_dns') === '1' && !/(?:^|;\s*)hype_dns=1(?:;|$)/.test(document.cookie)) window.hypeDoNotSell(true); } catch (e) {}
-  // Every page while the no stands (or GPC is on): tell Google before any tag loads.
-  if (window.hypeConsent().ad_user_data === 'denied' || navigator.globalPrivacyControl === true) googleDenied();
-  // One rule everywhere (CTO): Global Privacy Control on, or the visitor said no, means no Meta pixel on any page.
   var adOptOut = function () { return navigator.globalPrivacyControl === true || window.hypeConsent().ad_user_data === 'denied'; };
+  var adsOk = function () { return adsPage && !adOptOut(); };
+  var adConsent = function (ok) { var v = ok ? 'granted' : 'denied'; return { ad_storage: v, ad_user_data: v, ad_personalization: v }; };
 
-  function load() {
-    if (ga) {
-      var s = document.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/gtag/js?id=' + ga; document.head.appendChild(s);
-      window.gtag('js', new Date());
-      window.gtag('config', ga, { linker: { domains: ['hypedearborn.leagueapps.com', 'hypewayne.leagueapps.com', 'signup.myiclubonline.com'] } });
+  window.hypeDoNotSell = function (on) {
+    var secure = location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = on ? 'hype_dns=1; Max-Age=63072000; Path=/; SameSite=Lax' + secure : 'hype_dns=; Max-Age=0; Path=/; SameSite=Lax' + secure;
+    try { on ? localStorage.setItem('hype_dns', '1') : localStorage.removeItem('hype_dns'); } catch (e) {}
+    // Tell Google and the container now; from the next page on, ads_ok is false before GTM loads.
+    window.gtag('consent', 'update', adConsent(adsOk()));
+    window.dataLayer.push({ event: on ? 'privacy_optout' : 'privacy_optin', ads_ok: adsOk() });
+    // A Meta Pixel the container already loaded on this page: pause it. Meta, "Cookie Consent"
+    // (developers.facebook.com/docs/meta-pixel/implementation/gdpr, read 2026-12-16): fbq('consent','revoke') pauses
+    // "sending Pixel fires to Facebook" and fbq('consent','grant') resumes. Grant never while GPC is on.
+    if (window.fbq) {
+      if (on) window.fbq('consent', 'revoke');
+      else if (navigator.globalPrivacyControl !== true) window.fbq('consent', 'grant');
     }
-    // No Meta pixel on /join/ at all (CTO, 2026-12-16): automatic advanced matching is a switch in Meta's Events
-    // Manager that code can't reliably turn off, and it would read the form's name, email and phone. Not loading the
-    // pixel there is the only sure way. Held until Jamal decides on Meta.
-    if (pixel && !/^\/join(\/|$)/.test(location.pathname) && !adOptOut()) {
-      !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
-      window.fbq('init', pixel); window.fbq('track', 'PageView');
-    }
-    if (cf) {
-      var c = document.createElement('script'); c.defer = true; c.src = 'https://static.cloudflareinsights.com/beacon.min.js';
-      c.setAttribute('data-cf-beacon', JSON.stringify({ token: cf })); document.head.appendChild(c);
-    }
-  }
-  // Load vendors after the page is interactive so they never slow the first paint.
-  if (ga || pixel || cf) {
-    var go = function () { ('requestIdleCallback' in window) ? requestIdleCallback(load, { timeout: 3000 }) : setTimeout(load, 1500); };
-    document.readyState === 'complete' ? go() : window.addEventListener('load', go);
+  };
+  // A no saved only in localStorage (older hook) also gets the cookie, so the server sees it.
+  try { if (localStorage.getItem('hype_dns') === '1' && !/(?:^|;\s*)hype_dns=1(?:;|$)/.test(document.cookie)) document.cookie = 'hype_dns=1; Max-Age=63072000; Path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); } catch (e) {}
+
+  // Before GTM: the consent default and the page's ad answer, so every tag sees them from its first moment.
+  window.gtag('consent', 'default', Object.assign({ analytics_storage: 'granted' }, adConsent(adsOk())));
+  window.dataLayer.push({ ads_page: adsPage, ads_ok: adsOk() });
+
+  if (gtm) {
+    (function (w, d, s, l, i) {
+      w[l] = w[l] || []; w[l].push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' });
+      var f = d.getElementsByTagName(s)[0], j = d.createElement(s); j.async = true;
+      j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i; f.parentNode.insertBefore(j, f);
+    })(window, document, 'script', 'dataLayer', gtm);
   }
 
   // Outbound partners: tag with UTM so registrations and joins can be attributed to the site.
