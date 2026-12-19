@@ -536,8 +536,9 @@ export function memberEmailHtml(text, { club, env } = {}) {
       }
     } else if (lines.length === 1 && lines[0].startsWith('Next step: ')) {
       inner += `<tr><td style="padding:18px 28px 28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="hx-pn" style="background:#f6f5f2;border-left:4px solid ${E_RED};border-radius:6px;"><tr><td style="padding:16px 18px;">`
-        + `<div class="hx-tx" style="font:700 22px/1.1 ${E_HEAD};text-transform:uppercase;letter-spacing:.02em;color:#0a0a0a;">Next step:</div>`
-        + `<div class="hx-tx" style="margin-top:6px;font:400 15px/1.6 ${E_BODY};color:#2b2b28;">${escH(lines[0].slice('Next step: '.length))}</div>`
+        // "Next step:" bold and inline at the start of its own paragraph (CoS, 2026-12-19: as a heading, the body began
+        // with a lowercase "bring", which read as broken).
+        + `<div class="hx-tx" style="font:400 15px/1.6 ${E_BODY};color:#2b2b28;"><b style="font-weight:700;color:${E_RED};">Next step:</b> ${escH(lines[0].slice('Next step: '.length))}</div>`
         + '</td></tr></table></td></tr>\n';
     } else {
       for (const l of lines) inner += para(l);

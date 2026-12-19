@@ -4,7 +4,8 @@
 //   staff-<state>.html and .txt         the staff alert (created, created with the email retry note, check, confirm_failed)
 //   index.txt                           each file's subject line
 // The member email uses the SAMPLE plan from the tests (tests/sign-in-store.test.mjs PLAN: $70 enrollment fee, $69 a
-// month, a $10 locker). It is a test fixture, not a HYPE price: label the screenshots "sample plan".
+// month) WITHOUT its add-on (Jamal's rule: no lockers anywhere he is shown). It is a test fixture, not a HYPE price:
+// label the screenshots "sample plan".
 // No network, no Resend call. The logo loads from SITE_URL (default the test site, https://hypeathletics.xrev.co).
 //   node scripts/render-join-emails.mjs /tmp/join-emails
 //   SITE_URL=https://hypeathletics.org node scripts/render-join-emails.mjs /tmp/join-emails
@@ -19,7 +20,7 @@ mkdirSync(out, { recursive: true });
 const env = { SITE_URL: process.env.SITE_URL || 'https://hypeathletics.xrev.co' };
 const NOW = new Date('2026-12-19T15:00:00Z');
 const PLAN = {
-  name: 'Individual - Month to Month', planId: 'p1', termMonths: 0, addons: [{ name: 'Locker', amount: 1000, recurring: true }],
+  name: 'Individual - Month to Month', planId: 'p1', termMonths: 0, addons: [],
   dueToday: { total: 13900, lines: [{ name: 'Enrollment Fee', total: 7000 }, { name: 'First Month Dues', total: 6900 }] },
   dues: [{ amount: 6900, payments: '0', firstDue: '01/16/2027' }], firstDueDate: '01/16/2027', fees: [],
 };
@@ -32,7 +33,7 @@ const write = (name, subject, html, text) => {
 };
 
 for (const [siteName, testSite] of [['real', false], ['test', true]]) {
-  const text = F.memberEmailText(F.keyTerms(PLAN, { testSite, chosen: PLAN.addons, now: NOW }));
+  const text = F.memberEmailText(F.keyTerms(PLAN, { testSite, chosen: [], now: NOW }));
   for (const [gym, club] of [['dearborn-heights', '9554'], ['wayne', '9553'], ['no-gym', '']]) {
     write(`member-${siteName}-${gym}`, `${testSite ? '[TEST] ' : ''}${F.MEMBER_EMAIL_SUBJECT}`, memberEmailHtml(text, { club, env }), text);
   }

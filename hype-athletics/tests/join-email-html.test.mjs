@@ -55,7 +55,9 @@ test('member email HTML: Today set apart, the next step in its own panel, the he
   const h = memberEmailHtml(real, { club: '9554' });
   assert.match(h, /class="hx-line hx-today"[^>]*background:#fdecef/);
   assert.match(h, />Today:<\/td><td class="hx-tx" align="right" style="font:700 30px/);
-  assert.match(h, /class="hx-pn"[\s\S]*>Next step:<\/div><div class="hx-tx"[^>]*>bring a photo ID/);
+  // "Next step:" bold and inline, opening the same paragraph (never split off as a heading).
+  assert.match(h, /class="hx-pn"[\s\S]*<div class="hx-tx"[^>]*><b style="[^"]*">Next step:<\/b> bring a photo ID/);
+  assert.equal((h.match(/Next step:/g) || []).length, 1);
   assert.ok(!visible(h).includes('[late]'));
   assert.ok(visible(memberEmailHtml(testText, { club: '9554' })).includes('$[late] if a payment is more than 10 days late; $[returned] for a returned payment'));
 });
@@ -89,7 +91,7 @@ test('EMAIL_CLUBS is the site\'s own club data (src/data/site.ts) and the confir
     assert.ok(site.includes(`city: '${c.city}', region: '${c.region}', zip: '${c.zip}',`), c.city);
     assert.ok(site.includes(`phone: '${c.phone}', phoneHref: '${c.phoneHref}',`), c.phone);
   }
-  assert.deepEqual(Object.keys(EMAIL_CLUBS), ['9554', '9553']);
+  assert.deepEqual(Object.keys(EMAIL_CLUBS).sort(), ['9553', '9554']);   // integer-like keys list in number order
   assert.equal(EMAIL_CLUBS['9554'].name, 'HYPE Dearborn Heights');
   assert.equal(EMAIL_CLUBS['9553'].name, 'HYPE Wayne');
 });
