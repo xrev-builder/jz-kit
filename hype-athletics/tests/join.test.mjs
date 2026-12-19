@@ -1630,6 +1630,23 @@ test('sandbox: club 9003 exists only on the test site\'s host with JOIN_SANDBOX 
   assert.deepEqual(d.plans.map((p) => [p.planId, p.noCard]), [[SBX_ID, true]]);   // the $0 Cash plan only
 });
 
+// Technical reviewer, 2026-12-19: a plan not on the gym's list never reaches the page, even when ABC's own plan list
+// offers it and ABC would answer for it. ABC is never asked for its details, and /plans never returns it.
+test('allow-list: a plan ABC lists but ALLOWED_PLANS does not is never read and never in the /plans reply', async () => {
+  const OFF = 'f'.repeat(32);
+  mockAbc([
+    [/\/9003\/clubs\/plans\/(\w{32})/, (u) => ({ paymentPlan: { ...SBX_DETAIL, planId: u.match(/plans\/(\w{32})/)[1] } })],
+    [/\/9003\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: SBX_ID }, { planId: OFF }] }],
+    [/\/9003\/clubs$/, { status: { message: 'success' }, club: {} }],
+  ]);
+  const d = await (await handleJoin(sreq('/api/join/plans?club=9003'), SBX_ON(), 'plans')).json();
+  const ids = d.plans.map((p) => p.planId);
+  assert.ok(ids.includes(SBX_ID));
+  assert.equal(ids.includes(OFF), false);
+  for (const id of ids) assert.ok(allowedEntry('9003', id), `${id} is not on the list`);
+  assert.equal(calls.some((c) => c.url.includes(OFF)), false, 'ABC was asked for a plan off the list');
+});
+
 test('sandbox: the $0 Cash plan is sold with no card and no billing block; no GA4 report, no Meta; a run log with no personal data', async () => {
   mockAbc(SBX_ROUTES({ ...OK, result: { agreementNumber: '9', memberId: 'e'.repeat(32) } }));
   const env = SBX_ON();
