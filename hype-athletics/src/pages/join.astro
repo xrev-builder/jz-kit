@@ -161,7 +161,7 @@ const clubs = clubIds.map((id) => {
               </div>
 
               <p class="err" data-err role="alert" hidden></p>
-              <p class="trust small"><Icon name="Lock" size={14} /><span>Next you’ll pay on HYPE’s payment page, run by ABC Financial. You’ll review and confirm your payment there before you’re charged.</span></p>
+              <p class="trust small" data-pay-trust><Icon name="Lock" size={14} /><span>Next you’ll pay on HYPE’s payment page, run by ABC Financial. You’ll review and confirm your payment there before you’re charged.</span></p>
               <div class="actions actions-end">
                 <button type="button" class="btn btn-ghost back" data-back="plan"><Icon name="ArrowLeft" size={16} /> Back</button>
                 <button class="btn btn-primary btn-lg" type="submit" data-primary="details"><Icon name="Lock" size={16} />Continue to secure payment</button>
@@ -172,7 +172,7 @@ const clubs = clubIds.map((id) => {
           <!-- 3 · Payment -->
           <section class="step" data-step="pay" aria-labelledby="h-pay" hidden>
             <h2 id="h-pay" class="display h3" tabindex="-1">Secure payment</h2>
-            <p class="muted small pay-note"><Icon name="Lock" size={14} />Your card goes straight to ABC Fitness, HYPE’s membership billing company. HYPE’s website never sees your card number.</p>
+            <p class="muted small pay-note" data-pay-note><Icon name="Lock" size={14} />Your card goes straight to ABC Fitness, HYPE’s membership billing company. HYPE’s website never sees your card number.</p>
             <fieldset class="group paychoice" data-paychoice hidden>
               <legend class="h4">How do you want to pay your monthly dues?</legend>
               <div class="clubs">
@@ -846,7 +846,19 @@ const clubs = clubIds.map((id) => {
   });
 
   // ------------------------------------------------------------ 2 · details
+  // A plan that takes no card (sandbox only; noCardPlan in server/abc.js) never talks about paying (CTO, 2026-12-19,
+  // approved wording): step 2's button says "Continue" and its "Next you'll pay..." line hides; step 3's "Secure
+  // payment" heading and its card line hide. Every other plan keeps the card words.
+  const detailsGo = $('[data-primary="details"]') as HTMLButtonElement;
+  const CARD_GO_HTML = detailsGo.innerHTML;
+  function noCardCopy(noCard: boolean) {
+    detailsGo.innerHTML = noCard ? 'Continue' : CARD_GO_HTML;
+    $('[data-pay-trust]').hidden = noCard;
+    $('#h-pay').hidden = noCard;
+    $('[data-pay-note]').hidden = noCard;
+  }
   function prepareDetails() {
+    noCardCopy(Boolean(st.plan.noCard));
     const req = new Set(st.plan.fields.required);
     $$('[data-f]').forEach((f) => {
       const on = req.has(f.dataset.f!) && !('never' in f.dataset);   // data-never: the server fills it (home phone)
