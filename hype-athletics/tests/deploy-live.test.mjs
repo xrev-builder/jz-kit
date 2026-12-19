@@ -35,7 +35,7 @@ test('deploy-live: every refusal (test-site build, sandbox settings, write switc
     'b = dl.bindings("a" * 40, "ns1", "ns2", "d1")',
     'pt = lambda n, t: {"type": "plain_text", "name": n, "text": t}',
     'print(json.dumps({',
-    '  "clean": dl.refusals({}, REAL, b, ["LEAD_RESEND_API_KEY", "LEAD_ALERT_TO"]),',
+    '  "clean": dl.refusals({}, REAL, b, ["LEAD_RESEND_API_KEY", "TURNSTILE_SECRET", "JOIN_EVENT_SALT"]),',
     '  "preview": dl.refusals({"PUBLIC_PREVIEW": "1"}, REAL),',
     '  "previewTrue": dl.refusals({"PUBLIC_PREVIEW": "true"}, REAL),',
     '  "envSandbox": dl.refusals({"JOIN_SANDBOX": "true", "JOIN_SANDBOX_KEY": "k"}, REAL),',
@@ -112,6 +112,66 @@ test('deploy-live joining: the environment values are required and checked (aler
   assert.match(o.capText.join(' '), /DAILY_CAP must be a whole number/);
 });
 
+// Lead forms (technical reviewer, 2026-12-19 17:34): plain values in every stage and release, never secrets.
+const LEAD_OK = { HYPE_LIVE_LEAD_FROM: 'HYPE Website <web@hypeathletics.org>', HYPE_LIVE_LEAD_TO_TOUR: 'desk@hypeathletics.org',
+  HYPE_LIVE_LEAD_TO_RENTAL_DH: 'events@hypeathletics.org, desk@hypeathletics.org', HYPE_LIVE_LEAD_TO_RENTAL_WAYNE: 'wayne@hypeathletics.org' };
+const LEAD_NAMES = ['LEAD_FROM', 'LEAD_TO_TOUR', 'LEAD_TO_INSURANCE', 'LEAD_TO_RENTAL_DH', 'LEAD_TO_RENTAL_WAYNE', 'LEAD_ALERT_TO'];
+
+test('deploy-live lead forms: none set binds none with the not_configured line; some set needs the four together; addresses checked', { skip: noPy }, () => {
+  const o = runPy([
+    `OK = ${JSON.stringify(LEAD_OK)}`,
+    'cases = {"none": {}, "ok": OK, "okIns": {**OK, "HYPE_LIVE_LEAD_TO_INSURANCE": "ins@hypeathletics.org", "HYPE_LIVE_LEAD_ALERT_TO": "jamal@hypeathletics.org"},',
+    '  "onlyTour": {"HYPE_LIVE_LEAD_TO_TOUR": "desk@hypeathletics.org"}, "onlyFrom": {"HYPE_LIVE_LEAD_FROM": OK["HYPE_LIVE_LEAD_FROM"]},',
+    '  "noWayne": {k: v for k, v in OK.items() if k != "HYPE_LIVE_LEAD_TO_RENTAL_WAYNE"},',
+    '  "resend": {**OK, "HYPE_LIVE_LEAD_FROM": "HYPE Website <onboarding@resend.dev>"}, "badTo": {**OK, "HYPE_LIVE_LEAD_TO_TOUR": "desk"},',
+    '  "badIns": {**OK, "HYPE_LIVE_LEAD_TO_INSURANCE": "a@b.org,"}, "badAlert": {**OK, "HYPE_LIVE_LEAD_ALERT_TO": "x"}}',
+    'r = {k: list(dl.lead_env(v)) for k, v in cases.items()}',
+    'r["joinFromOnly"] = list(dl.lead_env({"HYPE_LIVE_LEAD_FROM": OK["HYPE_LIVE_LEAD_FROM"]}, joining=True))',
+    'print(json.dumps(r))',
+  ].join('\n'));
+  assert.deepEqual(o.none[0], {}); assert.deepEqual(o.none[1], []); assert.match(o.none[2], /503 not_configured/);
+  assert.deepEqual(o.ok[1], []); assert.equal(o.ok[2], '');
+  assert.deepEqual(Object.keys(o.ok[0]).sort(), ['LEAD_FROM', 'LEAD_TO_RENTAL_DH', 'LEAD_TO_RENTAL_WAYNE', 'LEAD_TO_TOUR']);
+  assert.deepEqual(o.okIns[1], []); assert.equal(o.okIns[0].LEAD_ALERT_TO, 'jamal@hypeathletics.org');
+  assert.match(o.onlyTour[1].join(' '), /partly set: also set HYPE_LIVE_LEAD_FROM, HYPE_LIVE_LEAD_TO_RENTAL_DH, HYPE_LIVE_LEAD_TO_RENTAL_WAYNE/);
+  assert.match(o.onlyFrom[1].join(' '), /partly set/);   // joining off: LEAD_FROM alone is "some set"
+  assert.match(o.noWayne[1].join(' '), /also set HYPE_LIVE_LEAD_TO_RENTAL_WAYNE /);
+  assert.match(o.resend[1].join(' '), /@hypeathletics\.org sender/);
+  assert.match(o.badTo[1].join(' '), /HYPE_LIVE_LEAD_TO_TOUR must be a comma list/);
+  assert.match(o.badIns[1].join(' '), /HYPE_LIVE_LEAD_TO_INSURANCE must be a comma list/);
+  assert.match(o.badAlert[1].join(' '), /HYPE_LIVE_LEAD_ALERT_TO must be a comma list/);
+  // --joining-on requires LEAD_FROM itself: alone it is not "partly set", and the note still says the forms are off.
+  assert.deepEqual(o.joinFromOnly[1], []); assert.match(o.joinFromOnly[2], /not_configured/);
+});
+
+test('deploy-live lead forms: bound as plain text joining off and on, LEAD_FROM once; secrets with those names refused; LEAD_TEST never', { skip: noPy }, () => {
+  const o = runPy([
+    `leads, _, _n = dl.lead_env({**${JSON.stringify(LEAD_OK)}, "HYPE_LIVE_LEAD_TO_INSURANCE": "ins@hypeathletics.org"})`,
+    `jv, _ = dl.joining_env(${JSON.stringify(JOIN_ENV_OK)})`,
+    'off = dl.bindings("a" * 40, "ns1", "ns2", "d1", leads=leads)',
+    'on = dl.bindings("a" * 40, "ns1", "ns2", "d1", joining=jv, leads=leads)',
+    'none = dl.bindings("a" * 40, "ns1", "ns2", "d1", leads={})',
+    'REAL = "<html></html>"',
+    `NAMES = ${JSON.stringify(LEAD_NAMES)}`,
+    'print(json.dumps({"off": [[x["type"], x["name"], x["text"]] for x in off if x["name"].startswith("LEAD_")],',
+    '  "onNames": [x["name"] for x in on], "noneNames": [x["name"] for x in none],',
+    '  "refOff": dl.refusals({}, REAL, off, ["LEAD_RESEND_API_KEY"]), "refOn": dl.refusals({}, REAL, on, [], joining=True),',
+    '  "secrets": {n: dl.refusals({}, REAL, off, [n]) for n in NAMES},',
+    '  "leadTestEnv": dl.refusals({"LEAD_TEST": "true"}, REAL), "leadTestBind": dl.refusals({}, REAL, off + [{"type": "plain_text", "name": "LEAD_TEST", "text": "true"}])}))',
+  ].join('\n'));
+  assert.deepEqual(o.off, [
+    ['plain_text', 'LEAD_FROM', 'HYPE Website <web@hypeathletics.org>'], ['plain_text', 'LEAD_TO_TOUR', 'desk@hypeathletics.org'],
+    ['plain_text', 'LEAD_TO_INSURANCE', 'ins@hypeathletics.org'], ['plain_text', 'LEAD_TO_RENTAL_DH', 'events@hypeathletics.org, desk@hypeathletics.org'],
+    ['plain_text', 'LEAD_TO_RENTAL_WAYNE', 'wayne@hypeathletics.org']]);
+  assert.equal(o.onNames.filter((n) => n === 'LEAD_FROM').length, 1);
+  for (const n of ['LEAD_TO_TOUR', 'LEAD_TO_RENTAL_DH', 'LEAD_TO_RENTAL_WAYNE', 'JOIN_ALERT_TO']) assert.ok(o.onNames.includes(n), n);
+  assert.deepEqual(o.noneNames.filter((n) => n.startsWith('LEAD_')), []);
+  assert.deepEqual(o.refOff, []); assert.deepEqual(o.refOn, []);
+  for (const n of LEAD_NAMES) assert.match(o.secrets[n].join(' '), new RegExp(`secret named ${n}: it is bound as a plain value.*delete the secret first`), n);
+  assert.match(o.leadTestEnv.join(' '), /LEAD_TEST is set/);
+  assert.match(o.leadTestBind.join(' '), /the Worker would get LEAD_TEST/);
+});
+
 test('deploy-live joining_problems: stamp joining on with the code\'s terms version, OPEN_PLANS with notes, secrets, D1 terms columns', { skip: noPy }, () => {
   const o = runPy([
     `TV = ${JSON.stringify(TVX)}; CODE = ${JSON.stringify(CODE_OK)}; SEC = ${JSON.stringify(SECRETS_OK)}`,
@@ -151,7 +211,7 @@ test('deploy-live joining: stage, cutover and a plain release refuse a joining-o
   assert.match(prep, /if not joining:\n\s+bad \+= joining_off_problems\(stamp\)/);
   assert.match(prep, /if joining and step != 'release':/);
   assert.match(prep, /bad \+= joining_problems\(stamp, code_facts\(\), secrets, actual, join_env_bad\)/);
-  assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals\)/);
+  assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals\)/);
   const plan = SRC.slice(SRC.indexOf('def cutover_plan('), SRC.indexOf('def plan_text('));
   assert.match(plan, /bad = joining_off_problems\(kept or \{\}\)/);
   const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def release_rollback_steps('));
@@ -412,6 +472,8 @@ const PREPARE = (scenario) => runPy([
   'dl.dp.build_id = lambda: W',
   'dl.source_hash = lambda build: S.get("gitHash", "h" * 64)   # git archive of the commit (tested for real above)',
   'dl.dp.check_build = lambda mode: None',
+  'for k in dl.LEAD_ENV.values(): os.environ.pop(k, None)',
+  'os.environ.update(S.get("env", {}))',
   'exp = dl.expected_schema()',
   'if S.get("dropColumn"): exp = {**exp, "join_attempts": [c for c in exp["join_attempts"] if c != "opt_out"]}',
   'writes, reads = [], []',
@@ -444,7 +506,7 @@ const PREPARE = (scenario) => runPy([
   '  os.environ["HYPE_LIVE_RELEASES"] = d; sys.argv = ["deploy-live.py", "restore", W]',
   '  dl.restore()',
   'try:',
-  '  ctx = dl.prepare(cfg, S.get("step", "stage"), restored=bool(S.get("restored"))); out = {"ok": True, "d1": ctx["d1"], "kv": [ctx["site_ns"], ctx["daypass_ns"]]}',
+  '  ctx = dl.prepare(cfg, S.get("step", "stage"), restored=bool(S.get("restored"))); out = {"ok": True, "d1": ctx["d1"], "kv": [ctx["site_ns"], ctx["daypass_ns"]], "binds": {b["name"]: b.get("text") for b in ctx["binds"] if b["type"] == "plain_text"}}',
   'except SystemExit as e:',
   '  out = {"ok": False, "msg": str(e)}',
   'out["writes"] = writes; out["secretsRead"] = any(u.endswith("/secrets") for u in reads)',
@@ -460,6 +522,26 @@ test('deploy-live prepare: a clean stage passes with no write; secrets are read 
   const b = PREPARE({ workerExists: true });
   assert.equal(b.ok, true, b.msg);
   assert.equal(b.secretsRead, true);
+});
+
+test('deploy-live prepare, lead forms: partly set refuses before any write; all set are bound; a lead name as a secret is refused', { skip: noPy }, () => {
+  const none = PREPARE({});
+  assert.equal(none.ok, true, none.msg);
+  assert.deepEqual(Object.keys(none.binds).filter((n) => n.startsWith('LEAD_')), []);
+  const part = PREPARE({ env: { HYPE_LIVE_LEAD_TO_TOUR: 'desk@hypeathletics.org' } });
+  assert.equal(part.ok, false);
+  assert.match(part.msg, /lead-form settings are partly set.*Nothing was uploaded\./);
+  assert.deepEqual(part.writes, []);
+  assert.equal(part.secretsRead, false);   // refused before any Cloudflare read past the build checks
+  const all = PREPARE({ env: LEAD_OK });
+  assert.equal(all.ok, true, all.msg);
+  assert.equal(all.binds.LEAD_FROM, LEAD_OK.HYPE_LIVE_LEAD_FROM);
+  assert.equal(all.binds.LEAD_TO_RENTAL_WAYNE, LEAD_OK.HYPE_LIVE_LEAD_TO_RENTAL_WAYNE);
+  assert.equal(all.binds.JOIN_ENABLED, '');
+  const sec = PREPARE({ env: LEAD_OK, workerExists: true, secrets: ['LEAD_RESEND_API_KEY', 'LEAD_FROM'] });
+  assert.equal(sec.ok, false);
+  assert.match(sec.msg, /secret named LEAD_FROM: it is bound as a plain value/);
+  assert.deepEqual(sec.writes, []);
 });
 
 test('deploy-live point 1: stage refuses once hypeathletics.org is attached; release needs the go and a live site', { skip: noPy }, () => {

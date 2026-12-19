@@ -74,6 +74,16 @@ Settings (environment; no defaults, because each is HYPE's account and the perso
   HYPE_CF_ZONE           the hypeathletics.org zone id
   HYPE_LIVE_STAGING_HOST the staging hostname, a subdomain of hypeathletics.org (e.g. staging.hypeathletics.org)
   HYPE_LIVE_RELEASES     optional: the releases folder (default /home/jamal/work/xrev/clients/hype-athletics/releases)
+Lead forms (tour, rental, insurance; technical reviewer, 2026-12-19 17:34). Bound as plain values in every stage and
+release, joining on or off, when set; never secrets (a Worker secret with any of these names is refused):
+  HYPE_LIVE_LEAD_FROM            LEAD_FROM, an @hypeathletics.org sender (--joining-on requires it and binds it once)
+  HYPE_LIVE_LEAD_TO_TOUR         LEAD_TO_TOUR          each LEAD_TO_ / ALERT_TO value is a comma list of addresses
+  HYPE_LIVE_LEAD_TO_INSURANCE    LEAD_TO_INSURANCE     optional: insurance falls back to the tour list
+  HYPE_LIVE_LEAD_TO_RENTAL_DH    LEAD_TO_RENTAL_DH
+  HYPE_LIVE_LEAD_TO_RENTAL_WAYNE LEAD_TO_RENTAL_WAYNE  (Belle Isle rentals go here too)
+  HYPE_LIVE_LEAD_ALERT_TO        LEAD_ALERT_TO         optional: when set, EVERY lead alert goes to this list only
+None set: nothing is bound and the forms answer 503 not_configured (one line says so). Some set: LEAD_FROM, _TO_TOUR,
+_TO_RENTAL_DH and _TO_RENTAL_WAYNE are required together, else it refuses before any upload. LEAD_TEST is never bound.
 Staging is the production Worker: a form sent there reaches HYPE's real inbox and production D1. Only Jamal-approved
 test submissions on staging.
 """
@@ -110,6 +120,16 @@ JOIN_SECRETS = ('ABC_APP_ID', 'ABC_APP_KEY', 'JOIN_EVENT_SALT', 'TURNSTILE_SECRE
 JOIN_ENV = {'JOIN_ALERT_TO': 'HYPE_LIVE_JOIN_ALERT_TO', 'LEAD_FROM': 'HYPE_LIVE_LEAD_FROM',
             'ABC_DAILY_CAP': 'HYPE_LIVE_ABC_DAILY_CAP', 'ABC_SALE_RESERVE': 'HYPE_LIVE_ABC_SALE_RESERVE'}
 JOIN_MIN_AGE = '18'
+# Lead forms (server/lead.js: tour, rental, insurance), technical reviewer 2026-12-19 17:34: plain values, bound in every
+# stage and release, joining on or off, whenever set here. Not secrets: a secret with any of these names is refused.
+# LEAD_ALERT_TO, when set, sends EVERY lead alert to that list only (server/lead.js recipients), test mode or not.
+LEAD_ENV = {'LEAD_FROM': 'HYPE_LIVE_LEAD_FROM', 'LEAD_TO_TOUR': 'HYPE_LIVE_LEAD_TO_TOUR',
+            'LEAD_TO_INSURANCE': 'HYPE_LIVE_LEAD_TO_INSURANCE', 'LEAD_TO_RENTAL_DH': 'HYPE_LIVE_LEAD_TO_RENTAL_DH',
+            'LEAD_TO_RENTAL_WAYNE': 'HYPE_LIVE_LEAD_TO_RENTAL_WAYNE', 'LEAD_ALERT_TO': 'HYPE_LIVE_LEAD_ALERT_TO'}
+# Set together or not at all (insurance falls back to tour in server/lead.js).
+LEAD_REQUIRED = ('LEAD_FROM', 'LEAD_TO_TOUR', 'LEAD_TO_RENTAL_DH', 'LEAD_TO_RENTAL_WAYNE')
+LEAD_OFF_NOTE = ('No lead-form settings (HYPE_LIVE_LEAD_*) are set: the tour, rental and insurance forms will answer '
+                 '503 not_configured and show their call and email buttons.')
 # server/join.js HYPE_SENDER_RE, the same rule: the member email goes from HYPE's own domain.
 HYPE_SENDER = re.compile(r'^(?:[^<>@]*<)?[A-Za-z0-9._%+-]+@hypeathletics\.org>?$')
 EMAIL = re.compile(r'^[^\s@<>,]+@[^\s@<>,]+\.[A-Za-z]{2,}$')
@@ -175,7 +195,34 @@ def refusals(env, index_html, bindings=(), secret_names=(), joining=False):
     for n in secret_names:
         if n in SANDBOX_NAMES or n in MUST_BE_EMPTY:
             out.append(f'the Worker has a secret named {n}: delete it first')
+        elif n in LEAD_ENV:
+            out.append(f'the Worker has a secret named {n}: it is bound as a plain value from {LEAD_ENV[n]}; '
+                       f'delete the secret first')
     return out
+
+
+def lead_env(env, joining=False):
+    """The lead-form plain values from this environment: (values that are set, problems, note). None set: nothing is
+    bound and note says the forms answer not_configured. Any set: LEAD_REQUIRED together, every address checked.
+    joining: LEAD_FROM is required by --joining-on anyway, so on its own it does not count as "some set"."""
+    vals = {name: str(env.get(var, '')).strip() for name, var in LEAD_ENV.items()}
+    given = {k: v for k, v in vals.items() if v}
+    if not any(k for k in given if not (joining and k == 'LEAD_FROM')):
+        return ({'LEAD_FROM': given['LEAD_FROM']} if 'LEAD_FROM' in given else {}), [], LEAD_OFF_NOTE
+    out = []
+    miss = [LEAD_ENV[k] for k in LEAD_REQUIRED if k not in given]
+    if miss:
+        out.append(f'lead-form settings are partly set: also set {", ".join(miss)} (HYPE_LIVE_LEAD_FROM, _TO_TOUR, '
+                   f'_TO_RENTAL_DH and _TO_RENTAL_WAYNE go together), or unset them all')
+    if 'LEAD_FROM' in given and not HYPE_SENDER.match(given['LEAD_FROM']):
+        out.append('HYPE_LIVE_LEAD_FROM must be an @hypeathletics.org sender (no onboarding@resend.dev in production)')
+    for k, v in given.items():
+        if k == 'LEAD_FROM':
+            continue
+        to = [t.strip() for t in v.split(',') if t.strip()]
+        if not to or not all(EMAIL.match(t) for t in to):
+            out.append(f'{LEAD_ENV[k]} must be a comma list of email addresses')
+    return given, out, ''
 
 
 def hash_lines(rec):
@@ -457,9 +504,10 @@ def file_record():
     return rec
 
 
-def bindings(build, site_ns, daypass_ns, d1_id, joining=None):
+def bindings(build, site_ns, daypass_ns, d1_id, joining=None, leads=None):
     """joining: None (joining off: JOIN_ENABLED and ABC_AGREEMENTS_ENABLED bound empty, so a release without the flag
-    turns the checkout back off), or the values from joining_env() for `release --joining-on`."""
+    turns the checkout back off), or the values from joining_env() for `release --joining-on`. leads: the set values
+    from lead_env(), bound as plain text joining on or off (LEAD_FROM once: --joining-on binds its own)."""
     out = [
         {'type': 'kv_namespace', 'name': 'SITE', 'namespace_id': site_ns},
         {'type': 'kv_namespace', 'name': 'DAYPASS', 'namespace_id': daypass_ns},
@@ -475,6 +523,9 @@ def bindings(build, site_ns, daypass_ns, d1_id, joining=None):
     if joining:
         for name in ('JOIN_ALERT_TO', 'LEAD_FROM', 'ABC_DAILY_CAP', 'ABC_SALE_RESERVE', 'JOIN_MIN_AGE'):
             out.append({'type': 'plain_text', 'name': name, 'text': str(joining[name])})
+    for name in LEAD_ENV:
+        if (leads or {}).get(name) and not (joining and name == 'LEAD_FROM'):
+            out.append({'type': 'plain_text', 'name': name, 'text': str(leads[name])})
     return out
 
 
@@ -577,6 +628,8 @@ def prepare(cfg, step, restored=False, joining=False):
     if not joining:
         bad += joining_off_problems(stamp)
     join_vals, join_env_bad = joining_env(os.environ) if joining else (None, [])
+    lead_vals, lead_bad, lead_note = lead_env(os.environ, joining=joining)
+    bad += lead_bad
     if step == 'release' and not bad:
         if restored:
             # A kept release put back by `restore`: the age limit is waived only for exactly those files.
@@ -611,10 +664,12 @@ def prepare(cfg, step, restored=False, joining=False):
     if bad:
         raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
     site_ns, daypass_ns = namespace_id(cfg, SITE_NS_TITLE), namespace_id(cfg, DAYPASS_NS_TITLE)
-    binds = bindings(build, site_ns, daypass_ns, db, joining=join_vals)
+    binds = bindings(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals)
     bad = refusals(os.environ, index_html, binds, secrets, joining=joining)
     if bad:
         raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
+    if lead_note:
+        print(lead_note)
     return {'build': build, 'stamp': stamp, 'files': files, 'binds': binds, 'site_ns': site_ns, 'daypass_ns': daypass_ns, 'd1': db,
             'joining': bool(joining)}
 
