@@ -111,11 +111,11 @@ RELEASES = '/home/jamal/work/xrev/clients/hype-athletics/releases'   # the HYPE 
 KEEP_RELEASES = 3
 MAX_AGE_HOURS = 48
 WEB_TYPES = ('A', 'AAAA', 'CNAME')   # the only apex and www records cutover replaces; MX, TXT and the rest stay
-# KV file writes one real-site deploy may use (technical reviewer, 2026-12-19 17:40; the number awaits the reviewer's
-# answer, one line plus its pin in tests/kv-upload.test.mjs). The real site's first upload is every file (912 on
-# 2026-12-19) and runs once, right after Cloudflare's daily reset at 00:00 UTC; the account is on the free plan (1,000 KV
-# writes a day). The test site keeps deploy-preview.py MAX_WRITES = 900.
-LIVE_MAX_WRITES = 2000
+# KV file writes one real-site deploy may use (technical reviewer, 2026-12-19; pinned in tests/kv-upload.test.mjs). The
+# free plan allows 1,000 KV writes a day for the whole account, so the real-site deploy stops with its own message at
+# 950, before Cloudflare can refuse partway through an upload. The first upload (912 on 2026-12-19) still fits and runs
+# once, right after the 00:00 UTC reset. The test site keeps deploy-preview.py MAX_WRITES = 900.
+LIVE_MAX_WRITES = 950
 PURGE_CRON = '0 9 * * 1'   # deploy/worker.js scheduled: purgeOldContacts. Always set.
 # JOINING ON (technical reviewer, 2026-12-19): only `release --joining-on --jamal-said-go` adds the 15-minute follow-up
 # (deploy/worker.js: reconcileStale, one ABC read per unsettled sign-up, then the member-email retry). The events

@@ -72,7 +72,7 @@ const PY = [
   '  dp.upload_files(max_writes=900); out["live900"] = "no stop"',
   'except SystemExit as e:',
   '  out["live900"] = str(e)',
-  'out["live2000"] = dp.upload_files(max_writes=2000); out["live2000Puts"] = sum(len(b) for b in puts)',
+  'out["live950"] = dp.upload_files(max_writes=950); out["live950Puts"] = sum(len(b) for b in puts)',
   'print(json.dumps(out))',
 ].join('\n');
 
@@ -128,9 +128,9 @@ test('KV upload: same name with new bytes is rewritten and served; unchanged fil
   // A cap passed in (the real site's) is named, and never called the free plan.
   assert.match(out.live900, /over the 900 a deploy may use \(the real-site cap per deploy\)/);
   assert.ok(!/free plan/.test(out.live900));
-  // The real site's 2,000: the same 913 go up.
-  assert.equal(out.live2000, 913);
-  assert.equal(out.live2000Puts, 913);
+  // The real site's 950: the same 913 go up.
+  assert.equal(out.live950, 913);
+  assert.equal(out.live950Puts, 913);
 
   // Served by the real Worker code from that KV.
   const worker = await loadWorker({ 'index.html': '<h1>home</h1>', '404.html': 'not here' }, out.manifest);
@@ -156,10 +156,10 @@ test('KV upload: the Worker reads KV only for keys in assets.js, and the deploy 
   const dp = readFileSync(join(ROOT, 'deploy', 'deploy-preview.py'), 'utf8');
   assert.match(dp, /'-F', f'assets\.js=@\{apath2\};filename=assets\.js;type=application\/javascript\+module'/);
   assert.ok(!/or key in have/.test(dp), 'the old skip-by-name is gone');
-  // Caps: the test site 900 by default; the real site passes its own 2,000.
+  // Caps: the test site 900 by default; the real site passes its own 950.
   assert.match(dp, /^MAX_WRITES = 900$/m);
   const live = readFileSync(join(ROOT, 'deploy', 'deploy-live.py'), 'utf8');
-  assert.match(live, /^LIVE_MAX_WRITES = 2000$/m);
+  assert.match(live, /^LIVE_MAX_WRITES = 950$/m);
   assert.match(live, /dp\.upload_files\(cfg\["api"\], ctx\["site_ns"\], max_writes=LIVE_MAX_WRITES\)/);
   assert.match(dp, /^    n = upload_files\(\)$/m);   // the test site's deploy passes no cap: 900
   assert.equal((dp.match(/upload_files\(/g) || []).length, 2, 'deploy-preview.py: the def and that one call');
