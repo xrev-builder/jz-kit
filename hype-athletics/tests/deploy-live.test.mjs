@@ -100,7 +100,9 @@ test('deploy-live joining: the environment values are required and checked (aler
     `OK = ${JSON.stringify(JOIN_ENV_OK)}`,
     'cases = {"none": {}, "resend": {**OK, "HYPE_LIVE_LEAD_FROM": "HYPE Website <onboarding@resend.dev>"},',
     '  "lookalike": {**OK, "HYPE_LIVE_LEAD_FROM": "join@hypeathletics.org.evil.com"}, "alerts": {**OK, "HYPE_LIVE_JOIN_ALERT_TO": "desk"},',
-    '  "cap0": {**OK, "HYPE_LIVE_ABC_DAILY_CAP": "0"}, "reserveHigh": {**OK, "HYPE_LIVE_ABC_SALE_RESERVE": "1500"}, "capText": {**OK, "HYPE_LIVE_ABC_DAILY_CAP": "lots"}}',
+    '  "cap0": {**OK, "HYPE_LIVE_ABC_DAILY_CAP": "0"}, "reserveHigh": {**OK, "HYPE_LIVE_ABC_SALE_RESERVE": "1500"}, "capText": {**OK, "HYPE_LIVE_ABC_DAILY_CAP": "lots"},',
+    '  "alertTrail": {**OK, "HYPE_LIVE_JOIN_ALERT_TO": "desk@hypeathletics.org,"}, "alertLead": {**OK, "HYPE_LIVE_JOIN_ALERT_TO": ",desk@hypeathletics.org"},',
+    '  "alertDbl": {**OK, "HYPE_LIVE_JOIN_ALERT_TO": "desk@hypeathletics.org,,manager@hypeathletics.org"}, "alertSpaced": {**OK, "HYPE_LIVE_JOIN_ALERT_TO": " desk@hypeathletics.org , manager@hypeathletics.org "}}',
     'print(json.dumps({k: dl.joining_env(v)[1] for k, v in cases.items()}))',
   ].join('\n'));
   assert.equal(o.none.length, 4);
@@ -110,6 +112,9 @@ test('deploy-live joining: the environment values are required and checked (aler
   assert.match(o.cap0.join(' '), /DAILY_CAP must be a whole number above 0/);
   assert.match(o.reserveHigh.join(' '), /RESERVE must be below/);
   assert.match(o.capText.join(' '), /DAILY_CAP must be a whole number/);
+  // JOIN_ALERT_TO strict, like the lead lists (reviewer, 2026-12-19): any empty entry is refused; spaces are fine.
+  for (const k of ['alertTrail', 'alertLead', 'alertDbl']) assert.match(o[k].join(' '), /HYPE_LIVE_JOIN_ALERT_TO must be a comma list of email addresses \(no empty entries\)/, k);
+  assert.deepEqual(o.alertSpaced, []);
 });
 
 // Lead forms (technical reviewer, 2026-12-19 17:34): plain values in every stage and release, never secrets.
@@ -128,7 +133,6 @@ test('deploy-live lead forms: none set binds none with the not_configured line; 
     '  "dblComma": {**OK, "HYPE_LIVE_LEAD_TO_RENTAL_DH": "a@hypeathletics.org,,b@hypeathletics.org"}, "leadComma": {**OK, "HYPE_LIVE_LEAD_TO_TOUR": ",desk@hypeathletics.org"},',
     '  "alertComma": {**OK, "HYPE_LIVE_LEAD_ALERT_TO": "jamal@hypeathletics.org, "}, "spaced": {**OK, "HYPE_LIVE_LEAD_TO_RENTAL_WAYNE": " a@hypeathletics.org ,  b@hypeathletics.org "}}',
     'r = {k: list(dl.lead_env(v)) for k, v in cases.items()}',
-    'r["joinFromOnly"] = list(dl.lead_env({"HYPE_LIVE_LEAD_FROM": OK["HYPE_LIVE_LEAD_FROM"]}, joining=True))',
     'print(json.dumps(r))',
   ].join('\n'));
   assert.deepEqual(o.none[0], {}); assert.deepEqual(o.none[1], []); assert.match(o.none[2], /503 not_configured/);
@@ -147,8 +151,7 @@ test('deploy-live lead forms: none set binds none with the not_configured line; 
   assert.match(o.leadComma[1].join(' '), /HYPE_LIVE_LEAD_TO_TOUR must be a comma list/);
   assert.match(o.alertComma[1].join(' '), /HYPE_LIVE_LEAD_ALERT_TO must be a comma list/);
   assert.deepEqual(o.spaced[1], []);
-  // --joining-on requires LEAD_FROM itself: alone it is not "partly set", and the note still says the forms are off.
-  assert.deepEqual(o.joinFromOnly[1], []); assert.match(o.joinFromOnly[2], /not_configured/);
+  assert.equal(o.onlyFrom[2], '');   // LEAD_FROM alone is "some set": no not_configured note, a refusal instead
 });
 
 test('deploy-live lead forms: bound as plain text joining off and on, LEAD_FROM once; secrets with those names refused; LEAD_TEST never', { skip: noPy }, () => {
@@ -185,21 +188,33 @@ test('deploy-live joining_problems: stamp joining on with the code\'s terms vers
     'D1 = {"join_attempts": dl.expected_schema()["join_attempts"]}',
     'ST = {"joinOnline": True, "termsVersion": TV}',
     'noNote = {**CODE, "openPlans": {"9554": {"d" * 32: " "}, "9553": CODE["openPlans"]["9553"]}}',
+    // Every case but the lead ones has the four lead values set (lead_env of LEAD_OK).
+    `LEADS = dl.lead_env(${JSON.stringify(LEAD_OK)})[0]`,
+    `FROM_ONLY = dl.lead_env({"HYPE_LIVE_LEAD_FROM": ${JSON.stringify(LEAD_OK.HYPE_LIVE_LEAD_FROM)}})[0]`,
+    'jp = lambda *a, **k: dl.joining_problems(*a, **{"leads": LEADS, **k})',
     'print(json.dumps({',
-    '  "ok": dl.joining_problems(ST, CODE, SEC, D1),',
-    '  "off": dl.joining_problems({**ST, "joinOnline": False}, CODE, SEC, D1),',
-    '  "noTv": dl.joining_problems({"joinOnline": True}, CODE, SEC, D1),',
-    '  "otherTv": dl.joining_problems({**ST, "termsVersion": "b" * 64}, CODE, SEC, D1),',
-    '  "noWayne": dl.joining_problems(ST, {**CODE, "openPlans": {"9554": CODE["openPlans"]["9554"]}}, SEC, D1),',
-    '  "noNote": dl.joining_problems(ST, noNote, SEC, D1),',
-    '  "noSalt": dl.joining_problems(ST, CODE, [s for s in SEC if s != "JOIN_EVENT_SALT"], D1),',
-    '  "fromSecret": dl.joining_problems(ST, CODE, SEC + ["LEAD_FROM"], D1),',
-    '  "oldD1": dl.joining_problems(ST, CODE, SEC, {"join_attempts": [c for c in D1["join_attempts"] if c not in ("terms_version", "terms_agreed_at")]}),',
-    '  "env": dl.joining_problems(ST, CODE, SEC, D1, ["HYPE_LIVE_ABC_DAILY_CAP is not set"]),',
+    '  "ok": jp(ST, CODE, SEC, D1),',
+    '  "leadsFromOnly": jp(ST, CODE, SEC, D1, leads=FROM_ONLY), "leadsNone": jp(ST, CODE, SEC, D1, leads={}),',
+    '  "leadsDefault": dl.joining_problems(ST, CODE, SEC, D1),',
+    '  "off": jp({**ST, "joinOnline": False}, CODE, SEC, D1),',
+    '  "noTv": jp({"joinOnline": True}, CODE, SEC, D1),',
+    '  "otherTv": jp({**ST, "termsVersion": "b" * 64}, CODE, SEC, D1),',
+    '  "noWayne": jp(ST, {**CODE, "openPlans": {"9554": CODE["openPlans"]["9554"]}}, SEC, D1),',
+    '  "noNote": jp(ST, noNote, SEC, D1),',
+    '  "noSalt": jp(ST, CODE, [s for s in SEC if s != "JOIN_EVENT_SALT"], D1),',
+    '  "fromSecret": jp(ST, CODE, SEC + ["LEAD_FROM"], D1),',
+    '  "oldD1": jp(ST, CODE, SEC, {"join_attempts": [c for c in D1["join_attempts"] if c not in ("terms_version", "terms_agreed_at")]}),',
+    '  "env": jp(ST, CODE, SEC, D1, ["HYPE_LIVE_ABC_DAILY_CAP is not set"]),',
     '  "offOk": dl.joining_off_problems({"joinOnline": False}), "offBad": dl.joining_off_problems(ST),',
     '}))',
   ].join('\n'));
   assert.deepEqual(o.ok, []);
+  // --joining-on needs the lead forms working (reviewer, 2026-12-19): only LEAD_FROM names the three missing; none, or
+  // no leads passed, names all four.
+  const MISSING = (names) => names.map((n) => `--joining-on needs the lead forms working: HYPE_LIVE_${n} is not set (the Worker's ${n})`);
+  assert.deepEqual(o.leadsFromOnly, MISSING(['LEAD_TO_TOUR', 'LEAD_TO_RENTAL_DH', 'LEAD_TO_RENTAL_WAYNE']));
+  assert.deepEqual(o.leadsNone, MISSING(['LEAD_FROM', 'LEAD_TO_TOUR', 'LEAD_TO_RENTAL_DH', 'LEAD_TO_RENTAL_WAYNE']));
+  assert.deepEqual(o.leadsDefault, o.leadsNone);
   assert.match(o.off.join(' '), /PUBLIC_JOIN_ONLINE=1/);
   assert.match(o.noTv.join(' '), /no key-terms version/);
   assert.match(o.otherTv.join(' '), /not the code's/);
@@ -217,7 +232,8 @@ test('deploy-live joining: stage, cutover and a plain release refuse a joining-o
   const prep = SRC.slice(SRC.indexOf('def prepare('), SRC.indexOf('def keep_release('));
   assert.match(prep, /if not joining:\n\s+bad \+= joining_off_problems\(stamp\)/);
   assert.match(prep, /if joining and step != 'release':/);
-  assert.match(prep, /bad \+= joining_problems\(stamp, code_facts\(\), secrets, actual, join_env_bad\)/);
+  assert.match(prep, /bad \+= joining_problems\(stamp, code_facts\(\), secrets, actual, join_env_bad, leads=lead_vals\)/);
+  assert.match(prep, /lead_vals, lead_bad, lead_note = lead_env\(os\.environ\)\n\s+bad \+= lead_bad/);
   assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals\)/);
   const plan = SRC.slice(SRC.indexOf('def cutover_plan('), SRC.indexOf('def plan_text('));
   assert.match(plan, /bad = joining_off_problems\(kept or \{\}\)/);

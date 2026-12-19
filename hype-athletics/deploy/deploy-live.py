@@ -33,7 +33,9 @@ repo: the source the build saw is checked against `git archive <commit>`.
                              JOIN_EVENT_SALT, TURNSTILE_SECRET and LEAD_RESEND_API_KEY; HYPE_LIVE_JOIN_ALERT_TO,
                              HYPE_LIVE_LEAD_FROM (@hypeathletics.org), HYPE_LIVE_ABC_DAILY_CAP and
                              HYPE_LIVE_ABC_SALE_RESERVE are set here (bound as JOIN_ALERT_TO, LEAD_FROM, ABC_DAILY_CAP,
-                             ABC_SALE_RESERVE; JOIN_MIN_AGE is bound 18); D1 has the terms columns. Binds JOIN_ENABLED
+                             ABC_SALE_RESERVE; JOIN_MIN_AGE is bound 18); the lead forms are set up (HYPE_LIVE_LEAD_FROM,
+                             _TO_TOUR, _TO_RENTAL_DH and _TO_RENTAL_WAYNE all set, so the forms never show their
+                             fallback while joining is on); D1 has the terms columns. Binds JOIN_ENABLED
                              and ABC_AGREEMENTS_ENABLED "true", adds the 15-minute follow-up cron, and checks the live
                              Worker's /api/join/version answers the build's key-terms version. Sandbox locks unchanged.
   restore <commit>           Local only, changes nothing online: unpacks a kept release (releases/<commit>/dist.tar.gz
@@ -82,8 +84,9 @@ release, joining on or off, when set; never secrets (a Worker secret with any of
   HYPE_LIVE_LEAD_TO_RENTAL_DH    LEAD_TO_RENTAL_DH
   HYPE_LIVE_LEAD_TO_RENTAL_WAYNE LEAD_TO_RENTAL_WAYNE  (Belle Isle rentals go here too)
   HYPE_LIVE_LEAD_ALERT_TO        LEAD_ALERT_TO         optional: when set, EVERY lead alert goes to this list only
-None set: nothing is bound and the forms answer 503 not_configured (one line says so). Some set: LEAD_FROM, _TO_TOUR,
-_TO_RENTAL_DH and _TO_RENTAL_WAYNE are required together, else it refuses before any upload. LEAD_TEST is never bound.
+None set: nothing is bound and the forms answer 503 not_configured (one line says so); --joining-on refuses this. Some
+set (LEAD_FROM alone included): LEAD_FROM, _TO_TOUR, _TO_RENTAL_DH and _TO_RENTAL_WAYNE are required together, else
+it refuses before any upload. Every address list refuses an empty entry. LEAD_TEST is never bound.
 Staging is the production Worker: a form sent there reaches HYPE's real inbox and production D1. Only Jamal-approved
 test submissions on staging.
 """
@@ -108,9 +111,10 @@ RELEASES = '/home/jamal/work/xrev/clients/hype-athletics/releases'   # the HYPE 
 KEEP_RELEASES = 3
 MAX_AGE_HOURS = 48
 WEB_TYPES = ('A', 'AAAA', 'CNAME')   # the only apex and www records cutover replaces; MX, TXT and the rest stay
-# KV file writes one real-site deploy may use (technical reviewer, 2026-12-19 17:40). The account is on Workers Paid
-# from 2026-12-19 (the 1,000 writes a day limit is lifted), and the first upload to empty production storage is every
-# file (912 on 2026-12-19, over the test site's 900). The test site keeps deploy-preview.py MAX_WRITES = 900.
+# KV file writes one real-site deploy may use (technical reviewer, 2026-12-19 17:40). Set for an account on Workers
+# Paid (ruled 2026-12-19); on the free plan Cloudflare itself refuses past 1,000 writes a day. The first upload to empty
+# production storage is every file (912 on 2026-12-19, over the test site's 900). The test site keeps deploy-preview.py
+# MAX_WRITES = 900.
 LIVE_MAX_WRITES = 2000
 PURGE_CRON = '0 9 * * 1'   # deploy/worker.js scheduled: purgeOldContacts. Always set.
 # JOINING ON (technical reviewer, 2026-12-19): only `release --joining-on --jamal-said-go` adds the 15-minute follow-up
@@ -205,14 +209,14 @@ def refusals(env, index_html, bindings=(), secret_names=(), joining=False):
     return out
 
 
-def lead_env(env, joining=False):
+def lead_env(env):
     """The lead-form plain values from this environment: (values that are set, problems, note). None set: nothing is
-    bound and note says the forms answer not_configured. Any set: LEAD_REQUIRED together, every address checked.
-    joining: LEAD_FROM is required by --joining-on anyway, so on its own it does not count as "some set"."""
+    bound and note says the forms answer not_configured. Any set (LEAD_FROM alone included): LEAD_REQUIRED together,
+    every address checked. --joining-on also requires all of LEAD_REQUIRED (joining_problems)."""
     vals = {name: str(env.get(var, '')).strip() for name, var in LEAD_ENV.items()}
     given = {k: v for k, v in vals.items() if v}
-    if not any(k for k in given if not (joining and k == 'LEAD_FROM')):
-        return ({'LEAD_FROM': given['LEAD_FROM']} if 'LEAD_FROM' in given else {}), [], LEAD_OFF_NOTE
+    if not given:
+        return {}, [], LEAD_OFF_NOTE
     out = []
     miss = [LEAD_ENV[k] for k in LEAD_REQUIRED if k not in given]
     if miss:
@@ -297,9 +301,9 @@ def joining_env(env):
     for name, var in JOIN_ENV.items():
         if not vals[name]:
             out.append(f'{var} is not set (the Worker\'s {name})')
-    to = [t.strip() for t in vals['JOIN_ALERT_TO'].split(',') if t.strip()]
-    if vals['JOIN_ALERT_TO'] and (not to or not all(EMAIL.match(t) for t in to)):
-        out.append('HYPE_LIVE_JOIN_ALERT_TO must be a comma list of email addresses')
+    # Strict, like the lead lists (reviewer, 2026-12-19): an empty entry (stray or doubled comma) is refused.
+    if vals['JOIN_ALERT_TO'] and not all(EMAIL.match(t.strip()) for t in vals['JOIN_ALERT_TO'].split(',')):
+        out.append('HYPE_LIVE_JOIN_ALERT_TO must be a comma list of email addresses (no empty entries)')
     if vals['LEAD_FROM'] and not HYPE_SENDER.match(vals['LEAD_FROM']):
         out.append('HYPE_LIVE_LEAD_FROM must be an @hypeathletics.org sender (no onboarding@resend.dev in production)')
     cap, res = vals['ABC_DAILY_CAP'], vals['ABC_SALE_RESERVE']
@@ -313,10 +317,15 @@ def joining_env(env):
     return vals, out
 
 
-def joining_problems(stamp, code, secret_names, d1_tables, env_problems=()):
+def joining_problems(stamp, code, secret_names, d1_tables, env_problems=(), leads=None):
     """Every reason `release --joining-on` must not turn the checkout on ([] when none). code: what the source says
-    (code_facts: termsVersion and OPEN_PLANS); d1_tables: {table: [columns]} as read from D1."""
+    (code_facts: termsVersion and OPEN_PLANS); d1_tables: {table: [columns]} as read from D1; leads: the set values
+    from lead_env(). The checkout never goes live while the lead forms would show their fallback (reviewer, 2026-12-19):
+    LEAD_FROM, LEAD_TO_TOUR, LEAD_TO_RENTAL_DH and LEAD_TO_RENTAL_WAYNE must all be set."""
     out = list(env_problems)
+    for n in LEAD_REQUIRED:
+        if not (leads or {}).get(n):
+            out.append(f'--joining-on needs the lead forms working: {LEAD_ENV[n]} is not set (the Worker\'s {n})')
     stamp = stamp if isinstance(stamp, dict) else {}
     if stamp.get('joinOnline') is not True:
         out.append('the build stamp does not say joining on: build with PUBLIC_JOIN_ONLINE=1 (Join buttons to /join/)')
@@ -632,7 +641,7 @@ def prepare(cfg, step, restored=False, joining=False):
     if not joining:
         bad += joining_off_problems(stamp)
     join_vals, join_env_bad = joining_env(os.environ) if joining else (None, [])
-    lead_vals, lead_bad, lead_note = lead_env(os.environ, joining=joining)
+    lead_vals, lead_bad, lead_note = lead_env(os.environ)
     bad += lead_bad
     if step == 'release' and not bad:
         if restored:
@@ -664,7 +673,7 @@ def prepare(cfg, step, restored=False, joining=False):
     actual = d1_schema(cfg, db)
     bad = schema_problems(expected_schema(), actual)
     if joining:
-        bad += joining_problems(stamp, code_facts(), secrets, actual, join_env_bad)
+        bad += joining_problems(stamp, code_facts(), secrets, actual, join_env_bad, leads=lead_vals)
     if bad:
         raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
     site_ns, daypass_ns = namespace_id(cfg, SITE_NS_TITLE), namespace_id(cfg, DAYPASS_NS_TITLE)
