@@ -45,7 +45,10 @@ const convPage = pagePath(Astro.url.pathname) === '/join/' && !NEVER_AD_PAGES.ha
   // Where this visitor came from. Saved on the first page they see and sent with the rental and tour forms,
   // so every lead carries its source (campaign tags, ad click IDs, referring site, first page).
   (function () {
-    var KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid'];
+    // utm_id and Google Ads' ad_network, ad_device, ad_match (the final URL suffix; technical reviewer's ruling 4,
+    // 2026-12-19): attribution tags like the utm_ ones, capped at 200, stored with a sign-up or lead, never sent to Meta
+    // or Google Ads.
+    var KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'ad_network', 'ad_device', 'ad_match', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid'];
     var store = { get: function () { try { return JSON.parse(localStorage.getItem('hype_src') || 'null'); } catch (e) { return null; } }, set: function (v) { try { localStorage.setItem('hype_src', JSON.stringify(v)); } catch (e) {} } };
     var q = new URLSearchParams(location.search), now = {}, tagged = false;
     // Click ids are kept whole (up to 500 characters) or dropped, never shortened; campaign tags are capped at 200.

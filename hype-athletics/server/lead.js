@@ -65,7 +65,9 @@ const DEFAULT_TO = {
 };
 const FIELDS = ['kind', 'name', 'phone', 'email', 'location', 'insurer', 'when', 'eventType', 'date', 'guests', 'time', 'message', 'page'];
 // Where the person came from. Filled in by the site (src/components/Analytics.astro), never typed by the visitor.
-const SOURCE_FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'referrer', 'landing_page', 'first_seen'];
+// utm_id, ad_network, ad_device, ad_match (2026-12-19): kept in the webhook's source object like the other tags; the
+// staff email shows the same lines as before.
+const SOURCE_FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'ad_network', 'ad_device', 'ad_match', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'referrer', 'landing_page', 'first_seen'];
 
 const LOCATION_NAMES = { 'dearborn-heights': 'Dearborn Heights', wayne: 'Wayne', 'belle-isle': 'Belle Isle' };
 const KIND = {

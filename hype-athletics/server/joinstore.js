@@ -22,8 +22,10 @@ export const emailKey = (email) => sha256(String(email || '').trim().toLowerCase
 // Jamal, 2026-12-16: every sign-up carries its hidden fields and UTMs to ABC and to our marketing records, and later
 // to Google's Data Manager API. Nothing is sent to Google or Meta from here; this only stores it.
 
-// The same 14 fields the lead forms keep (server/lead.js SOURCE_FIELDS), saved by the site on the first page.
-export const SOURCE_FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'referrer', 'landing_page', 'first_seen'];
+// The same 18 fields the lead forms keep (server/lead.js SOURCE_FIELDS), saved by the site on the first page.
+// utm_id, ad_network, ad_device, ad_match (technical reviewer's ruling 4, 2026-12-19): attribution tags only, stored
+// in join_attempts like the utm_ ones and never sent to Meta or Google Ads.
+export const SOURCE_FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'ad_network', 'ad_device', 'ad_match', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'referrer', 'landing_page', 'first_seen'];
 // Read on the join page itself: GA client id (from the _ga cookie), Meta's _fbc and _fbp cookies, consent, page path.
 export const PAGE_FIELDS = ['ga_client_id', 'fbc', 'fbp', 'consent_ad_user_data', 'consent_ad_personalization', 'page_path'];
 

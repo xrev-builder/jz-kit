@@ -56,7 +56,11 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER,
   -- The plan's name as ABC gave it at the sale, so an alert sent later (the retry's confirm_failed) names the plan
   -- for the front desk (technical reviewer, 2026-12-19).
-  plan_name TEXT
+  plan_name TEXT,
+  -- More attribution tags from the ad links (technical reviewer's ruling 4, 2026-12-19): the campaign id both Google
+  -- Ads and Meta add (utm_id), and Google Ads' network, device and keyword match type. Like the utm_ fields: stored,
+  -- never sent to Meta or Google Ads.
+  utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT
 );
 CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at);
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);

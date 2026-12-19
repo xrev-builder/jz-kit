@@ -11,7 +11,7 @@ import {
   kindSwitchedOff, priceOff, priceOffLog, expectedCents, EXPECTED, PRICE_FLOOR_CENTS, CLUBS,
   OPEN_PLANS, isOpenPlan, setOpenForTests, abcGet, abcGetOnce, abcPost, CapReached, setAbcMeter,
 } from '../server/abc.js';
-import { abcField, payOf, termEndKnown, saleValue, termsVersion } from '../server/join-flow.mjs';
+import { abcField, payOf, termEndKnown, saleValue, termsVersion, adsPurchaseParams } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale, meterAbc } from '../server/join.js';
 import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, META_USER_FIELDS } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
@@ -726,10 +726,11 @@ test('saveEmailResult: only named email records have columns; Resend status only
   const schema = readFileSync(new URL('../deploy/join-schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /alert_sent INTEGER, alert_status INTEGER,\n  confirm_sent INTEGER, confirm_status INTEGER/);
   const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
-  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name"/);
+  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match"/);
   assert.match(migrate, /alert_sent\|alert_status\|confirm_sent\|confirm_status\|confirm_tries\) type="INTEGER"/);
   assert.match(schema, /terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER,\n/);
-  assert.match(schema, /\n  plan_name TEXT\n\);/);
+  assert.match(schema, /\n  plan_name TEXT,\n/);
+  assert.match(schema, /\n  utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT\n\);/);
 });
 
 test('agreement: every source field saved, hashes for Data Manager, one source note to ABC; junk dropped', async () => {
@@ -1318,6 +1319,28 @@ test('Meta fields (counsel\'s PASS set): hashed email, phone, name, city, state,
   for (const gone of ['metaExternalId', 'user.external_id']) assert.equal(src.includes(gone), false, gone);
   const js = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
   assert.equal(/sendMetaPurchase\(env, \{[^}]*memberId/.test(js), false, "ABC's member id is passed to Meta");
+});
+
+test('ad link tags (ruling 4): utm_id, ad_network, ad_device, ad_match are kept (capped at 200) and never reach Meta or the ads event', async () => {
+  const TAGS = { utm_id: '21987654321', ad_network: 'g', ad_device: 'm', ad_match: 'e' };
+  const t = cleanTracking({ ...TAGS, utm_source: 'google', utm_medium: 'cpc' });
+  for (const [k, v] of Object.entries(TAGS)) assert.equal(t[k], v, k);
+  assert.equal(cleanTracking({ utm_id: 'x'.repeat(300) }).utm_id.length, 200);
+  assert.equal(cleanTracking({ ad_match: 'a\u0000b' }).ad_match.includes('\u0000'), false);
+  // Meta's server event: none of them, by name or value, even when the tracking carries them.
+  mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
+  assert.equal(await sendMetaPurchase(META_ENV, { eventId: 'c'.repeat(20), value: 25, member: MEMBER, tracking: { ...GRANTED, ...t } }), 'sent');
+  const raw = calls[0].body;
+  for (const bad of ['utm_id', 'ad_network', 'ad_device', 'ad_match', '21987654321', 'utm_']) assert.equal(raw.includes(bad), false, bad);
+  // The ads purchase event: value, currency, event id only.
+  assert.deepEqual(Object.keys(adsPurchaseParams('d'.repeat(20), { dueToday: { total: 2500 } })), ['value', 'currency', 'event_id']);
+  // Browser, lead forms and the sign-up keep the same list.
+  const lead = readFileSync(new URL('../server/lead.js', import.meta.url), 'utf8');
+  const analytics = readFileSync(new URL('../src/components/Analytics.astro', import.meta.url), 'utf8');
+  for (const k of Object.keys(TAGS)) {
+    assert.ok(lead.includes(`'${k}'`), `lead.js ${k}`);
+    assert.ok(analytics.includes(`'${k}'`), `Analytics.astro ${k}`);
+  }
 });
 
 test('Meta value: the amount paid today (saleValue); an unreadable value sends nothing (skipped:no_value)', async () => {
@@ -3012,7 +3035,7 @@ test('join page: step 1 runs on join-flow.mjs; details form stays POST; /join/ s
   const { pixelAllowedOn } = await import('../src/lib/pixel-pages.mjs');
   const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.match(src, /from '\.\.\/lib\/join-flow\.mjs'/);
-  assert.match(src, /<form class="form" data-details method="post"/);
+  assert.match(src, /<form class="form" data-details(?: data-user-data="helper")? method="post"/);
   assert.ok(!/data-kind(?![-\w])/.test(src),'old Single/Couple/Family/Senior tabs are gone');
   assert.equal(pixelAllowedOn('/join/'), false);
   assert.equal(existsSync(new URL('../src/pages/join-simple-preview.astro', import.meta.url)), false);
