@@ -55,7 +55,9 @@ function el({ tag = 'A', href = null, data = {}, text = '', attrs = {}, ancestor
   };
   return self;
 }
-const events = (dl, from) => dl.slice(from).filter((x) => x && typeof x.event === 'string').map((x) => plain(x));
+// The data layer is the sandbox's array, so its slice/filter/map results are the sandbox's Array: plain() copies the
+// whole result into this realm, so deepStrictEqual compares like with like.
+const events = (dl, from) => plain(dl.slice(from).filter((x) => x && typeof x.event === 'string'));
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const consentDefault = (dl) => plain(dl.find((e) => e && e[0] === 'consent' && e[1] === 'default'));
 
@@ -100,7 +102,7 @@ test('ads off: not an ad page (/insurance/ and the rest), opted out, or GPC; GA4
 
 test('/join/ (technical reviewer, 2026-12-19): ads_conv_ok and measurement-only consent; ads_ok stays false; GPC or opt-out denies all', async () => {
   assert.match(FRONT, /const convPage = pagePath\(Astro\.url\.pathname\) === '\/join\/' && !NEVER_AD_PAGES\.has\(pagePath\(Astro\.url\.pathname\)\);/);
-  assert.match(SRC, /define:vars=\{\{ gtm, adsPage, convPage \}\}/);
+  assert.match(SRC, /define:vars=\{\{ gtm, gtmPath, adsPage, convPage \}\}/);
   // The page flags as the build sets them for /join/: not an ad page, a conversion page.
   const { pixelAllowedOn, NEVER_AD_PAGES } = await import('../src/lib/pixel-pages.mjs');
   assert.equal(pixelAllowedOn('/join/'), false);
