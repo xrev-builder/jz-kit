@@ -325,8 +325,7 @@ export async function sendMetaPurchase(env, { eventId, value, member, tracking =
   if (gpc) return 'skipped:gpc';
   if (optOut) return 'skipped:optout';
   if (tracking.consent_ad_user_data === 'denied') return 'skipped:denied';
-  // value: the fixed SIGNUP_CONVERSION_VALUE (server/join-flow.mjs), passed in by the sale; never the price paid
-  // (technical reviewer, 2026-12-19). Not set yet: nothing is sent.
+  // value: the amount paid today (saleValue in server/join-flow.mjs), passed in by the sale. Unreadable: nothing is sent.
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return 'skipped:no_value';
   if (!/^[0-9a-f]{20}$/.test(String(eventId || ''))) return 'skipped:no_event_id';
   // Exactly these user_data fields (technical reviewer, 2026-12-19, narrowing General Counsel's prep/61d allowance):

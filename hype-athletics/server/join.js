@@ -34,7 +34,7 @@ import {
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
 } from './abc.js';
-import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, SIGNUP_CONVERSION_VALUE } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
+import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, saveEmailResult, cleanTracking, sourceNote } from './joinstore.js';
@@ -691,8 +691,8 @@ async function route(request, env, action, ctx) {
         let result = 'failed';
         try {
           result = await sendMetaPurchase(env, {
-            // value: the fixed sign-up value, never the price (technical reviewer, 2026-12-19); null until Jamal sets it.
-            eventId, value: SIGNUP_CONVERSION_VALUE, member: v.member, tracking: clean, gpc, optOut, minor, insurance,
+            // value: the real amount paid today (saleValue, Jamal 2026-12-19), the same number the page's purchase has.
+            eventId, value: saleValue(plan), member: v.member, tracking: clean, gpc, optOut, minor, insurance,
             ip: request.headers.get('CF-Connecting-IP') || '', userAgent: request.headers.get('User-Agent') || '',
             sourceUrl: `${new URL(request.url).origin}${clean.page_path || '/join/'}`,
             claim: () => claimMetaSend(env.JOIN_DB, tx),

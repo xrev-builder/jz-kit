@@ -1294,16 +1294,15 @@ const clubs = clubIds.map((id) => {
 
   // GA4 sale event (CTO rules): only on "created", once per sale (sessionStorage keyed on the server's opaque id, so a
   // refresh or Back never sends it again), GA4/dataLayer only. No name, email, phone, typed "Other" words, ABC
-  // agreement number, member id or Pay Page id. Since 2026-12-19 (technical reviewer) no plan facts either, and a fixed
-  // value: exactly purchaseParams (server/join-flow.mjs), sent as it is (not through track(), which adds the page).
-  // While SIGNUP_CONVERSION_VALUE is unset, purchaseParams is null and no purchase event is sent at all.
+  // agreement number, member id or Pay Page id. Exactly purchaseParams (server/join-flow.mjs), sent as it is (not
+  // through track(), which adds the page). Its value is the amount paid today (Jamal, 2026-12-19).
   // Source (technical reviewer, 2026-12-19): only the channel key and the "How did you hear" option key go in;
   // purchaseParams turns them into fixed-list values (never the saved tags, an address or their typed words).
   function saleEvent(report: Json) {
     const id = String(report.eventId || '');
     if (!/^[0-9a-f]{20}$/.test(id) || !st.plan || sandboxPage || st.club === '9003') return;
     const source = { channel: sourceChannel((window as any).hypeSource?.() || {}), heard: (st.heard && st.heard.key) || '' };
-    const params = purchaseParams(id, clubInfo().id, source);
+    const params = purchaseParams(id, clubInfo().id, source, st.plan);
     if (!params) return;
     const key = `hype_join_sale_${id}`;
     try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* storage blocked: send once anyway */ }

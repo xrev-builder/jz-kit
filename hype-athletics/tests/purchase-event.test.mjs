@@ -1,30 +1,32 @@
-// The GA4 purchase event on /join/ (technical reviewer, 2026-12-19): no plan facts in the data layer, one fixed
-// 'membership' item, and a fixed value (SIGNUP_CONVERSION_VALUE) that is not set yet, so no purchase event is sent.
-// Source fields (reviewer, same day): source_channel, source_label, heard_about, each from a fixed list in code.
+// The GA4 purchase event on /join/. Value: the amount paid today (Jamal, 2026-12-19, via the Chief of Staff).
+// Source fields (technical reviewer, 2026-12-19): source_channel, source_label, heard_about, each from a fixed list.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { purchaseParams, purchaseSource, SIGNUP_CONVERSION_VALUE, CHANNELS, HEARD_OPTIONS, SOURCE_LABELS, HEARD_NOT_ANSWERED } from '../server/join-flow.mjs';
+import { purchaseParams, purchaseSource, saleValue, CHANNELS, HEARD_OPTIONS, SOURCE_LABELS, HEARD_NOT_ANSWERED } from '../server/join-flow.mjs';
 import * as abc from '../server/abc.js';
 
 const PAGE = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
 const ID = 'a'.repeat(20);
 const KEYS = ['transaction_id', 'value', 'currency', 'gym', 'source_channel', 'source_label', 'heard_about', 'items'];
 
-test('purchase event: the value is not set, so there is no event', () => {
-  assert.equal(SIGNUP_CONVERSION_VALUE, null);
-  assert.equal(purchaseParams(ID, 'dearborn-heights'), null);
-  assert.equal(purchaseParams(ID, 'dearborn-heights', { channel: 'google_ads', heard: 'flyer' }), null);
-  for (const bad of [undefined, null, '50', NaN, Infinity, -1]) assert.equal(purchaseParams(ID, 'wayne', {}, bad), null, String(bad));
+const PLAN = { planId: 'p'.repeat(32), name: 'individual - 12 Month Term', tab: 'single', termMonths: 12, dueToday: { total: 13900, lines: [] } };
+
+test('purchase event: the value is the amount paid today; no readable total, no event', () => {
+  assert.equal(saleValue(PLAN), 139);
+  assert.equal(purchaseParams(ID, 'wayne', {}, PLAN).value, 139);
+  assert.equal(purchaseParams(ID, 'wayne', {}, { ...PLAN, dueToday: { total: 0 } }).value, 0);
+  for (const bad of [undefined, null, {}, { dueToday: {} }, { dueToday: { total: '13900' } }, { dueToday: { total: -1 } }, { dueToday: { total: 99.5 } }]) {
+    assert.equal(purchaseParams(ID, 'wayne', {}, bad), null, JSON.stringify(bad));
+  }
 });
 
-test('purchase event: once a value is set, the keys are exactly the reviewer\'s eight', () => {
-  const e = purchaseParams(ID, 'wayne', { channel: 'google_ads', heard: 'flyer' }, 50);
+test('purchase event: the keys are exactly the reviewer\'s eight', () => {
+  const e = purchaseParams(ID, 'wayne', { channel: 'google_ads', heard: 'flyer' }, PLAN);
   assert.deepEqual(Object.keys(e), KEYS);
-  assert.deepEqual(e, { transaction_id: ID, value: 50, currency: 'USD', gym: 'wayne', source_channel: 'google_ads', source_label: 'Google Ads',
+  assert.deepEqual(e, { transaction_id: ID, value: 139, currency: 'USD', gym: 'wayne', source_channel: 'google_ads', source_label: 'Google Ads',
     heard_about: 'Flyer', items: [{ item_id: 'membership', item_name: 'Membership', quantity: 1 }] });
-  assert.equal(/plan_|senior|insurance|month|single|couple|family/i.test(JSON.stringify(e)), false);
-  assert.deepEqual(Object.keys(purchaseParams(ID, 'wayne', undefined, 50)), KEYS);
+  assert.deepEqual(Object.keys(purchaseParams(ID, 'wayne', undefined, PLAN)), KEYS);
 });
 
 test('purchase event: source_channel, source_label and heard_about only ever take values from the fixed lists', () => {
@@ -58,7 +60,7 @@ test('purchase event: the page sends purchaseParams as it is, once, never with p
   const body = PAGE.slice(at, PAGE.indexOf('\n  }', at));
   // Only the channel key and the heard option key go in: never hypeSource itself, the address or the typed words.
   assert.match(body, /const source = \{ channel: sourceChannel\(\(window as any\)\.hypeSource\?\.\(\) \|\| \{\}\), heard: \(st\.heard && st\.heard\.key\) \|\| '' \};/);
-  assert.match(body, /const params = purchaseParams\(id, clubInfo\(\)\.id, source\);\s*if \(!params\) return;/);
+  assert.match(body, /const params = purchaseParams\(id, clubInfo\(\)\.id, source, st\.plan\);\s*if \(!params\) return;/);
   assert.equal(/heard\.other|location\.|search|referrer|utm_/.test(body.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')), false);
   assert.match(body, /hypeTrack\?\.\('purchase', params, \{ meta: false \}\)/);
   assert.equal(/track\('purchase'/.test(body), false, 'sent through track(), which adds the page');

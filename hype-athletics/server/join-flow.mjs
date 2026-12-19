@@ -314,11 +314,12 @@ export const payWord = (p) => (payOf(p) === 'term' ? termText(p) : PAY_WORDS[pay
 const WHO_WORDS = { ...Object.fromEntries(WHO), senior2: 'Senior 59+, with partner', veteran: 'Veteran' };
 export const whoWord = (p) => WHO_WORDS[whoOf(p)] || WHO_WORDS.me;
 // ---------------------------------------------------------------- the GA4 purchase event
-// Technical reviewer, 2026-12-19: no plan facts in the data layer (plan_tab, plan_type, plan_term gone: a senior or
-// insurance plan must never be an audience, General Counsel P4) and a fixed value per sign-up, not today's amount.
-// SIGNUP_CONVERSION_VALUE is the value in dollars. NOT SET (null): the number is Jamal's to choose (parked). While it
-// is null, purchaseParams answers null and the page sends no purchase event at all.
-export const SIGNUP_CONVERSION_VALUE = null;
+// The value is the real amount paid today (Jamal, 2026-12-19, via the Chief of Staff; technical reviewer re-ruled the
+// same day): the plan's dueToday total, in dollars, for GA4, Google Ads and Meta alike. No total, no event.
+export const saleValue = (p) => {
+  const c = p && p.dueToday ? p.dueToday.total : null;
+  return Number.isInteger(c) && c >= 0 ? Math.round(c) / 100 : null;
+};
 
 // The site saves each visitor's source on their first page (src/components/Analytics.astro, window.hypeSource):
 // campaign tags, ad click ids, referring site. sourceChannel makes it one plain channel from CHANNELS. Moved here from
@@ -377,8 +378,10 @@ export function purchaseSource(channel, heardKey) {
 }
 
 // transaction_id, value, currency, gym, source_channel, source_label, heard_about, items: exactly these keys.
-export function purchaseParams(transactionId, gym, source = {}, value = SIGNUP_CONVERSION_VALUE) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
+// plan: the plan just bought; value is saleValue(plan), today's amount paid.
+export function purchaseParams(transactionId, gym, source = {}, plan = null) {
+  const value = saleValue(plan);
+  if (value === null) return null;
   const s = purchaseSource(source && source.channel, source && source.heard);
   return { transaction_id: transactionId, value, currency: 'USD', gym, ...s, items: [{ item_id: 'membership', item_name: 'Membership', quantity: 1 }] };
 }

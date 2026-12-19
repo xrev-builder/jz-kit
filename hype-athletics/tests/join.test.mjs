@@ -11,7 +11,7 @@ import {
   kindSwitchedOff, priceOff, priceOffLog, expectedCents, EXPECTED, PRICE_FLOOR_CENTS, CLUBS,
   covered, COVERED_PLANS, setCoveredForTests, abcGet, abcGetOnce, abcPost, CapReached, setAbcMeter,
 } from '../server/abc.js';
-import { abcField, payOf, termEndKnown, SIGNUP_CONVERSION_VALUE } from '../server/join-flow.mjs';
+import { abcField, payOf, termEndKnown, saleValue } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale, meterAbc } from '../server/join.js';
 import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, META_USER_FIELDS } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
@@ -754,9 +754,8 @@ test('agreement: a Meta failure never touches the note or the reply', async () =
   assert.equal((await r.json()).state, 'created');
   await Promise.all(waits);
   assert.equal(env.JOIN_DB.attempts.get(TX32).note_state, 'added');
-  // While SIGNUP_CONVERSION_VALUE is unset the sale never reaches Meta (skipped:no_value); a send that fails answers
-  // 'failed' and throws nothing.
-  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:no_value');
+  // The send fails (network down): it is saved as 'failed', and nothing is thrown.
+  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'failed');
   assert.equal(await sendMetaPurchase(env, { eventId: 'a'.repeat(20), value: 25, member: MEMBER, tracking: {} }), 'failed');
 });
 
@@ -1275,15 +1274,17 @@ test('Meta fields (technical reviewer, 2026-12-19): exactly hashed email and pho
   for (const gone of ['metaName', 'metaCity', 'metaState', 'metaZip', 'metaExternalId', 'user.fn', 'user.country', 'user.external_id']) assert.equal(src.includes(gone), false, gone);
 });
 
-test('Meta value: the fixed sign-up value, never the price; while it is unset nothing is sent (skipped:no_value)', async () => {
+test('Meta value: the amount paid today (saleValue); an unreadable value sends nothing (skipped:no_value)', async () => {
   mockAbc([[/graph\.facebook\.com/, { events_received: 1 }]]);
   for (const bad of [undefined, null, '25', NaN, Infinity, -1]) {
     assert.equal(await sendMetaPurchase(META_ENV, { eventId: 'a'.repeat(20), value: bad, member: MEMBER, tracking: {} }), 'skipped:no_value', String(bad));
   }
   assert.equal(calls.length, 0);
+  assert.equal(saleValue(MTM), MTM.dueToday.total / 100);
+  assert.equal(saleValue({ dueToday: { total: 0 } }), 0);
+  for (const p of [null, {}, { dueToday: {} }, { dueToday: { total: '100' } }, { dueToday: { total: -5 } }, { dueToday: { total: 1.5 } }]) assert.equal(saleValue(p), null);
   const js = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
-  assert.match(js, /eventId, value: SIGNUP_CONVERSION_VALUE, member: v\.member, tracking: clean,/);
-  assert.equal(/dueToday[^\n]*\/ 100, member/.test(js), false, 'the price is passed as the Meta value');
+  assert.match(js, /eventId, value: saleValue\(plan\), member: v\.member, tracking: clean,/);
   assert.equal(/memberId: outcome\.memberId[^\n]*tracking: clean/.test(js), false, "ABC's member id is passed to Meta");
 });
 
@@ -1307,8 +1308,7 @@ test('Meta opt-out (B): blank consent sends, granted sends', async () => {
   assert.equal(calls.length, 2);
 });
 
-test('Meta: while SIGNUP_CONVERSION_VALUE is unset, a sale sends nothing to Meta and saves skipped:no_value', async () => {
-  assert.equal(SIGNUP_CONVERSION_VALUE, null);
+test('Meta: a sale sends one Purchase whose value is the amount paid today, and saves sent', async () => {
   mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }],
     [/graph\.facebook\.com/, { events_received: 1 }]]);
   const env = { ...READY(), ...META_ENV, JOIN_EVENT_SALT: 'pepper' };
@@ -1316,8 +1316,12 @@ test('Meta: while SIGNUP_CONVERSION_VALUE is unset, a sale sends nothing to Meta
   const r = new Request('https://hype.test/api/join/agreement', { method: 'POST', headers: { 'content-type': 'application/json', 'CF-Connecting-IP': '203.0.113.9', 'User-Agent': 'TestAgent/1' }, body: JSON.stringify(sale) });
   const d = await (await handleJoin(r, env, 'agreement')).json();
   assert.equal(d.state, 'created');
-  assert.equal(calls.filter((c) => c.url.includes('graph.facebook.com')).length, 0);
-  assert.equal(env.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:no_value');
+  const sent = calls.filter((c) => c.url.includes('graph.facebook.com'));
+  assert.equal(sent.length, 1);
+  const row = env.JOIN_DB.attempts.get(TX32);
+  assert.equal(row.meta_state, 'sent');
+  assert.ok(Number.isInteger(row.due_today));
+  assert.deepEqual(JSON.parse(sent[0].body).data[0].custom_data, { value: row.due_today / 100, currency: 'USD' });
 });
 
 test('Meta: one Purchase with the GA4 id, hashed contact only; the token never in the URL', async () => {
@@ -1489,7 +1493,7 @@ test('Meta: the Sec-GPC header on the sale skips Meta, saves gpc = 1 and skipped
   assert.equal(row.meta_state, 'skipped:gpc');
 });
 
-test('Meta: the page GPC flag also counts as an opt-out; blank consent without GPC goes on (to the value check)', async () => {
+test('Meta: the page GPC flag also counts as an opt-out; blank consent without GPC is sent', async () => {
   mockAbc([...routes({ ...OK, result: { agreementNumber: '12345', memberId: 'e'.repeat(32) } }), [/\/notes$/, { status: { message: 'success' } }],
     [/graph\.facebook\.com/, { events_received: 1 }]]);
   const env = { ...READY(), ...META_ENV };
@@ -1498,7 +1502,7 @@ test('Meta: the page GPC flag also counts as an opt-out; blank consent without G
   const env2 = { ...READY(), ...META_ENV };
   await handleJoin(req('/api/join/agreement', SALE()), env2, 'agreement');
   assert.equal(env2.JOIN_DB.attempts.get(TX32).gpc, 0);
-  assert.equal(env2.JOIN_DB.attempts.get(TX32).meta_state, 'skipped:no_value');   // not an opt-out; the value isn't set yet
+  assert.equal(env2.JOIN_DB.attempts.get(TX32).meta_state, 'sent');   // not an opt-out: it goes
 });
 
 test('salt: live mode or a database without JOIN_EVENT_SALT is refused; it is a sale blocker', async () => {
