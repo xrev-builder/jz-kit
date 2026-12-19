@@ -48,7 +48,12 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   -- accepted it, 0 when it did not; <name>_status is Resend's HTTP status (0: no answer). NULL: never tried. The staff
   -- alert ('alert') and the member's confirmation email ('confirm', 2026-12-19).
   alert_sent INTEGER, alert_status INTEGER,
-  confirm_sent INTEGER, confirm_status INTEGER
+  confirm_sent INTEGER, confirm_status INTEGER,
+  -- Sign-in-store terms (technical reviewer, 2026-12-19, rulings C and D): the key-terms wording version the page showed
+  -- and the server checked (sha256, server/join-flow.mjs termsVersion), its readable label ("sign-in-store v1"), when
+  -- the box was ticked (the sale's time, ISO), the member email's text as built at the sale (plan terms only, kept for
+  -- the retry), and how many times the member email was tried (bounded retry, server/joinstore.js CONFIRM_TRIES).
+  terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER
 );
 CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at);
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);

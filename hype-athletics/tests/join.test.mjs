@@ -4,21 +4,23 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cents, normalizePlan, planFields, validateMember, normalizeTransactionId, safePayPageUrl,
-  buildAgreementBody, agreementOutcome, buildProspectBody, decodeTerms, SAMPLE, hasRecurring,
+  buildAgreementBody, agreementOutcome, buildProspectBody, SAMPLE, hasRecurring,
   promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
   onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff, freqOff, kindOff,
   kindSwitchedOff, priceOff, priceOffLog, expectedCents, EXPECTED, PRICE_FLOOR_CENTS, CLUBS,
-  covered, COVERED_PLANS, setCoveredForTests, abcGet, abcGetOnce, abcPost, CapReached, setAbcMeter,
+  OPEN_PLANS, isOpenPlan, setOpenForTests, abcGet, abcGetOnce, abcPost, CapReached, setAbcMeter,
 } from '../server/abc.js';
-import { abcField, payOf, termEndKnown, saleValue } from '../server/join-flow.mjs';
+import { abcField, payOf, termEndKnown, saleValue, termsVersion } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale, meterAbc } from '../server/join.js';
 import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, META_USER_FIELDS } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-// Every plan covered for the tests written before the no_agreement rule (see ALL_COVERED below); set here too, at
-// load, so the tests above the hooks get it whatever order the runner starts them in.
-setCoveredForTests(() => true);
+// Every plan open for the tests written before OPEN_PLANS (see ALL_OPEN below); set here too, at load, so the tests
+// above the hooks get it whatever order the runner starts them in.
+setOpenForTests(() => true);
+// The key-terms version this release's page sends with the tick (server/join-flow.mjs termsVersion).
+const TV = await termsVersion();
 
 // The built-in sample plans carry no yearly fee, and a monthly or 12-month plan with none is off outside the preview
 // (fee_missing, CTO 2026-12-17). The tests give the sample MTM and 12-month plans the yearly fee ABC shows on HYPE's
@@ -175,11 +177,6 @@ test('safePayPageUrl keeps only ABC host, https and ppsId (never app_id or app_k
   assert.equal(safePayPageUrl('http://myserver.abcfinancial.com/myPage.jsp?app_key=1&app_id=2'), null);
 });
 
-test('decodeTerms reads base64 UTF-8 HTML', () => {
-  const b64 = Buffer.from('<p>Terms – ok</p>', 'utf8').toString('base64');
-  assert.equal(decodeTerms(b64), '<p>Terms – ok</p>');
-  assert.equal(decodeTerms('!!!'), '');
-});
 
 // ---------------------------------------------------------------- agreement body
 
@@ -378,14 +375,14 @@ test('extra people go in secondaryMembers, never more than the plan allows', () 
 // ---------------------------------------------------------------- handler, with fetch mocked
 
 let calls; let realFetch;
-// No agreement, no online sale (CTO and counsel, 2026-12-17): today NO plan is covered, so outside the preview every
-// regular plan is off. The tests written before that rule exercise the other guards and the sale, so they run with
-// every plan covered (the code-level test seam in server/abc.js). The no_agreement tests at the end of this file put
-// the real covered() back (an empty list) and restore this afterwards.
-const ALL_COVERED = () => true;
-beforeEach(() => { calls = []; realFetch = globalThis.fetch; setCoveredForTests(ALL_COVERED); });
+// OPEN_PLANS (technical reviewer, 2026-12-19): outside the preview only the listed plans sell. The tests written before
+// that rule exercise the other guards and the sale with the sample plans, so they run with every plan open (the
+// code-level test seam in server/abc.js). The not_open tests at the end of this file put the real list back and
+// restore this afterwards.
+const ALL_OPEN = () => true;
+beforeEach(() => { calls = []; realFetch = globalThis.fetch; setOpenForTests(ALL_OPEN); });
 // Unconditional (CTO): the seam is put back first, before anything else here can throw, after every test, failed or not.
-afterEach(() => { setCoveredForTests(ALL_COVERED); globalThis.fetch = realFetch; });
+afterEach(() => { setOpenForTests(ALL_OPEN); globalThis.fetch = realFetch; });
 const req = (path, body) => new Request(`https://hype.test${path}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
 const LIVE = { JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key', JOIN_EVENT_SALT: 'test-salt' };
 
@@ -423,6 +420,13 @@ class FakeD1 {
         if (/FROM join_attempts\s+WHERE state IN/.test(sql)) {   // staleAttempts
           const [cut, limit] = a;
           const results = [...db.attempts.values()].filter((r) => ['pending', 'check', 'queued'].includes(r.state) && r.created_at < cut && !r.recon_at)
+            .sort((x, y) => (x.created_at < y.created_at ? -1 : 1)).slice(0, limit);
+          return { results };
+        }
+        if (/FROM join_attempts\s+WHERE state = 'created' AND COALESCE\(confirm_sent, 0\) = 0/.test(sql)) {   // unsentConfirms
+          const [max, cut, floor, limit] = a;
+          const results = [...db.attempts.values()].filter((r) => r.state === 'created' && !(Number(r.confirm_sent) === 1) && !r.recon_at
+            && r.confirm_text && (Number(r.confirm_tries) || 0) < max && r.created_at < cut && r.created_at > floor)
             .sort((x, y) => (x.created_at < y.created_at ? -1 : 1)).slice(0, limit);
           return { results };
         }
@@ -475,9 +479,9 @@ class FakeD1 {
           db.log.push(`email:alert:${a[1]}:${a[2]}`);
           const r = db.attempts.get(a[0]); if (r) Object.assign(r, { alert_sent: a[1], alert_status: a[2] }); return {};
         }
-        if (/^UPDATE join_attempts SET confirm_sent = \?2, confirm_status = \?3 WHERE tx = \?1$/.test(sql)) {
+        if (/^UPDATE join_attempts SET confirm_sent = \?2, confirm_status = \?3, confirm_tries = COALESCE\(confirm_tries, 0\) \+ 1 WHERE tx = \?1$/.test(sql)) {
           db.log.push(`email:confirm:${a[1]}:${a[2]}`);
-          const r = db.attempts.get(a[0]); if (r) Object.assign(r, { confirm_sent: a[1], confirm_status: a[2] }); return {};
+          const r = db.attempts.get(a[0]); if (r) Object.assign(r, { confirm_sent: a[1], confirm_status: a[2], confirm_tries: (Number(r.confirm_tries) || 0) + 1 }); return {};
         }
         if (/UPDATE join_attempts SET recon_at/.test(sql)) {   // markReconciled: once per row
           const r = db.attempts.get(a[0]);
@@ -499,7 +503,7 @@ class FakeD1 {
 // Everything real agreements need, with the switch on.
 // JOIN_MIN_AGE '16' here is only a test value; the real number is Jamal's to set.
 const READY = () => ({ ...LIVE, ABC_AGREEMENTS_ENABLED: 'true', JOIN_DB: new FakeD1(), TURNSTILE_SECRET: 's', JOIN_ALERT_TO: 'staff@example.com', LEAD_RESEND_API_KEY: 'r', JOIN_MIN_AGE: '16',
-  JOIN_AGREEMENT_URL: 'https://example.com/agreement' });
+  LEAD_FROM: 'HYPE <join@hypeathletics.org>' });
 const MTM_ID = 'd088fd4dbd01421ab41bedb627535d01';
 // ABC plan list + detail, Turnstile and Resend. `agreement` is the reply to POST /members/agreements.
 const routes = (agreement, hash = 5) => [
@@ -511,7 +515,7 @@ const routes = (agreement, hash = 5) => [
   [/\/members\/agreements$/, agreement],
 ];
 const abcPosts = () => calls.filter((c) => c.method === 'POST' && c.url.includes('/members/agreements'));
-const SALE = () => ({ club: '9554', planId: MTM_ID, shownSummary: planSummary(MTM), member: { ...MEMBER, birthday: '1990-04-02' }, payment: { transactionId: TX, paymentType: 'Credit Card' }, turnstile: 't' });
+const SALE = () => ({ club: '9554', planId: MTM_ID, shownSummary: planSummary(MTM), member: { ...MEMBER, birthday: '1990-04-02' }, payment: { transactionId: TX, paymentType: 'Credit Card' }, turnstile: 't', agreed: true, termsVersion: TV });
 const OK = { status: { message: 'success', messageCode: 'API-MEM-MEM-0000' }, result: { agreementNumber: '12345' } };
 
 function mockAbc(routes) {
@@ -704,8 +708,9 @@ test('saveEmailResult: only named email records have columns; Resend status only
   const schema = readFileSync(new URL('../deploy/join-schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /alert_sent INTEGER, alert_status INTEGER,\n  confirm_sent INTEGER, confirm_status INTEGER/);
   const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
-  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status"/);
-  assert.match(migrate, /alert_sent\|alert_status\|confirm_sent\|confirm_status\) type="INTEGER"/);
+  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries"/);
+  assert.match(migrate, /alert_sent\|alert_status\|confirm_sent\|confirm_status\|confirm_tries\) type="INTEGER"/);
+  assert.match(schema, /terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER\n/);
 });
 
 test('agreement: every source field saved, hashes for Data Manager, one source note to ABC; junk dropped', async () => {
@@ -744,9 +749,10 @@ test('agreement: the ABC note runs in waitUntil when the platform gives one', as
   const env = READY(); const waits = [];
   const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement', { waitUntil: (p) => waits.push(p) });
   assert.equal((await r.json()).state, 'created');
-  // Four background jobs: the ABC call with its record and staff alert (one promise), the ABC note, the member's
-  // confirmation email (since 2026-12-19), the Meta Purchase.
-  assert.equal(waits.length, 4);
+  // Three background jobs: the ABC call with its record, the member's confirmation email and the staff alert (one
+  // promise; the email goes before the alert so the alert can say when it failed, ruling D), the ABC note, the Meta
+  // Purchase.
+  assert.equal(waits.length, 3);
   await Promise.all(waits);
   assert.equal(env.JOIN_DB.attempts.get(TX32).note_state, 'added');
   assert.deepEqual([env.JOIN_DB.attempts.get(TX32).confirm_sent, env.JOIN_DB.attempts.get(TX32).confirm_status], [1, 200]);
@@ -1032,12 +1038,14 @@ const abcOnly = (list = calls) => list.filter((c) => c.url.startsWith('https://a
 
 test('x-abc-calls: a read that fails once then succeeds shows 2, the same as the cap count', async () => {
   let n = 0;
-  mockAbc([[/\/clubs\/plans\/d088/, () => (n++ === 0 ? { status: 503, body: {} } : { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), planValidation: 5 } })]]);
+  // (Was read through GET /api/join/terms, removed 2026-12-19; now through the plan list read.)
+  mockAbc([[/\/clubs\/plans\/d088/, () => (n++ === 0 ? { status: 503, body: {} } : { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), planValidation: 5 } })],
+    [/\/clubs\/plans$/, { status: { message: 'success' }, plans: [{ planId: MTM_ID }] }], [/\/clubs$/, { status: { message: 'success' }, club: {} }]]);
   const env = { ...LIVE, JOIN_DB: new FakeD1() };
-  const r = await handleJoin(req(`/api/join/terms?club=9554&plan=${MTM_ID}`), env, 'terms');
-  assert.equal(r.headers.get('x-abc-calls'), '2');
-  assert.equal(abcOnly().length, 2);
-  assert.equal(env.JOIN_DB.counters.get(AKEY()), 2);   // cap +2, header 2: one increment feeds both
+  const r = await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');
+  assert.equal(abcOnly().filter((c) => /\/clubs\/plans\/d088/.test(c.url)).length, 2);   // the failed read and its retry
+  assert.equal(r.headers.get('x-abc-calls'), String(abcOnly().length));
+  assert.equal(env.JOIN_DB.counters.get(AKEY()), abcOnly().length);   // one increment feeds both
 });
 
 test('x-abc-calls: every reply carries it, the integer only; it equals the ABC fetches of that request', async () => {
@@ -1071,13 +1079,13 @@ test('x-abc-calls: two requests at once each count only their own fetches', asyn
   mockAbc([[/\/clubs\/plans\/[0-9a-f]{32}$/, async (u) => { await new Promise((r) => setTimeout(r, 1)); return /d088/.test(u) ? { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), planValidation: 5 } } : { status: 404, body: {} }; }],
     [/\/clubs$/, async () => { await new Promise((r) => setTimeout(r, 1)); return { status: { message: 'success' }, club: {} }; }]]);
   const env = READY();
-  const WAYNE = Object.keys(ALLOWED_PLANS['9553'])[0];   // a plan Wayne sells, so /terms reads it (one fetch, a 404 here)
+  // Wayne's plan list read (GET /api/join/terms, used here before, was removed 2026-12-19).
   const [a, b] = await Promise.all([
     handleJoin(req('/api/join/plans?club=9554'), env, 'plans'),
-    handleJoin(req(`/api/join/terms?club=9553&plan=${WAYNE}`), env, 'terms'),
+    handleJoin(req('/api/join/plans?club=9553'), env, 'plans'),
   ]);
   const of = (club) => abcOnly().filter((c) => c.url.includes(`/rest/${club}/`)).length;
-  assert.ok(of('9554') > 1 && of('9553') === 1);
+  assert.ok(of('9554') > 1 && of('9553') >= 1);
   assert.equal(a.headers.get('x-abc-calls'), String(of('9554')));
   assert.equal(b.headers.get('x-abc-calls'), String(of('9553')));
   assert.equal(env.JOIN_DB.counters.get(AKEY()), of('9554') + of('9553'));
@@ -1092,13 +1100,14 @@ test('/version: answered before every switch, no ABC, no database, no-store, x-a
   for (const env of [{}, { JOIN_BUILD_ID: ID }, { JOIN_ENABLED: 'true', JOIN_DB: db, ABC_APP_ID: 'i', ABC_APP_KEY: 'k', JOIN_BUILD_ID: ID }]) {
     const r = await handleJoin(req('/api/join/version'), env, 'version');
     assert.equal(r.status, 200);
-    assert.deepEqual(await r.json(), { build: env.JOIN_BUILD_ID ? ID : '' });
+    // termsVersion: the key-terms version this Worker accepts, for deploy-live.py --joining-on (2026-12-19).
+    assert.deepEqual(await r.json(), { build: env.JOIN_BUILD_ID ? ID : '', termsVersion: TV });
     assert.equal(r.headers.get('cache-control'), 'no-store');
     assert.equal(r.headers.get('x-abc-calls'), '0');
   }
   // Only a full 40-character hash is answered; anything else is "" (the deploy's check then fails).
   for (const bad of ['abc1234', 'C'.repeat(40), `${ID}\n`, 'x'.repeat(40)]) {
-    assert.deepEqual(await (await handleJoin(req('/api/join/version'), { JOIN_BUILD_ID: bad }, 'version')).json(), { build: '' }, JSON.stringify(bad));
+    assert.deepEqual(await (await handleJoin(req('/api/join/version'), { JOIN_BUILD_ID: bad }, 'version')).json(), { build: '', termsVersion: TV }, JSON.stringify(bad));
   }
   const post = await handleJoin(req('/api/join/version', {}), { JOIN_BUILD_ID: ID }, 'version');
   assert.equal(post.status, 405);
@@ -1655,7 +1664,7 @@ const sreq = (path, body, origin = PREVIEW, key = SBX_KEY) => new Request(`${ori
   ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
   headers: { 'content-type': 'application/json', ...(key ? { 'x-hype-sandbox-key': key } : {}) } });
 const SBX_SALE = () => ({ club: '9003', planId: SBX_ID, shownSummary: planSummary(normalizePlan(SBX_DETAIL)),
-  member: { ...MEMBER, birthday: '1990-04-02' }, payment: { transactionId: '', paymentType: '' }, turnstile: 't' });
+  member: { ...MEMBER, birthday: '1990-04-02' }, payment: { transactionId: '', paymentType: '' }, turnstile: 't', agreed: true, termsVersion: TV });
 
 test('sandbox: club 9003 exists only on the test site\'s host with JOIN_SANDBOX and JOIN_PREVIEW; never otherwise', async () => {
   mockAbc(SBX_ROUTES(OK));
@@ -1787,7 +1796,6 @@ test('sandbox key gate: with the switches on and the test host, no key or a wron
   const env = SBX_ON();
   for (const key of ['', 'k'.repeat(39), 'x'.repeat(40), 'k'.repeat(41)]) {
     assert.equal((await handleJoin(sreq('/api/join/plans?club=9003', null, PREVIEW, key), env, 'plans')).status, 404, key.length);
-    assert.equal((await handleJoin(sreq(`/api/join/terms?club=9003&plan=${NADIA_ID}`, null, PREVIEW, key), env, 'terms')).status, 404);
     assert.equal((await handleJoin(sreq('/api/join/paypage', { club: '9003', planId: NADIA_ID }, PREVIEW, key), env, 'paypage')).status, 404);
     assert.equal((await handleJoin(sreq('/api/join/agreement', SBX_SALE(), PREVIEW, key), env, 'agreement')).status, 404);
   }
@@ -1836,7 +1844,7 @@ test('sandbox stage 2: the sale sends billing from the card page and logs the id
   const listed = (await (await handleJoin(sreq('/api/join/plans?club=9003'), env, 'plans')).json()).plans.find((x) => x.planId === NADIA_ID);
   mockAbc(STAGE2_ROUTES({ ...OK, result: { agreementNumber: '9', memberId: 'e'.repeat(32) } }));
   const sale = { club: '9003', planId: NADIA_ID, shownSummary: listed.summary, member: { ...MEMBER, birthday: '1990-04-02' },
-    payment: { transactionId: TX, paymentType: 'Credit Card' }, turnstile: 't',
+    payment: { transactionId: TX, paymentType: 'Credit Card' }, turnstile: 't', agreed: true, termsVersion: TV,
     sandboxRun: { messages: 1, keys: ['transactionId', 'paymentType', 'bad key!', 'x'.repeat(60)] } };
   const d = await (await handleJoin(sreq('/api/join/agreement', sale), env, 'agreement')).json();
   assert.equal(d.state, 'created');
@@ -1910,7 +1918,7 @@ test('sandbox stage 2 (CTO): with the sandbox on and the key, the open plan is l
   const pp = await handleJoin(sreq('/api/join/paypage', { club: '9003', planId: NADIA_ID }), { ...env, ABC_PPS_ID: 'pps' }, 'paypage');
   assert.notEqual(pp.status, 409);
   const sale = { club: '9003', planId: NADIA_ID, shownSummary: listed.summary, member: { ...MEMBER, birthday: '1990-04-02' },
-    payment: { transactionId: TX, paymentType: 'Credit Card' }, turnstile: 't' };
+    payment: { transactionId: TX, paymentType: 'Credit Card' }, turnstile: 't', agreed: true, termsVersion: TV };
   const r = await handleJoin(sreq('/api/join/agreement', sale), env, 'agreement');
   assert.equal((await r.json()).state, 'created');
   assert.equal(abcPosts().length, 1);
@@ -2566,30 +2574,112 @@ test('pay in full (counsel round 2): no fee override, "Includes your $40 yearly 
   assert.equal(payCompare([T, { ...P, fees: [] , totalContractValue: 48900 }], 'me').pif, 8000);   // one fee each: like for like
 });
 
-test('launch guard (counsel final): no sale until the online agreement link is set; no cancel-email setting', async () => {
-  const { launchTermsReady } = await import('../server/join.js');
-  const env = READY(); delete env.JOIN_AGREEMENT_URL;
-  assert.equal(launchTermsReady(env), false);
-  assert.equal(launchTermsReady(READY()), true);
-  mockAbc(routes(OK));
-  const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
-  assert.equal(r.status, 409);
-  assert.equal((await r.json()).error, 'needs_staff');
-  assert.equal(abcPosts().length, 0);
-  // Bad values count as unset.
-  for (const bad of ['http://example.com/agreement', 'javascript:alert(1)', 'not a link']) {
+test('sign-in-store gate (ruling A): no tick, or another key-terms version, is 409 terms_changed before any ABC call; JOIN_AGREEMENT_URL is not read', async () => {
+  for (const body of [{ ...SALE(), agreed: false }, { ...SALE(), agreed: 'true' }, { ...SALE(), agreed: undefined },
+    { ...SALE(), termsVersion: '' }, { ...SALE(), termsVersion: 'f'.repeat(64) }, { ...SALE(), termsVersion: undefined }]) {
     mockAbc(routes(OK));
-    assert.equal((await handleJoin(req('/api/join/agreement', SALE()), { ...READY(), JOIN_AGREEMENT_URL: bad }, 'agreement')).status, 409, bad);
+    const r = await handleJoin(req('/api/join/agreement', body), READY(), 'agreement');
+    assert.equal(r.status, 409, JSON.stringify([body.agreed, body.termsVersion]));
+    assert.equal((await r.json()).error, 'terms_changed');
+    assert.equal(abcOnly().length, 0);   // not even a read
+    assert.equal(r.headers.get('x-abc-calls'), '0');
   }
-  // Set (READY has it): the sale goes ahead, with no cancel email anywhere.
-  mockAbc(routes(OK));
-  assert.equal((await (await handleJoin(req('/api/join/agreement', SALE()), READY(), 'agreement')).json()).state, 'created');
-  // The page gets the link through the plans settings, empty when unset; no cancelEmail setting.
+  // The tick and this release's version: the sale goes ahead, whatever JOIN_AGREEMENT_URL says (no longer read).
+  for (const url of [undefined, '', 'https://example.com/agreement']) {
+    mockAbc(routes(OK));
+    const env = { ...READY(), ...(url === undefined ? {} : { JOIN_AGREEMENT_URL: url }) };
+    assert.equal((await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json()).state, 'created', String(url));
+  }
+  // No agreement link and no cancel-email setting reach the page.
   mockAbc(routes(OK));
   const s = (await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json()).settings;
-  assert.equal(s.agreementUrl, 'https://example.com/agreement'); assert.equal('cancelEmail' in s, false);
+  assert.equal('agreementUrl' in s, false); assert.equal('cancelEmail' in s, false);
+  const src = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
+  assert.equal(/env\.JOIN_AGREEMENT_URL|launchTermsReady|action === 'terms'/.test(src), false);
+});
+
+test('sign-in-store gate: the sale stores the terms version, its label and when they agreed (ruling C)', async () => {
   mockAbc(routes(OK));
-  assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json()).settings.agreementUrl, '');
+  const env = READY();
+  const before = new Date().toISOString();
+  assert.equal((await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json()).state, 'created');
+  const row = env.JOIN_DB.attempts.get(TX32);
+  assert.equal(row.terms_version, TV);
+  assert.match(TV, /^[0-9a-f]{64}$/);
+  assert.equal(row.terms_label, 'sign-in-store v1');
+  assert.ok(row.terms_agreed_at >= before && row.terms_agreed_at <= new Date().toISOString());
+  assert.ok(row.confirm_text.startsWith('Key terms\n'));
+});
+
+test('member email sender (ruling D): outside the test site a sale needs the Resend key and an @hypeathletics.org LEAD_FROM; 503 before any ABC call', async () => {
+  const { memberEmailReady } = await import('../server/join.js');
+  for (const from of [undefined, '', 'HYPE Website <onboarding@resend.dev>', 'join@hypeathletics.org.evil.com', 'join@xrev.co', 'a@b@hypeathletics.org']) {
+    mockAbc(routes(OK));
+    const env = { ...READY(), LEAD_FROM: from };
+    const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+    assert.equal(r.status, 503, String(from)); assert.equal((await r.json()).error, 'not_enabled');
+    assert.equal(abcOnly().length, 0, String(from));
+  }
+  for (const from of ['join@hypeathletics.org', 'HYPE Athletics <join@hypeathletics.org>']) assert.equal(memberEmailReady({ LEAD_RESEND_API_KEY: 'r', LEAD_FROM: from }, false), true, from);
+  assert.equal(memberEmailReady({ LEAD_FROM: 'join@hypeathletics.org' }, false), false);   // no key
+  assert.equal(memberEmailReady({ LEAD_RESEND_API_KEY: 'r' }, true), true);                // the test site keeps its sender
+  // No production fallback sender: sendMemberConfirm sends nothing without LEAD_FROM outside the test site.
+  const { sendMemberConfirm } = await import('../server/joinstore.js');
+  mockAbc(routes(OK));
+  assert.deepEqual(await sendMemberConfirm({ LEAD_RESEND_API_KEY: 'r' }, { to: 'a@b.co', text: 'x' }), { sent: 0, status: 0 });
+  assert.equal(calls.length, 0);
+});
+
+test('member email retry (ruling D): a failed send is recorded, retried by the follow-up up to 3 tries in all, then staff are told once', async () => {
+  const { retryMemberConfirms } = await import('../server/join.js');
+  const { CONFIRM_TRIES, CONFIRM_RETRY_LINE, CONFIRM_FAILED_LINE } = await import('../server/joinstore.js');
+  assert.equal(CONFIRM_TRIES, 3);
+  // The sale: Resend refuses the member email (500), accepts the staff alert, which says the email did not go.
+  let resend = 0;
+  mockAbc([...routes(OK).filter(([re]) => !re.test('https://api.resend.com/emails')),
+    [/api\.resend\.com/, (u, init) => (JSON.parse(init.body).subject.includes('Your HYPE membership') ? (resend += 1, { status: 500, body: {} }) : { id: 'ok' })]]);
+  const env = READY();
+  assert.equal((await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json()).state, 'created');
+  const row = env.JOIN_DB.attempts.get(TX32);
+  assert.deepEqual([row.confirm_sent, row.confirm_status, row.confirm_tries], [0, 500, 1]);
+  const alert = calls.find((c) => c.url.includes('api.resend.com') && JSON.parse(c.body).subject.includes('Online sign-up: created'));
+  assert.ok(JSON.parse(alert.body).text.includes(CONFIRM_RETRY_LINE));
+  // Too soon (under 10 minutes): nothing. Then two retries, the last one failing: one confirm_failed alert to staff.
+  const t0 = new Date(row.created_at).getTime();
+  assert.deepEqual(await retryMemberConfirms(env, new Date(t0 + 60e3)), { tried: 0 });
+  calls = [];
+  assert.deepEqual(await retryMemberConfirms(env, new Date(t0 + 15 * 60e3)), { tried: 1 });
+  assert.equal(row.confirm_tries, 2);
+  assert.equal(calls.filter((c) => JSON.parse(c.body).subject.includes('confirm_failed')).length, 0);
+  assert.deepEqual(await retryMemberConfirms(env, new Date(t0 + 30 * 60e3)), { tried: 1 });
+  assert.equal(row.confirm_tries, 3);
+  const failed = calls.filter((c) => c.url.includes('api.resend.com') && JSON.parse(c.body).subject.includes('confirm_failed'));
+  assert.equal(failed.length, 1);
+  assert.ok(JSON.parse(failed[0].body).text.startsWith(CONFIRM_FAILED_LINE));
+  // The retry sends the kept text word for word, to the member only.
+  const sends = calls.filter((c) => c.url.includes('api.resend.com') && JSON.parse(c.body).subject.includes('Your HYPE membership'));
+  for (const s of sends) { assert.equal(JSON.parse(s.body).text, row.confirm_text); assert.deepEqual(JSON.parse(s.body).to, [row.email]); }
+  // Spent: never tried again, never alerted again; no ABC call in any retry.
+  calls = [];
+  assert.deepEqual(await retryMemberConfirms(env, new Date(t0 + 45 * 60e3)), { tried: 0 });
+  assert.equal(calls.length, 0);
+  assert.equal(resend, 3);
+});
+
+test('member email retry: a retry that succeeds stops the retries; rows not created, or found by the lookup, are never sent', async () => {
+  const { retryMemberConfirms } = await import('../server/join.js');
+  const env = READY();
+  const t = new Date('2026-12-19T15:00:00Z');
+  const base = { created_at: t.toISOString(), confirm_text: 'Key terms\n- x', email: 'm@example.com', club: '9554', plan_id: MTM_ID };
+  env.JOIN_DB.attempts.set('a', { ...base, tx: 'a', state: 'created', confirm_sent: 0, confirm_tries: 1 });
+  env.JOIN_DB.attempts.set('b', { ...base, tx: 'b', state: 'check', confirm_sent: 0, confirm_tries: 1 });
+  env.JOIN_DB.attempts.set('c', { ...base, tx: 'c', state: 'created', recon_at: t.toISOString() });
+  env.JOIN_DB.attempts.set('d', { ...base, tx: 'd', state: 'created', confirm_sent: 1, confirm_tries: 1 });
+  mockAbc(routes(OK));
+  assert.deepEqual(await retryMemberConfirms(env, new Date(t.getTime() + 20 * 60e3), 5), { tried: 1 });
+  assert.deepEqual([env.JOIN_DB.attempts.get('a').confirm_sent, env.JOIN_DB.attempts.get('a').confirm_tries], [1, 2]);
+  assert.deepEqual(await retryMemberConfirms(env, new Date(t.getTime() + 40 * 60e3), 5), { tried: 0 });
+  assert.equal(abcOnly().length, 0);
 });
 
 test('counsel final wording: cancel line on every plan; yearly fee each January 1; 3-day and 50% lines; pay in full renewal', async () => {
@@ -3542,123 +3632,70 @@ test('wording: Family step 2 people note, counsel\'s line only when ABC allows e
   assert.equal(peopleNote({ ...couple, additionalMembers: 1 }), 'Up to 1 more person on this plan. Names must match their photo ID.');
 });
 
-// ---------------------------------------------------------------- Agreement terms read, fail closed (CTO, 2026-12-17)
-test('terms: /terms tells ABC text, ABC answered with none, and failure apart', async () => {
-  // No ABC keys (sample): ABC has no text for the plan, so { html: '', none: true }.
-  const none = await handleJoin(req(`/api/join/terms?club=9554&plan=${MTM_ID}`), { JOIN_ENABLED: 'true' }, 'terms');
-  assert.equal(none.status, 200);
-  assert.deepEqual(await none.json(), { html: '', none: true, sample: true });
-  // Live, ABC sends text: { html } with no `none`.
-  const text = Buffer.from('<p>Terms</p>').toString('base64');
-  mockAbc([[/\/clubs\/plans\/d088/, { paymentPlan: { ...withYearly(SAMPLE.detail[MTM_ID]), agreementTerms: text, planValidation: 5 } }]]);
-  const has = await (await handleJoin(req(`/api/join/terms?club=9554&plan=${MTM_ID}`), READY(), 'terms')).json();
-  assert.ok(has.html.includes('Terms'));
-  assert.equal('none' in has, false);
-  // Live, ABC fails: never a 200.
-  mockAbc([[/\/clubs\/plans\/5214/, { status: 500 }]]);
-  const fail = await handleJoin(req('/api/join/terms?club=9554&plan=52148a47fd584eebb15e7406b05cacd5'), READY(), 'terms');
-  assert.notEqual(fail.status, 200);
+// ---------------------------------------------------------------- The online agreement read is gone (2026-12-19)
+test('terms: GET /api/join/terms and the page\'s agreement read are removed; /terms answers no terms and reads nothing', async () => {
+  globalThis.fetch = async () => { throw new Error('no ABC read for /terms'); };
+  const r = await handleJoin(req(`/api/join/terms?club=9554&plan=${MTM_ID}`), READY(), 'terms');
+  assert.ok([400, 404].includes(r.status), String(r.status));   // a GET has no body: 400 input; never a 200
+  assert.equal('html' in (await r.json()), false);
+  assert.equal(r.headers.get('x-abc-calls'), '0');
+  const flow = await import('../src/lib/join-flow.mjs');
+  for (const gone of ['readTerms', 'agreeReady', 'AGREE_WHY_LINE', 'TERMS_GUARD_LINE', 'errorAfterTerms', 'TERMS_FAILED_LINE']) assert.equal(gone in flow, false, gone);
+  const abc = await import('../server/abc.js');
+  for (const gone of ['decodeTerms', 'COVERED_PLANS', 'covered', 'setCoveredForTests']) assert.equal(gone in abc, false, gone);
 });
 
-test('terms: the page sets termsOk only on ABC text or ABC\'s "none"; a 502, a throw, malformed JSON, a bad shape or a timeout keep the pay step locked', async () => {
-  const { readTerms, TERMS_FAILED_LINE } = await import('../src/lib/join-flow.mjs');
-  assert.equal(TERMS_FAILED_LINE, 'We couldn’t load the membership agreement. Try again, or call the front desk to join.');
-  const reply = (status, body) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  const ok = (s) => s === 'html' || s === 'none';   // as join.astro: only these set termsOk
-  assert.deepEqual(await readTerms(reply(200, { html: '<p>x</p>' }), '/t'), { state: 'html', html: '<p>x</p>' });
-  assert.deepEqual(await readTerms(reply(200, { html: '', none: true }), '/t'), { state: 'none', html: '' });
-  const locked = [
-    ['502', reply(502, { error: 'x' })],
-    ['404', reply(404, { error: 'plan' })],
-    ['fetch throws', async () => { throw new TypeError('network'); }],
-    ['malformed JSON', reply(200, '{"html": <p>')],
-    ['empty html without none', reply(200, { html: '' })],
-    ['html not a string', reply(200, { html: 5, none: true })],
-    ['array', reply(200, [])],
-    ['null', reply(200, 'null')],
-    ['no reply', async () => undefined],
-  ];
-  for (const [name, f] of locked) {
-    const r = await readTerms(f, '/t');
-    assert.equal(r.state, 'failed', name);
-    assert.equal(ok(r.state), false, name);
-  }
-  // A read that never answers is cut off by the timeout and stays locked.
-  const hang = (url, opts) => new Promise((_, no) => opts.signal.addEventListener('abort', () => no(new Error('aborted'))));
-  assert.equal((await readTerms(hang, '/t', 20)).state, 'failed');
-});
+// ---------------------------------------------------------------- OPEN_PLANS (technical reviewer, 2026-12-19, ruling B)
+// These run with the REAL list; the seam is put back for the other tests after each. TERM_ID (DH individual - 12 Month
+// Term) is one of the six plans with no yearly fee in ABC, so it is not on the list; MTM_ID (Individual MTM) is.
+const REAL_OPEN = () => setOpenForTests(null);
 
-// ---------------------------------------------------------------- No agreement, no online sale (CTO and counsel, 2026-12-17)
-// These run with the REAL covered() (COVERED_PLANS, empty today); the seam is put back for the other tests after each.
-const REAL_COVERED = () => setCoveredForTests(null);
-const AGR_URL = 'https://example.com/hype-agreement-v2027-01.pdf';
-
-test('no_agreement: covered() needs an entry for this gym and plan whose version is the agreement the page shows; the list is empty today', () => {
-  assert.equal(COVERED_PLANS.length, 0);
-  assert.ok(Object.isFrozen(COVERED_PLANS));
-  assert.equal(covered('9554', MTM_ID, AGR_URL), false);   // empty list: nothing is covered
-  const list = [{ club: '9554', planId: MTM_ID, version: 'v2027-01', url: AGR_URL }];
-  assert.equal(covered('9554', MTM_ID, AGR_URL, list), true);
-  // The agreement was updated (another version shown): not covered until counsel re-approves in code.
-  assert.equal(covered('9554', MTM_ID, 'https://example.com/hype-agreement-v2027-02.pdf', list), false);
-  // An entry approved against the wrong version is not covered, even with the shown address on it.
-  assert.equal(covered('9554', MTM_ID, AGR_URL, [{ ...list[0], version: 'v2026-12' }]), false);
-  assert.equal(covered('9554', MTM_ID, AGR_URL, [{ ...list[0], version: '' }]), false);
-  // Another gym, another plan, no agreement shown: not covered.
-  assert.equal(covered('9553', MTM_ID, AGR_URL, list), false);
-  assert.equal(covered('9554', '52148a47fd584eebb15e7406b05cacd5', AGR_URL, list), false);
-  for (const shown of ['', undefined, null, '  ']) assert.equal(covered('9554', MTM_ID, shown, list), false, String(shown));
-});
-
-test('no_agreement seam: setCoveredForTests(null), or anything that is not a function, puts the real (empty) list back', () => {
-  setCoveredForTests(() => true);
-  assert.deepEqual(priceOff(TERM12, '9554', undefined, { agreementUrl: AGR_URL }), []);
-  setCoveredForTests(null);
-  assert.deepEqual(priceOff(TERM12, '9554', undefined, { agreementUrl: AGR_URL }).map((x) => x.reason), ['no_agreement']);
+test('not_open seam: setOpenForTests(null), or anything that is not a function, puts the real list back', () => {
+  setOpenForTests(() => true);
+  assert.deepEqual(priceOff(TERM12, '9554'), []);
+  setOpenForTests(null);
+  assert.deepEqual(priceOff(TERM12, '9554').map((x) => x.reason), ['not_open']);
   for (const notFn of [undefined, true, 'all', {}, 1]) {
-    setCoveredForTests(() => true);
-    setCoveredForTests(notFn);
-    assert.deepEqual(priceOff(TERM12, '9554', undefined, { agreementUrl: AGR_URL }).map((x) => x.reason), ['no_agreement'], String(notFn));
+    setOpenForTests(() => true);
+    setOpenForTests(notFn);
+    assert.deepEqual(priceOff(TERM12, '9554').map((x) => x.reason), ['not_open'], String(notFn));
   }
-  // A seam that answers anything but exactly true does not cover.
-  setCoveredForTests(() => 'yes');
-  assert.deepEqual(priceOff(TERM12, '9554', undefined, { agreementUrl: AGR_URL }).map((x) => x.reason), ['no_agreement']);
+  // A seam that answers anything but exactly true does not open.
+  setOpenForTests(() => 'yes');
+  assert.deepEqual(priceOff(TERM12, '9554').map((x) => x.reason), ['not_open']);
 });
 
-test('no_agreement: off outside the preview, reported on it; the sandbox is exempt; ABC\'s own text is logged as information only', () => {
-  REAL_COVERED();
-  assert.deepEqual(priceOff(TERM12, '9554', undefined, { agreementUrl: AGR_URL }).map((x) => x.reason), ['no_agreement']);
-  assert.deepEqual(priceOff(TERM12, '9554'), [{ reason: 'no_agreement' }]);
-  assert.deepEqual(priceOff(TERM12, '9554', undefined, { preview: true, agreementUrl: AGR_URL }), []);
+test('not_open: off outside the preview, reported on it; the sandbox is exempt; ABC\'s own text is logged as information only', () => {
+  REAL_OPEN();
+  assert.deepEqual(priceOff(TERM12, '9554'), [{ reason: 'not_open' }]);
+  assert.deepEqual(priceOff(TERM12, '9554', undefined, { preview: true }), []);
   const log = priceOffLog(TERM12, '9554', { preview: true });
-  assert.deepEqual([log.reasons, log.report], [[], ['no_agreement']]);
+  assert.deepEqual([log.reasons, log.report], [[], ['not_open']]);
   assert.equal(log.abc.terms, false);   // the sample carries no ABC agreement text
   assert.deepEqual(priceOff(normalizePlan(NADIA), '9003'), []);   // sandbox club: no guard
   assert.equal(sellablePlan([TERM12], TERM12.planId, '9554', '2026-12-17'), null);
   assert.equal(sellablePlan([TERM12], TERM12.planId, '9554', '2026-12-17', undefined, { preview: true }).planId, TERM12.planId);
 });
 
-test('no_agreement: the 19:39 read, exactly 3 of 23 plans carry ABC agreement text, and none of the 23 is covered', () => {
-  REAL_COVERED();
+test('not_open: the 19:39 read of 23 plans: exactly the OPEN_PLANS ids pass this check; every other plan is not_open', () => {
+  REAL_OPEN();
   const read = JSON.parse(readFileSync(new URL('./fixtures/abc-allowed-plans-2026-12-17T1939.json', import.meta.url), 'utf8')).results;
   const all = Object.entries(read).map(([k, v]) => [k, normalizePlan(v.body.paymentPlan)]);
   assert.equal(all.length, 23);
-  assert.deepEqual(all.filter(([, p]) => p.hasTerms).map(([k]) => k).sort(),
-    ['9554/52148a47fd584eebb15e7406b05cacd5', '9554/d088fd4dbd01421ab41bedb627535d01', '9554/ea7670c254c646068e9b641c197f3cc0']);
   for (const [k, p] of all) {
-    const log = priceOffLog(p, k.split('/')[0], { today: '2026-12-17', agreementUrl: AGR_URL });
-    assert.ok(log.reasons.includes('no_agreement'), k);
-    assert.equal(log.abc.terms, p.hasTerms, k);
+    const club = k.split('/')[0];
+    const log = priceOffLog(p, club, { today: '2026-12-17' });
+    assert.equal(log.reasons.includes('not_open'), !isOpenPlan(club, p.planId), k);
   }
 });
 
-test('no_agreement, live: /plans, /paypage and the sale all refuse with every preview setting on but a live host; 0 POSTs', async () => {
-  REAL_COVERED();
-  const env = () => ({ ...READY(), JOIN_PREVIEW: 'true', ABC_AGREEMENTS_ENABLED: 'true', JOIN_SANDBOX_WRITES: 'true', ABC_PPS_ID: 'pps', JOIN_AGREEMENT_URL: AGR_URL });
+test('not_open, live: /plans, /paypage and the sale all refuse a plan not on the list with every preview setting on but a live host; 0 POSTs', async () => {
+  REAL_OPEN();
+  const env = () => ({ ...READY(), JOIN_PREVIEW: 'true', ABC_AGREEMENTS_ENABLED: 'true', JOIN_SANDBOX_WRITES: 'true', ABC_PPS_ID: 'pps' });
   mockAbc(guardRoutes(TERM_RAW));
   const d = await (await handleJoin(req('/api/join/plans?club=9554'), env(), 'plans')).json();
-  assert.deepEqual(d.plans, []);
-  for (const id of [MTM_ID, TERM_ID]) assert.ok(d.priceOff.find((x) => x.planId === id).reasons.includes('no_agreement'), id);
+  assert.equal(d.plans.some((p) => p.planId === TERM_ID), false);
+  assert.ok(d.priceOff.find((x) => x.planId === TERM_ID).reasons.includes('not_open'));
   mockAbc(guardRoutes(TERM_RAW));
   assert.equal((await handleJoin(req('/api/join/paypage', { club: '9554', planId: TERM_ID }), env(), 'paypage')).status, 409);
   mockAbc(guardRoutes(TERM_RAW));
@@ -3668,9 +3705,9 @@ test('no_agreement, live: /plans, /paypage and the sale all refuse with every pr
   assert.equal(abcPosts().length, 0);
 });
 
-test('no_agreement, preview: listed and reported; the sale is still refused by the fresh read with the write switches on, logged as the sale, 0 POSTs', async () => {
-  REAL_COVERED();
-  const env = () => ({ ...READY(), JOIN_PREVIEW: 'true', ABC_AGREEMENTS_ENABLED: 'true', JOIN_SANDBOX_WRITES: 'true', JOIN_AGREEMENT_URL: AGR_URL });
+test('not_open, preview: listed and reported; the sale is still refused by the fresh read with the write switches on, logged as the sale, 0 POSTs', async () => {
+  REAL_OPEN();
+  const env = () => ({ ...READY(), JOIN_PREVIEW: 'true', ABC_AGREEMENTS_ENABLED: 'true', JOIN_SANDBOX_WRITES: 'true' });
   mockAbc(guardRoutes(TERM_RAW));
   const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));
   let d, r;
@@ -3680,25 +3717,29 @@ test('no_agreement, preview: listed and reported; the sale is still refused by t
     r = await handleJoin(preq('/api/join/agreement', { ...SALE(), planId: TERM_ID, shownSummary: planSummary(TERM12) }), env(), 'agreement');
   } finally { console.log = orig; }
   assert.ok(d.plans.some((p) => p.planId === TERM_ID));
-  assert.deepEqual(d.priceOff.find((x) => x.planId === TERM_ID), { planId: TERM_ID, reasons: [], report: ['no_agreement'] });
+  assert.deepEqual(d.priceOff.find((x) => x.planId === TERM_ID), { planId: TERM_ID, reasons: [], report: ['not_open'] });
   const body = await r.json();
   assert.deepEqual([r.status, body.error, 'plan' in body], [409, 'plan_unavailable', false]);
   assert.equal(abcPosts().length, 0);
   const sale = logs.filter((l) => l.startsWith('join-price-off ')).map((l) => JSON.parse(l.slice('join-price-off '.length))).filter((x) => x.at === 'sale');
   assert.equal(sale.length, 1);
-  assert.deepEqual([sale[0].off[0].planId, sale[0].off[0].reasons], [TERM_ID, ['no_agreement']]);
+  assert.deepEqual([sale[0].off[0].planId, sale[0].off[0].reasons], [TERM_ID, ['not_open']]);
 });
 
-test('no_agreement: a covered plan passes on live only while the page shows the approved version', async () => {
-  const list = [{ club: '9554', planId: TERM_ID, version: 'v2027-01', url: AGR_URL }];
-  setCoveredForTests((club, planId, shown) => covered(club, planId, shown, list));
-  const env = (url) => ({ ...READY(), JOIN_AGREEMENT_URL: url });
-  mockAbc(guardRoutes(TERM_RAW));
-  const on = await (await handleJoin(req('/api/join/plans?club=9554'), env(AGR_URL), 'plans')).json();
-  assert.deepEqual(on.plans.map((p) => p.planId), [TERM_ID]);
-  mockAbc(guardRoutes(TERM_RAW));
-  const moved = await (await handleJoin(req('/api/join/plans?club=9554'), env('https://example.com/hype-agreement-v2027-02.pdf'), 'plans')).json();
-  assert.deepEqual(moved.plans, []);
+test('not_open: a plan on the real list sells on live (the other checks still apply); the same plan taken off the list does not', async () => {
+  REAL_OPEN();
+  assert.equal(isOpenPlan('9554', MTM_ID), true);
+  mockAbc(routes(OK));
+  const on = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
+  assert.ok(on.plans.some((p) => p.planId === MTM_ID));
+  mockAbc(routes(OK));
+  assert.equal((await (await handleJoin(req('/api/join/agreement', SALE()), READY(), 'agreement')).json()).state, 'created');
+  setOpenForTests((club, planId) => planId !== MTM_ID);
+  mockAbc(routes(OK));
+  const off = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
+  assert.equal(off.plans.some((p) => p.planId === MTM_ID), false);
+  assert.ok(off.priceOff.find((x) => x.planId === MTM_ID).reasons.includes('not_open'));
+  REAL_OPEN();
 });
 
 // ---------------------------------------------------------------- Family rule enforced (CTO, 2026-12-17)
@@ -3751,25 +3792,3 @@ test('family rule, sale: 2 extra adults on the exactly-5 Family plan get 400 ext
   assert.equal(abcPosts().length, 1);
 });
 
-test('agree box: tickable only once the agreement read is html or none; failed and loading keep it locked; Try again that succeeds unlocks it', async () => {
-  const { readTerms, agreeReady, AGREE_WHY_LINE } = await import('../src/lib/join-flow.mjs');
-  assert.equal(AGREE_WHY_LINE, 'You can agree once the membership agreement has loaded.');
-  assert.deepEqual(['html', 'none', 'failed', '', undefined, 'loading'].map(agreeReady), [true, true, false, false, false, false]);
-  // The page's sequence: a failed read (locked), then Try again succeeds (unlocked), then a reload fails (locked again).
-  const seq = [async () => new Response('{}', { status: 502 }), async () => new Response(JSON.stringify({ html: '', none: true }), { status: 200 }),
-    async () => { throw new TypeError('network'); }];
-  const states = [];
-  for (const f of seq) states.push(agreeReady((await readTerms(f, '/t')).state));
-  assert.deepEqual(states, [false, true, false]);
-});
-
-test('agree box: once the agreement loads, the earlier "must load" guard line is cleared, and only that line', async () => {
-  const { TERMS_GUARD_LINE, errorAfterTerms } = await import('../src/lib/join-flow.mjs');
-  assert.equal(TERMS_GUARD_LINE, 'The membership agreement must load before you can continue. Please call the front desk to join.');
-  assert.equal(errorAfterTerms(TERMS_GUARD_LINE, 'html'), '');
-  assert.equal(errorAfterTerms(TERMS_GUARD_LINE, 'none'), '');
-  assert.equal(errorAfterTerms(TERMS_GUARD_LINE, 'failed'), TERMS_GUARD_LINE);   // still not loaded: it stays
-  for (const other of ['Please fix the highlighted fields.', 'Please read and agree to the membership agreement.', '']) {
-    assert.equal(errorAfterTerms(other, 'html'), other, other);   // never another error
-  }
-});

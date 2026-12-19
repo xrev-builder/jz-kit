@@ -425,14 +425,6 @@ const OFFER_NAME = { individual: /individual|single|\bind\b/i, couple: /couple/i
 // Recurring dues exist when any non-add-on schedule bills more than once or is marked recurring.
 export const hasRecurring = (plan) => plan.dues.some((d) => (d.amount || 0) > 0 && (d.recurring || Number(d.payments) > 1));
 
-// Agreement terms come back as base64 HTML (prep/56). Decode as UTF-8. The browser shows it in a sandboxed iframe.
-export function decodeTerms(b64) {
-  if (!b64) return '';
-  try {
-    const bin = atob(String(b64).replace(/\s+/g, ''));
-    return new TextDecoder('utf-8').decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
-  } catch { return ''; }
-}
 
 // ---------------------------------------------------------------- Member details
 
@@ -861,37 +853,50 @@ export function previewSite(env, request) {
   return PREVIEW_HOST.test(host);
 }
 
-// No agreement, no online sale (CTO and counsel, 2026-12-17). A plan is sold online only when an attorney-reviewed
-// agreement covering it is the one the page shows at step 2. Counsel's test is "an agreement covering this plan is
-// available and shown", NOT "ABC has text": ABC's 2023 agreement pages do not pass it, so the list is EMPTY today and
-// no plan passes. Each entry names the gym, the plan id, the agreement version counsel approved it against, and that
-// version's exact address. covered() is true only when the agreement the page shows (JOIN_AGREEMENT_URL, the step-2
-// link) is that address, so a new agreement puts every plan back to not covered until counsel re-approves it here.
-// Adding to this list is a code change, never a setting. Entry shape: { club: '9554', planId: '<32 hex>',
-// version: '<the version the agreement carries>', url: 'https://…' }.
-export const COVERED_PLANS = Object.freeze([]);
-export function covered(club, planId, shownUrl, list = COVERED_PLANS) {
-  const shown = String(shownUrl || '').trim();
-  if (!shown) return false;
-  return list.some((e) => e && e.club === String(club) && e.planId === String(planId || '') && typeof e.version === 'string'
-    && e.version !== '' && typeof e.url === 'string' && e.url === shown && e.url.includes(e.version));
-}
-// Test seam only (tests/join.test.mjs): the older tests exercise the other guards and the sale with every plan
-// covered; the no_agreement tests put the real covered() back. Nothing in the site calls this; no env value,
-// request or setting can reach it.
-let coveredForTests = null;
-export function setCoveredForTests(fn) { coveredForTests = typeof fn === 'function' ? fn : null; }
-const isCovered = (club, planId, shownUrl) => (coveredForTests ? coveredForTests(club, planId, shownUrl) === true : covered(club, planId, shownUrl));
+// OPEN PLANS (technical reviewer, 2026-12-19, ruling B; replaces COVERED_PLANS and the agreement link, which fell away
+// under sign-in-store). The plans each gym sells online: an explicit list of ABC plan ids, each with counsel's one-line
+// note. A plan HYPE adds in ABC tomorrow never sells online by itself: anything not here is not_open (off outside the
+// preview; on the preview only reported). Every other check still applies on top (missing yearly fee, fee dates, the
+// price guard, kindOff, ages). Adding a plan back is a one-entry change with counsel's note, in its own reviewed
+// commit (tests/open-plans.test.mjs fails on an entry without a note, and on any of the plans left out below).
+// LEFT OUT, by id, each with a test: every One Month plan; every Pay in full plan; the six Dearborn Heights plans with
+// no yearly fee in ABC (individual - 12 Month Term, Couple - 12 Months Term, Couple MTM, Family - 12 Months Term, Senior
+// MTM, Senior Couple MTM: HYPE fixes them in ABC first); Wayne Only Family - 12 Months Term, until its rule is settled.
+// New Year plans are not listed either, so none sells online until one is added here.
+// Notes: the plan's name and kind only, written by the builder; FOR COUNSEL TO CONFIRM OR REPLACE (sent to the Chief of
+// Staff as a table, 2026-12-19).
+export const OPEN_PLANS = Object.freeze({
+  '9554': Object.freeze({
+    d088fd4dbd01421ab41bedb627535d01: 'Individual MTM: one person, month to month.',
+    '47ef7942120d4c12812bfcfdcb4afb63': 'Veteran Individual - 12 Months Term: one person, 12-month term.',
+    '4b6afc41172043bba62f3908097a35ca': 'Senior - 12 Months Term: one person 59 or over, 12-month term.',
+    f3cbe1005c3c405eb6b2f0794b501e29: 'Senior Couple - 12 Months Term: two people 59 or over, 12-month term.',
+    '92aa717568f0424cb62070335daf0a14': 'Family MTM: a family under the site\'s Family rule, month to month.',
+  }),
+  '9553': Object.freeze({
+    '93e8f8d6052c42bc9c45f8cd637407df': 'Wayne Only Individual - 12 Month Term: one person, 12-month term.',
+    dbfe1592a94946ac9d1409cc9528ee27: 'Wayne Only Individual - MTM: one person, month to month.',
+    af7ef0b9a58e4b748e3ca99a5c948207: 'Wayne Only Couple - 12 Months Term: two people, 12-month term.',
+    c39dee8a27a3438abee810b7b06bf67a: 'Wayne Only Senior - 12 Months Term: one person 59 or over, 12-month term.',
+  }),
+});
+export const openNote = (club, planId) => ((OPEN_PLANS[String(club)] || {})[String(planId || '')]) || '';
+export const isOpenPlan = (club, planId) => typeof openNote(club, planId) === 'string' && openNote(club, planId).trim() !== '';
+// Test seam only (tests/join.test.mjs): the older tests exercise the other guards and the sale with every plan open;
+// the not_open tests put the real list back. Nothing in the site calls this; no env value, request or setting can
+// reach it (tests/worker-upload.test.mjs).
+let openForTests = null;
+export function setOpenForTests(fn) { openForTests = typeof fn === 'function' ? fn : null; }
+const isOpen = (club, planId) => (openForTests ? openForTests(club, planId) === true : isOpenPlan(club, planId));
 
 // Every reason a plan's prices, yearly fee or agreement keep it off online, each { reason, report? }. report: true
-// marks a reason that only reports (on the preview) and does not take the plan off. opts: { preview, today,
-// agreementUrl (the agreement the page shows at step 2) }.
+// marks a reason that only reports (on the preview) and does not take the plan off. opts: { preview, today }.
 function priceChecks(p, club, promo = NEW_YEAR_2027, opts = {}) {
   if (!p) return [{ reason: 'no_plan' }];
   if (CLUBS[club] && CLUBS[club].sandbox) return [];
-  // no_agreement: off whenever the request is not the preview; on the preview only reported, like fee_missing.
-  const agr = isCovered(club, p.planId, opts && opts.agreementUrl) ? []
-    : [opts && opts.preview === true ? { reason: 'no_agreement', report: true } : { reason: 'no_agreement' }];
+  // not_open (OPEN_PLANS): off whenever the request is not the preview; on the preview only reported, like fee_missing.
+  const agr = isOpen(club, p.planId) ? []
+    : [opts && opts.preview === true ? { reason: 'not_open', report: true } : { reason: 'not_open' }];
   const today = (opts && opts.today) || detroitDate(new Date());
   const range = feeDateRangeOff(p, today) ? [{ reason: 'fee_date_range' }] : [];
   const dues = (p.dues || []).map((d) => d.amount);
@@ -1034,8 +1039,8 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, 
   if (freqOff(p).length) return null;  // billed anything but Monthly: off at every club
   if (kindOff(p).length) return null;  // the name's kind disagrees with ABC's open-or-fixed term
   // ABC's dues differ from the site's typed price, under $5, no yearly fee (off outside the preview), or a stale fee date.
-  // And no agreement covering it (no_agreement, off outside the preview).
-  if (priceOff(p, club, promo, { preview: opts && opts.preview === true, today: opts && opts.feeToday, agreementUrl: opts && opts.agreementUrl }).length) return null;
+  // And not on OPEN_PLANS (not_open, off outside the preview).
+  if (priceOff(p, club, promo, { preview: opts && opts.preview === true, today: opts && opts.feeToday }).length) return null;
   // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
   // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
   if (!isPromoPlan(p, promo)) return clubAllows(club, p) ? p : null;

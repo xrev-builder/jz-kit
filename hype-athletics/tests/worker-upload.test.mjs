@@ -35,10 +35,10 @@ test('worker upload: every relative import in an uploaded module is a sibling th
   }
 });
 
-// The no_agreement test seam (CTO, 2026-12-17): server/abc.js setCoveredForTests exists for tests/ only. Nothing the
-// Worker uploads, nothing under functions/ (the live Pages functions) and nothing under src/ may mention it, other than
-// its one definition in server/abc.js, so it can never be what opens live.
-test('no_agreement seam: only its definition in server/abc.js mentions setCoveredForTests outside tests/', async () => {
+// The OPEN_PLANS test seam (CTO, 2026-12-17; renamed 2026-12-19): server/abc.js setOpenForTests exists for tests/ only.
+// Nothing the Worker uploads, nothing under functions/ (the old Pages functions) and nothing under src/ may mention it,
+// other than its one definition in server/abc.js, so it can never be what opens live.
+test('not_open seam: only its definition in server/abc.js mentions setOpenForTests outside tests/', async () => {
   const { readdirSync, statSync } = await import('node:fs');
   const { fileURLToPath } = await import('node:url');
   const { join, relative } = await import('node:path');
@@ -54,10 +54,10 @@ test('no_agreement seam: only its definition in server/abc.js mentions setCovere
   const found = [];
   for (const p of files) {
     const lines = readFileSync(p, 'utf8').split('\n');
-    lines.forEach((l, i) => { if (l.includes('setCoveredForTests')) found.push(`${relative(base, p)}:${i + 1}`); });
+    lines.forEach((l, i) => { if (l.includes('setOpenForTests')) found.push(`${relative(base, p)}:${i + 1}`); });
   }
   assert.equal(found.length, 1, `mentions outside tests/: ${found.join(', ')}`);
   assert.match(found[0], /^server[\\/]abc\.js:\d+$/);
   const line = readFileSync(join(base, 'server', 'abc.js'), 'utf8').split('\n')[Number(found[0].split(':')[1]) - 1];
-  assert.match(line, /^export function setCoveredForTests\(fn\)/);
+  assert.match(line, /^export function setOpenForTests\(fn\)/);
 });

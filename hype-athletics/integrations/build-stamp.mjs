@@ -11,6 +11,11 @@
 //   builtAt    when the build finished (ISO); the live deploy refuses a release built more than 48 hours earlier
 //   buildDate  HYPE_BUILD_DATE as given ('' when unset)
 //   privacyDate the /privacy/ effective day the build used (src/lib/privacy-date.mjs); deploy-live refuses ''
+//   joinOnline true for a joining-on build (PUBLIC_JOIN_ONLINE=1, src/lib/build-mode.mjs isJoinOnlineBuildNode):
+//              Join buttons go to /join/. deploy-live.py takes it only with `release --joining-on`, and refuses
+//              it on stage, cutover and a release without the flag
+//   termsVersion the key-terms wording version the build's /join/ page carries (server/join-flow.mjs termsVersion);
+//              deploy-live.py --joining-on refuses unless it equals the code's and the live Worker's
 //   files      every file in dist/, path -> sha256, as the build left it
 // Listed LAST in astro.config.mjs, so it runs after every build:done step that changes dist/. It writes only
 // .astro/build-stamp.json.
@@ -19,7 +24,8 @@ import { execFileSync } from 'node:child_process';
 import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isTestSiteBuildNode } from '../src/lib/build-mode.mjs';
+import { isTestSiteBuildNode, isJoinOnlineBuildNode } from '../src/lib/build-mode.mjs';
+import { termsVersion } from '../server/join-flow.mjs';
 import { effectiveDay } from '../src/lib/privacy-date.mjs';
 
 // The privacy page's effective day as the build used it ('' on a test-site build with none set). Never throws here:
@@ -88,6 +94,7 @@ export default function buildStamp() {
         const stamp = {
           commit, clean, sourceHash: await sourceHash(root), preview: isTestSiteBuildNode(), builtAt: new Date().toISOString(),
           buildDate: String(process.env.HYPE_BUILD_DATE || ''), privacyDate: privacyDay(isTestSiteBuildNode()),
+          joinOnline: isJoinOnlineBuildNode(), termsVersion: await termsVersion(),
           files: await fileRecord(dist),
         };
         await mkdir(join(root, '.astro'), { recursive: true });

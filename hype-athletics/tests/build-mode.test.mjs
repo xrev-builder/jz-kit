@@ -3,7 +3,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { testSiteBuild, isTestSiteBuildNode } from '../src/lib/build-mode.mjs';
+import { testSiteBuild, isTestSiteBuildNode, joinOnlineBuild, isJoinOnlineBuildNode } from '../src/lib/build-mode.mjs';
+
+test('joining on: only PUBLIC_JOIN_ONLINE exactly "1" turns the checkout on; anything else is joining off', () => {
+  for (const [v, want] of [['1', true], [1, true], ['true', false], ['0', false], ['', false], [' 1', false], [undefined, false], [null, false]]) {
+    assert.equal(joinOnlineBuild(v), want, String(v));
+  }
+  const old = process.env.PUBLIC_JOIN_ONLINE;
+  try {
+    delete process.env.PUBLIC_JOIN_ONLINE; assert.equal(isJoinOnlineBuildNode(), false);
+    process.env.PUBLIC_JOIN_ONLINE = '1'; assert.equal(isJoinOnlineBuildNode(), true);
+    process.env.PUBLIC_JOIN_ONLINE = 'yes'; assert.equal(isJoinOnlineBuildNode(), false);
+  } finally { if (old === undefined) delete process.env.PUBLIC_JOIN_ONLINE; else process.env.PUBLIC_JOIN_ONLINE = old; }
+});
 
 test('the table: only "1" is a test-site build; "true", "0", "false", "" and unset are the real site', () => {
   const table = [['1', true], ['true', false], ['0', false], ['false', false], ['', false], [undefined, false]];

@@ -4,7 +4,7 @@
 // confirm them with staff before launch.
 
 import { MEMBERSHIP_TIERS } from './membership-tiers.mjs';
-import { isTestSiteBuild } from '../lib/build-mode.mjs';
+import { isTestSiteBuild, isJoinOnlineBuild } from '../lib/build-mode.mjs';
 import { HOME_MEDIA } from './home-media.mjs';
 import { gateHome } from '../lib/home-gate.mjs';
 import type { HomeBPhotos } from './home-b';
@@ -195,9 +195,11 @@ export const gymnastics = {
 // and /day-pass/ sends visitors to /membership/. Set to true to bring all of it back at once.
 // Off since 2026-12-04: HYPE's CEO has not approved the offer or its rules yet.
 export const dayPassEnabled = false;
-// Online sign-up checkout at /join/ (ABC plans and Pay Page). Built, not live: false keeps it off the live site
-// (the page redirects to /membership/ and stays out of the sitemap). The preview shows it either way.
-export const joinOnlineEnabled = false;
+// Online sign-up checkout at /join/ (ABC plans and Pay Page). Off unless the build sets PUBLIC_JOIN_ONLINE=1
+// (src/lib/build-mode.mjs isJoinOnlineBuild; technical reviewer, 2026-12-19): off, the page redirects to /membership/
+// and Join buttons follow joinHref below. The build stamp records it; deploy-live.py takes such a build only with
+// `release --joining-on --jamal-said-go`. The preview shows the checkout either way.
+export const joinOnlineEnabled = isJoinOnlineBuild();
 
 export const membership = {
   signupUrl: 'https://signup.myiclubonline.com/iclub/signup/home.htm#plans?clubNumber=9554',

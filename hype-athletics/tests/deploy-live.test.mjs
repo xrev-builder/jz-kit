@@ -58,8 +58,121 @@ test('deploy-live: every refusal (test-site build, sandbox settings, write switc
   assert.match(o.joining.join(' '), /JOIN_ENABLED is set/);
   assert.match(o.secret.join(' '), /secret named JOIN_SANDBOX_KEY/);
   assert.match(o.secret.join(' '), /secret named JOIN_ENABLED/);
-  assert.deepEqual(o.names, ['SITE', 'DAYPASS', 'JOIN_DB', 'SITE_URL', 'JOIN_ENABLED', 'META_CAPI_ENABLED', 'JOIN_BUILD_ID']);
+  assert.deepEqual(o.names, ['SITE', 'DAYPASS', 'JOIN_DB', 'SITE_URL', 'JOIN_ENABLED', 'ABC_AGREEMENTS_ENABLED', 'META_CAPI_ENABLED', 'JOIN_BUILD_ID']);
   assert.deepEqual(o.joinEnabled, ['']);
+});
+
+// JOINING ON (technical reviewer, 2026-12-19): release --joining-on only, with every check.
+const JOIN_ENV_OK = { HYPE_LIVE_JOIN_ALERT_TO: 'desk@hypeathletics.org, manager@hypeathletics.org', HYPE_LIVE_LEAD_FROM: 'HYPE Athletics <join@hypeathletics.org>',
+  HYPE_LIVE_ABC_DAILY_CAP: '1500', HYPE_LIVE_ABC_SALE_RESERVE: '200' };
+const TVX = 'a'.repeat(64);
+const CODE_OK = { termsVersion: TVX, openPlans: { '9554': { ['d'.repeat(32)]: 'Individual MTM: one person, month to month.' }, '9553': { ['e'.repeat(32)]: 'Wayne Only Individual - MTM: one person, month to month.' } } };
+const SECRETS_OK = ['ABC_APP_ID', 'ABC_APP_KEY', 'JOIN_EVENT_SALT', 'TURNSTILE_SECRET', 'LEAD_RESEND_API_KEY'];
+
+test('deploy-live joining: bindings turn the checkout on only with the values; without them both switches are bound empty', { skip: noPy }, () => {
+  const o = runPy([
+    `vals, bad = dl.joining_env(${JSON.stringify(JOIN_ENV_OK)})`,
+    'on = dl.bindings("a" * 40, "ns1", "ns2", "d1", joining=vals)',
+    'off = dl.bindings("a" * 40, "ns1", "ns2", "d1")',
+    'REAL = "<html></html>"',
+    'print(json.dumps({"bad": bad, "on": {x["name"]: x.get("text") for x in on if x["type"] == "plain_text"},',
+    '  "off": {x["name"]: x.get("text") for x in off if x["type"] == "plain_text"},',
+    '  "refOn": dl.refusals({}, REAL, on, [], joining=True), "refOnNoFlag": dl.refusals({}, REAL, on, []),',
+    '  "prospects": dl.refusals({}, REAL, on + [{"type": "plain_text", "name": "ABC_PROSPECTS_ENABLED", "text": "true"}], [], joining=True),',
+    '  "secretSwitch": dl.refusals({}, REAL, on, ["JOIN_ENABLED"], joining=True),',
+    '  "crons": [dl.crons(False), dl.crons(True)]}))',
+  ].join('\n'));
+  assert.deepEqual(o.bad, []);
+  assert.equal(o.on.JOIN_ENABLED, 'true'); assert.equal(o.on.ABC_AGREEMENTS_ENABLED, 'true');
+  assert.equal(o.on.JOIN_MIN_AGE, '18'); assert.equal(o.on.ABC_DAILY_CAP, '1500'); assert.equal(o.on.ABC_SALE_RESERVE, '200');
+  assert.equal(o.on.LEAD_FROM, 'HYPE Athletics <join@hypeathletics.org>'); assert.equal(o.on.META_CAPI_ENABLED, 'false');
+  assert.equal(o.off.JOIN_ENABLED, ''); assert.equal(o.off.ABC_AGREEMENTS_ENABLED, '');
+  for (const n of ['JOIN_ALERT_TO', 'LEAD_FROM', 'ABC_DAILY_CAP', 'ABC_SALE_RESERVE', 'JOIN_MIN_AGE']) assert.equal(n in o.off, false, n);
+  assert.deepEqual(o.refOn, []);
+  assert.match(o.refOnNoFlag.join(' '), /JOIN_ENABLED is set/);
+  assert.match(o.prospects.join(' '), /ABC_PROSPECTS_ENABLED is set/);
+  assert.match(o.secretSwitch.join(' '), /secret named JOIN_ENABLED/);
+  assert.deepEqual(o.crons, [[{ cron: '0 9 * * 1' }], [{ cron: '0 9 * * 1' }, { cron: '*/15 * * * *' }]]);
+});
+
+test('deploy-live joining: the environment values are required and checked (alert list, HYPE sender, cap above reserve)', { skip: noPy }, () => {
+  const o = runPy([
+    `OK = ${JSON.stringify(JOIN_ENV_OK)}`,
+    'cases = {"none": {}, "resend": {**OK, "HYPE_LIVE_LEAD_FROM": "HYPE Website <onboarding@resend.dev>"},',
+    '  "lookalike": {**OK, "HYPE_LIVE_LEAD_FROM": "join@hypeathletics.org.evil.com"}, "alerts": {**OK, "HYPE_LIVE_JOIN_ALERT_TO": "desk"},',
+    '  "cap0": {**OK, "HYPE_LIVE_ABC_DAILY_CAP": "0"}, "reserveHigh": {**OK, "HYPE_LIVE_ABC_SALE_RESERVE": "1500"}, "capText": {**OK, "HYPE_LIVE_ABC_DAILY_CAP": "lots"}}',
+    'print(json.dumps({k: dl.joining_env(v)[1] for k, v in cases.items()}))',
+  ].join('\n'));
+  assert.equal(o.none.length, 4);
+  assert.match(o.resend.join(' '), /@hypeathletics\.org sender/);
+  assert.match(o.lookalike.join(' '), /@hypeathletics\.org sender/);
+  assert.match(o.alerts.join(' '), /comma list of email addresses/);
+  assert.match(o.cap0.join(' '), /DAILY_CAP must be a whole number above 0/);
+  assert.match(o.reserveHigh.join(' '), /RESERVE must be below/);
+  assert.match(o.capText.join(' '), /DAILY_CAP must be a whole number/);
+});
+
+test('deploy-live joining_problems: stamp joining on with the code\'s terms version, OPEN_PLANS with notes, secrets, D1 terms columns', { skip: noPy }, () => {
+  const o = runPy([
+    `TV = ${JSON.stringify(TVX)}; CODE = ${JSON.stringify(CODE_OK)}; SEC = ${JSON.stringify(SECRETS_OK)}`,
+    'D1 = {"join_attempts": dl.expected_schema()["join_attempts"]}',
+    'ST = {"joinOnline": True, "termsVersion": TV}',
+    'noNote = {**CODE, "openPlans": {"9554": {"d" * 32: " "}, "9553": CODE["openPlans"]["9553"]}}',
+    'print(json.dumps({',
+    '  "ok": dl.joining_problems(ST, CODE, SEC, D1),',
+    '  "off": dl.joining_problems({**ST, "joinOnline": False}, CODE, SEC, D1),',
+    '  "noTv": dl.joining_problems({"joinOnline": True}, CODE, SEC, D1),',
+    '  "otherTv": dl.joining_problems({**ST, "termsVersion": "b" * 64}, CODE, SEC, D1),',
+    '  "noWayne": dl.joining_problems(ST, {**CODE, "openPlans": {"9554": CODE["openPlans"]["9554"]}}, SEC, D1),',
+    '  "noNote": dl.joining_problems(ST, noNote, SEC, D1),',
+    '  "noSalt": dl.joining_problems(ST, CODE, [s for s in SEC if s != "JOIN_EVENT_SALT"], D1),',
+    '  "fromSecret": dl.joining_problems(ST, CODE, SEC + ["LEAD_FROM"], D1),',
+    '  "oldD1": dl.joining_problems(ST, CODE, SEC, {"join_attempts": [c for c in D1["join_attempts"] if c not in ("terms_version", "terms_agreed_at")]}),',
+    '  "env": dl.joining_problems(ST, CODE, SEC, D1, ["HYPE_LIVE_ABC_DAILY_CAP is not set"]),',
+    '  "offOk": dl.joining_off_problems({"joinOnline": False}), "offBad": dl.joining_off_problems(ST),',
+    '}))',
+  ].join('\n'));
+  assert.deepEqual(o.ok, []);
+  assert.match(o.off.join(' '), /PUBLIC_JOIN_ONLINE=1/);
+  assert.match(o.noTv.join(' '), /no key-terms version/);
+  assert.match(o.otherTv.join(' '), /not the code's/);
+  assert.match(o.noWayne.join(' '), /no plan for gym 9553/);
+  assert.match(o.noNote.join(' '), /has no note/);
+  assert.match(o.noSalt.join(' '), /no secret JOIN_EVENT_SALT/);
+  assert.match(o.fromSecret.join(' '), /secret named LEAD_FROM/);
+  assert.match(o.oldD1.join(' '), /terms columns terms_version, terms_agreed_at/);
+  assert.match(o.env.join(' '), /DAILY_CAP is not set/);
+  assert.deepEqual(o.offOk, []);
+  assert.match(o.offBad.join(' '), /only release --joining-on/);
+});
+
+test('deploy-live joining: stage, cutover and a plain release refuse a joining-on build; --joining-on is for release only', () => {
+  const prep = SRC.slice(SRC.indexOf('def prepare('), SRC.indexOf('def keep_release('));
+  assert.match(prep, /if not joining:\n\s+bad \+= joining_off_problems\(stamp\)/);
+  assert.match(prep, /if joining and step != 'release':/);
+  assert.match(prep, /bad \+= joining_problems\(stamp, code_facts\(\), secrets, actual, join_env_bad\)/);
+  assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals\)/);
+  const plan = SRC.slice(SRC.indexOf('def cutover_plan('), SRC.indexOf('def plan_text('));
+  assert.match(plan, /bad = joining_off_problems\(kept or \{\}\)/);
+  const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def release_rollback_steps('));
+  assert.match(rel, /joining = '--joining-on' in sys\.argv/);
+  assert.match(rel, /check_terms_version\(f'https:\/\/\{DOMAIN\}', ctx\['stamp'\]\['termsVersion'\]\)/);
+  assert.ok(rel.indexOf("need_go('release')") < rel.indexOf('prepare('));
+  assert.match(SRC, /if '--joining-on' in sys\.argv and step != 'release':/);
+  assert.match(SRC, /^RECON_CRON = '\*\/15 \* \* \* \*'/m);
+  assert.match(SRC, /^JOIN_MIN_AGE = '18'/m);
+});
+
+test('deploy-live joining: the live Worker must answer the build\'s key-terms version, or the release stops', { skip: noPy }, () => {
+  const o = runPy([
+    'def tryit(got):',
+    '  try: dl.check_terms_version("https://x", "a" * 64, read=lambda u: {"build": "b", "termsVersion": got}); return "ok"',
+    '  except SystemExit as e: return str(e)',
+    'print(json.dumps({"same": tryit("a" * 64), "other": tryit("c" * 64), "none": tryit(None)}))',
+  ].join('\n'));
+  assert.equal(o.same, 'ok');
+  assert.match(o.other, /not the build's/);
+  assert.match(o.none, /answers key-terms version none/);
 });
 
 test('deploy-live: settings are required, staging is a subdomain other than www, releases live in the client folder', { skip: noPy }, () => {
@@ -368,7 +481,7 @@ test('deploy-live point 1: stage refuses once hypeathletics.org is attached; rel
   ].join('\n'));
   for (const step of ['release', 'cutover', 'rollback']) assert.match(o[step], new RegExp(`^${step} changes the live site: run it only with Jamal's go`));
   const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def rollback_steps('));
-  for (const step of ["need_go('release')", "prepare(cfg, 'release', restored=restored)", "keep_release(cfg, ctx, 'release')", 'upload(cfg, ctx)', "dp.check_new_worker(f'https://{DOMAIN}'"]) {
+  for (const step of ["need_go('release')", "prepare(cfg, 'release', restored=restored, joining=joining)", "keep_release(cfg, ctx, 'release')", 'upload(cfg, ctx)', "dp.check_new_worker(f'https://{DOMAIN}'"]) {
     assert.ok(rel.includes(step), step);
   }
 });
@@ -608,7 +721,8 @@ test('deploy-live: the order of steps, and what it never does', () => {
   }
   assert.equal(/attach\(cfg, (DOMAIN|WWW)\)/.test(stage), false, 'stage never attaches the real domain');
   assert.match(SRC, /worker_source\(False, noindex_host=cfg\['staging'\], canonical_host=DOMAIN\)/);
-  assert.match(SRC, /json\.dumps\(\[\{'cron': PURGE_CRON\}\]\)/);
+  assert.match(SRC, /json\.dumps\(crons\(ctx\.get\('joining'\)\)\)/);
+  assert.match(SRC, /return \[\{'cron': PURGE_CRON\}\] \+ \(\[\{'cron': RECON_CRON\}\] if joining else \[\]\)/);
   assert.match(SRC, /^PURGE_CRON = '0 9 \* \* 1'/m);
   assert.match(SRC, /'\{"enabled": false\}'/);
   // The cutover plan (read-only): the same files, fresh, staging answering, then the records and a checked zone.
@@ -731,7 +845,7 @@ test('production point 6: with JOIN_ENABLED empty, /api/join never calls ABC (no
   globalThis.fetch = async () => { calls += 1; throw new Error('no network in this test'); };
   try {
     const env = { JOIN_ENABLED: '', ABC_APP_ID: 'id', ABC_APP_KEY: 'key', JOIN_EVENT_SALT: 's', JOIN_DB: {}, JOIN_BUILD_ID: 'a'.repeat(40) };
-    for (const action of ['plans', 'prices', 'terms', 'paypage', 'agreement', 'prospect']) {
+    for (const action of ['plans', 'prices', 'paypage', 'agreement', 'prospect']) {
       for (const method of ['GET', 'POST']) {
         const init = method === 'POST' ? { method, body: JSON.stringify({ club: '9554' }), headers: { 'content-type': 'application/json' } } : { method };
         const r = await handleJoin(new Request(`https://hypeathletics.org/api/join/${action}?club=9554`, init), env, action, { waitUntil() {} });

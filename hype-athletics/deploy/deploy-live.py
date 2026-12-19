@@ -23,7 +23,19 @@ repo: the source the build saw is checked against `git archive <commit>`.
                              to answer (certificate issuance, about 10 minutes at most), then detaches staging. Any
                              failure from the first delete on prints what was done, the state, and the rollback command.
   release --jamal-said-go    After launch: the live upload, with the same refusals, built-site tests and file record, for
-                             a build made at most 48 hours ago.
+                             a build made at most 48 hours ago. Joining OFF: JOIN_ENABLED and ABC_AGREEMENTS_ENABLED
+                             are bound empty, so a release without the flag turns the checkout back off.
+  release --joining-on --jamal-said-go
+                             JOINING ON (technical reviewer, 2026-12-19; order: stage and cutover with joining off,
+                             then this). Takes only a build made with PUBLIC_JOIN_ONLINE=1 (Join buttons to /join/).
+                             Refuses unless: the stamp's key-terms version equals the code's; OPEN_PLANS lists plans
+                             for both gyms, each with a note; the Worker has the secrets ABC_APP_ID, ABC_APP_KEY,
+                             JOIN_EVENT_SALT, TURNSTILE_SECRET and LEAD_RESEND_API_KEY; HYPE_LIVE_JOIN_ALERT_TO,
+                             HYPE_LIVE_LEAD_FROM (@hypeathletics.org), HYPE_LIVE_ABC_DAILY_CAP and
+                             HYPE_LIVE_ABC_SALE_RESERVE are set here (bound as JOIN_ALERT_TO, LEAD_FROM, ABC_DAILY_CAP,
+                             ABC_SALE_RESERVE; JOIN_MIN_AGE is bound 18); D1 has the terms columns. Binds JOIN_ENABLED
+                             and ABC_AGREEMENTS_ENABLED "true", adds the 15-minute follow-up cron, and checks the live
+                             Worker's /api/join/version answers the build's key-terms version. Sandbox locks unchanged.
   restore <commit>           Local only, changes nothing online: unpacks a kept release (releases/<commit>/dist.tar.gz
                              into dist/, its stamp into .astro/). Then, with Jamal's go:
                              HYPE_BUILD_ID=<commit> deploy-live.py release --restored --jamal-said-go
@@ -46,7 +58,8 @@ Refuses before any upload when:
   - dist/index.html has the noindex tag, or the live build tests fail;
   - a sandbox or test setting is set: environment, bindings, or a secret on the Worker. The Worker's secrets are read
     whenever the Worker exists; any API error stops the deploy;
-  - a write switch or JOIN_ENABLED has a value (joining stays off; production never calls ABC, tests/deploy-live);
+  - a write switch or JOIN_ENABLED has a value, or the build is a joining-on build (outside release --joining-on);
+    ABC_PROSPECTS_ENABLED always;
   - the D1 tables and columns differ from deploy/join-schema.sql (checked before any KV namespace is made);
   - the staging hostname already has a DNS record that is not this Worker's own Custom Domain;
   - two KV namespaces share a production title.
@@ -85,11 +98,28 @@ RELEASES = '/home/jamal/work/xrev/clients/hype-athletics/releases'   # the HYPE 
 KEEP_RELEASES = 3
 MAX_AGE_HOURS = 48
 WEB_TYPES = ('A', 'AAAA', 'CNAME')   # the only apex and www records cutover replaces; MX, TXT and the rest stay
-PURGE_CRON = '0 9 * * 1'   # deploy/worker.js scheduled: purgeOldContacts. Nothing else is scheduled here.
+PURGE_CRON = '0 9 * * 1'   # deploy/worker.js scheduled: purgeOldContacts. Always set.
+# JOINING ON (technical reviewer, 2026-12-19): only `release --joining-on --jamal-said-go` adds the 15-minute follow-up
+# (deploy/worker.js: reconcileStale, one ABC read per unsettled sign-up, then the member-email retry). The events
+# cron stays off on the real site.
+RECON_CRON = '*/15 * * * *'
+# Worker secrets the checkout needs (names only; their values are entered by Jamal with wrangler, never here).
+JOIN_SECRETS = ('ABC_APP_ID', 'ABC_APP_KEY', 'JOIN_EVENT_SALT', 'TURNSTILE_SECRET', 'LEAD_RESEND_API_KEY')
+# Plain values --joining-on binds, read from this environment (no defaults: who gets the alerts and the ABC cap and
+# reserve are Jamal's). JOIN_MIN_AGE is fixed at 18 (the ruling); JOIN_ENABLED and ABC_AGREEMENTS_ENABLED are "true".
+JOIN_ENV = {'JOIN_ALERT_TO': 'HYPE_LIVE_JOIN_ALERT_TO', 'LEAD_FROM': 'HYPE_LIVE_LEAD_FROM',
+            'ABC_DAILY_CAP': 'HYPE_LIVE_ABC_DAILY_CAP', 'ABC_SALE_RESERVE': 'HYPE_LIVE_ABC_SALE_RESERVE'}
+JOIN_MIN_AGE = '18'
+# server/join.js HYPE_SENDER_RE, the same rule: the member email goes from HYPE's own domain.
+HYPE_SENDER = re.compile(r'^(?:[^<>@]*<)?[A-Za-z0-9._%+-]+@hypeathletics\.org>?$')
+EMAIL = re.compile(r'^[^\s@<>,]+@[^\s@<>,]+\.[A-Za-z]{2,}$')
+TERMS_COLUMNS = ('terms_version', 'terms_label', 'terms_agreed_at', 'confirm_text', 'confirm_tries', 'confirm_sent', 'confirm_status')
+OPEN_GYMS = ('9554', '9553')
 NOINDEX_META = '<meta name="robots" content="noindex'
 # Names that open test-site-only paths. Never bound, never a secret, never in the environment of a live deploy.
 SANDBOX_NAMES = ('JOIN_SANDBOX', 'JOIN_SANDBOX_WRITES', 'JOIN_SANDBOX_KEY', 'JOIN_PREVIEW', 'JOIN_TEST_DATE', 'LEAD_TEST', 'DAYPASS_DEMO')
 MUST_BE_EMPTY = ('ABC_AGREEMENTS_ENABLED', 'ABC_PROSPECTS_ENABLED', 'JOIN_ENABLED')
+JOINING_SWITCHES = ('ABC_AGREEMENTS_ENABLED', 'JOIN_ENABLED')   # "true" only with release --joining-on
 INTERNAL_TABLE = re.compile(r'^(sqlite_|_cf_|d1_)')
 TABLE_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 # Never source (integrations/build-stamp.mjs SKIP_DIRS and SKIP_FILE: the same lists).
@@ -122,8 +152,10 @@ def settings(env=None):
 
 # ---------------------------------------------------------------- pure checks (tests/deploy-live.test.mjs)
 
-def refusals(env, index_html, bindings=(), secret_names=()):
-    """Every reason this deploy must not go on ([] when none)."""
+def refusals(env, index_html, bindings=(), secret_names=(), joining=False):
+    """Every reason this deploy must not go on ([] when none). joining: `release --joining-on`, where JOIN_ENABLED and
+    ABC_AGREEMENTS_ENABLED are bound "true" by bindings() itself; ABC_PROSPECTS_ENABLED stays refused, and none of the
+    three may ever be a secret."""
     out = []
     # The same rule as src/lib/build-mode.mjs: exactly "1" is the test-site build.
     if str(env.get('PUBLIC_PREVIEW', '')) == '1':
@@ -136,8 +168,10 @@ def refusals(env, index_html, bindings=(), secret_names=()):
     for b in bindings:
         if b.get('name') in SANDBOX_NAMES:
             out.append(f'the Worker would get {b["name"]}')
-        if b.get('name') in MUST_BE_EMPTY and str(b.get('text', '')).strip():
-            out.append(f'{b["name"]} is set: write switches and online joining stay off')
+        allowed = joining and b.get('name') in JOINING_SWITCHES and str(b.get('text', '')) == 'true'
+        if b.get('name') in MUST_BE_EMPTY and str(b.get('text', '')).strip() and not allowed:
+            out.append(f'{b["name"]} is set: write switches and online joining stay off'
+                       + ('' if joining else ' (only release --joining-on turns the checkout on)'))
     for n in secret_names:
         if n in SANDBOX_NAMES or n in MUST_BE_EMPTY:
             out.append(f'the Worker has a secret named {n}: delete it first')
@@ -195,6 +229,82 @@ def stamp_problems(stamp, build, files, src_hash):
     if diff:
         out.append(f'{len(diff)} files in dist/ differ from the build (e.g. {diff[:5]})')
     return out
+
+
+def joining_off_problems(stamp):
+    """stage, cutover and a release without --joining-on: never a joining-on build (Join buttons to /join/)."""
+    if isinstance(stamp, dict) and stamp.get('joinOnline') is True:
+        return ['the build stamp says joining on (PUBLIC_JOIN_ONLINE=1): stage and cutover go with joining off; '
+                'only release --joining-on --jamal-said-go takes this build']
+    return []
+
+
+def joining_env(env):
+    """The plain values --joining-on binds, from this environment: (values, problems)."""
+    vals = {name: str(env.get(var, '')).strip() for name, var in JOIN_ENV.items()}
+    out = []
+    for name, var in JOIN_ENV.items():
+        if not vals[name]:
+            out.append(f'{var} is not set (the Worker\'s {name})')
+    to = [t.strip() for t in vals['JOIN_ALERT_TO'].split(',') if t.strip()]
+    if vals['JOIN_ALERT_TO'] and (not to or not all(EMAIL.match(t) for t in to)):
+        out.append('HYPE_LIVE_JOIN_ALERT_TO must be a comma list of email addresses')
+    if vals['LEAD_FROM'] and not HYPE_SENDER.match(vals['LEAD_FROM']):
+        out.append('HYPE_LIVE_LEAD_FROM must be an @hypeathletics.org sender (no onboarding@resend.dev in production)')
+    cap, res = vals['ABC_DAILY_CAP'], vals['ABC_SALE_RESERVE']
+    if cap and not re.fullmatch(r'[1-9]\d{0,5}', cap):
+        out.append('HYPE_LIVE_ABC_DAILY_CAP must be a whole number above 0')
+    if res and not re.fullmatch(r'\d{1,6}', res):
+        out.append('HYPE_LIVE_ABC_SALE_RESERVE must be a whole number')
+    if re.fullmatch(r'[1-9]\d{0,5}', cap or '') and re.fullmatch(r'\d{1,6}', res or '') and int(res) >= int(cap):
+        out.append('HYPE_LIVE_ABC_SALE_RESERVE must be below HYPE_LIVE_ABC_DAILY_CAP')
+    vals['JOIN_MIN_AGE'] = JOIN_MIN_AGE
+    return vals, out
+
+
+def joining_problems(stamp, code, secret_names, d1_tables, env_problems=()):
+    """Every reason `release --joining-on` must not turn the checkout on ([] when none). code: what the source says
+    (code_facts: termsVersion and OPEN_PLANS); d1_tables: {table: [columns]} as read from D1."""
+    out = list(env_problems)
+    stamp = stamp if isinstance(stamp, dict) else {}
+    if stamp.get('joinOnline') is not True:
+        out.append('the build stamp does not say joining on: build with PUBLIC_JOIN_ONLINE=1 (Join buttons to /join/)')
+    tv = str(stamp.get('termsVersion') or '')
+    if not re.fullmatch(r'[0-9a-f]{64}', tv):
+        out.append('the build stamp has no key-terms version (termsVersion)')
+    elif tv != str((code or {}).get('termsVersion') or ''):
+        out.append('the build stamp\'s key-terms version is not the code\'s (server/join-flow.mjs termsVersion)')
+    plans = (code or {}).get('openPlans') if isinstance((code or {}).get('openPlans'), dict) else {}
+    for gym in OPEN_GYMS:
+        entries = plans.get(gym) if isinstance(plans.get(gym), dict) else {}
+        if not entries:
+            out.append(f'OPEN_PLANS lists no plan for gym {gym}')
+        for pid, note in entries.items():
+            if not isinstance(note, str) or not note.strip():
+                out.append(f'OPEN_PLANS {gym} {pid} has no note')
+    for n in JOIN_SECRETS:
+        if n not in secret_names:
+            out.append(f'the Worker has no secret {n}')
+    for n in JOIN_ENV:
+        if n in secret_names:
+            out.append(f'the Worker has a secret named {n}: --joining-on binds it as a plain value; delete the secret first')
+    have = set((d1_tables or {}).get('join_attempts') or [])
+    miss = [c for c in TERMS_COLUMNS if c not in have]
+    if miss:
+        out.append(f'D1 join_attempts lacks the terms columns {", ".join(miss)} (run deploy/join-migrate.sh)')
+    return out
+
+
+def code_facts(root=None):
+    """termsVersion and OPEN_PLANS as the source computes them (node, from this checkout; sourceHash already ties it
+    to the commit). Any failure stops the deploy."""
+    script = ("Promise.all([import('./server/join-flow.mjs'), import('./server/abc.js')]).then(async ([f, a]) => "
+              "console.log(JSON.stringify({ termsVersion: await f.termsVersion(), openPlans: a.OPEN_PLANS })))")
+    try:
+        raw = subprocess.run(['node', '--input-type=module', '-e', script], cwd=root or ROOT, capture_output=True, text=True, check=True).stdout
+        return json.loads(raw.strip().splitlines()[-1])
+    except (OSError, subprocess.CalledProcessError, ValueError, IndexError) as e:
+        raise SystemExit(f'Could not read the key-terms version and OPEN_PLANS from the source ({type(e).__name__}). Nothing was uploaded.')
 
 
 def age_problem(built_at, now=None, max_hours=MAX_AGE_HOURS):
@@ -347,19 +457,25 @@ def file_record():
     return rec
 
 
-def bindings(build, site_ns, daypass_ns, d1_id):
-    return [
+def bindings(build, site_ns, daypass_ns, d1_id, joining=None):
+    """joining: None (joining off: JOIN_ENABLED and ABC_AGREEMENTS_ENABLED bound empty, so a release without the flag
+    turns the checkout back off), or the values from joining_env() for `release --joining-on`."""
+    out = [
         {'type': 'kv_namespace', 'name': 'SITE', 'namespace_id': site_ns},
         {'type': 'kv_namespace', 'name': 'DAYPASS', 'namespace_id': daypass_ns},
         {'type': 'd1', 'name': 'JOIN_DB', 'id': d1_id},
         {'type': 'plain_text', 'name': 'SITE_URL', 'text': f'https://{DOMAIN}'},
-        # Online joining off (src/data/site.ts joinOnlineEnabled): /api/join answers not_found before any ABC call,
-        # the picker shows the front desk. Turning it on is its own change with Jamal's go (and an ABC_DAILY_CAP).
-        {'type': 'plain_text', 'name': 'JOIN_ENABLED', 'text': ''},
+        # Online joining (src/data/site.ts joinOnlineEnabled, server/join.js): off unless release --joining-on.
+        {'type': 'plain_text', 'name': 'JOIN_ENABLED', 'text': 'true' if joining else ''},
+        {'type': 'plain_text', 'name': 'ABC_AGREEMENTS_ENABLED', 'text': 'true' if joining else ''},
         # Meta Conversions API off until General Counsel answers (as on the test site).
         {'type': 'plain_text', 'name': 'META_CAPI_ENABLED', 'text': 'false'},
         {'type': 'plain_text', 'name': 'JOIN_BUILD_ID', 'text': build},
     ]
+    if joining:
+        for name in ('JOIN_ALERT_TO', 'LEAD_FROM', 'ABC_DAILY_CAP', 'ABC_SALE_RESERVE', 'JOIN_MIN_AGE'):
+            out.append({'type': 'plain_text', 'name': name, 'text': str(joining[name])})
+    return out
 
 
 # ---------------------------------------------------------------- Cloudflare reads and writes
@@ -445,8 +561,10 @@ def load_stamp(path=None):
 
 # ---------------------------------------------------------------- upload steps
 
-def prepare(cfg, step, restored=False):
-    """Every check before an upload (stage or release). Uploads nothing. Returns what the upload needs."""
+def prepare(cfg, step, restored=False, joining=False):
+    """Every check before an upload (stage or release). Uploads nothing. Returns what the upload needs.
+    joining: `release --joining-on` (technical reviewer, 2026-12-19): the checkout and ABC writes on, only after every
+    joining check passes; without it the build must be joining off, and the release binds both switches empty."""
     if not os.path.exists(os.path.join(DIST, 'index.html')):
         raise SystemExit('dist/ is empty. Run a real-site build: npm run build (no PUBLIC_PREVIEW). Nothing was uploaded.')
     build = dp.build_id()
@@ -454,6 +572,11 @@ def prepare(cfg, step, restored=False):
     files = file_record()
     index_html = open(os.path.join(DIST, 'index.html'), encoding='utf-8').read()
     bad = stamp_problems(stamp, build, files, source_hash(build)) + refusals(os.environ, index_html)
+    if joining and step != 'release':
+        bad.append('--joining-on is for release only (stage and cutover go with joining off)')
+    if not joining:
+        bad += joining_off_problems(stamp)
+    join_vals, join_env_bad = joining_env(os.environ) if joining else (None, [])
     if step == 'release' and not bad:
         if restored:
             # A kept release put back by `restore`: the age limit is waived only for exactly those files.
@@ -481,15 +604,34 @@ def prepare(cfg, step, restored=False):
     secrets = worker_secret_names(cfg)
     # The database first: a schema refusal stops before any KV namespace is made.
     db = d1_id(cfg)
-    bad = schema_problems(expected_schema(), d1_schema(cfg, db))
+    actual = d1_schema(cfg, db)
+    bad = schema_problems(expected_schema(), actual)
+    if joining:
+        bad += joining_problems(stamp, code_facts(), secrets, actual, join_env_bad)
     if bad:
         raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
     site_ns, daypass_ns = namespace_id(cfg, SITE_NS_TITLE), namespace_id(cfg, DAYPASS_NS_TITLE)
-    binds = bindings(build, site_ns, daypass_ns, db)
-    bad = refusals(os.environ, index_html, binds, secrets)
+    binds = bindings(build, site_ns, daypass_ns, db, joining=join_vals)
+    bad = refusals(os.environ, index_html, binds, secrets, joining=joining)
     if bad:
         raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
-    return {'build': build, 'stamp': stamp, 'files': files, 'binds': binds, 'site_ns': site_ns, 'daypass_ns': daypass_ns, 'd1': db}
+    return {'build': build, 'stamp': stamp, 'files': files, 'binds': binds, 'site_ns': site_ns, 'daypass_ns': daypass_ns, 'd1': db,
+            'joining': bool(joining)}
+
+
+def crons(joining):
+    """The Worker's schedules: the weekly purge always; the 15-minute follow-up only with joining on."""
+    return [{'cron': PURGE_CRON}] + ([{'cron': RECON_CRON}] if joining else [])
+
+
+def check_terms_version(base, want, read=None):
+    """After a --joining-on upload: the live Worker accepts the key-terms version the build's /join/ page sends."""
+    read = read or (lambda u: json.load(urllib.request.urlopen(urllib.request.Request(
+        u, headers={'user-agent': 'hype-live-deploy-check', 'cache-control': 'no-cache'}), timeout=15)))
+    got = str((read(f'{base}/api/join/version') or {}).get('termsVersion') or '')
+    if got != want:
+        raise SystemExit(f'{base}/api/join/version answers key-terms version {got or "none"}, not the build\'s {want}. '
+                         f'Run release again WITHOUT --joining-on (Jamal\'s go) to turn the checkout off.')
 
 
 def keep_release(cfg, ctx, step):
@@ -515,7 +657,7 @@ def upload(cfg, ctx):
     meta = {'main_module': 'worker.js', 'compatibility_date': '2025-01-01', 'bindings': ctx['binds'], 'keep_bindings': ['secret_text']}
     dp.put_worker(SCRIPT, src, meta, ctx['build'], api_base=cfg['api'])
     dp.api('PUT', f'{cfg["api"]}/workers/scripts/{SCRIPT}/schedules', '-H', 'content-type: application/json',
-           '--data', json.dumps([{'cron': PURGE_CRON}]))
+           '--data', json.dumps(crons(ctx.get('joining'))))
     dp.api('POST', f'{cfg["api"]}/workers/scripts/{SCRIPT}/subdomain', '-H', 'content-type: application/json', '--data', '{"enabled": false}')
 
 
@@ -538,13 +680,17 @@ def stage():
 def release():
     need_go('release')
     restored = '--restored' in sys.argv
+    joining = '--joining-on' in sys.argv
     cfg = settings()
-    ctx = prepare(cfg, 'release', restored=restored)
-    print(f'Releasing build {ctx["build"]} to https://{DOMAIN}/' + (' (a kept release, put back)' if restored else ''))
+    ctx = prepare(cfg, 'release', restored=restored, joining=joining)
+    print(f'Releasing build {ctx["build"]} to https://{DOMAIN}/' + (' (a kept release, put back)' if restored else '')
+          + (' with JOINING ON: the checkout, ABC writes and the 15-minute follow-up' if joining else ' with joining off'))
     if not restored:
         keep_release(cfg, ctx, 'release')
     upload(cfg, ctx)
     dp.check_new_worker(f'https://{DOMAIN}', ctx['build'])
+    if joining:
+        check_terms_version(f'https://{DOMAIN}', ctx['stamp']['termsVersion'])
     print(f'Live: https://{DOMAIN}/ (build {ctx["build"]}). Kept releases: {cfg["releases"]}.\n' + release_rollback_steps(cfg))
 
 
@@ -603,6 +749,11 @@ def cutover_plan(cfg, build):
     old = age_problem(saved.get('builtAt'))
     if old:
         raise SystemExit(f'Refused: {old}. Nothing changed.')
+    # Cutover is always with joining OFF (technical reviewer, 2026-12-19): never a joining-on build.
+    kept = load_stamp(os.path.join(folder, 'build-stamp.json'))
+    bad = joining_off_problems(kept or {})
+    if bad:
+        raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing changed.')
     index_html = open(os.path.join(DIST, 'index.html'), encoding='utf-8').read()
     bad = refusals(os.environ, index_html, secret_names=worker_secret_names(cfg))
     if bad:
@@ -731,5 +882,7 @@ if __name__ == '__main__':
     step = sys.argv[1] if len(sys.argv) > 1 else ''
     if step not in steps:
         raise SystemExit('Usage: deploy-live.py stage | cutover --plan | cutover --jamal-said-go | release --jamal-said-go '
-                         '[--restored] | restore <commit> | rollback --jamal-said-go')
+                         '[--restored] [--joining-on] | restore <commit> | rollback --jamal-said-go')
+    if '--joining-on' in sys.argv and step != 'release':
+        raise SystemExit('--joining-on is for release only: stage and cutover go with joining off. Nothing changed.')
     steps[step]()

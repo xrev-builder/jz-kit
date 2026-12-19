@@ -7,7 +7,7 @@
 // consent) and SHA-256 of the email and phone normalized Google's way, for a later Data Manager upload.
 // No card or bank details, no extra people's details, no birthday or address.
 
-import { STAFF_SIGN_LINE, MEMBER_EMAIL_SUBJECT, memberEmailText } from './join-flow.mjs';
+import { STAFF_SIGN_LINE, MEMBER_EMAIL_SUBJECT } from './join-flow.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LIVE_STATES = ['pending', 'created', 'queued', 'check'];   // an "error" (confirmed before any charge) may retry
@@ -118,7 +118,11 @@ export async function purgeOldCounters(db, now = new Date()) {
   ).bind(ipCut, dayCut).run();
 }
 
-export async function startAttempt(db, { tx, draftTx = '', club, planId, member, dueToday, source = {}, tracking = {}, now = new Date() }) {
+// terms (technical reviewer, 2026-12-19, rulings C and D): { version, label, agreedAt, emailText }: the key-terms
+// wording version the page showed and the server checked, its readable label, when the box was ticked (the sale's
+// time), and the member email's text built from the key terms shown (plan terms only, no personal details), so the
+// follow-up can retry the email word for word.
+export async function startAttempt(db, { tx, draftTx = '', club, planId, member, dueToday, source = {}, tracking = {}, terms = {}, now = new Date() }) {
   // The purge runs with every new sign-up (simple, no scheduler). It never blocks a sign-up.
   try { await purgeOldContacts(db, now); } catch { /* tried again with the next sign-up */ }
   const eh = await emailKey(member.email);
@@ -138,6 +142,8 @@ export async function startAttempt(db, { tx, draftTx = '', club, planId, member,
     has_minor: tracking.minor ? 1 : 0,  // someone on the agreement under 18
     ads_upload_ok: adsUploadOk(tracking, t),   // the future Google Data Manager upload takes ONLY rows with 1
     email_sha256: await hashOrEmpty(adsEmail(member.email)), phone_sha256: await hashOrEmpty(adsPhone(member.cellPhone)),
+    terms_version: String(terms.version || ''), terms_label: String(terms.label || ''),
+    terms_agreed_at: String(terms.agreedAt || ''), confirm_text: String(terms.emailText || ''),
   };
   if (!row.utm_campaign && source.utmCampaign) row.utm_campaign = source.utmCampaign;
   const cols = Object.keys(row);   // column names come from this code only, never from the browser
@@ -420,7 +426,12 @@ export const visitorKey = async (request, action, now = new Date(), salt = '') =
 // No ABC agreement number in the email (CTO): staff find the sign-up in ABC by name, email and the Pay Page reference.
 // Returns { sent: 1 | 0, status }: status is Resend's HTTP status, 0 when there was no answer (or nothing was tried for
 // want of a key or a recipient). Resend's reply body is never read or kept. One key name: LEAD_RESEND_API_KEY.
-export async function alertStaff(env, { state, club, clubName, planName, member, code, tx, sourceLabel, heard, similar = 0 }) {
+// confirmFailed (technical reviewer, 2026-12-19, ruling D): the member's confirmation email did not go at the sale; the
+// alert says so (CONFIRM_RETRY_LINE). State 'confirm_failed': the follow-up's last try failed too. Both lines are the
+// builder's words, NOT YET CONFIRMED by counsel (sent to the Chief of Staff, 2026-12-19).
+export const CONFIRM_RETRY_LINE = 'The member\'s confirmation email with their terms did not go out. The website will try again.';
+export const CONFIRM_FAILED_LINE = 'The website could not send this member the email with the terms they agreed to online. Please contact the member.';
+export async function alertStaff(env, { state, club, clubName, planName, member, code, tx, sourceLabel, heard, similar = 0, confirmFailed = false }) {
   const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
   const key = env.LEAD_RESEND_API_KEY;
   if (!to.length || !key) return { sent: 0, status: 0 };
@@ -433,11 +444,13 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
     recon_found: 'An unsettled online sign-up IS in ABC (found by the website\'s follow-up check). The website did not confirm it to the member. Please contact them.',
     recon_none: 'Not found by the website\'s automatic check. It may still exist (for example, a returning member). Check ABC by the member\'s name before anyone tries again.',
     recon_unknown: 'The website could not check an unsettled online sign-up with ABC. Please check ABC by hand and contact the member before anyone tries again.',
+    confirm_failed: CONFIRM_FAILED_LINE,
   }[state] || `Online sign-up: ${state}`;
   const lines = [
     what, '',
     // Counsel's sign-in-store sentence for staff (2026-12-19), on every sale.
     ...(state === 'created' ? [STAFF_SIGN_LINE] : []),
+    ...(state === 'created' && confirmFailed === true ? [CONFIRM_RETRY_LINE] : []),
     `Club: ${clubName} (${club})`, `Plan: ${planName}`,
     `Name: ${member.firstName} ${member.lastName}`, `Email: ${member.email || ''}`, `Mobile: ${member.cellPhone || ''}`,
     code ? `ABC code: ${code}` : '',
@@ -459,24 +472,44 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
 }
 
 // The member's confirmation email (General Counsel's sign-in-store wording, 2026-12-19; Jamal: the member's email comes
-// from the site, ABC's own agreement email is off). Sent once, to the member's own address, only for a sale ABC
-// created: counsel's subject, the key terms box exactly as the checkout showed it (kt: keyTerms in
-// server/join-flow.mjs, built by the Worker from the same fresh plan), then counsel's next-step and cancel paragraphs.
+// from the site, ABC's own agreement email is off). To the member's own address, only for a sale ABC created:
+// counsel's subject, then text: memberEmailText (server/join-flow.mjs) of the key terms box exactly as the checkout
+// showed it, built once by the Worker at the sale and kept on our record (confirm_text) so a retry sends the same words.
 // Plain text; no agreement number, member id or Pay Page id. "[TEST] " before the subject on the test site, as the
-// staff alert. Returns { sent, status } like alertStaff; never retried, and it never changes the sale's outcome.
-export async function sendMemberConfirm(env, { member, kt }) {
-  const to = String((member && member.email) || '').trim();
+// staff alert. Returns { sent, status } like alertStaff; it never changes the sale's outcome. The sender: LEAD_FROM;
+// the test site's fallback only when JOIN_PREVIEW is on (a real sale is refused earlier without a HYPE sender).
+export async function sendMemberConfirm(env, { to, text }) {
+  const addr = String(to || '').trim();
   const key = env.LEAD_RESEND_API_KEY;
-  if (!to || !key || !kt) return { sent: 0, status: 0 };
-  const test = env.JOIN_PREVIEW === 'true' ? '[TEST] ' : '';
+  const testSite = env.JOIN_PREVIEW === 'true';
+  const from = String(env.LEAD_FROM || '').trim() || (testSite ? 'HYPE Website <onboarding@resend.dev>' : '');
+  if (!addr || !key || !text || !from) return { sent: 0, status: 0 };
+  const test = testSite ? '[TEST] ' : '';
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to: [to], subject: `${test}${MEMBER_EMAIL_SUBJECT}`, text: memberEmailText(kt) }),
+      body: JSON.stringify({ from, to: [addr], subject: `${test}${MEMBER_EMAIL_SUBJECT}`, text: String(text) }),
     });
     return { sent: res.ok ? 1 : 0, status: Number(res.status) || 0 };
   } catch { return { sent: 0, status: 0 }; }
+}
+
+// Retrying the member email (technical reviewer, 2026-12-19, ruling D): rows ABC created whose confirmation email has
+// not gone (confirm_sent 0, or never tried because the work after the reply was cut off), at least 10 minutes old and
+// at most 3 days, not found by the follow-up lookup, with the text kept, and fewer than CONFIRM_TRIES tries in all
+// (the sale's own try counts). Oldest first, a few per 15-minute run. No ABC call.
+export const CONFIRM_TRIES = 3;
+export async function unsentConfirms(db, now = new Date(), limit = 2) {
+  const cut = new Date(now.getTime() - RECON_AFTER_MS).toISOString();
+  const floor = new Date(now.getTime() - 3 * DAY_MS).toISOString();
+  const r = await db.prepare(
+    `SELECT tx, club, plan_id, first_name, last_name, email, phone, confirm_text, confirm_tries FROM join_attempts
+       WHERE state = 'created' AND COALESCE(confirm_sent, 0) = 0 AND recon_at IS NULL AND confirm_text IS NOT NULL
+         AND confirm_text != '' AND COALESCE(confirm_tries, 0) < ?1 AND created_at < ?2 AND created_at > ?3
+       ORDER BY created_at LIMIT ?4`,
+  ).bind(CONFIRM_TRIES, cut, floor, limit).all();
+  return (r && r.results) || [];
 }
 
 // What became of an email about one sign-up (CTO, 2026-12-18): <which>_sent 1 or 0 and Resend's HTTP status, never its
@@ -486,6 +519,8 @@ export const EMAIL_RECORDS = Object.freeze(['alert', 'confirm']);
 export async function saveEmailResult(db, tx, which, { sent, status } = {}) {
   if (!EMAIL_RECORDS.includes(which)) throw new Error(`no email record named ${which}`);
   const s = Number(status);
-  await db.prepare(`UPDATE join_attempts SET ${which}_sent = ?2, ${which}_status = ?3 WHERE tx = ?1`)
+  // The member email also counts its tries (confirm_tries), for the bounded retry (unsentConfirms).
+  const tries = which === 'confirm' ? ', confirm_tries = COALESCE(confirm_tries, 0) + 1' : '';
+  await db.prepare(`UPDATE join_attempts SET ${which}_sent = ?2, ${which}_status = ?3${tries} WHERE tx = ?1`)
     .bind(tx, sent === 1 ? 1 : 0, Number.isInteger(s) && s >= 0 && s < 1000 ? s : 0).run();
 }

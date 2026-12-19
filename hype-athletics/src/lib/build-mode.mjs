@@ -17,3 +17,10 @@ export const isTestSiteBuild = () => testSiteBuild(import.meta.env.PUBLIC_PREVIE
 
 // The same, for build steps that run in plain Node outside Vite (integrations/preview-only.mjs).
 export const isTestSiteBuildNode = () => testSiteBuild(process.env.PUBLIC_PREVIEW);
+
+// JOINING ON (technical reviewer, 2026-12-19): a real-site build whose Join buttons go to our /join/ checkout, only when
+// PUBLIC_JOIN_ONLINE is exactly "1" (the same fail-safe rule: anything else is joining off). The build stamp records it
+// (joinOnline); deploy-live.py stage and cutover refuse such a build, and only `release --joining-on` takes one.
+export const joinOnlineBuild = (value) => testSiteBuild(value);
+export const isJoinOnlineBuild = () => joinOnlineBuild(import.meta.env.PUBLIC_JOIN_ONLINE);
+export const isJoinOnlineBuildNode = () => joinOnlineBuild(process.env.PUBLIC_JOIN_ONLINE);

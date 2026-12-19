@@ -3,7 +3,7 @@
 // REDIRECTS and PREVIEW are injected by the deploy script.
 import { handleDayPass } from './daypass.js';
 import { handleLead } from './lead.js';
-import { handleJoin, reconcileStale, refreshPlanLists, PLANS_REFRESH_CRON, namesSandbox } from './join.js';
+import { handleJoin, reconcileStale, retryMemberConfirms, refreshPlanLists, PLANS_REFRESH_CRON, namesSandbox } from './join.js';
 import { purgeOldContacts } from './joinstore.js';
 import { serveEvents, runEvents, EVENTS_CRON } from './events.js';
 import SITE_TEXT from './site.js';   // pages, CSS, JS (bundled at deploy time)
@@ -46,7 +46,7 @@ export default {
 
     // Online sign-up (server/join.js). Sample plans until ABC keys are set; every write switch is off.
     // version: which build answers (the deploy's check); never reads ABC or the database (server/join.js versionReply).
-    const jn = url.pathname.match(/^\/api\/join\/(version|plans|prices|terms|paypage|agreement|prospect)\/?$/);
+    const jn = url.pathname.match(/^\/api\/join\/(version|plans|prices|paypage|agreement|prospect)\/?$/);
     if (jn) {
       // Production never serves ABC's sandbox club (CTO lock, as functions/api/join did): refused before handleJoin.
       if (!PREVIEW && await namesSandbox(request)) {
@@ -133,7 +133,8 @@ export default {
   // - weekly '0 9 * * 1': clear names, emails, phones and their hashes on sign-up records older than 1 year
   //   (server/joinstore.js purgeOldContacts). Also runs with each new sign-up.
   // - every 15 minutes: look up sign-ups left 'pending' or 'check' at ABC, one read each, and alert staff
-  //   (server/join.js reconcileStale). Never re-sends a sign-up.
+  //   (server/join.js reconcileStale). Never re-sends a sign-up. Then retries member confirmation emails that did not
+  //   go (server/join.js retryMemberConfirms; Resend only). On the real site only with deploy-live.py --joining-on.
   // - daily EVENTS_CRON ('0 10 * * *'): read HYPE's programs from LeagueApps, each site on its own (server/events.js).
   async scheduled(event, env, ctx) {
     if (event && event.cron === EVENTS_CRON) { ctx.waitUntil(runEvents(env).catch(() => null)); return; }
@@ -142,6 +143,10 @@ export default {
     // until Jamal approves scheduled ABC reads; checked here before the catch-all below, so it never runs the follow-up.
     if (event && event.cron === PLANS_REFRESH_CRON) { ctx.waitUntil(refreshPlanLists(env).catch(() => null)); return; }
     if (event && event.cron === '0 9 * * 1') ctx.waitUntil(purgeOldContacts(env.JOIN_DB));
-    else ctx.waitUntil(reconcileStale(env, new Date(), 1).catch(() => null));   // one sign-up per run (CTO)
+    else {
+      // One sign-up per run (CTO); then the member confirmation emails still owed (Resend only, no ABC call).
+      const now = new Date();
+      ctx.waitUntil(reconcileStale(env, now, 1).catch(() => null).then(() => retryMemberConfirms(env, now, 2)).catch(() => null));
+    }
   },
 };

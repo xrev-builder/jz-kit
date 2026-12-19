@@ -531,36 +531,8 @@ export function peopleNote(p) {
   return `Up to ${max} more ${max === 1 ? 'person' : 'people'} on this plan. Names must match their photo ID.`;
 }
 
-// Step 2's agreement terms read (GET /api/join/terms), fail closed (CTO, 2026-12-17). 'html': ABC's text; 'none': ABC
-// answered with no text; 'failed': a non-200, a fetch that throws, a timeout or a reply that isn't the expected shape.
-// Only 'html' and 'none' may set the page's termsOk.
-export async function readTerms(fetchFn, url, ms = 15000) {
-  const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = ac ? setTimeout(() => ac.abort(), ms) : null;
-  try {
-    const r = await fetchFn(url, ac ? { signal: ac.signal } : undefined);
-    if (!r || r.status !== 200) return { state: 'failed', html: '' };
-    const d = await r.json();
-    if (!d || typeof d !== 'object' || Array.isArray(d) || typeof d.html !== 'string') return { state: 'failed', html: '' };
-    if (d.html.trim()) return { state: 'html', html: d.html };
-    return d.none === true ? { state: 'none', html: '' } : { state: 'failed', html: '' };
-  } catch {
-    return { state: 'failed', html: '' };
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-// The agree box can be ticked only once the agreement read is 'html' or 'none' (counsel, 2026-12-17); the same two
-// states that set termsOk. Loading or 'failed': locked and unticked.
-export const agreeReady = (state) => state === 'html' || state === 'none';
-// The step-2 guard line on Continue while the agreement hasn't loaded (join.astro). Once a read ends 'html' or 'none',
-// the page clears the error slot only if it holds exactly this line (never another error): errorAfterTerms.
-export const TERMS_GUARD_LINE = 'The membership agreement must load before you can continue. Please call the front desk to join.';
-export const errorAfterTerms = (current, state) => (agreeReady(state) && current === TERMS_GUARD_LINE ? '' : current);
-// The reason shown under the locked box (join.astro data-agree-why). New copy: for counsel.
-export const AGREE_WHY_LINE = 'You can agree once the membership agreement has loaded.';
-// Counsel, 2026-12-17: "the membership agreement", not "the terms" (the key terms box above did load).
-export const TERMS_FAILED_LINE = 'We couldn’t load the membership agreement. Try again, or call the front desk to join.';
+// (The online agreement read, its lock and its lines were removed 2026-12-19: General Counsel's sign-in-store ruling
+// and the technical reviewer's ruling A. GET /api/join/terms is gone too.)
 
 // SIGN THE AGREEMENT IN STORE (General Counsel, first written 2026-12-18, corrected 2026-12-19; Jamal, 2026-12-19: the
 // member's email comes from the site, ABC's own agreement email is off, HYPE's other fees are listed). Word for word
@@ -568,11 +540,11 @@ export const TERMS_FAILED_LINE = 'We couldn’t load the membership agreement. T
 // there; tests/sign-in-store.test.mjs pins every string to that file. Change no word without a new text from counsel.
 // 1. The box the person ticks before paying.
 export const AGREE_LINE = 'I am 18 or older and agree to the key terms above, including that HYPE will charge my payment method as shown until I cancel.';
-// 2. The line under the box.
 // 7. The error when Continue is pressed with the box unticked (General Counsel, 2026-12-19; replaces "Please read and
 // agree to the membership agreement.").
 export const AGREE_MISSING_LINE = 'Please tick the box to confirm you are 18 or older and agree to the key terms above.';
-export const SIGN_IN_STORE_LINE ="You'll sign HYPE's membership agreement at the front desk when you pick up your membership card. It has no charges beyond those shown above. It also includes HYPE's club rules, an injury waiver, and an agreement to settle disputes by arbitration instead of in court. If you choose not to sign it, we'll cancel your membership and refund what you paid.";
+// 2. The line under the box.
+export const SIGN_IN_STORE_LINE = "You'll sign HYPE's membership agreement at the front desk when you pick up your membership card. It has no charges beyond those shown above. It also includes HYPE's club rules, an injury waiver, and an agreement to settle disputes by arbitration instead of in court. If you choose not to sign it, we'll cancel your membership and refund what you paid.";
 // 3. The confirmation screen after paying. where: counsel's "[gym, address]", e.g. "HYPE Wayne, 4635 Howe Rd, Wayne".
 export const CONFIRM_SCREEN_LINE = (where) => `You're in. Bring a photo ID to the front desk at ${where} to pick up your membership card and sign your membership agreement. We emailed you the terms you agreed to.`;
 // 4. The member's confirmation email, from the site: the subject, then the key terms box exactly as shown at checkout
@@ -653,6 +625,39 @@ export function keyTermsText(kt) {
 // The member's confirmation email as plain text: the key terms box (the cancel line inside it), then counsel's
 // next-step paragraph.
 export const memberEmailText = (kt) => [keyTermsText(kt), MEMBER_EMAIL_NEXT_STEP].join('\n\n');
+
+// TERMS VERSION (technical reviewer, 2026-12-19, ruling A): which wording the person agreed to. sha256 (hex) of one
+// canonical render through the SAME functions the page and the member email use: the box line, the line under it,
+// then the key terms box (keyTermsText of keyTerms) for fixed reference plans, on the real site and on the test site,
+// then the email's next-step paragraph. Any change to that wording changes the version. The page carries the version
+// it was built with (join.astro, at build time) and sends it with the tick; the server refuses the sale (409
+// terms_changed, before any ABC call) unless the tick is true and the version equals its own. The build stamp records
+// it (termsVersion); deploy-live.py --joining-on checks the stamp against the code and the live Worker
+// (/api/join/version). TERMS_LABEL is the readable name stored beside it on our record.
+export const TERMS_LABEL = 'sign-in-store v1';
+const REF_NOW = new Date('2027-01-05T17:00:00Z');
+const REF_PLANS = Object.freeze([
+  { name: 'Reference Individual MTM', planId: 'ref-mtm', termMonths: 0, addons: [],
+    dueToday: { total: 13900, lines: [{ name: 'Enrollment Fee', total: 7000 }, { name: 'First Month Dues', total: 6900 }] },
+    dues: [{ amount: 6900, payments: '0', firstDue: '02/05/2027' }], firstDueDate: '02/05/2027', fees: [] },
+  { name: 'Reference Individual - 12 Month Term', planId: 'ref-term', termMonths: 12, addons: [],
+    renewal: { amount: 6900, frequency: 'Monthly' },
+    dueToday: { total: 10900, lines: [{ name: 'Enrollment Fee', total: 6000 }, { name: 'First Month Dues', total: 4900 }] },
+    dues: [{ amount: 4900, payments: '11', firstDue: '02/05/2027' }], firstDueDate: '02/05/2027', fees: [] },
+]);
+export function termsCanonical() {
+  const boxes = [false, true].flatMap((testSite) => REF_PLANS.map((p) => keyTermsText(keyTerms(p, { testSite, now: REF_NOW }))));
+  return [AGREE_LINE, SIGN_IN_STORE_LINE, ...boxes, MEMBER_EMAIL_NEXT_STEP].join('\n\n');
+}
+let termsVersionMemo = null;
+export function termsVersion() {
+  if (!termsVersionMemo) {
+    termsVersionMemo = crypto.subtle.digest('SHA-256', new TextEncoder().encode(termsCanonical()))
+      .then((b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''));
+  }
+  return termsVersionMemo;
+}
+export const TERMS_VERSION_RE = /^[0-9a-f]{64}$/;
 
 // Who a plan covers, as the checkout's summary says it (join.astro): Family "You and up to N more (N+1 people)".
 export const familyCovers = (extra) => (Number.isInteger(extra) && extra > 0 ? `You and up to ${extra} more (${extra + 1} people)` : '');

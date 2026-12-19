@@ -1,4 +1,4 @@
-// Online sign-up API for /join/: /api/join/{plans|terms|paypage|agreement|prospect}.
+// Online sign-up API for /join/: /api/join/{plans|paypage|agreement|prospect|version}.
 // Used by functions/api/join/[action].js (Pages) and deploy/worker.js (preview).
 //
 // Switches (Cloudflare variables; every one is off unless set to "true"):
@@ -21,23 +21,26 @@
 //   TURNSTILE_SECRET        spam check on the two write steps
 //   JOIN_MIN_AGE            youngest age that may join online without a parent or guardian (Jamal sets it; real
 //                           sales stay off while it is unset)
-//   JOIN_AGREEMENT_URL      https link to HYPE's online membership agreement (HYPE's attorney writes it). The sign-up
-//                           step refuses (409 needs_staff) until it is set (General Counsel, 2026-12-16).
+//   LEAD_FROM               the sender of the staff alert and the member's confirmation email. Outside the test site
+//                           a real sale is refused (503, before any ABC call) unless it is on @hypeathletics.org
+//                           (technical reviewer, 2026-12-19: no onboarding@resend.dev fallback in production).
+//   (JOIN_AGREEMENT_URL is no longer read: the agreement is signed in store; the tick and the key-terms version
+//   (server/join-flow.mjs termsVersion) are checked instead. Technical reviewer, 2026-12-19, ruling A.)
 //   JOIN_PIF_ENABLED        "true" offers and sells pay in full online. Off: hidden until a test join in ABC shows
 //                           whether a second $40 yearly fee is charged (General Counsel final, 2026-12-16).
 // Never logs or returns member details, transaction ids or ABC keys.
 
 import {
-  CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, decodeTerms, validateMember, normalizeTransactionId,
+  CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
 } from './abc.js';
-import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue, keyTerms } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
+import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue, keyTerms, memberEmailText, termsVersion, TERMS_LABEL } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
-  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk } from './joinstore.js';
+  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk, unsentConfirms, CONFIRM_TRIES } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -245,11 +248,12 @@ async function readBody(request) {
   try { const v = JSON.parse(new TextDecoder().decode(all)); return v && typeof v === 'object' ? v : null; } catch { return null; }
 }
 
-// The link to the online membership agreement (HYPE's attorney writes it; empty now). It reaches the page through
-// the plans response (settings) and must be set before any online sale. Cancelling needs no setting: the page always
-// shows HYPE's own terms (join-flow.mjs CANCEL_LINE).
-export const agreementUrl = (env) => { const u = String((env && env.JOIN_AGREEMENT_URL) || '').trim(); return /^https:\/\/[^\s<>"]+$/i.test(u) ? u : ''; };
-export const launchTermsReady = (env) => Boolean(agreementUrl(env));
+// The member's confirmation email sender (technical reviewer, 2026-12-19, ruling D): outside the test site a real sale
+// needs the Resend key and a LEAD_FROM on @hypeathletics.org ("HYPE <join@hypeathletics.org>" or the bare address);
+// no fallback sender. The test site keeps its own sender.
+export const HYPE_SENDER_RE = /^(?:[^<>@]*<)?[A-Za-z0-9._%+-]+@hypeathletics\.org>?$/;
+export const memberEmailReady = (env, testSite) => Boolean(env && env.LEAD_RESEND_API_KEY)
+  && (testSite === true || HYPE_SENDER_RE.test(String((env && env.LEAD_FROM) || '').trim()));
 // Pay in full online: off unless JOIN_PIF_ENABLED is "true".
 export const pifEnabled = (env) => Boolean(env && env.JOIN_PIF_ENABLED === 'true');
 // One Month plans (General Counsel, 2026-12-17): off online until counsel passes their key terms. Off unless
@@ -260,8 +264,7 @@ export const pifEnabled = (env) => Boolean(env && env.JOIN_PIF_ENABLED === 'true
 export const oneMonthEnabled = (env) => Boolean(env && env.JOIN_ONE_MONTH_ENABLED === 'true');
 // Passed to sellablePlan and kindSwitchedOff. preview: the test site (previewSite: flag AND host), where a missing
 // yearly fee only reports (CTO, 2026-12-17); it needs the request, so callers without one get the live rule.
-// agreementUrl: the agreement the page shows at step 2, for no_agreement (server/abc.js covered).
-const kindSwitches = (env, request) => ({ oneMonth: oneMonthEnabled(env), preview: previewSite(env, request), agreementUrl: agreementUrl(env) });
+const kindSwitches = (env, request) => ({ oneMonth: oneMonthEnabled(env), preview: previewSite(env, request) });
 
 // What is missing before real agreements may run. Empty: ready.
 export function agreementBlockers(env) {
@@ -318,9 +321,11 @@ const NOTE_TIMEOUT_MS = 8000;   // the ABC note runs after the reply; the CTO's 
 // read, never cached. build is the commit id the deploy set (JOIN_BUILD_ID, the full 40-character hash), else ""
 // (the deploy's check fails on ""). Its x-abc-calls is always 0.
 export const BUILD_ID_RE = /^[0-9a-f]{40}$/;
-function versionReply(request, env) {
+// termsVersion: the key-terms wording version this Worker accepts (server/join-flow.mjs), for deploy-live.py
+// --joining-on, which refuses unless it equals the build stamp's (the page and the Worker agree).
+async function versionReply(request, env) {
   const id = String((env && env.JOIN_BUILD_ID) || '');
-  const res = request.method === 'GET' || request.method === 'HEAD' ? json(200, { build: BUILD_ID_RE.test(id) ? id : '' }) : json(405, { error: 'method' });
+  const res = request.method === 'GET' || request.method === 'HEAD' ? json(200, { build: BUILD_ID_RE.test(id) ? id : '', termsVersion: await termsVersion() }) : json(405, { error: 'method' });
   res.headers.set('x-abc-calls', '0');
   return res;
 }
@@ -449,7 +454,7 @@ async function route(request, env, action, ctx) {
     // Price guard (CTO, 2026-12-17): ABC's dues must equal the site's typed price (server/abc.js EXPECTED), and never
     // under $5 a month. Left out, named in priceOff (ids and reasons), and logged with the numbers (cents, no person).
     // A missing yearly fee (fee_missing) takes a plan off outside the preview; on the preview it stays listed and is only
-    // reported (report: ['fee_missing']), in the reply and the log (CTO, 2026-12-17). The same for no_agreement.
+    // reported (report: ['fee_missing']), in the reply and the log (CTO, 2026-12-17). The same for not_open (OPEN_PLANS).
     const g = kindSwitches(env, request);
     const priceAll = data.plans.map((p) => priceOffLog(p, club, g)).filter((x) => x.reasons.length || x.report);
     if (priceAll.length) { try { console.log('join-price-off', JSON.stringify({ club, off: priceAll })); } catch { /* logging only */ } }
@@ -457,27 +462,10 @@ async function route(request, env, action, ctx) {
     // noCard: a sandbox plan that bills nothing goes from details straight to the sale, with no card step.
     const plans = listedPlans(env, data.plans, { off, offFreq, offKind, offPrice, offered }).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
-    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), agreementUrl: agreementUrl(env), pifEnabled: pifEnabled(env) }, plans, promo, feeOff: off, freqOff: offFreq, kindOff: offKind, priceOff: priceAll.map((x) => ({ planId: x.planId, reasons: x.reasons, ...(x.report ? { report: x.report } : {}) })) });
+    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), pifEnabled: pifEnabled(env) }, plans, promo, feeOff: off, freqOff: offFreq, kindOff: offKind, priceOff: priceAll.map((x) => ({ planId: x.planId, reasons: x.reasons, ...(x.report ? { report: x.report } : {}) })) });
   }
 
-  // GET /api/join/terms?club=9554&plan=<planId>: the agreement terms exactly as ABC returns them.
-  if (action === 'terms') {
-    if (request.method !== 'GET') return json(405, { error: 'method' });
-    const club = clubFrom(url.searchParams.get('club'), env, request);
-    const planId = String(url.searchParams.get('plan') || '');
-    if (!club) return noClub(url.searchParams.get('club'), env, request, 'input');
-    if (!CLUBS[club].online || !/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'input' });
-    if (!allowedEntry(club, planId)) return json(404, { error: 'plan' });   // only plans this gym sells
-    const raw = live(env) ? await cached(`terms-${club}-${planId}`, async () => {
-      const p = await planDetail(env, club, planId);
-      return p ? { b64: p.agreementTerms || '' } : { error: 'plan' };
-    }) : { b64: '' };
-    if (raw.error) return json(404, { error: 'plan' });   // ABC failed or no such plan: never a 200
-    // Three answers the page tells apart (CTO, 2026-12-17): ABC's text; ABC answered with none ({ html: '', none:
-    // true }); or a failure (any non-200). Only the first two let the page go on.
-    const html = decodeTerms(raw.b64);
-    return json(200, html ? { html, sample: !live(env) } : { html: '', none: true, sample: !live(env) });
-  }
+  // (GET /api/join/terms, ABC's online agreement text, was removed 2026-12-19: the agreement is signed in store.)
 
   const body = await readBody(request);
   if (!body) return json(400, { error: 'input' });
@@ -509,9 +497,15 @@ async function route(request, env, action, ctx) {
     // sandbox test the second stays off, so 9553 and 9554 answer not_enabled with no ABC call.
     const writesOn = CLUBS[club].sandbox ? sandboxWritesOn(env) : on(env, 'ABC_AGREEMENTS_ENABLED');
     if (!writesOn || agreementBlockers(env).length) return json(503, { error: 'not_enabled' });
-    // Launch guard (General Counsel, 2026-12-16): no online sale until the online agreement link is set. Online
-    // joiners must be able to read the agreement they sign.
-    if (!launchTermsReady(env)) return json(409, { error: 'needs_staff' });
+    // The test site: the same signal the key terms box and the member email use (JOIN_PREVIEW; the page uses its
+    // build's preview flag; both are false on the real site, where deploy-live refuses JOIN_PREVIEW).
+    const testSite = env.JOIN_PREVIEW === 'true';
+    // The member's confirmation email must be able to go out from HYPE's own address (ruling D), before any ABC call.
+    if (!memberEmailReady(env, testSite)) return json(503, { error: 'not_enabled' });
+    // Sign-in-store gate (technical reviewer, 2026-12-19, ruling A): the box was ticked, and the page showed THIS
+    // release's key-terms wording. Otherwise 409 before any ABC call; nothing is created or charged.
+    const termsShown = await termsVersion();
+    if (body.agreed !== true || String(body.termsVersion || '') !== termsShown) return json(409, { error: 'terms_changed' });
     if (!(await turnstileOk(request, env, body.turnstile))) return json(403, { error: 'verify' });
     const planId = String(body.planId || '');
     if (!/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'plan' });
@@ -541,8 +535,8 @@ async function route(request, env, action, ctx) {
     // fee included; counsel, 2026-12-17). fee_missing is ENFORCED here on every host, the test site included (CTO,
     // 2026-12-17): a real HYPE agreement is never created for a plan with no yearly fee, whatever the write switches
     // say. Only the listing and the pay page report it on the test site. The sandbox club is unaffected (priceChecks).
-    // no_agreement is enforced here the same way, on every host (CTO and counsel, 2026-12-17).
-    const g = { preview: false, agreementUrl: agreementUrl(env) };
+    // not_open (OPEN_PLANS) is enforced here the same way, on every host (technical reviewer, 2026-12-19).
+    const g = { preview: false };
     const staleFee = !CLUBS[club].sandbox && feeDateRangeOffRaw(raw, detroitDate(new Date()));
     if (priceOff(plan, club, undefined, g).length || staleFee) {
       const entry = priceOffLog(plan, club, g);
@@ -618,7 +612,12 @@ async function route(request, env, action, ctx) {
     const insurance = isInsurancePlan(club, plan);   // General Counsel P4: insurance-paid plans are never shared
     const tracking = { source: body.source, page: body.page, gpc, optOut, minor, insurance };   // source/page cleaned in cleanTracking
     const draftTx = body.payment && body.payment.draft ? normalizeTransactionId(body.payment.draft.transactionId) : '';
-    const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, member: v.member, dueToday: plan.dueToday.total, source, tracking });
+    // The key terms as shown (the same function the page used) and the member email built from them, kept on our record
+    // with the terms version and when they agreed, so the email can be retried word for word (ruling C and D).
+    const allowedAddons = new Set(Array.isArray(body.addons) ? body.addons.map(String) : []);
+    const kt = keyTerms(plan, { groupPlans: list.plans || [], chosen: plan.addons.filter((a) => !a.held && allowedAddons.has(a.name)), testSite });
+    const terms = { version: termsShown, label: TERMS_LABEL, agreedAt: new Date().toISOString(), emailText: memberEmailText(kt) };
+    const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, member: v.member, dueToday: plan.dueToday.total, source, tracking, terms });
     if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
 
     // The ABC call, our record of its outcome and the staff alert are ONE promise, handed to waitUntil before it is
@@ -636,7 +635,20 @@ async function route(request, env, action, ctx) {
         outcome = agreementOutcome(r);
       } catch { outcome = { state: 'check' }; }   // never thrown today; if it were, staff check, nobody retries
       try { await finishAttempt(env.JOIN_DB, tx, outcome); } catch { /* the alert below still goes out */ }
-      // Staff alert first (CTO), so a slow note can never delay it. A second sign-up with another email, plan or gym
+      // The member's confirmation email (counsel's sign-in-store wording, 2026-12-19; ABC's own agreement email is off),
+      // only for a sale ABC created, BEFORE the staff alert so the alert can say when it did not go (ruling D). Its
+      // result is saved on our record; a failure is logged with no personal data, and the 15-minute follow-up retries
+      // it (retryMemberConfirms, at most CONFIRM_TRIES tries in all).
+      let confirm = null;
+      if (outcome.state === 'created') {
+        confirm = { sent: 0, status: 0 };
+        try { confirm = await sendMemberConfirm(env, { to: v.member.email, text: terms.emailText }); } catch { confirm = { sent: 0, status: 0 }; }
+        if (!confirm || confirm.sent !== 1) {
+          try { console.log('join-confirm-failed', JSON.stringify({ club, status: (confirm && confirm.status) || 0, tries: 1 })); } catch { /* logging only */ }
+        }
+        try { await saveEmailResult(env.JOIN_DB, tx, 'confirm', confirm || { sent: 0, status: 0 }); } catch { /* columns missing until the migration: the log line stands */ }
+      }
+      // Staff alert next (CTO), so a slow note can never delay it. A second sign-up with another email, plan or gym
       // is allowed (CTO), but the alert flags one with the same mobile or name in the last 24 hours.
       // 'error' too (CTO): every lock release is seen by a person, with ABC's code.
       if (['created', 'queued', 'check', 'error'].includes(outcome.state)) {
@@ -647,6 +659,7 @@ async function route(request, env, action, ctx) {
           alert = await alertStaff(env, {
             state: outcome.state, club, clubName: CLUBS[club].name, planName: plan.name, member: v.member,
             code: outcome.code, tx, sourceLabel: source.label, heard: heard ? heard.text : '', similar,
+            confirmFailed: Boolean(confirm && confirm.sent !== 1),
           });
         } catch { alert = { sent: 0, status: 0 }; }   // the follow-up check still finds an unsettled row
         // A failed alert is recorded (CTO, 2026-12-18): alert_sent 0 and Resend's status on our row, and one log line
@@ -680,21 +693,6 @@ async function route(request, env, action, ctx) {
         let result = 'failed';
         try { await abcBudget(env); const r = await abcPost(env, club, `/members/${outcome.memberId}/notes`, { note: { text } }, NOTE_TIMEOUT_MS); result = r && r.ok ? 'added' : r && r.timedOut ? 'timeout' : 'failed'; } catch { result = 'failed'; }
         try { await saveNoteResult(env.JOIN_DB, tx, result); } catch { /* nothing else to do */ }
-      })());
-    }
-    // The member's confirmation email (counsel's sign-in-store wording, 2026-12-19): ABC's own agreement email is off,
-    // so the site sends the terms they agreed to. Only for a sale ABC created, one try, after the reply; its result is
-    // saved on our record (confirm_sent, confirm_status) and a failure is logged with no personal data.
-    if (outcome.state === 'created') {
-      const allowedAddons = new Set(Array.isArray(body.addons) ? body.addons.map(String) : []);
-      const kt = keyTerms(plan, { groupPlans: list.plans || [], chosen: plan.addons.filter((a) => !a.held && allowedAddons.has(a.name)), testSite: env.JOIN_PREVIEW === 'true' });
-      await later((async () => {
-        let mail = { sent: 0, status: 0 };
-        try { mail = await sendMemberConfirm(env, { member: v.member, kt }); } catch { mail = { sent: 0, status: 0 }; }
-        if (!mail || mail.sent !== 1) {
-          try { console.log('join-confirm-failed', JSON.stringify({ club, status: (mail && mail.status) || 0 })); } catch { /* logging only */ }
-        }
-        try { await saveEmailResult(env.JOIN_DB, tx, 'confirm', mail || { sent: 0, status: 0 }); } catch { /* columns missing until the migration: the log line stands */ }
       })());
     }
     // Meta Conversions API Purchase (Jamal, 2026-12-16: "Yes, full Meta setup"). Server only, one try, after the
@@ -797,6 +795,33 @@ export async function reconcileStale(env, now = new Date(), limit = 1) {
     } catch { /* marked; staff still see it in the record */ }
   }
   return { checked };
+}
+
+// The member's confirmation email, retried (technical reviewer, 2026-12-19, ruling D): run with the follow-up check.
+// Resend only, no ABC call. The kept text is sent again word for word; after the last allowed try fails, staff get
+// one 'confirm_failed' alert. Logs carry the club, Resend's status and the try number, nothing personal.
+export async function retryMemberConfirms(env, now = new Date(), limit = 2) {
+  if (!env.JOIN_DB) return { tried: 0 };
+  const rows = await unsentConfirms(env.JOIN_DB, now, limit);
+  let tried = 0;
+  for (const row of rows) {
+    let mail = { sent: 0, status: 0 };
+    try { mail = await sendMemberConfirm(env, { to: row.email, text: row.confirm_text }); } catch { mail = { sent: 0, status: 0 }; }
+    try { await saveEmailResult(env.JOIN_DB, row.tx, 'confirm', mail || { sent: 0, status: 0 }); } catch { continue; }   // not recorded: not counted, never alerted
+    tried += 1;
+    const tries = (Number(row.confirm_tries) || 0) + 1;
+    if (mail && mail.sent === 1) continue;
+    try { console.log('join-confirm-failed', JSON.stringify({ club: row.club, status: (mail && mail.status) || 0, tries })); } catch { /* logging only */ }
+    if (tries >= CONFIRM_TRIES) {
+      try {
+        await alertStaff(env, {
+          state: 'confirm_failed', club: row.club, clubName: (CLUBS[row.club] || {}).name || row.club, planName: row.plan_id,
+          member: { firstName: row.first_name, lastName: row.last_name, email: row.email, cellPhone: row.phone }, code: '', tx: row.tx,
+        });
+      } catch { /* the record still shows confirm_sent 0 */ }
+    }
+  }
+  return { tried };
 }
 
 // ---------------------------------------------------------------- scheduled plan refresh (CTO, 2026-12-17)
