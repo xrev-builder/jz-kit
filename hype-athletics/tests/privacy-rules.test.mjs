@@ -1,0 +1,89 @@
+// The privacy page (/privacy/), the footer panel and the legal reviewer's three binding rules, as code
+// (prep/privacy-page-FINAL-TEXT-2026-12-19-from-the-legal-reviewer.md, rev 5).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PIXEL_PAGES, NEVER_AD_PAGES, pixelAllowedOn } from '../src/lib/pixel-pages.mjs';
+import { effectiveDate, PRIVACY_EFFECTIVE_DATE } from '../src/lib/privacy-date.mjs';
+import { sendMetaPurchase } from '../server/joinstore.js';
+
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const LEGAL = '/home/jamal/work/xrev/clients/hype-athletics/prep/privacy-page-FINAL-TEXT-2026-12-19-from-the-legal-reviewer.md';
+// Visible text of a piece of markup: tags out, whitespace folded.
+const text = (html) => html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+// The legal file's markdown as plain text: bold and link marks out.
+const plain = (md) => md.replace(/\*\*/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/^#+ /gm, '').replace(/^- /gm, '').replace(/\s+/g, ' ').trim();
+
+test('privacy page: the legal reviewer\'s PAGE TEXT, word for word; the date from the one constant', () => {
+  const legal = readFileSync(LEGAL, 'utf8');
+  const page = legal.split('## PAGE TEXT (/privacy/)')[1].split('\n---\n')[0];
+  const want = plain(page.replace('# Privacy Policy', '').replace('[EFFECTIVE DATE]', '{date}'));
+  const src = read('src/pages/privacy.astro');
+  const body = src.slice(src.indexOf('<div class="wrap prose-policy"'), src.indexOf('</section>'));
+  assert.equal(text(body), want);
+  assert.match(src, /<Page title="Privacy Policy" /);
+  assert.equal(src.includes('[EFFECTIVE DATE]'), false);
+});
+
+test('privacy date: a real-site build fails while the constant is empty; the test site shows the build day', () => {
+  assert.equal(PRIVACY_EFFECTIVE_DATE, '');   // set by the Chief of Staff at launch
+  assert.throws(() => effectiveDate(false), /PRIVACY_EFFECTIVE_DATE is empty/);
+  assert.equal(effectiveDate(true, '', '2026-12-19'), 'December 19, 2026');
+  assert.equal(effectiveDate(false, '2027-01-05'), 'January 5, 2027');
+  assert.throws(() => effectiveDate(false, '01/05/2027'), /must be YYYY-MM-DD/);
+});
+
+test('footer: the panel has the FOOTER PANEL TEXT and three buttons; Privacy and Policies links on every page', () => {
+  const legal = readFileSync(LEGAL, 'utf8');
+  const panel = plain(legal.split('## FOOTER PANEL TEXT')[1].split('\n\n')[1]);
+  const f = read('src/components/Footer.astro');
+  const p = f.match(/<p class="small" data-privacy-panel-text>([\s\S]*?)<\/p>/)[1];
+  assert.equal(text(p), panel);
+  assert.match(p, /<a href="\/privacy\/">Privacy Policy<\/a>/);
+  for (const b of ['Opt out of ad sharing', 'Allow ad sharing', 'Close']) assert.ok(f.includes(`>${b}</button>`), b);
+  assert.equal(f.includes('ads-measurement'), false);
+  assert.match(f, /<a href="\/policies-2\/">Policies<\/a> · <a href="\/privacy\/">Privacy<\/a> · /);
+  assert.match(f, /data-privacy-open>Your privacy choices<\/button>/);
+});
+
+test('forms: "See our Privacy Policy" by the send button on the rental, tour and insurance forms', () => {
+  const line = /<p class="[^"]*" data-privacy-link>See our <a href="\/privacy\/">Privacy Policy<\/a><\/p>/;
+  const lead = read('src/components/LeadForm.astro');
+  assert.match(lead, line);
+  assert.ok(lead.indexOf('data-privacy-link') > lead.indexOf('data-submit>'), 'after the send button');
+  const ins = read('src/pages/insurance.astro');
+  assert.match(ins, line);
+  assert.ok(ins.indexOf('data-privacy-link') > ins.indexOf('data-go>'), 'after the send button');
+  assert.match(read('src/pages/llms.txt.ts'), /'- Privacy Policy: https:\/\/hypeathletics\.org\/privacy\/'/);
+});
+
+test('rule 1a: no Meta Pixel or Google Ads on /insurance/ or a health page; GA4 may run there', () => {
+  assert.ok(NEVER_AD_PAGES.has('/insurance/'));
+  for (const p of NEVER_AD_PAGES) {
+    assert.equal(PIXEL_PAGES.has(p), false, `${p} is on the ad page list`);
+    assert.equal(pixelAllowedOn(p), false, p);
+  }
+  // Refused even if one were ever added to the list.
+  PIXEL_PAGES.add('/insurance/');
+  try { assert.equal(pixelAllowedOn('/insurance/'), false); } finally { PIXEL_PAGES.delete('/insurance/'); }
+  // ads_page and ads_ok come from this rule (src/components/Analytics.astro); GTM loads everywhere (GA4).
+  assert.match(read('src/components/Analytics.astro'), /const adsPage = pixelAllowedOn\(Astro\.url\.pathname\);/);
+});
+
+test('rule 1b: insurance-form leads are never sent to Meta or Google', () => {
+  // The lead endpoint talks only to Cloudflare (spam check), Resend (the staff email) and HYPE's optional webhook.
+  const lead = read('server/lead.js').replace(/^\s*\/\/.*$/gm, '');
+  const hosts = [...lead.matchAll(/https:\/\/([a-z0-9.-]+)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(hosts)].sort(), ['api.resend.com', 'challenges.cloudflare.com', 'hypeathletics.org']);
+  // The insurance form sends no source, and its page is no ad page, so no ad tag can hear its event.
+  const ins = read('src/pages/insurance.astro');
+  assert.match(ins, /const payload = \{ kind: 'insurance', name, phone, insurer: fd\.get\('insurer'\), company: fd\.get\('company'\), page: location\.pathname \};/);
+  assert.equal(pixelAllowedOn('/insurance/'), false);
+  assert.match(read('ANALYTICS.md'), /Never `insurance_submit`\./);
+});
+
+test('rule 1c: a sign-up with anyone under 13 is never sent to Meta (the minor skip covers everyone under 18)', async () => {
+  const env = { META_CAPI_ENABLED: 'true', META_PIXEL_ID: '123456789012345', META_CAPI_TOKEN: 'tok' };
+  assert.equal(await sendMetaPurchase(env, { eventId: 'a'.repeat(20), value: 50, member: { email: 'a@b.co' }, minor: true }), 'skipped:minor');
+  assert.match(read('server/join.js'), /const minor = \[age, \.\.\.otherAges\]\.some\(\(a\) => a !== null && a < 18\);/);
+});

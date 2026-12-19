@@ -29,4 +29,10 @@ export function pagePath(p) {
   return s.replace(/\/{2,}/g, '/');
 }
 
-export const pixelAllowedOn = (path) => PIXEL_PAGES.has(pagePath(path));
+// NEVER ad pages (the legal reviewer's binding rule 1, 2026-12-19: Meta Business Tools Terms 1.h; Google Ads
+// restricted-targeting policy): /insurance/ and every page about a medical condition or health service. The Meta Pixel
+// and Google Ads tags stay off there (GA4 may run). Belt and braces: none may ever be on PIXEL_PAGES (tested), and
+// pixelAllowedOn refuses them even if one were added.
+export const NEVER_AD_PAGES = new Set(['/insurance/', '/s-a-f-e/', '/social-services/', '/personalized-meal-plans/', '/incident-report/']);
+
+export const pixelAllowedOn = (path) => { const p = pagePath(path); return PIXEL_PAGES.has(p) && !NEVER_AD_PAGES.has(p); };

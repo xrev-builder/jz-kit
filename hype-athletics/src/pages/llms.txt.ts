@@ -35,6 +35,6 @@ export const GET: APIRoute = () => {
   // missing field.
   for (const e of events) L.push(`- ${[`${e.title}: ${e.dateLabel}.`, e.comingSoon ? `${COMING_SOON_LABEL}.` : '', e.note ?? '', e.blurb ?? ''].filter(Boolean).join(' ')}`);
   L.push('', '## Community services', '- Discover Works, a free summer program (2027 dates and sites not yet announced): https://hypeathletics.org/discover-works/', '- S.A.F.E. substance abuse prevention and support, academic assistance, vocational training, annual scholarship: https://hypeathletics.org/social-services/');
-  L.push('', '## Contact', `- ${org.phone} · ${org.email} · https://hypeathletics.org/contact-us/`, '');
+  L.push('', '## Contact', `- ${org.phone} · ${org.email} · https://hypeathletics.org/contact-us/`, '- Privacy Policy: https://hypeathletics.org/privacy/', '');
   return new Response(L.join('\n'), { headers: { 'content-type': 'text/plain; charset=utf-8' } });
 };

@@ -46,7 +46,7 @@ const cols = colsAll.map((c) => ({ ...c, links: c.links.filter(([, href]) => !is
     </div>
 
     <div class="bottom small">
-      <p class="muted">© {org.founded}–{year} HYPE Athletics · Nonprofit organization · <a href="/policies-2/">Policies</a> · <a href="/incident-report/">Report an incident</a> · <button type="button" class="linkish" data-privacy-open>Your privacy choices</button></p>
+      <p class="muted">© {org.founded}–{year} HYPE Athletics · Nonprofit organization · <a href="/policies-2/">Policies</a> · <a href="/privacy/">Privacy</a> · <a href="/incident-report/">Report an incident</a> · <button type="button" class="linkish" data-privacy-open>Your privacy choices</button></p>
       <div class="tools">
         <a href={portals.membershipLogin} rel="noopener" target="_blank" class="tool" data-track="portal_click" data-portal="iclub">Member login</a>
         <button type="button" class="tool" data-theme-toggle><Icon name="SunMoon" size={16} /><span data-theme-label>Light mode</span></button>
@@ -57,13 +57,12 @@ const cols = colsAll.map((c) => ({ ...c, links: c.links.filter(([, href]) => !is
   </div>
 </footer>
 
-<!-- "Your privacy choices" (General Counsel condition). DRAFT WORDING: legal approves the final text. -->
+<!-- "Your privacy choices", on every page: the legal reviewer's FOOTER PANEL TEXT, word for word (prep/privacy-page-
+     FINAL-TEXT-2026-12-19-from-the-legal-reviewer.md, rev 5). With the "Privacy" link above it is the per-page notice
+     Meta's Business Tools Terms require (binding rule 2): keep both in the footer of every page. -->
 <dialog class="privacy-panel card card-pad" data-privacy-panel aria-labelledby="privacy-title">
   <h2 id="privacy-title" class="h4">Your privacy choices</h2>
-  <p class="small">When you join online, we may share limited information with advertising partners (Meta and Google) to measure our ads. You can opt out. Your choice is saved in this browser. If your browser sends a Global Privacy Control signal, we treat it as an opt-out too.</p>
-  <!-- The per-page notice Meta's Business Tools Terms require: link to the policy section (General Counsel). The section
-       is not on the site yet; its id must be "ads-measurement" when it ships (prep/61). -->
-  <p class="small"><a href="/policies-2/#ads-measurement">Read how ads measurement works and your choices</a></p>
+  <p class="small" data-privacy-panel-text>We and our advertising partners, Google and Meta, use cookies and similar tools on this site to measure visits and ad results and to show you HYPE ads. You can opt out of ad sharing below; if your browser sends a Global Privacy Control signal, we treat that as an opt-out too. Read our <a href="/privacy/">Privacy Policy</a>.</p>
   <p class="small" data-privacy-status aria-live="polite"></p>
   <div class="privacy-actions">
     <button type="button" class="btn btn-primary" data-privacy-optout>Opt out of ad sharing</button>
