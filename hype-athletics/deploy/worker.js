@@ -31,6 +31,39 @@ const SECURITY = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 };
 
+// Edge cache for KV files (technical reviewer, 2026-12-19, a cutover blocker: the free plan allows 100,000 KV reads a
+// day, and every image and font was a KV read). Used only for a GET with no Range header, of a file in this build
+// (inBuild, checked first, so a held or removed file still answers 404) that is not a text file (SITE_TEXT: pages, CSS,
+// JS, build.txt, the 404 page; never cached) and not html. HEAD and Range requests (video) go to KV as before.
+// The key is a synthetic address on the same host made of the build id (SITE_TEXT['build.txt'], the deployed commit),
+// the file's sha256 from ASSETS and its path: the query string is never part of it (so ?v= cannot fill the cache), a new
+// deploy never meets an old copy, and changed bytes never share a key. No build id: no cache. Only the bytes come from
+// the cache: the browser's headers are built below exactly as before. The edge copy alone carries EDGE_TTL (s-maxage).
+// Only a 200 with a body is put: a KV miss (404) or an error is never cached.
+const EDGE_TTL = 30 * 24 * 60 * 60;
+const HASH = /^[0-9a-f]{64}$/;
+const BUILD_ID = /^[0-9a-f]{7,40}$/.test(String(SITE_TEXT['build.txt'] || '').trim()) ? String(SITE_TEXT['build.txt']).trim() : '';
+function edgeKey(request, url, key) {
+  const h = ASSETS[key];
+  if (!BUILD_ID || request.method !== 'GET' || request.headers.has('range')) return null;
+  if (typeof h !== 'string' || !HASH.test(h) || /\.html$/i.test(key) || key === 'build.txt' || Object.prototype.hasOwnProperty.call(SITE_TEXT, key)) return null;
+  return new Request(`${url.origin}/__kv-cache/${BUILD_ID}/${h}/${encodeURI(key)}`);
+}
+async function kvFile(request, env, ctx, url, key) {
+  const cache = typeof caches !== 'undefined' && caches && caches.default ? caches.default : null;
+  const ck = cache ? edgeKey(request, url, key) : null;
+  if (ck) {
+    try { const hit = await cache.match(ck); if (hit) return await hit.arrayBuffer(); } catch { /* fall back to KV */ }
+  }
+  const body = await env.SITE.get(key, { type: 'arrayBuffer', cacheTtl: 300 });
+  if (ck && body instanceof ArrayBuffer && body.byteLength > 0) {
+    const copy = new Response(body.slice(0), { status: 200, headers: { 'content-type': 'application/octet-stream', 'cache-control': `public, max-age=${EDGE_TTL}, s-maxage=${EDGE_TTL}` } });
+    const put = cache.put(ck, copy).catch(() => null);
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(put);
+  }
+  return body;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -84,7 +117,7 @@ export default {
     // KV only for files in this build (2026-12-19): a key left in KV from an older build (a photo since held or ruled
     // out) is not served; it answers 404 like any unknown address.
     const inBuild = Object.prototype.hasOwnProperty.call(ASSETS, key);
-    let body = SITE_TEXT[key] ?? (inBuild ? await env.SITE.get(key, { type: 'arrayBuffer', cacheTtl: 300 }) : null);
+    let body = SITE_TEXT[key] ?? (inBuild ? await kvFile(request, env, ctx, url, key) : null);
     if (body === null || body === undefined) {
       key = '404.html';
       status = 404;
