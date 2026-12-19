@@ -7,6 +7,7 @@ import { handleJoin, reconcileStale, refreshPlanLists, PLANS_REFRESH_CRON } from
 import { purgeOldContacts } from './joinstore.js';
 import { serveEvents, runEvents, EVENTS_CRON } from './events.js';
 import SITE_TEXT from './site.js';   // pages, CSS, JS (bundled at deploy time)
+import ASSETS from './assets.js';    // this build's KV files, key -> sha256 (deploy-preview.py asset_manifest)
 
 const REDIRECTS = __REDIRECTS__;
 const PREVIEW = __PREVIEW__;
@@ -65,7 +66,10 @@ export default {
 
     let key = (path.endsWith('/') ? path + 'index.html' : path).replace(/^\/+/, '');
     let status = 200;
-    let body = SITE_TEXT[key] ?? await env.SITE.get(key, { type: 'arrayBuffer', cacheTtl: 300 });
+    // KV only for files in this build (2026-12-19): a key left in KV from an older build (a photo since held or ruled
+    // out) is not served; it answers 404 like any unknown address.
+    const inBuild = Object.prototype.hasOwnProperty.call(ASSETS, key);
+    let body = SITE_TEXT[key] ?? (inBuild ? await env.SITE.get(key, { type: 'arrayBuffer', cacheTtl: 300 }) : null);
     if (body === null || body === undefined) {
       key = '404.html';
       status = 404;

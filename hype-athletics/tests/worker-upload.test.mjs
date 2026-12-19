@@ -11,8 +11,8 @@ const script = readFileSync(new URL('deploy/deploy-preview.py', root), 'utf8');
 const uploaded = [...script.matchAll(/'-F',\s*f?'([\w.-]+\.m?js)=@/g)].map((m) => m[1]);
 
 // Where each uploaded module comes from in the repo: server/ first, then deploy/ (worker.js). site.js is written by
-// the script itself (build_text_module) and imports nothing.
-const GENERATED = ['site.js'];
+// the script itself (build_text_module) and imports nothing; so is assets.js (upload_worker, from asset_manifest).
+const GENERATED = ['site.js', 'assets.js'];
 const sourceOf = (name) => ['server/', 'deploy/'].map((d) => new URL(d + name, root)).find((u) => existsSync(u)) || null;
 
 const relativeImports = (code) => [

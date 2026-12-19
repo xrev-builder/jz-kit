@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Deploy the built site (dist/) to the shareable preview at https://hypeathletics.xrev.co.
 
-How it works: every file in dist/ is written to a Workers KV namespace, and a small Worker
-(deploy/worker.js) serves them. Only standard Cloudflare API calls are used.
+How it works: pages, CSS, JS and other text files are bundled into a small Worker (deploy/worker.js); every other
+file in dist/ is written to a Workers KV namespace when it is new or its bytes changed (upload_files), and the Worker
+serves only the KV files listed for this build (assets.js). Only standard Cloudflare API calls are used.
 
 Usage (from hype-athletics/):
     PUBLIC_PREVIEW=1 npm run build
@@ -13,7 +14,7 @@ proxy adds it automatically; elsewhere set CLOUDFLARE_API_TOKEN.
 Token permissions: Account › Workers Scripts Edit, Account › Workers KV Storage Edit,
 Zone › Workers Routes Edit (xrev.co).
 """
-import base64, json, os, re, subprocess, sys, tempfile
+import base64, hashlib, json, os, re, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from warm_plans import abc_calls, total_line, warm   # noqa: E402  (deploy/warm_plans.py, next to this file)
@@ -88,8 +89,46 @@ def build_text_module(td, build):
     return mpath, len(site)
 
 
+def file_hash(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def binary_files():
+    """The files that go to KV (everything in dist/ that is not bundled as text), as (key, bytes)."""
+    for key, path in dist_files():
+        if key.rsplit('.', 1)[-1].lower() not in TEXT_EXT:
+            yield key, open(path, 'rb').read()
+
+
+def asset_manifest():
+    """Every KV file in this build, key -> sha256. Shipped to the Worker as assets.js: it serves a KV key only when the
+    key is in this list (deploy/worker.js), so a file dropped from the build (a held or ruled-out photo) stops being
+    served at the next deploy, though its old copy stays in KV."""
+    return {key: file_hash(raw) for key, raw in binary_files()}
+
+
+# Vite's own output folder: every name there carries a hash of the file, so an existing key with no hash recorded (one
+# uploaded before hashes were recorded, 2026-12-19) is the same file. Everywhere else the name says nothing about the
+# bytes (og/basketball.jpg, video/, favicons), so a missing or different hash means upload.
+HASHED_DIR = '_astro/'
+# Free plan: 1,000 KV writes a day (each key in a bulk write counts). One deploy stops before writing if it needs more
+# than this, so a few deploys a day still fit.
+MAX_WRITES = 900
+
+
+def needs_upload(key, sha, have):
+    """have: key -> metadata (or None) from the KV list. True when the stored copy is missing or not these bytes."""
+    if key not in have:
+        return True
+    stored = (have[key] or {}).get('sha256')
+    if stored is None:
+        return not key.startswith(HASHED_DIR)
+    return stored != sha
+
+
 def existing_keys():
-    keys, cursor = set(), ''
+    """Every key in the site namespace with its metadata ({'sha256': ...} for files uploaded since 2026-12-19)."""
+    keys, cursor = {}, ''
     while True:
         url = f'{API}/storage/kv/namespaces/{NAMESPACE}/keys?limit=1000' + (f'&cursor={cursor}' if cursor else '')
         cmd = ['curl', '-sS', url]
@@ -99,27 +138,34 @@ def existing_keys():
         data = json.loads(subprocess.run(cmd, capture_output=True, text=True, check=True).stdout)
         if not data.get('success'):
             raise SystemExit(f'listing KV keys failed: {data.get("errors")}')
-        keys.update(k['name'] for k in data['result'])
+        keys.update((k['name'], k.get('metadata')) for k in data['result'])
         cursor = (data.get('result_info') or {}).get('cursor') or ''
         if not cursor:
             return keys
 
 
 def upload_files():
-    """Images and fonts go to KV. Their names are content-hashed, so only new files are uploaded
-    (keeps each deploy far under the free plan's 1,000 KV writes/day)."""
+    """Images, fonts and video go to KV. The upload decides by content (2026-12-19): each file's sha256 is kept in its
+    KV metadata, and a file is written when its key is missing or the stored hash differs. Before this, any existing key
+    was skipped, so files whose names never change (og/<slug>.jpg) stayed frozen at their first upload. Unchanged files
+    are not rewritten, which keeps each deploy under the free plan's 1,000 KV writes a day (MAX_WRITES)."""
     have = existing_keys()
-    items, size, batches = [], 0, []
-    for key, path in dist_files():
-        if key.rsplit('.', 1)[-1].lower() in TEXT_EXT or key in have:
-            continue
-        raw = open(path, 'rb').read()
+    todo = []
+    for key, raw in binary_files():
         if len(raw) > 25 * 1024 * 1024:
             raise SystemExit(f'{key} is over the 25 MB KV limit')
+        sha = file_hash(raw)
+        if needs_upload(key, sha, have):
+            todo.append((key, raw, sha))
+    if len(todo) > MAX_WRITES:
+        raise SystemExit(f'{len(todo)} files need writing, over the {MAX_WRITES} a deploy may use (free plan: 1,000 KV '
+                         'writes a day). Nothing was uploaded.')
+    items, size, batches = [], 0, []
+    for key, raw, sha in todo:
         enc = base64.b64encode(raw).decode()
         if size + len(enc) > BATCH_BYTES and items:
             batches.append(items); items, size = [], 0
-        items.append({'key': key, 'value': enc, 'base64': True})
+        items.append({'key': key, 'value': enc, 'base64': True, 'metadata': {'sha256': sha}})
         size += len(enc)
     if items:
         batches.append(items)
@@ -245,6 +291,11 @@ def upload_worker(build):
         apath = os.path.join(ROOT, 'server', 'abc.js')
         spath, n = build_text_module(td, build)
         print(f'  bundling {n} pages and text files into the worker (with /{BUILD_FILE})')
+        # The KV files this build has (asset_manifest): the Worker serves no other KV key.
+        assets = asset_manifest()
+        apath2 = os.path.join(td, 'assets.js')
+        open(apath2, 'w', encoding='utf-8').write('export default ' + json.dumps(assets) + ';\n')
+        print(f'  {len(assets)} KV files listed for the worker (assets.js)')
         api('PUT', f'{API}/workers/scripts/{SCRIPT}',
             '-F', f'metadata=@{mpath};type=application/json',
             '-F', f'worker.js=@{wpath};filename=worker.js;type=application/javascript+module',
@@ -259,7 +310,8 @@ def upload_worker(build):
             '-F', f'membership-tiers.mjs=@{os.path.join(ROOT, "server", "membership-tiers.mjs")};filename=membership-tiers.mjs;type=application/javascript+module',
             '-F', f'events.js=@{os.path.join(ROOT, "server", "events.js")};filename=events.js;type=application/javascript+module',
             '-F', f'events-shape.mjs=@{os.path.join(ROOT, "server", "events-shape.mjs")};filename=events-shape.mjs;type=application/javascript+module',
-            '-F', f'site.js=@{spath};filename=site.js;type=application/javascript+module')
+            '-F', f'site.js=@{spath};filename=site.js;type=application/javascript+module',
+            '-F', f'assets.js=@{apath2};filename=assets.js;type=application/javascript+module')
 
 
 BUILD_TESTS = ['tests/build-join-links.test.mjs', 'tests/build-share.test.mjs', 'tests/build-home.test.mjs']
@@ -373,9 +425,9 @@ def main():
     build = build_id()
     print(f'Deploying build {build}')
     check_build('preview')
-    print('Uploading new images and fonts to KV…')
+    print('Uploading new and changed images, fonts and video to KV…')
     n = upload_files()
-    print(f'  {n} new files')
+    print(f'  {n} files written')
     print('Uploading worker…')
     upload_worker(build)
     # Weekly purge of year-old contact details (deploy/worker.js scheduled): Mondays 09:00 UTC.
