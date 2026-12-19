@@ -3,7 +3,7 @@
 // REDIRECTS and PREVIEW are injected by the deploy script.
 import { handleDayPass } from './daypass.js';
 import { handleLead } from './lead.js';
-import { handleJoin, reconcileStale, refreshPlanLists, PLANS_REFRESH_CRON } from './join.js';
+import { handleJoin, reconcileStale, refreshPlanLists, PLANS_REFRESH_CRON, namesSandbox } from './join.js';
 import { purgeOldContacts } from './joinstore.js';
 import { serveEvents, runEvents, EVENTS_CRON } from './events.js';
 import SITE_TEXT from './site.js';   // pages, CSS, JS (bundled at deploy time)
@@ -11,6 +11,10 @@ import ASSETS from './assets.js';    // this build's KV files, key -> sha256 (de
 
 const REDIRECTS = __REDIRECTS__;
 const PREVIEW = __PREVIEW__;
+// Production only (deploy/deploy-live.py); '' on the test site. NOINDEX_HOST: the production staging hostname, kept out
+// of search until cutover removes it. CANONICAL_HOST: the real domain; www.<it> forwards there (301).
+const NOINDEX_HOST = __NOINDEX_HOST__;
+const CANONICAL_HOST = __CANONICAL_HOST__;
 
 const TYPES = {
   html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8',
@@ -31,6 +35,11 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
+    // www forwards to the real domain, address and query kept (production; CANONICAL_HOST is '' on the test site).
+    if (CANONICAL_HOST && url.hostname === `www.${CANONICAL_HOST}`) {
+      return Response.redirect(`https://${CANONICAL_HOST}${url.pathname}${url.search}`, 301);
+    }
+
     // Day pass: verified phone + email (server/daypass.js). On the preview, codes are shown on screen.
     const dp = url.pathname.match(/^\/api\/daypass\/(start|verify|resend)\/?$/);
     if (dp) return handleDayPass(request, env, dp[1]);
@@ -38,7 +47,13 @@ export default {
     // Online sign-up (server/join.js). Sample plans until ABC keys are set; every write switch is off.
     // version: which build answers (the deploy's check); never reads ABC or the database (server/join.js versionReply).
     const jn = url.pathname.match(/^\/api\/join\/(version|plans|prices|terms|paypage|agreement|prospect)\/?$/);
-    if (jn) return handleJoin(request, env, jn[1], ctx);   // ctx.waitUntil: the ABC note runs after the reply
+    if (jn) {
+      // Production never serves ABC's sandbox club (CTO lock, as functions/api/join did): refused before handleJoin.
+      if (!PREVIEW && await namesSandbox(request)) {
+        return new Response(JSON.stringify({ error: 'club' }), { status: 400, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-abc-calls': '0' } });
+      }
+      return handleJoin(request, env, jn[1], ctx);   // ctx.waitUntil: the ABC note runs after the reply
+    }
 
     // "Next at HYPE" from LeagueApps (server/events.js): GET only, same origin; null per gym unless switched on.
     if (/^\/api\/events\/?$/.test(url.pathname)) return serveEvents(request, env);
@@ -84,7 +99,7 @@ export default {
     headers.set('cache-control', key === 'build.txt' ? 'no-store' : key.startsWith('_astro/')
       ? 'public, max-age=31536000, immutable'
       : ext === 'html' ? 'public, max-age=0, must-revalidate' : 'public, max-age=3600');
-    if (PREVIEW) headers.set('x-robots-tag', 'noindex, nofollow');
+    if (PREVIEW || (NOINDEX_HOST && url.hostname === NOINDEX_HOST)) headers.set('x-robots-tag', 'noindex, nofollow');
     // /join/: frames only from ABC's Pay Page and Turnstile (same rule as public/_headers for production).
     if (key === 'join/index.html') {
       headers.set('content-security-policy', "frame-src 'self' https://apipayservice.abcfinancial.net https://challenges.cloudflare.com; frame-ancestors 'self'");

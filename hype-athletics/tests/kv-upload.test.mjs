@@ -32,7 +32,7 @@ const PY = [
   '  for it in batch: kv[it["key"]] = {"value": it["value"], "metadata": it.get("metadata")}',
   '  puts.append([it["key"] for it in batch])',
   'dp.api = fake_api',
-  'dp.existing_keys = lambda: {k: v["metadata"] for k, v in kv.items()}',
+  'dp.existing_keys = lambda *a: {k: v["metadata"] for k, v in kv.items()}',
   'dist = tempfile.mkdtemp()',
   'dp.DIST = dist',
   'def put(rel, data):',
@@ -66,9 +66,9 @@ const PY = [
 async function loadWorker(siteText, assets) {
   let src = readFileSync(join(ROOT, 'deploy', 'worker.js'), 'utf8');
   src = src.split('\n').filter((l) => !/^import .* from '\.\/[\w.-]+';/.test(l)).join('\n');
-  src = src.replace('__REDIRECTS__', '{}').replace('__PREVIEW__', 'true');
+  src = src.replace('__REDIRECTS__', '{}').replace('__PREVIEW__', 'true').replace('__NOINDEX_HOST__', '""').replace('__CANONICAL_HOST__', '""');
   const stubs = [
-    'const handleDayPass = () => null, handleLead = () => null, handleJoin = () => null;',
+    'const handleDayPass = () => null, handleLead = () => null, handleJoin = () => null, namesSandbox = async () => false;',
     'const reconcileStale = async () => null, refreshPlanLists = async () => null, purgeOldContacts = async () => null;',
     'const serveEvents = () => null, runEvents = async () => null; const PLANS_REFRESH_CRON = "x", EVENTS_CRON = "y";',
     `const SITE_TEXT = ${JSON.stringify(siteText)}; const ASSETS = ${JSON.stringify(assets)};`,

@@ -1,3 +1,5 @@
 node_modules/
 dist/
 .astro/
+# deploy/deploy-live.py: the record of what production staging got, per commit (local only)
+.live-release/

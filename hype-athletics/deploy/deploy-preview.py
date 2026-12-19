@@ -63,7 +63,9 @@ def dist_files():
         for f in fs:
             path = os.path.join(dp, f)
             key = os.path.relpath(path, DIST).replace(os.sep, '/')
-            if key != '_redirects':
+            # _redirects goes into the Worker (redirects()); _headers is the Pages file, whose rules worker.js sets
+            # itself. Neither is ever a served file.
+            if key not in ('_redirects', '_headers'):
                 yield key, path
 
 
@@ -126,11 +128,13 @@ def needs_upload(key, sha, have):
     return stored != sha
 
 
-def existing_keys():
-    """Every key in the site namespace with its metadata ({'sha256': ...} for files uploaded since 2026-12-19)."""
+def existing_keys(api_base=None, namespace=None):
+    """Every key in the site namespace with its metadata ({'sha256': ...} for files uploaded since 2026-12-19).
+    api_base and namespace: the test site's unless given (deploy/deploy-live.py passes production's)."""
+    api_base, namespace = api_base or API, namespace or NAMESPACE
     keys, cursor = {}, ''
     while True:
-        url = f'{API}/storage/kv/namespaces/{NAMESPACE}/keys?limit=1000' + (f'&cursor={cursor}' if cursor else '')
+        url = f'{api_base}/storage/kv/namespaces/{namespace}/keys?limit=1000' + (f'&cursor={cursor}' if cursor else '')
         cmd = ['curl', '-sS', url]
         token = os.environ.get('CLOUDFLARE_API_TOKEN')
         if token:
@@ -144,12 +148,14 @@ def existing_keys():
             return keys
 
 
-def upload_files():
+def upload_files(api_base=None, namespace=None):
     """Images, fonts and video go to KV. The upload decides by content (2026-12-19): each file's sha256 is kept in its
     KV metadata, and a file is written when its key is missing or the stored hash differs. Before this, any existing key
     was skipped, so files whose names never change (og/<slug>.jpg) stayed frozen at their first upload. Unchanged files
-    are not rewritten, which keeps each deploy under the free plan's 1,000 KV writes a day (MAX_WRITES)."""
-    have = existing_keys()
+    are not rewritten, which keeps each deploy under the free plan's 1,000 KV writes a day (MAX_WRITES).
+    api_base and namespace: the test site's unless given (deploy/deploy-live.py passes production's)."""
+    api_base, namespace = api_base or API, namespace or NAMESPACE
+    have = existing_keys(api_base, namespace)
     todo = []
     for key, raw in binary_files():
         if len(raw) > 25 * 1024 * 1024:
@@ -174,7 +180,7 @@ def upload_files():
         with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as tf:
             json.dump(batch, tf)
         try:
-            api('PUT', f'{API}/storage/kv/namespaces/{NAMESPACE}/bulk',
+            api('PUT', f'{api_base}/storage/kv/namespaces/{namespace}/bulk',
                 '-H', 'content-type: application/json', '--data-binary', f'@{tf.name}')
         finally:
             os.unlink(tf.name)
@@ -214,10 +220,17 @@ def events_namespace():
     return made['id']
 
 
+def worker_source(preview, noindex_host='', canonical_host=''):
+    """deploy/worker.js with the deploy's placeholders filled. The test site: preview=True and no hosts. Production
+    (deploy/deploy-live.py): preview=False, its staging hostname (noindex until cutover) and its real domain."""
+    src = open(os.path.join(ROOT, 'deploy', 'worker.js')).read()
+    return (src.replace('__REDIRECTS__', json.dumps(redirects())).replace('__PREVIEW__', 'true' if preview else 'false')
+            .replace('__NOINDEX_HOST__', json.dumps(noindex_host)).replace('__CANONICAL_HOST__', json.dumps(canonical_host)))
+
+
 def upload_worker(build):
     events_ns = events_namespace()
-    src = open(os.path.join(ROOT, 'deploy', 'worker.js')).read()
-    src = src.replace('__REDIRECTS__', json.dumps(redirects())).replace('__PREVIEW__', 'true')
+    src = worker_source(True)
     meta = {
         'main_module': 'worker.js',
         'compatibility_date': '2025-01-01',
@@ -280,6 +293,13 @@ def upload_worker(build):
         # Secrets set by hand on the Worker (LEAD_RESEND_API_KEY, LEAD_ALERT_TO, LEAD_FROM) survive a redeploy.
         'keep_bindings': ['secret_text'],
     }
+    put_worker(SCRIPT, src, meta, build)
+
+
+def put_worker(script, src, meta, build, api_base=None):
+    """Upload the Worker: worker.js, the server modules, the pages (site.js) and the KV file list (assets.js). One list
+    of modules for the test site and production (deploy/deploy-live.py), so the two can't drift."""
+    api_base = api_base or API
     with tempfile.TemporaryDirectory() as td:
         wpath = os.path.join(td, 'worker.js')
         open(wpath, 'w').write(src)
@@ -296,7 +316,7 @@ def upload_worker(build):
         apath2 = os.path.join(td, 'assets.js')
         open(apath2, 'w', encoding='utf-8').write('export default ' + json.dumps(assets) + ';\n')
         print(f'  {len(assets)} KV files listed for the worker (assets.js)')
-        api('PUT', f'{API}/workers/scripts/{SCRIPT}',
+        api('PUT', f'{api_base}/workers/scripts/{script}',
             '-F', f'metadata=@{mpath};type=application/json',
             '-F', f'worker.js=@{wpath};filename=worker.js;type=application/javascript+module',
             '-F', f'daypass.js=@{dpath};filename=daypass.js;type=application/javascript+module',

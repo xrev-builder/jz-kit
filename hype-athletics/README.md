@@ -26,7 +26,7 @@ npm run preview   # serve dist/
 | Menu | `src/data/nav.ts` |
 | Photos | `src/assets/photos/`, `src/assets/team/`, `src/assets/sponsors/` |
 | Design tokens (color, type, motion) | `src/styles/global.css` |
-| Form handler (Cloudflare Pages Function) | `functions/api/lead.js` |
+| Form handler (served by the Worker, `deploy/worker.js`) | `server/lead.js` |
 | Tracking plan | `ANALYTICS.md` |
 
 **Add a program:** one entry in `src/data/programs.ts`. It shows up on the finder, its sport page,
@@ -51,13 +51,18 @@ python3 deploy/deploy-preview.py
 
 The deploy ends by warming both gyms' saved plan lists (`deploy/warm_plans.py`), so the membership picker has prices before visitors arrive. After a live publish, run it against the real site: `python3 deploy/warm_plans.py https://hypeathletics.org`. Each gym's line says whether ABC was read (billed, about 23 ABC calls for both gyms when the lists are cold) or the saved copy answered (free); a failed read is reported and exits non-zero.
 
-## Going live on hypeathletics.org (recommended: Cloudflare Pages)
+## Going live on hypeathletics.org: a Cloudflare Worker (`deploy/deploy-live.py`)
 
-1. Cloudflare dashboard → Workers & Pages → Create → Pages → Connect to Git → `xrev-builder/jz-kit`
-2. Build settings: root directory `hype-athletics`, build command `npm run build`, output `dist`
-3. Environment variables: see `ANALYTICS.md` (analytics IDs, form delivery, Turnstile)
-4. Add the custom domain `hypeathletics.org`. DNS is NOT on Cloudflare yet: as of 2026-12-15 the nameservers are GoDaddy (ns05/ns06.domaincontrol.com), and the Google Workspace email records live there. The hosting decision (move DNS to Cloudflare, or keep it at GoDaddy) is still open.
-5. Optional: a daily deploy hook so finished programs drop off and "Starts …" labels stay current
+Production is a Worker, not Pages (technical reviewer, 2026-12-19): the same `deploy/worker.js` and `server/` modules
+as the test site, with its own Worker, D1 and KV in HYPE's Cloudflare account. `deploy/deploy-live.py` is written and
+NOT RUN: the reviewer reads it first, and nobody runs it without Jamal's go. Build once (`npm run build`, no
+`PUBLIC_PREVIEW`), then `stage` (staging hostname only, noindex) and, on Jamal's go, `cutover --jamal-said-go`
+(attaches hypeathletics.org and www, removes staging). Its docstring lists the settings and every refusal.
+DNS is NOT on Cloudflare yet: as of 2026-12-15 the nameservers are GoDaddy (ns05/ns06.domaincontrol.com), and the
+Google Workspace email records live there. The domain must be on Cloudflare before cutover.
+
+`functions/` and `public/_headers` are the old Pages files: the live deploy never reads them (tests/deploy-live.test.mjs).
+The Worker sets the same headers itself, and `public/_redirects` is read into the Worker.
 
 Every live release (CTO, 2026-12-17), before upload:
 - Page content depends on the day a build is made (finished programs drop off, "Starts ..." labels, the home page's upcoming list, the footer year). `HYPE_BUILD_DATE=YYYY-MM-DD` fixes that day for a build (`src/lib/build-date.mjs`); unset, it is today in Detroit. The build records the day it used in `.astro/og-sources.json`.
@@ -66,7 +71,7 @@ Every live release (CTO, 2026-12-17), before upload:
 - The real release build uses today's date (no `HYPE_BUILD_DATE`); the fixed date is for the comparison only.
 - Until the fixed date is in, a manifest failure on a later day must be read page by page, never rewritten blindly.
 
-The production build (no `PUBLIC_PREVIEW`) is indexable and runs the form function in `functions/api/lead.js`.
+The production build (no `PUBLIC_PREVIEW`) is indexable; its forms post to `/api/lead`, served by the Worker (`server/lead.js`).
 
 ## Free day pass (`/day-pass/`)
 
@@ -75,7 +80,7 @@ Replaces the old 7-day trial. A visitor enters name, mobile, email, center and v
 shown on screen, texted and emailed to them, and emailed to the front desk. One free pass per phone
 number or email every 180 days; codes expire after 10 minutes and 5 wrong tries.
 
-Logic lives in `server/daypass.js` (used by both the Pages Function and the preview Worker).
+Logic lives in `server/daypass.js` (served by the Worker, test site and production).
 
 To send real codes, set these in Cloudflare (encrypted):
 
@@ -94,7 +99,7 @@ instead of being sent, so the flow can be tried without SMS/email accounts. Neve
 
 Gym, then plan (from ABC's live plan data), then details, then a review with ABC's terms, then payment on ABC's Pay Page (iframe), then the result.
 Page: `src/pages/join.astro`. API: `server/join.js` (switches listed at the top), ABC helpers: `server/abc.js`,
-Pages Function: `functions/api/join/[action].js`. Tests (mocked, no ABC calls): `npm test`.
+Served by the Worker (`deploy/worker.js`, which refuses the sandbox club on production with `namesSandbox`). Tests (mocked, no ABC calls): `npm test`.
 
 - Live site: off (`joinOnlineEnabled = false` in `src/data/site.ts`; the page redirects to /membership/, never in the sitemap, always noindex).
 - Preview: on, with labeled sample plans until `ABC_APP_ID` and `ABC_APP_KEY` are set as Worker secrets.

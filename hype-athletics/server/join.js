@@ -32,7 +32,7 @@ import {
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
-  priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter,
+  priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
@@ -46,6 +46,21 @@ const json = (status, data) => new Response(JSON.stringify(data), {
 });
 const CACHE_SECONDS = 600;   // every ABC request is a billed hit (prep/54); plans change rarely, hashes are never cached
 const MAX_BODY = 20000;
+
+// The LIVE site never serves ABC's sandbox club (CTO lock): true when a request names it, in the address or the body.
+// Used by production before handleJoin runs, whatever the settings say: deploy/worker.js (production Worker,
+// deploy/deploy-live.py) and functions/api/join (the Pages version). The sandbox exists only on the test site's Worker.
+export async function namesSandbox(request) {
+  let url; try { url = new URL(request.url); } catch { return false; }
+  if (SANDBOX_CLUB_IDS.includes(String(url.searchParams.get('club') || ''))) return true;
+  if (request.method !== 'POST' || !request.body) return false;
+  try {
+    const text = await request.clone().text();
+    if (text.length > MAX_BODY) return false;   // refused by handleJoin anyway
+    const b = JSON.parse(text);
+    return Boolean(b && typeof b === 'object' && SANDBOX_CLUB_IDS.includes(String(b.club || '')));
+  } catch { return false; }
+}
 // Requests per visitor per hour, by step.
 const VISITOR_LIMITS = { plans: 60, terms: 60, paypage: 20, agreement: 5, prospect: 5 };
 
