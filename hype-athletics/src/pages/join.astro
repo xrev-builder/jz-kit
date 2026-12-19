@@ -250,7 +250,7 @@ const clubs = clubIds.map((id) => {
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
-    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle } from '../lib/join-flow.mjs';
+    firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, readTerms, TERMS_FAILED_LINE, agreeReady, AGREE_WHY_LINE, TERMS_GUARD_LINE, errorAfterTerms, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams } from '../lib/join-flow.mjs';
   import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
   import { pricesFor, type GymId } from '../lib/join-prices';
   type Json = Record<string, any>;
@@ -437,13 +437,8 @@ const clubs = clubIds.map((id) => {
     renderPlans();
     track('plan_view', { location: clubInfo().id, plan_count: data.plans.length, load_ms: Math.round(performance.now() - t0) });
   }
-  // Single / Couple / Family. A plan's kind comes from ABC's membership type or name. Only plans in ABC's online list
-  // are ever shown or sold; a kind with none shows counsel's front-desk card (kindAtDeskCard) and the gym's phone, never a price.
-  // The tab comes from the server's plan list (ALLOWED_PLANS); the name match is only a fallback.
-  const kindOf = (p: Json) => p.tab || (/senior/i.test(p.name) ? 'senior' : /family/i.test(`${p.membershipType} ${p.name}`) ? 'family' : /couple|\+ ?1/i.test(`${p.membershipType} ${p.name}`) ? 'couple' : 'single');
-  // Plain type name from ABC's plan name, in a fixed order on each tab.
-  const TYPES: [RegExp, string][] = [[/senior\s*couple/i, 'Senior Couple'], [/senior/i, 'Senior'], [/\+\s*1/, 'Single +1'], [/veteran/i, 'Veteran'], [/couple/i, 'Couple'], [/family/i, 'Family']];
-  const typeOf = (p: Json) => (TYPES.find(([re]) => re.test(p.name || '')) || [null, 'Single'])[1];
+  // Only plans in ABC's online list are ever shown or sold; a kind with none shows counsel's front-desk card
+  // (kindAtDeskCard) and the gym's phone, never a price. Who a plan is for: whoOf (server/join-flow.mjs).
   const recurring = (p: Json) => p.dues.some((d: Json) => (d.amount || 0) > 0 && (d.recurring || Number(d.payments) > 1));
 
   // Simpler flow (Jamal, 2026-12-16): who it is for (chips; Senior has a Just me / With partner switch), then ONE
@@ -1295,20 +1290,17 @@ const clubs = clubIds.map((id) => {
 
   // GA4 sale event (CTO rules): only on "created", once per sale (sessionStorage keyed on the server's opaque id, so a
   // refresh or Back never sends it again), GA4/dataLayer only. No name, email, phone, typed "Other" words, ABC
-  // agreement number, member id or Pay Page id: just gym, plan type and term, amounts and report names.
+  // agreement number, member id or Pay Page id. Since 2026-12-19 (technical reviewer) no plan facts either, and a fixed
+  // value: exactly purchaseParams (server/join-flow.mjs), sent as it is (not through track(), which adds the page).
+  // While SIGNUP_CONVERSION_VALUE is unset, purchaseParams is null and no purchase event is sent at all.
   function saleEvent(report: Json) {
     const id = String(report.eventId || '');
-    if (!/^[0-9a-f]{20}$/.test(id) || !st.plan) return;
+    if (!/^[0-9a-f]{20}$/.test(id) || !st.plan || sandboxPage || st.club === '9003') return;
+    const params = purchaseParams(id, clubInfo().id);
+    if (!params) return;
     const key = `hype_join_sale_${id}`;
     try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* storage blocked: send once anyway */ }
-    const p = st.plan; const value = (p.dueToday.total || 0) / 100;
-    const term = p.offerName ? planTitle(p) : payWord(p);
-    track('purchase', {
-      transaction_id: id, value, currency: 'USD',
-      gym: clubInfo().id, plan_tab: p.tab || kindOf(p), plan_type: typeOf(p), plan_term: term,
-      source_channel: report.channel || '', source_label: report.sourceLabel || '', heard_about: report.heard || '',
-      items: [{ item_id: p.tab || kindOf(p), item_name: `${typeOf(p)} · ${term}`, item_category: clubInfo().id, price: value, quantity: 1 }],
-    });
+    (window as any).hypeTrack?.('purchase', params, { meta: false });
   }
 
   // ------------------------------------------------------------ result

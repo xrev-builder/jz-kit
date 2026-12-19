@@ -1041,7 +1041,8 @@ const INSURANCE_NAME = /insurance|silver\s*(sneakers|&?\s*fit)|renew\s*active|ti
 export const isInsurancePlan = (club, plan) => Boolean((allowedEntry(club, plan && plan.planId) || {}).insurance)
   || INSURANCE_NAME.test(String((plan && plan.name) || ''));
 // NO GOOGLE AUDIENCE (General Counsel P4): no Google Ads audience or remarketing list is ever built on plan_tab
-// "senior" or on an insurance plan. The GA4 purchase event's plan fields are for reporting only.
+// "senior" or on an insurance plan. Since 2026-12-19 the GA4 purchase event carries no plan fields at all
+// (purchaseParams in server/join-flow.mjs: transaction_id, value, currency, gym, one 'membership' item).
 // Nor from the /programs/ youth pages or the programs age filters (General Counsel, 2026-12-16): GA4 still runs
 // there, but no Google Ads audience or remarketing list may ever be built from those visits or filter choices.
 export const clubAllows = (club, p) => Boolean(p && allowedEntry(club, p.planId));

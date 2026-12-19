@@ -308,6 +308,17 @@ const PAY_WORDS = { mtm: 'Month to month', pif: 'Pay in full', onemonth: 'One mo
 export const payWord = (p) => (payOf(p) === 'term' ? termText(p) : PAY_WORDS[payOf(p)]);
 const WHO_WORDS = { ...Object.fromEntries(WHO), senior2: 'Senior 59+, with partner', veteran: 'Veteran' };
 export const whoWord = (p) => WHO_WORDS[whoOf(p)] || WHO_WORDS.me;
+// ---------------------------------------------------------------- the GA4 purchase event
+// Technical reviewer, 2026-12-19: no plan facts in the data layer (plan_tab, plan_type, plan_term gone: a senior or
+// insurance plan must never be an audience, General Counsel P4) and a fixed value per sign-up, not today's amount.
+// SIGNUP_CONVERSION_VALUE is the value in dollars. NOT SET (null): the number is Jamal's to choose (parked). While it
+// is null, purchaseParams answers null and the page sends no purchase event at all.
+export const SIGNUP_CONVERSION_VALUE = null;
+export function purchaseParams(transactionId, gym, value = SIGNUP_CONVERSION_VALUE) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
+  return { transaction_id: transactionId, value, currency: 'USD', gym, items: [{ item_id: 'membership', item_name: 'Membership', quantity: 1 }] };
+}
+
 // "Just me · 12 months". A New Year card keeps its offer's own name.
 export const planTitle = (p) => (p && p.offerName ? `${p.offerName}, New Year special` : `${whoWord(p)} · ${payWord(p)}`);
 
