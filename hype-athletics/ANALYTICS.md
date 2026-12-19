@@ -8,6 +8,7 @@ environment variables, so nothing loads until an ID is set and nothing slows the
 | Variable | What it enables |
 |---|---|
 | `PUBLIC_GTM_ID` | Google Tag Manager container (`GTM-XXXXXXX`), the ONLY tag on the site (2026-12-19). GA4, Google Ads and the Meta Pixel live in the container. Unset or malformed: nothing loads. The old `PUBLIC_GA4_ID`, `PUBLIC_META_PIXEL_ID` and `PUBLIC_CF_BEACON_TOKEN` are no longer read. |
+| `PUBLIC_GTM_PATH` | Google tag gateway (technical reviewer's ruling F, 2026-12-19): set to `/hx/` once the gateway is on in Cloudflare, and the container loads from `/hx/?id=GTM-…` on the site's own domain, falling back to www.googletagmanager.com if that fails. The `/hx/?id=` address form is unverified (the setup pages showed no re-tagged snippet on 2026-12-19): check the gateway's re-tag screen first. Empty: loads from www.googletagmanager.com as before. The site serves nothing under `/hx/` (tested). |
 | `PUBLIC_TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET` | Spam protection on every lead form (tour, rentals, insurance) through `src/components/LeadTurnstile.astro`, and on /join/. |
 | `LEAD_RESEND_API_KEY` and/or `LEAD_WEBHOOK_URL` | Delivers form submissions (see `server/lead.js`). `LEAD_RESEND_API_KEY` is the site's one Resend key name. |
 | `JOIN_DB` + `JOIN_EVENT_SALT` | The per-visitor limit on lead forms (5 an hour, 10 a day; `server/lead.js`). Without both, leads are not counted. |

@@ -4,20 +4,21 @@
 // sandbox with a fake browser.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import vm from 'node:vm';
 
 const SRC = readFileSync(new URL('../src/components/Analytics.astro', import.meta.url), 'utf8');
 const FRONT = SRC.split('---')[1];
 const SCRIPT = SRC.slice(SRC.indexOf('>', SRC.indexOf('<script')) + 1, SRC.lastIndexOf('</script>'));
 
-function run({ gtm = '', adsPage = true, convPage = false, gpc = false, cookie = '', stored = {}, path = '/' } = {}) {
+function run({ gtm = '', gtmPath = '', adsPage = true, convPage = false, gpc = false, cookie = '', stored = {}, path = '/' } = {}) {
   const inserted = [];
+  const scripts = [];
   const store = { ...stored };
   const listeners = { doc: [], win: [] };
   const doc = {
     cookie, referrer: '',
-    getElementsByTagName: () => [{ parentNode: { insertBefore: (el) => inserted.push(el.src) } }],
+    getElementsByTagName: () => [{ parentNode: { insertBefore: (el) => { inserted.push(el.src); scripts.push(el); } } }],
     createElement: () => ({}),
     addEventListener: (type, fn, capture) => listeners.doc.push({ type, fn, capture }),
   };
@@ -30,7 +31,7 @@ function run({ gtm = '', adsPage = true, convPage = false, gpc = false, cookie =
   };
   ctx.window = ctx;
   vm.createContext(ctx);
-  vm.runInContext(`var gtm = ${JSON.stringify(gtm)}, adsPage = ${JSON.stringify(adsPage)}, convPage = ${JSON.stringify(convPage)};\n${SCRIPT}`, ctx);
+  vm.runInContext(`var gtm = ${JSON.stringify(gtm)}, gtmPath = ${JSON.stringify(gtmPath)}, adsPage = ${JSON.stringify(adsPage)}, convPage = ${JSON.stringify(convPage)};\n${SCRIPT}`, ctx);
   // A click as the browser runs it: document capture listeners, then the element's own handlers (pageHandler), then
   // the window bubbling listeners.
   const click = (el, pageHandler) => {
@@ -39,7 +40,7 @@ function run({ gtm = '', adsPage = true, convPage = false, gpc = false, cookie =
     if (pageHandler) pageHandler(ctx);
     listeners.win.filter((l) => l.type === 'click' && !l.capture).forEach((l) => l.fn(e));
   };
-  return { ctx, inserted, dl: ctx.dataLayer, store, doc, click };
+  return { ctx, inserted, scripts, dl: ctx.dataLayer, store, doc, click };
 }
 // A fake <a> or <button>. ancestors: what closest() finds, by selector.
 function el({ tag = 'A', href = null, data = {}, text = '', attrs = {}, ancestors = {}, form = null, disabled = false } = {}) {
@@ -186,6 +187,31 @@ test('no double contact events: data-track="phone_click" on a tel link, and link
     assert.deepEqual(got, [{ event: 'phone_click', placement: 'join_slow' }], attr);
   }
   assert.match(SRC, /var SELF_SENT_CALL = '\[data-fd-call\], a\[data-call\]';/);
+});
+
+test('Google tag gateway (ruling F): PUBLIC_GTM_PATH loads from the first-party path, falls back to Google once on error; empty = today', () => {
+  assert.match(FRONT, /const rawPath = String\(import\.meta\.env\.PUBLIC_GTM_PATH \?\? ''\)\.trim\(\);/);
+  assert.match(FRONT, /const gtmPath = \/\^\\\/\[a-z0-9\]\[a-z0-9-\]\{0,30\}\\\/\$\/\.test\(rawPath\) \? rawPath : '';/);
+  assert.match(SRC, /define:vars=\{\{ gtm, gtmPath, adsPage, convPage \}\}/);
+  // Empty: exactly today's address.
+  assert.deepEqual(run({ gtm: 'GTM-ABC1234' }).inserted, ['https://www.googletagmanager.com/gtm.js?id=GTM-ABC1234']);
+  // Set: the gateway's copy first, no Google request unless it fails.
+  const r = run({ gtm: 'GTM-ABC1234', gtmPath: '/hx/' });
+  assert.deepEqual(r.inserted, ['/hx/?id=GTM-ABC1234']);
+  assert.equal(typeof r.scripts[0].onerror, 'function');
+  r.scripts[0].onerror();
+  assert.deepEqual(r.inserted, ['/hx/?id=GTM-ABC1234', 'https://www.googletagmanager.com/gtm.js?id=GTM-ABC1234']);
+  assert.equal(r.scripts[1].onerror, undefined);   // the fallback has no fallback of its own
+  // No GTM id: nothing loads, path or not.
+  assert.deepEqual(run({ gtmPath: '/hx/' }).inserted, []);
+});
+
+test('Google tag gateway: the site serves nothing under /hx/ (no page, redirect, Worker route or Astro redirect)', () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  assert.equal(/^\/hx\//m.test(read('public/_redirects')), false, 'public/_redirects');
+  assert.equal(/['"`]\/hx\//.test(read('astro.config.mjs')), false, 'astro.config.mjs redirects');
+  assert.equal(/\/hx\b|\\\/hx/.test(read('deploy/worker.js')), false, 'deploy/worker.js routes');
+  assert.equal(existsSync(new URL('../src/pages/hx', import.meta.url)) || existsSync(new URL('../src/pages/hx.astro', import.meta.url)) || existsSync(new URL('../public/hx', import.meta.url)), false);
 });
 
 test('cta_click markup: the insurance picker and the insurance lead form carry data-no-cta; ANALYTICS.md names the event', () => {

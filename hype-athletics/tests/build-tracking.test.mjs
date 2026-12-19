@@ -30,3 +30,11 @@ test('built JS: user_data only as its own data-layer message and its clear, neve
   }
   if (MODE === 'preview') assert.ok(seen >= 2, 'the join page and the lead forms push user_data on the test site');
 });
+
+// Ruling F: the Google tag gateway's first-party path is Cloudflare's; the built site has nothing under it.
+test('built site: no file, page or link target under /hx/', { skip }, () => {
+  assert.ok(existsSync(DIST), `${DIST}/ is missing: build first`);
+  assert.equal(existsSync(join(DIST, 'hx')), false, `${DIST}/hx exists`);
+  for (const f of files(DIST, ['.html'])) assert.equal(/href="\/hx\//.test(readFileSync(f, 'utf8')), false, f);
+  if (existsSync(join(DIST, '_redirects'))) assert.equal(/^\/hx\//m.test(readFileSync(join(DIST, '_redirects'), 'utf8')), false);
+});

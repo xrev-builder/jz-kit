@@ -20,10 +20,18 @@
 import { pixelAllowedOn, pagePath, NEVER_AD_PAGES } from '../lib/pixel-pages.mjs';
 const raw = String(import.meta.env.PUBLIC_GTM_ID ?? '').trim();
 const gtm = /^GTM-[A-Z0-9]{4,12}$/.test(raw) ? raw : '';
+// Google tag gateway (technical reviewer's ruling F, 2026-12-19): PUBLIC_GTM_PATH=/hx/ loads the container from that
+// first-party path (Cloudflare serves it), as <path>?id=GTM-... (that address form is UNVERIFIED: neither Google's
+// nor Cloudflare's setup pages showed the re-tagged snippet on 2026-12-19; check the gateway's re-tag screen before
+// switching it on). If that script fails to load, an onerror falls back to www.googletagmanager.com, so a wrong path
+// costs one failed request, never the tags. Empty or malformed (one short lowercase segment with slashes on both
+// sides): today's load from www.googletagmanager.com. The site never serves anything under the path (tested).
+const rawPath = String(import.meta.env.PUBLIC_GTM_PATH ?? '').trim();
+const gtmPath = /^\/[a-z0-9][a-z0-9-]{0,30}\/$/.test(rawPath) ? rawPath : '';
 const adsPage = pixelAllowedOn(Astro.url.pathname);
 const convPage = pagePath(Astro.url.pathname) === '/join/' && !NEVER_AD_PAGES.has(pagePath(Astro.url.pathname));
 ---
-<script is:inline define:vars={{ gtm, adsPage, convPage }}>
+<script is:inline define:vars={{ gtm, gtmPath, adsPage, convPage }}>
   window.dataLayer = window.dataLayer || [];
   window.gtag = function () { window.dataLayer.push(arguments); };
 
@@ -110,8 +118,16 @@ const convPage = pagePath(Astro.url.pathname) === '/join/' && !NEVER_AD_PAGES.ha
   if (gtm) {
     (function (w, d, s, l, i) {
       w[l] = w[l] || []; w[l].push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' });
+      var google = 'https://www.googletagmanager.com/gtm.js?id=' + i;
       var f = d.getElementsByTagName(s)[0], j = d.createElement(s); j.async = true;
-      j.src = 'https://www.googletagmanager.com/gtm.js?id=' + i; f.parentNode.insertBefore(j, f);
+      if (gtmPath) {
+        // The gateway's copy; on a load error, Google's own (once).
+        j.onerror = function () { var k = d.createElement(s); k.async = true; k.src = google; f.parentNode.insertBefore(k, f); };
+        j.src = gtmPath + '?id=' + i;
+      } else {
+        j.src = google;
+      }
+      f.parentNode.insertBefore(j, f);
     })(window, document, 'script', 'dataLayer', gtm);
   }
 
