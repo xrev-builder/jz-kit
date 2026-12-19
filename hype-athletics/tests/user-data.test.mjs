@@ -97,5 +97,12 @@ test('the pages: the sale and the lead forms send through the helper; GA4 parame
   assert.match(lead, /data-user-data=\{kind === 'insurance' \? 'skip:insurance' : 'helper'\}/);
   assert.match(read('src/pages/join.astro'), /import \{ sendWithUserData \} from '\.\.\/lib\/user-data\.mjs';/);
   assert.equal(read('src/pages/insurance.astro').includes('user-data.mjs'), false);
+  // The day pass (technical reviewer's ruling): a lead, minor false only because the 18+ box is required by the form
+  // and by the server.
+  const dp = read('src/components/DayPass.astro');
+  assert.match(dp, /sendWithUserData\(window, \{\n\s+moment: 'lead',\n\s+facts: \{ minor: false, insurance: false, senior: false \},\n\s+person: \{ email: state\.email, phone: state\.phone \},\n\s+events: \[\{ event: 'daypass_verified', location: data\.location, page: location\.pathname \}\],/);
+  assert.match(dp, /<input type="checkbox" name="adult" required \/>/);
+  assert.match(read('server/daypass.js'), /if \(b\.adult !== true\) errors\.adult = /);
+  assert.equal(/track\('daypass_verified'/.test(dp), false);
   assert.match(read('src/components/Analytics.astro'), /window\.hypeAdAnswer = adAnswer;/);
 });

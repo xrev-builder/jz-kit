@@ -7,8 +7,8 @@ const { id = 'daypass' } = Astro.props;
 ---
 <div class="dp" id={id} data-daypass data-join-href={joinHref()}>
   <!-- Step 1 -->
-  <!-- data-user-data skip:daypass: no ad conversion event is defined for the day pass yet (tests/build-user-data-forms) -->
-  <form class="step" data-step="1" data-user-data="skip:daypass" method="post" novalidate>
+  <!-- data-user-data helper: its email and phone go with daypass_verified through src/lib/user-data.mjs -->
+  <form class="step" data-step="1" data-user-data="helper" method="post" novalidate>
     <div class="hp" aria-hidden="true"><label>Company<input name="company" tabindex="-1" autocomplete="off" /></label></div>
     <div class="field">
       <label for={`${id}-name`}>Full name</label>
@@ -93,6 +93,7 @@ const { id = 'daypass' } = Astro.props;
 </div>
 
 <script>
+  import { sendWithUserData } from '../lib/user-data.mjs';
   type Json = Record<string, any>;
   const track = (n: string, p: Json = {}) => (window as any).hypeTrack?.(n, { ...p, page: location.pathname });
 
@@ -206,7 +207,16 @@ const { id = 'daypass' } = Astro.props;
           root.querySelector('[data-pass-date]')!.textContent = data.dateLabel;
           root.querySelector('[data-pass-loc]')!.textContent = data.locationLabel;
           try { sessionStorage.removeItem(KEY); } catch {}
-          track('daypass_verified', { location: data.location });
+          // user_data (technical reviewer's day-pass ruling, 2026-12-19): a lead, through the one helper, which refuses
+          // by itself on GPC, the opt-out, a never-ad page or ads_ok not true. minor: false because a pass is issued
+          // only to someone who ticked "I'm 18 or older" (required here and refused by server/daypass.js otherwise);
+          // the form asks no birth date. Email and phone only, as the visitor gave them (kept in state since step 1).
+          sendWithUserData(window, {
+            moment: 'lead',
+            facts: { minor: false, insurance: false, senior: false },
+            person: { email: state.email, phone: state.phone },
+            events: [{ event: 'daypass_verified', location: data.location, page: location.pathname }],
+          });
           show(3);
         } else if (status === 401) {
           const which = !data.sms && !data.email ? 'Both codes are' : !data.sms ? 'The text code is' : 'The email code is';

@@ -92,22 +92,25 @@ The container must:
      `sendWithUserData()` in `src/lib/user-data.mjs`, under one name, `user_data`. Nothing else on the site may push
      `user_data` (a test fails if anything does). A form with an email or phone field either uses the helper and is
      marked `data-user-data="helper"`, or is on the named skip list in `tests/build-user-data-forms.test.mjs` and is
-     marked `data-user-data="skip:<reason>"` (today: the insurance forms and the day pass). A built test fails on any
+     marked `data-user-data="skip:<reason>"` (today: the insurance forms only). A built test fails on any
      other form with an email or phone field. So Tag Manager always finds the email and phone in the same place.
    - **Format** (Google's): `user_data: { email, phone_number, address: { first_name, last_name, city, region,
      postal_code, country: 'US' } }`. The address set goes whole or not at all, never the street. The tour and rental
      forms send email (when given) and phone only. Raw values; Tag Manager hashes them; the site stores nothing.
    - **Order.** Sale: `{ user_data }`, `purchase`, `ads_purchase`, `{ user_data: undefined }`. Tour and rental:
-     `{ user_data }`, `tour_submit` or `lead_submit`, `{ user_data: undefined }`. The events go out the same way
-     whether or not `user_data` does.
+     `{ user_data }`, `tour_submit` or `lead_submit`, `{ user_data: undefined }`. Free day pass (a lead; /day-pass/
+     is an ad page): `{ user_data }`, `daypass_verified`, `{ user_data: undefined }`, email and phone only; a pass
+     is issued only to someone who ticked "I'm 18 or older" (required by the form and the server). The events go out
+     the same way whether or not `user_data` does.
    - **The helper refuses by itself** (the event still goes, without `user_data`) on Global Privacy Control, the
      privacy-choices opt-out, a never-ad page, the page's ad answer not allowing it (`ads_conv_ok` for the /join/ sale,
      `ads_ok` for the forms), and the caller's facts minor, insurance and senior, each of which must be given as true
      or false. The sale counts the server's ads answer being false as a possible minor or insurance plan.
    - **In the container:** one User-Provided Data variable in **manual** mode reading the data-layer value
      `user_data` (no automatic detection, no CSS selectors). Use it in the Google Ads conversion tag's "Include
-     user-provided data" and in the GA4 event tags for `purchase`, `lead_submit` and `tour_submit` (user-provided data
-     on the Google tag). Never map email or phone as a GA4 event parameter of their own: they exist only inside
+     user-provided data" and in the GA4 event tags for `purchase`, `lead_submit`, `tour_submit` and `daypass_verified`
+     (user-provided data on the Google tag). `daypass_verified` is a GA4 key event and has its own Google Ads
+     conversion, "Website day pass". Never map email or phone as a GA4 event parameter of their own: they exist only inside
      `user_data`.
    - Tests: `tests/user-data.test.mjs` (fields, every refusal, order, only-the-helper grep),
      `tests/build-user-data-forms.test.mjs`, `tests/build-tracking.test.mjs` (built JS: `user_data` only as its own push
