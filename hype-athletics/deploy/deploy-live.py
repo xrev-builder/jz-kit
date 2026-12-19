@@ -108,6 +108,10 @@ RELEASES = '/home/jamal/work/xrev/clients/hype-athletics/releases'   # the HYPE 
 KEEP_RELEASES = 3
 MAX_AGE_HOURS = 48
 WEB_TYPES = ('A', 'AAAA', 'CNAME')   # the only apex and www records cutover replaces; MX, TXT and the rest stay
+# KV file writes one real-site deploy may use (technical reviewer, 2026-12-19 17:40). The account is on Workers Paid
+# from 2026-12-19 (the 1,000 writes a day limit is lifted), and the first upload to empty production storage is every
+# file (912 on 2026-12-19, over the test site's 900). The test site keeps deploy-preview.py MAX_WRITES = 900.
+LIVE_MAX_WRITES = 2000
 PURGE_CRON = '0 9 * * 1'   # deploy/worker.js scheduled: purgeOldContacts. Always set.
 # JOINING ON (technical reviewer, 2026-12-19): only `release --joining-on --jamal-said-go` adds the 15-minute follow-up
 # (deploy/worker.js: reconcileStale, one ABC read per unsettled sign-up, then the member-email retry). The events
@@ -706,7 +710,7 @@ def keep_release(cfg, ctx, step):
 
 def upload(cfg, ctx):
     print('Uploading new and changed images, fonts and video to KV…')
-    print(f'  {dp.upload_files(cfg["api"], ctx["site_ns"])} files written')
+    print(f'  {dp.upload_files(cfg["api"], ctx["site_ns"], max_writes=LIVE_MAX_WRITES)} files written')
     print('Uploading worker…')
     src = dp.worker_source(False, noindex_host=cfg['staging'], canonical_host=DOMAIN)
     meta = {'main_module': 'worker.js', 'compatibility_date': '2025-01-01', 'bindings': ctx['binds'], 'keep_bindings': ['secret_text']}

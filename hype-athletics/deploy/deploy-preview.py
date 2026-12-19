@@ -156,13 +156,16 @@ def existing_keys(api_base=None, namespace=None):
             return keys
 
 
-def upload_files(api_base=None, namespace=None):
+def upload_files(api_base=None, namespace=None, max_writes=None):
     """Images, fonts and video go to KV. The upload decides by content (2026-12-19): each file's sha256 is kept in its
     KV metadata, and a file is written when its key is missing or the stored hash differs. Before this, any existing key
     was skipped, so files whose names never change (og/<slug>.jpg) stayed frozen at their first upload. Unchanged files
     are not rewritten, which keeps each deploy under the free plan's 1,000 KV writes a day (MAX_WRITES).
-    api_base and namespace: the test site's unless given (deploy/deploy-live.py passes production's)."""
+    api_base and namespace: the test site's unless given (deploy/deploy-live.py passes production's). max_writes: the
+    cap for this deploy; MAX_WRITES (the test site's free-plan cap) unless given (deploy-live.py passes its own)."""
     api_base, namespace = api_base or API, namespace or NAMESPACE
+    cap = MAX_WRITES if max_writes is None else max_writes
+    why = 'free plan: 1,000 KV writes a day' if max_writes is None else 'the real-site cap per deploy'
     have = existing_keys(api_base, namespace)
     todo = []
     for key, raw in binary_files():
@@ -171,9 +174,8 @@ def upload_files(api_base=None, namespace=None):
         sha = file_hash(raw)
         if needs_upload(key, sha, have):
             todo.append((key, raw, sha))
-    if len(todo) > MAX_WRITES:
-        raise SystemExit(f'{len(todo)} files need writing, over the {MAX_WRITES} a deploy may use (free plan: 1,000 KV '
-                         'writes a day). Nothing was uploaded.')
+    if len(todo) > cap:
+        raise SystemExit(f'{len(todo)} files need writing, over the {cap} a deploy may use ({why}). Nothing was uploaded.')
     items, size, batches = [], 0, []
     for key, raw, sha in todo:
         enc = base64.b64encode(raw).decode()
