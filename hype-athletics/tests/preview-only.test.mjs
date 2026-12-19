@@ -164,7 +164,8 @@ test('the build step: PUBLIC_PREVIEW "true", "TRUE", "false", "0" or "" is a rea
 test('site.ts and the build step both decide through the helper', () => {
   const site = readFileSync(new URL('../src/data/site.ts', import.meta.url), 'utf8');
   const step = readFileSync(new URL('../integrations/preview-only.mjs', import.meta.url), 'utf8');
-  assert.match(site, /import \{ isTestSiteBuild \} from '\.\.\/lib\/build-mode\.mjs';/);
+  // One helper module still decides; since 2026-12-19 site.ts also takes isJoinOnlineBuild (PUBLIC_JOIN_ONLINE) from it.
+  assert.match(site, /import \{ isTestSiteBuild, isJoinOnlineBuild \} from '\.\.\/lib\/build-mode\.mjs';/);
   assert.match(site, /womensGymMedia[^=]*= isTestSiteBuild\(\)/);
   assert.match(step, /import \{ isTestSiteBuildNode \} from '\.\.\/src\/lib\/build-mode\.mjs';/);
   assert.match(step, /if \(isTestSiteBuildNode\(\)\) return;/);

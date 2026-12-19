@@ -863,12 +863,12 @@ export function previewSite(env, request) {
 // no yearly fee in ABC (individual - 12 Month Term, Couple - 12 Months Term, Couple MTM, Family - 12 Months Term, Senior
 // MTM, Senior Couple MTM: HYPE fixes them in ABC first); Wayne Only Family - 12 Months Term, until its rule is settled.
 // New Year plans are not listed either, so none sells online until one is added here.
-// Notes: the plan's name and kind only, written by the builder; FOR COUNSEL TO CONFIRM OR REPLACE (sent to the Chief of
-// Staff as a table, 2026-12-19).
+// Notes: the plan's name and kind only. Confirmed by the legal reviewer, 2026-12-19, with one change (Veteran: "one
+// veteran, 12-month term").
 export const OPEN_PLANS = Object.freeze({
   '9554': Object.freeze({
     d088fd4dbd01421ab41bedb627535d01: 'Individual MTM: one person, month to month.',
-    '47ef7942120d4c12812bfcfdcb4afb63': 'Veteran Individual - 12 Months Term: one person, 12-month term.',
+    '47ef7942120d4c12812bfcfdcb4afb63': 'Veteran Individual - 12 Months Term: one veteran, 12-month term.',
     '4b6afc41172043bba62f3908097a35ca': 'Senior - 12 Months Term: one person 59 or over, 12-month term.',
     f3cbe1005c3c405eb6b2f0794b501e29: 'Senior Couple - 12 Months Term: two people 59 or over, 12-month term.',
     '92aa717568f0424cb62070335daf0a14': 'Family MTM: a family under the site\'s Family rule, month to month.',

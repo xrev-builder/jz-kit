@@ -710,7 +710,7 @@ test('deploy-live: the order of steps, and what it never does', () => {
   const cut = SRC.slice(SRC.indexOf('def cutover():'), SRC.indexOf('def rollback():'));
   // prepare: stamp and refusals, the live build tests, then the account; the database before any namespace.
   let from = -1;
-  for (const step of ['stamp_problems(stamp, build, files, source_hash(build))', "dp.check_build('live')", 'attached_here(domains(cfg, DOMAIN), DOMAIN)', 'staging_problems(', 'worker_secret_names(cfg)', 'schema_problems(expected_schema(), d1_schema(cfg, db))', 'namespace_id(cfg, SITE_NS_TITLE)']) {
+  for (const step of ['stamp_problems(stamp, build, files, source_hash(build))', "dp.check_build('live')", 'attached_here(domains(cfg, DOMAIN), DOMAIN)', 'staging_problems(', 'worker_secret_names(cfg)', 'actual = d1_schema(cfg, db)', 'schema_problems(expected_schema(), actual)', 'namespace_id(cfg, SITE_NS_TITLE)']) {
     const i = prep.indexOf(step); assert.ok(i > from, `prepare: ${step} out of order or missing`); from = i;
   }
   for (const no of ['upload(', 'upload_files', 'put_worker', 'attach(', "'DELETE'", "'PUT'"]) assert.equal(prep.includes(no), false, `prepare calls ${no}`);

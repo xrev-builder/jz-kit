@@ -660,7 +660,10 @@ test('agreement: no transactiondetails call; the POST result confirms the sign-u
   assert.equal(d.agreementNumber, '12345');
   assert.equal(calls.some((c) => c.url.includes('transactiondetails')), false);
   assert.equal(env.JOIN_DB.attempts.get(TX32).state, 'created');
-  const alert = calls.find((c) => c.url.includes('api.resend.com'));
+  // Two emails since 2026-12-19: the member's terms email first (so the alert can say if it failed), then the alert.
+  const sent = calls.filter((c) => c.url.includes('api.resend.com')).map((c) => JSON.parse(c.body));
+  assert.deepEqual(sent.map((b) => b.to), [['t@example.com'], ['staff@example.com']]);
+  const alert = calls.filter((c) => c.url.includes('api.resend.com'))[1];
   assert.ok(alert);
   assert.equal(JSON.stringify(JSON.parse(alert.body).to), '["staff@example.com"]');
   assert.equal(alert.body.includes(TX32), false);   // only the last 8 characters of the transaction id
@@ -1113,7 +1116,7 @@ test('/version: answered before every switch, no ABC, no database, no-store, x-a
   assert.equal(post.status, 405);
   assert.equal(post.headers.get('x-abc-calls'), '0');
   // Routed on the test site's Worker, and answered first in handleJoin.
-  assert.match(readFileSync(new URL('../deploy/worker.js', import.meta.url), 'utf8'), /\\\/api\\\/join\\\/\(version\|plans\|prices\|terms\|paypage\|agreement\|prospect\)/);
+  assert.match(readFileSync(new URL('../deploy/worker.js', import.meta.url), 'utf8'), /\\\/api\\\/join\\\/\(version\|plans\|prices\|paypage\|agreement\|prospect\)/);   // no 'terms' since 2026-12-19
   const src = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
   assert.match(src, /export async function handleJoin\(request, env, action, ctx\) \{\n  if \(action === 'version'\) return versionReply\(request, env\);\n/);
 });

@@ -805,11 +805,12 @@ export async function retryMemberConfirms(env, now = new Date(), limit = 2) {
   const rows = await unsentConfirms(env.JOIN_DB, now, limit);
   let tried = 0;
   for (const row of rows) {
+    // This try's number, read from the row as selected, before saving: never from the row after the save.
+    const tries = (Number(row.confirm_tries) || 0) + 1;
     let mail = { sent: 0, status: 0 };
     try { mail = await sendMemberConfirm(env, { to: row.email, text: row.confirm_text }); } catch { mail = { sent: 0, status: 0 }; }
     try { await saveEmailResult(env.JOIN_DB, row.tx, 'confirm', mail || { sent: 0, status: 0 }); } catch { continue; }   // not recorded: not counted, never alerted
     tried += 1;
-    const tries = (Number(row.confirm_tries) || 0) + 1;
     if (mail && mail.sent === 1) continue;
     try { console.log('join-confirm-failed', JSON.stringify({ club: row.club, status: (mail && mail.status) || 0, tries })); } catch { /* logging only */ }
     if (tries >= CONFIRM_TRIES) {
