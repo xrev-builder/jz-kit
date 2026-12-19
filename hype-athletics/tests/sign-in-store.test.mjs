@@ -112,6 +112,9 @@ test('terms version (ruling A): sha256 of the one shared render; the page carrie
   assert.match(v, /^[0-9a-f]{64}$/);
   assert.equal(v, createHash('sha256').update(F.termsCanonical(), 'utf8').digest('hex'));
   assert.equal(await F.termsVersion(), v);   // the same every call
+  // Pinned (technical reviewer, 2026-12-19, on a705d6d): any change to the agreed wording fails here on purpose and
+  // needs a deliberate re-pin.
+  assert.equal(v, 'f5d7c4e63a3ba5e3b6209d1abb1694a47464d1614d70d5954db20f45323eef7b');
   const c = F.termsCanonical();
   // It covers the box line, the line under it, the key terms box on both sites (the other-fees line each way), and the
   // email's next-step paragraph: a change to any of them changes the version.
