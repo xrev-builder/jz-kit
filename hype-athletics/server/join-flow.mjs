@@ -319,9 +319,68 @@ export const whoWord = (p) => WHO_WORDS[whoOf(p)] || WHO_WORDS.me;
 // SIGNUP_CONVERSION_VALUE is the value in dollars. NOT SET (null): the number is Jamal's to choose (parked). While it
 // is null, purchaseParams answers null and the page sends no purchase event at all.
 export const SIGNUP_CONVERSION_VALUE = null;
-export function purchaseParams(transactionId, gym, value = SIGNUP_CONVERSION_VALUE) {
+
+// The site saves each visitor's source on their first page (src/components/Analytics.astro, window.hypeSource):
+// campaign tags, ad click ids, referring site. sourceChannel makes it one plain channel from CHANNELS. Moved here from
+// server/abc.js (2026-12-19, unchanged) so the page's purchase event uses the same list; abc.js re-exports it.
+export const CHANNELS = ['flyer', 'school', 'text', 'friend', 'ai', 'google_maps', 'google_ads', 'meta_ads', 'other_ads', 'email', 'google_search', 'other_search', 'social', 'other_site', 'direct'];
+export function sourceChannel(src = {}) {
+  const s = src && typeof src === 'object' ? src : {};
+  const medium = String(s.utm_medium || '').toLowerCase(); const source = String(s.utm_source || '').toLowerCase();
+  let host = ''; try { host = new URL(String(s.referrer || '')).hostname.replace(/^www\./, ''); } catch { host = ''; }
+  // Tags from the naming sheet (prep/60) first: QR codes, HYPE's own email and texts, AI and Maps referrals.
+  if (source === 'flyer' || medium === 'print') return 'flyer';
+  if (source === 'event' || medium === 'offline') return 'school';
+  if (source === 'hype_sms' || medium === 'sms') return 'text';
+  if (source === 'referral_member' || medium === 'referral') return 'friend';
+  if (medium === 'ai_referral' || /chatgpt|perplexity|gemini|copilot|claude/.test(source) || /chatgpt\.com|openai\.com|perplexity\.ai|gemini\.google|copilot\.microsoft|claude\.ai/.test(host)) return 'ai';
+  if (source === 'google_maps' || medium === 'local' || /maps\.google|google\.[a-z.]+\/maps/.test(String(s.referrer || ''))) return 'google_maps';
+  if (s.gclid || s.gbraid || s.wbraid || (/google/.test(source) && /cpc|paid|ads?/.test(medium))) return 'google_ads';
+  if ((s.fbclid && /paid|cpc|ads?/.test(medium)) || (/facebook|instagram|meta|fb|ig/.test(source) && /cpc|paid|ads?/.test(medium))) return 'meta_ads';
+  if (s.msclkid || s.ttclid || /cpc|paid|display/.test(medium)) return 'other_ads';
+  if (/e-?mail|newsletter/.test(medium) || /e-?mail|newsletter|mailchimp/.test(source)) return 'email';
+  if (/social/.test(medium) || /facebook|instagram|tiktok|youtube|twitter|x\.com|linkedin/.test(source) || s.fbclid) return 'social';
+  if (/google\./.test(host)) return 'google_search';
+  if (/bing\.|duckduckgo\.|yahoo\./.test(host)) return 'other_search';
+  if (/instagram\.|facebook\.|fb\.|t\.co$|tiktok\.|youtube\.|linkedin\./.test(host)) return 'social';
+  if (source || host) return 'other_site';
+  return 'direct';
+}
+// "How did you hear about us?" (optional, Jamal 2026-12-16 via the Chief of Staff). [key, the answer shown (exact),
+// the report name stored (exact)] from the naming sheet, prep/60-source-names-and-utm-2026-12-16.md. Site, ABC note
+// and reports all use the report name. Moved here from server/abc.js (2026-12-19, unchanged).
+export const HEARD_OPTIONS = [
+  ['facebook', 'Facebook', 'Facebook'], ['instagram', 'Instagram', 'Instagram'], ['tiktok', 'TikTok', 'TikTok'],
+  ['youtube', 'YouTube', 'YouTube'], ['google_search', 'Google search', 'Google search'], ['google_maps', 'Google Maps', 'Google Maps'],
+  ['ai', 'ChatGPT or another AI assistant', 'AI assistant'], ['website', 'The HYPE website', 'HYPE website'],
+  ['friend', 'Friend or family', 'Friend or family'], ['flyer', 'Flyer', 'Flyer'], ['walkin', 'Drove by / walk-in', 'Walk-in'],
+  ['email', 'Email', 'Email'], ['text', 'Text message', 'Text message'], ['school', 'School / team / event', 'School, team or event'],
+  ['other', 'Other (please tell us)', 'Other'],
+];
+
+// The purchase event's source fields (technical reviewer, 2026-12-19): each from a fixed list here, never free text, a
+// full address or a query string. GA4 data layer only (hypeTrack with meta:false), never Meta or Google Ads uploads.
+// source_channel: one of CHANNELS (anything else: 'unknown'). source_label: SOURCE_LABELS[source_channel], plain
+// report words. heard_about: the report name of their "How did you hear" answer (never their typed "Other" words),
+// or 'Not answered'.
+export const SOURCE_LABELS = {
+  flyer: 'Flyer', school: 'School, team or event', text: 'Text message', friend: 'Friend or family', ai: 'AI assistant',
+  google_maps: 'Google Maps', google_ads: 'Google Ads', meta_ads: 'Facebook or Instagram ad', other_ads: 'Other ad',
+  email: 'Email', google_search: 'Google search', other_search: 'Other search engine', social: 'Social media',
+  other_site: 'Another website', direct: 'Came straight to the site', unknown: 'Unknown',
+};
+export const HEARD_NOT_ANSWERED = 'Not answered';
+export function purchaseSource(channel, heardKey) {
+  const ch = CHANNELS.includes(channel) ? channel : 'unknown';
+  const heard = HEARD_OPTIONS.find(([k]) => k === heardKey);
+  return { source_channel: ch, source_label: SOURCE_LABELS[ch], heard_about: heard ? heard[2] : HEARD_NOT_ANSWERED };
+}
+
+// transaction_id, value, currency, gym, source_channel, source_label, heard_about, items: exactly these keys.
+export function purchaseParams(transactionId, gym, source = {}, value = SIGNUP_CONVERSION_VALUE) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
-  return { transaction_id: transactionId, value, currency: 'USD', gym, items: [{ item_id: 'membership', item_name: 'Membership', quantity: 1 }] };
+  const s = purchaseSource(source && source.channel, source && source.heard);
+  return { transaction_id: transactionId, value, currency: 'USD', gym, ...s, items: [{ item_id: 'membership', item_name: 'Membership', quantity: 1 }] };
 }
 
 // "Just me · 12 months". A New Year card keeps its offer's own name.

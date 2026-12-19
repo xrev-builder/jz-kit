@@ -5,7 +5,7 @@
 // Sources: hype-athletics/prep/54 (how to use the API), prep/56 (the 3 plans open online), ABC's spec in
 // research/abc-api-spec-2026-12-15/. "INFERRED" marks a reading ABC has not confirmed.
 
-import { abcField, payOf, ageOn, familyAdultsOff, termKnown } from './join-flow.mjs';   // ABC's text formats and the plan kind, shared with the page
+import { abcField, payOf, ageOn, familyAdultsOff, termKnown, CHANNELS, sourceChannel, HEARD_OPTIONS } from './join-flow.mjs';   // ABC's text formats and the plan kind, shared with the page
 import { MEMBERSHIP_TIERS } from './membership-tiers.mjs';   // the site's typed prices, for the price guard
 
 export const BASE = 'https://api.abcfinancial.com/rest';
@@ -233,46 +233,13 @@ export const SUPPORTED_FIELDS = ['email', 'cellPhone', 'homePhone', 'birthday', 
 
 // ---------------------------------------------------------------- Where the member came from (no question asked)
 
-// The site saves each visitor's source on their first page (src/components/Analytics.astro, window.hypeSource):
-// campaign tags, ad click ids, referring site. Here it becomes one plain channel, and the channel picks the ABC
-// campaign id (Cloudflare variable JOIN_CAMPAIGN_MAP, JSON {"google_ads": "<ABC campaign id>", ...}; HYPE's ABC
-// campaign ids come from GET /clubs/campaigns). No match: ABC_CAMPAIGN_ID. ABC's own page asks "how did you hear
-// about us" instead; this records it without the question.
-export const CHANNELS = ['flyer', 'school', 'text', 'friend', 'ai', 'google_maps', 'google_ads', 'meta_ads', 'other_ads', 'email', 'google_search', 'other_search', 'social', 'other_site', 'direct'];
-export function sourceChannel(src = {}) {
-  const s = src && typeof src === 'object' ? src : {};
-  const medium = String(s.utm_medium || '').toLowerCase(); const source = String(s.utm_source || '').toLowerCase();
-  let host = ''; try { host = new URL(String(s.referrer || '')).hostname.replace(/^www\./, ''); } catch { host = ''; }
-  // Tags from the naming sheet (prep/60) first: QR codes, HYPE's own email and texts, AI and Maps referrals.
-  if (source === 'flyer' || medium === 'print') return 'flyer';
-  if (source === 'event' || medium === 'offline') return 'school';
-  if (source === 'hype_sms' || medium === 'sms') return 'text';
-  if (source === 'referral_member' || medium === 'referral') return 'friend';
-  if (medium === 'ai_referral' || /chatgpt|perplexity|gemini|copilot|claude/.test(source) || /chatgpt\.com|openai\.com|perplexity\.ai|gemini\.google|copilot\.microsoft|claude\.ai/.test(host)) return 'ai';
-  if (source === 'google_maps' || medium === 'local' || /maps\.google|google\.[a-z.]+\/maps/.test(String(s.referrer || ''))) return 'google_maps';
-  if (s.gclid || s.gbraid || s.wbraid || (/google/.test(source) && /cpc|paid|ads?/.test(medium))) return 'google_ads';
-  if ((s.fbclid && /paid|cpc|ads?/.test(medium)) || (/facebook|instagram|meta|fb|ig/.test(source) && /cpc|paid|ads?/.test(medium))) return 'meta_ads';
-  if (s.msclkid || s.ttclid || /cpc|paid|display/.test(medium)) return 'other_ads';
-  if (/e-?mail|newsletter/.test(medium) || /e-?mail|newsletter|mailchimp/.test(source)) return 'email';
-  if (/social/.test(medium) || /facebook|instagram|tiktok|youtube|twitter|x\.com|linkedin/.test(source) || s.fbclid) return 'social';
-  if (/google\./.test(host)) return 'google_search';
-  if (/bing\.|duckduckgo\.|yahoo\./.test(host)) return 'other_search';
-  if (/instagram\.|facebook\.|fb\.|t\.co$|tiktok\.|youtube\.|linkedin\./.test(host)) return 'social';
-  if (source || host) return 'other_site';
-  return 'direct';
-}
-// "How did you hear about us?" (optional, Jamal 2026-12-16 via the Chief of Staff). Only exact matches map to one of
-// HYPE's 8 ABC campaigns (GET /clubs/campaigns, same ids at 9554 and 9553); the rest go in an ABC member note.
-// [key, the answer shown (exact), the report name stored (exact)] from the naming sheet,
-// prep/60-source-names-and-utm-2026-12-16.md. Site, ABC note and reports all use the report name.
-export const HEARD_OPTIONS = [
-  ['facebook', 'Facebook', 'Facebook'], ['instagram', 'Instagram', 'Instagram'], ['tiktok', 'TikTok', 'TikTok'],
-  ['youtube', 'YouTube', 'YouTube'], ['google_search', 'Google search', 'Google search'], ['google_maps', 'Google Maps', 'Google Maps'],
-  ['ai', 'ChatGPT or another AI assistant', 'AI assistant'], ['website', 'The HYPE website', 'HYPE website'],
-  ['friend', 'Friend or family', 'Friend or family'], ['flyer', 'Flyer', 'Flyer'], ['walkin', 'Drove by / walk-in', 'Walk-in'],
-  ['email', 'Email', 'Email'], ['text', 'Text message', 'Text message'], ['school', 'School / team / event', 'School, team or event'],
-  ['other', 'Other (please tell us)', 'Other'],
-];
+// CHANNELS, sourceChannel and HEARD_OPTIONS live in server/join-flow.mjs since 2026-12-19, so the page's purchase
+// event reads the same fixed lists (technical reviewer); re-exported here for the server and the tests.
+// sourceChannel: the visitor's saved source (window.hypeSource) as one plain channel, which picks the ABC campaign id
+// (Cloudflare variable JOIN_CAMPAIGN_MAP, JSON {"google_ads": "<ABC campaign id>", ...}; ids from GET
+// /clubs/campaigns). No match: ABC_CAMPAIGN_ID. HEARD_OPTIONS: "How did you hear about us?"; only exact matches map to
+// one of HYPE's ABC campaigns (HEARD_CAMPAIGNS); the rest go in an ABC member note.
+export { CHANNELS, sourceChannel, HEARD_OPTIONS };
 export const HEARD_CAMPAIGNS = {
   flyer: '730E227DC96F7F9EE05302E014ACD689',    // Flyers
   friend: '730E227DC9707F9EE05302E014ACD689',   // Friends Are Free (same meaning NOT CONFIRMED, prep/60)
