@@ -1617,7 +1617,8 @@ test('ads normalization and tracking clean-up', () => {
   assert.equal(t.utm_source.length, 200);
   assert.equal(t.ga_client_id, '');
   assert.equal(t.page_path, '');
-  assert.equal(Object.keys(t).length, 20);
+  assert.equal(Object.keys(t).length, 24);   // 20, plus utm_id, ad_network, ad_device, ad_match (ruling 4, 2026-12-19)
+  for (const k of ['utm_id', 'ad_network', 'ad_device', 'ad_match']) assert.ok(k in t, k);
 });
 
 test('agreement: the same transaction id never reaches ABC twice', async () => {

@@ -116,6 +116,12 @@ The container must:
      `tests/build-user-data-forms.test.mjs`, `tests/build-tracking.test.mjs` (built JS: `user_data` only as its own push
      and its clear).
 
+**GA4 remarketing audiences (technical reviewer, 2026-12-19).** They exclude anyone who viewed a page that is not
+on `PIXEL_PAGES` (`src/lib/pixel-pages.mjs`), `/join/` or `/privacy/`, plus anyone who clicked toward insurance or
+chose a senior plan. GA4 holds the allowed paths as a fixed list, copied in `tests/fixtures/ga4-audience-allowlist.json`;
+`tests/ga4-audiences.test.mjs` fails when `PIXEL_PAGES` changes, so a change to the ad page list must change the
+audiences (Chief of Staff, Analytics Admin API) and that fixture with it.
+
 Not in the site's code: the CSP allows frames only from ABC's pay page and Cloudflare Turnstile (public/_headers,
 deploy/worker.js). If a Google or Meta tag needs an iframe, its host must be added there first (unverified which).
 
