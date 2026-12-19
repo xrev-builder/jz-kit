@@ -154,8 +154,12 @@ def source_hash(build, root=None):
     files left out as the build stamp leaves out. Any git error stops the deploy."""
     root = root or ROOT
     try:
-        prefix = subprocess.run(['git', 'rev-parse', '--show-prefix'], cwd=root, capture_output=True, text=True, check=True).stdout.strip().rstrip('/')
-        raw = subprocess.run(['git', 'archive', '--format=tar', f'{build}:{prefix}'], cwd=root, capture_output=True, check=True).stdout
+        git = lambda *a: subprocess.run(['git', *a], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+        top, prefix = git('rev-parse', '--show-toplevel'), git('rev-parse', '--show-prefix').rstrip('/')
+        # From the repo top: git archive run inside a subfolder archives that subfolder's path within the named tree,
+        # which inside <commit>:<prefix> does not exist, and gives an empty tar with exit 0 (CoS, 2026-12-19).
+        raw = subprocess.run(['git', 'archive', '--format=tar', f'{build}:{prefix}' if prefix else build],
+                             cwd=top, capture_output=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError) as e:
         raise SystemExit(f'git archive of {build} failed ({type(e).__name__}): run this from the real repo. Nothing was uploaded.')
     rec = {}
@@ -165,6 +169,8 @@ def source_hash(build, root=None):
             if not m.isfile() or any(p in SKIP_DIRS for p in parts[:-1]) or skip_file(parts[-1]):
                 continue
             rec[m.name] = hashlib.sha256(tar.extractfile(m).read()).hexdigest()
+    if not rec:   # an empty archive must never give a usable hash
+        raise SystemExit(f'git archive of {build} held no source files. Nothing was uploaded.')
     return hash_lines(rec)
 
 

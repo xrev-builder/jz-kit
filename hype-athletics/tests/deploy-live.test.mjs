@@ -129,7 +129,7 @@ test('build stamp: clean only from a real git status with untracked files; HYPE_
   assert.deepEqual(commitOf('/x', {}, git(W, '?? src/pages/new-page.astro\n')), { commit: W, clean: false });   // untracked counts
   assert.deepEqual(commitOf('/x', {}, noGit), { commit: '', clean: false });
   assert.ok(seen.includes('status --porcelain --untracked-files=normal -- .'), seen.join(' | '));
-  assert.equal(seen.some((s) => s.includes('untracked-files=no')), false);
+  assert.equal(seen.some((s) => /untracked-files=no(\s|$)/.test(s)), false);
   // The source hash skips what is never source: node_modules, dist, .astro, .git, __pycache__, .DS_Store, *.bak.
   const s = mkdtempSync(join(tmpdir(), 'src-'));
   for (const dir of ['src', 'node_modules/x', 'dist', '.astro', 'deploy/__pycache__']) mkdirSync(join(s, dir), { recursive: true });
@@ -164,6 +164,26 @@ test('build stamp point 2: the build and deploy-live hash the same source; one c
   writeFileSync(join(P, 'src/pages/new.astro'), 'new');                 // a new file, never committed
   assert.notEqual(await sourceHash(P), fromGit);
   assert.equal(py(), fromGit);   // git's side never changes with the working tree
+  assert.notEqual(fromGit, createHash('sha256').update('').digest('hex'), 'the archive was empty');
+});
+
+test('deploy-live: git archive runs from the repo top, and an empty archive is refused, never hashed', { skip: noPy }, () => {
+  const o = runPy([
+    'import io, tarfile, subprocess, types',
+    'empty = io.BytesIO(); tarfile.open(fileobj=empty, mode="w").close()',
+    'calls = []',
+    'def run(args, cwd=None, **k):',
+    '  calls.append({"args": args[1:], "cwd": cwd})',
+    '  if args[1:3] == ["rev-parse", "--show-toplevel"]: return types.SimpleNamespace(stdout="/repo\\n")',
+    '  if args[1:3] == ["rev-parse", "--show-prefix"]: return types.SimpleNamespace(stdout="hype-athletics/\\n")',
+    '  return types.SimpleNamespace(stdout=empty.getvalue())',
+    'dl.subprocess.run = run',
+    'try: dl.source_hash("c" * 40, root="/repo/hype-athletics"); msg = "PASSED"',
+    'except SystemExit as e: msg = str(e)',
+    'print(json.dumps({"msg": msg, "archive": calls[-1]}))',
+  ].join('\n'));
+  assert.match(o.msg, /git archive of c{40} held no source files\. Nothing was uploaded\./);
+  assert.deepEqual(o.archive, { args: ['archive', '--format=tar', `${'c'.repeat(40)}:hype-athletics`], cwd: '/repo' });
 });
 
 test('build stamp: every dist/ file, written last in the build', async () => {
@@ -596,7 +616,8 @@ test('deploy-live: the order of steps, and what it never does', () => {
   // cutover: --plan returns before the go check; the go, the approved plan, saved DNS read back, then the changes.
   from = -1;
   for (const step of ["if '--plan' in sys.argv:", 'return', "need_go('cutover')", 'cutover_plan(cfg, build)', 'if approved != plan:', "'dns-before-cutover.json'", 'try:', "dp.api('DELETE', f'{cfg[\"zapi\"]}/dns_records/", 'attach(cfg, h)', 'tries=60, wait=10', 'detach(cfg, h)', 'except (SystemExit, Exception) as e:']) {
-    const i = cut.indexOf(step); assert.ok(i > from, `cutover: ${step} out of order or missing`); from = i;
+    // Searched from the previous step on: cutover_plan(cfg, build) is also called in the --plan branch, before the go.
+    const i = cut.indexOf(step, from + 1); assert.ok(i > from, `cutover: ${step} out of order or missing`); from = i;
   }
   for (const no of ['put_worker', 'upload', 'check_build', 'npm']) assert.equal(cut.includes(no), false, `cutover calls ${no}`);
   // The live deploy never reads the old Pages files, and serves no _headers file.
