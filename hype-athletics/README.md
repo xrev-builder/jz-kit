@@ -65,7 +65,14 @@ attaches hypeathletics.org and www, removes staging; any failure prints what was
 `release --jamal-said-go` (a build at most 48 hours old). To go back to an earlier release: `restore <commit>` (local
 only), then `HYPE_BUILD_ID=<commit> ... release --restored --jamal-said-go`. To undo a cutover: `rollback --jamal-said-go`
 (tries every record, then prints what is still missing). Each stage and release is kept in the HYPE client folder's
-`releases/` (newest 3). Its docstring lists the settings, the token's scopes and every refusal. After launch, not
+`releases/` (newest 3). Its docstring lists the settings, the token's scopes and every refusal.
+Emergency fallback (restore re-runs today's live build tests on the old dist/): Cloudflare's own Worker rollback. Per
+Cloudflare's docs (Workers > Versions & deployments > Rollbacks, read 2026-12-19): it can go back to any of the 100
+most recently published versions, and versions older than 30 days may be deleted. To roll back in the dashboard:
+Worker > Deployments > the version's menu > Rollback. Or run `wrangler rollback [<VERSION_ID>] --name hype-athletics-live`
+(that syntax is unverified). "Resources connected to your Worker will not be changed": KV, D1 and other storage state is
+not versioned. Here that means pages and code go back, but KV files whose names never change (og/<slug>.jpg) keep their
+newest content. The docs do not say whether secrets roll back (unverified). After launch, not
 before: HSTS and the full CSP (reviewer's note).
 DNS is NOT on Cloudflare yet: as of 2026-12-15 the nameservers are GoDaddy (ns05/ns06.domaincontrol.com), and the
 Google Workspace email records live there. Nothing runs before the domain is on Cloudflare.
