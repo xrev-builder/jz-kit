@@ -124,7 +124,9 @@ test('deploy-live lead forms: none set binds none with the not_configured line; 
     '  "onlyTour": {"HYPE_LIVE_LEAD_TO_TOUR": "desk@hypeathletics.org"}, "onlyFrom": {"HYPE_LIVE_LEAD_FROM": OK["HYPE_LIVE_LEAD_FROM"]},',
     '  "noWayne": {k: v for k, v in OK.items() if k != "HYPE_LIVE_LEAD_TO_RENTAL_WAYNE"},',
     '  "resend": {**OK, "HYPE_LIVE_LEAD_FROM": "HYPE Website <onboarding@resend.dev>"}, "badTo": {**OK, "HYPE_LIVE_LEAD_TO_TOUR": "desk"},',
-    '  "badIns": {**OK, "HYPE_LIVE_LEAD_TO_INSURANCE": "a@b.org,"}, "badAlert": {**OK, "HYPE_LIVE_LEAD_ALERT_TO": "x"}}',
+    '  "badIns": {**OK, "HYPE_LIVE_LEAD_TO_INSURANCE": "a@b.org,"}, "badAlert": {**OK, "HYPE_LIVE_LEAD_ALERT_TO": "x"},',
+    '  "dblComma": {**OK, "HYPE_LIVE_LEAD_TO_RENTAL_DH": "a@hypeathletics.org,,b@hypeathletics.org"}, "leadComma": {**OK, "HYPE_LIVE_LEAD_TO_TOUR": ",desk@hypeathletics.org"},',
+    '  "alertComma": {**OK, "HYPE_LIVE_LEAD_ALERT_TO": "jamal@hypeathletics.org, "}, "spaced": {**OK, "HYPE_LIVE_LEAD_TO_RENTAL_WAYNE": " a@hypeathletics.org ,  b@hypeathletics.org "}}',
     'r = {k: list(dl.lead_env(v)) for k, v in cases.items()}',
     'r["joinFromOnly"] = list(dl.lead_env({"HYPE_LIVE_LEAD_FROM": OK["HYPE_LIVE_LEAD_FROM"]}, joining=True))',
     'print(json.dumps(r))',
@@ -140,6 +142,11 @@ test('deploy-live lead forms: none set binds none with the not_configured line; 
   assert.match(o.badTo[1].join(' '), /HYPE_LIVE_LEAD_TO_TOUR must be a comma list/);
   assert.match(o.badIns[1].join(' '), /HYPE_LIVE_LEAD_TO_INSURANCE must be a comma list/);
   assert.match(o.badAlert[1].join(' '), /HYPE_LIVE_LEAD_ALERT_TO must be a comma list/);
+  // Strict lists: any empty entry (trailing, leading or doubled comma) is refused; spaces around addresses are fine.
+  assert.match(o.dblComma[1].join(' '), /HYPE_LIVE_LEAD_TO_RENTAL_DH must be a comma list of email addresses \(no empty entries\)/);
+  assert.match(o.leadComma[1].join(' '), /HYPE_LIVE_LEAD_TO_TOUR must be a comma list/);
+  assert.match(o.alertComma[1].join(' '), /HYPE_LIVE_LEAD_ALERT_TO must be a comma list/);
+  assert.deepEqual(o.spaced[1], []);
   // --joining-on requires LEAD_FROM itself: alone it is not "partly set", and the note still says the forms are off.
   assert.deepEqual(o.joinFromOnly[1], []); assert.match(o.joinFromOnly[2], /not_configured/);
 });

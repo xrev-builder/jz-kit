@@ -50,7 +50,8 @@ const PY = [
   'out["n2"] = dp.upload_files(); out["w2"] = sorted(k for b in puts for k in b); puts.clear()',
   'out["n3"] = dp.upload_files()',
   'out["manifest"] = dp.asset_manifest()',
-  'out["kv"] = kv',
+  // A copy, not the live dict: the steps below write to kv again before out is printed.
+  'out["kv"] = json.loads(json.dumps(kv))',
   // Over the write limit: stops before any write.
   'put("og/basketball.jpg", b"third")',
   'dp.MAX_WRITES = 0',

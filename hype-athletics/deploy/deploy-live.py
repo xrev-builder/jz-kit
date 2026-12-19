@@ -223,9 +223,9 @@ def lead_env(env, joining=False):
     for k, v in given.items():
         if k == 'LEAD_FROM':
             continue
-        to = [t.strip() for t in v.split(',') if t.strip()]
-        if not to or not all(EMAIL.match(t) for t in to):
-            out.append(f'{LEAD_ENV[k]} must be a comma list of email addresses')
+        # Strict: an empty entry (a stray or doubled comma) is refused, since it usually means a missing address.
+        if not all(EMAIL.match(t.strip()) for t in v.split(',')):
+            out.append(f'{LEAD_ENV[k]} must be a comma list of email addresses (no empty entries)')
     return given, out, ''
 
 
