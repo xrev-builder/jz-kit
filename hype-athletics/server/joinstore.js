@@ -454,10 +454,123 @@ async function resendPost(key, payload) {
   } finally { clearTimeout(timer); }
 }
 
-export async function alertStaff(env, { state, club, clubName, planName, member, code, tx, sourceLabel, heard, similar = 0, confirmFailed = false }) {
-  const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const key = env.LEAD_RESEND_API_KEY;
-  if (!to.length || !key) return { sent: 0, status: 0 };
+// ---------------------------------------------------------------- HTML emails (Jamal, 2026-12-19, 18:00)
+// "The emails look very ugly. Make them more aesthetically pleasing and hype branded." LAYOUT ONLY. Each email goes as
+// multipart: the plain text exactly as before, and an HTML part rendered FROM that same text (the member email from the
+// stored confirm_text, so a retry sends the same pair). Every visible word of the HTML is the text's own, in order;
+// the only additions are the member email's gym footer (EMAIL_CLUBS: the site's club data, src/data/site.ts) and the
+// logo's alt text "HYPE Athletics" (seen only when images are blocked). Layout changes only how text is shown: "- "
+// list markers become bullets; uppercase is CSS. One remote image (SITE_URL/email/logo.png, on a black band in light
+// and dark mode), no tracking, no third-party links; the only link is the gym's tel: number, as on the confirmation
+// page. tests/join-email-html.test.mjs; scripts/render-join-emails.mjs writes them to files without sending.
+export const EMAIL_CLUBS = {
+  '9554': { name: 'HYPE Dearborn Heights', street: '23302 W. Warren Ave.', city: 'Dearborn Heights', region: 'MI', zip: '48127', phone: '(313) 436-0043', phoneHref: '+13134360043' },
+  '9553': { name: 'HYPE Wayne', street: '4635 Howe Rd.', city: 'Wayne', region: 'MI', zip: '48184', phone: '(734) 721-7400', phoneHref: '+17347217400' },
+};
+const E_RED = '#e1062c';
+const E_HEAD = "'Barlow Condensed','Arial Narrow','Roboto Condensed',Arial,sans-serif";
+const E_BODY = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const escH = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const emailSite = (env) => {
+  const s = String((env && env.SITE_URL) || '').trim().replace(/\/+$/, '');
+  return /^https:\/\/[a-z0-9.-]+$/i.test(s) ? s : 'https://hypeathletics.org';
+};
+// The gym line under the member email: "HYPE Wayne · 4635 Howe Rd., Wayne, MI 48184 · (734) 721-7400". '' when unknown.
+export const memberEmailFooterText = (club) => {
+  const c = EMAIL_CLUBS[String(club || '')];
+  return c ? `${c.name} · ${c.street}, ${c.city}, ${c.region} ${c.zip} · ${c.phone}` : '';
+};
+// Dark mode: clients that honour prefers-color-scheme (Apple Mail, iOS) get these; Outlook.com uses [data-ogsc]. The logo
+// sits on a black band in every mode, so it is never white on white.
+const DARK_CSS = '@media (prefers-color-scheme: dark){.hx-bg{background:#0f0f0f!important}.hx-card{background:#1a1a1a!important}'
+  + '.hx-tx{color:#f3f3f0!important}.hx-mu{color:#a8a8a2!important}.hx-pn{background:#242422!important}.hx-line{border-color:#2e2e2b!important}'
+  + '.hx-today{background:#2b1117!important}}[data-ogsc] .hx-tx{color:#f3f3f0!important}[data-ogsc] .hx-mu{color:#a8a8a2!important}';
+function emailShell(site, inner, footer = '') {
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>HYPE Athletics</title>'
+    + `<style>:root{color-scheme:light dark;supported-color-schemes:light dark}${DARK_CSS}</style></head>\n`
+    + '<body class="hx-bg" style="margin:0;padding:0;background:#efeeea;">\n'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="hx-bg" style="background:#efeeea;"><tr><td align="center" style="padding:24px 12px;">\n'
+    + '<table role="presentation" width="600" cellpadding="0" cellspacing="0" class="hx-card" style="width:100%;max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;">\n'
+    + `<tr><td style="background:#0a0a0a;padding:22px 28px;border-bottom:4px solid ${E_RED};"><img src="${escH(site)}/email/logo.png" width="118" alt="HYPE Athletics" style="display:block;border:0;height:auto;max-width:118px;color:#ffffff;font:700 20px ${E_HEAD};"></td></tr>\n`
+    + inner
+    + (footer ? `<tr><td class="hx-line hx-mu" style="padding:18px 28px 24px;border-top:1px solid #e7e5df;font:400 13px/1.5 ${E_BODY};color:#6b6b66;">${footer}</td></tr>\n` : '')
+    + '</table></td></tr></table></body></html>';
+}
+const bulletRow = (t) => `<tr><td width="18" valign="top" style="padding:9px 0 0;"><div style="width:6px;height:6px;background:${E_RED};border-radius:1px;font-size:0;line-height:0;"></div></td>`
+  + `<td class="hx-tx" style="padding:3px 0 7px;font:400 15px/1.55 ${E_BODY};color:#2b2b28;">${escH(t)}</td></tr>`;
+const para = (t, pad = '6px 28px') => `<tr><td class="hx-tx" style="padding:${pad};font:400 15px/1.6 ${E_BODY};color:#2b2b28;">${escH(t)}</td></tr>\n`;
+const ROW_LINE = /^(.+?): (\$\S+)(?: \((.*)\))?$/;
+
+/** The member email's HTML part, from its plain text (memberEmailText, or the stored confirm_text on a retry). */
+export function memberEmailHtml(text, { club, env } = {}) {
+  let inner = '';
+  for (const block of String(text).split('\n\n')) {
+    const lines = block.split('\n');
+    if (lines[0] === 'Key terms') {
+      inner += `<tr><td style="padding:28px 28px 10px;"><div class="hx-tx" style="font:700 30px/1.05 ${E_HEAD};text-transform:uppercase;letter-spacing:.02em;color:#0a0a0a;">Key terms</div></td></tr>\n`;
+      // Runs of rows, runs of "- " items, and any other line, in the text's own order (nothing dropped or moved).
+      const segs = [];
+      for (const l of lines.slice(1)) {
+        const kind = l.startsWith('- ') ? 'item' : ROW_LINE.test(l) ? 'row' : 'line';
+        const last = segs[segs.length - 1];
+        if (last && last.kind === kind && kind !== 'line') last.list.push(l); else segs.push({ kind, list: [l] });
+      }
+      for (const s of segs) {
+        if (s.kind === 'line') { inner += para(s.list[0]); continue; }
+        if (s.kind === 'item') {
+          inner += `<tr><td style="padding:10px 28px 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${s.list.map((l) => bulletRow(l.slice(2))).join('')}</table></td></tr>\n`;
+          continue;
+        }
+        inner += '<tr><td style="padding:4px 28px 8px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">';
+        for (const [, when, amount, what] of s.list.map((l) => ROW_LINE.exec(l))) {
+          const today = when === 'Today';
+          inner += `<tr><td class="hx-line${today ? ' hx-today' : ''}" style="padding:${today ? '14px 16px' : '12px 16px'};border-bottom:1px solid #eeece7;${today ? `background:#fdecef;border-left:4px solid ${E_RED};border-radius:6px;` : ''}">`
+            + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+            + `<td class="hx-mu" style="font:700 13px ${E_BODY};letter-spacing:.1em;text-transform:uppercase;color:${today ? E_RED : '#6b6b66'};">${escH(when)}:</td>`
+            + `<td class="hx-tx" align="right" style="font:700 ${today ? '30px' : '22px'}/1 ${E_HEAD};color:#0a0a0a;white-space:nowrap;">${escH(amount)}</td></tr>`
+            + (what ? `<tr><td colspan="2" class="hx-mu" style="padding-top:4px;font:400 14px/1.45 ${E_BODY};color:#4a4a47;">(${escH(what)})</td></tr>` : '')
+            + '</table></td></tr>';
+        }
+        inner += '</table></td></tr>\n';
+      }
+    } else if (lines.length === 1 && lines[0].startsWith('Next step: ')) {
+      inner += `<tr><td style="padding:18px 28px 28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="hx-pn" style="background:#f6f5f2;border-left:4px solid ${E_RED};border-radius:6px;"><tr><td style="padding:16px 18px;">`
+        + `<div class="hx-tx" style="font:700 22px/1.1 ${E_HEAD};text-transform:uppercase;letter-spacing:.02em;color:#0a0a0a;">Next step:</div>`
+        + `<div class="hx-tx" style="margin-top:6px;font:400 15px/1.6 ${E_BODY};color:#2b2b28;">${escH(lines[0].slice('Next step: '.length))}</div>`
+        + '</td></tr></table></td></tr>\n';
+    } else {
+      for (const l of lines) inner += para(l);
+    }
+  }
+  const c = EMAIL_CLUBS[String(club || '')];
+  const footer = c ? `<b class="hx-tx" style="color:#2b2b28;">${escH(c.name)}</b> · ${escH(`${c.street}, ${c.city}, ${c.region} ${c.zip}`)} · <a href="tel:${escH(c.phoneHref)}" class="hx-mu" style="color:#6b6b66;text-decoration:underline;">${escH(c.phone)}</a>` : '';
+  return emailShell(emailSite(env), inner, footer);
+}
+
+/** The staff alert's HTML part, from its own lines (staffAlertLines): the first line as the heading, counsel's and the
+ * retry sentences in a panel, "Label: value" lines as a table. Every line, in order; no footer. */
+export function staffAlertHtml(lines, env) {
+  const [head, ...rest] = lines;
+  let inner = `<tr><td class="hx-tx" style="padding:26px 28px 10px;font:700 21px/1.3 ${E_BODY};color:#0a0a0a;">${escH(head)}</td></tr>\n`;
+  let table = '';
+  const flush = () => { if (table) { inner += `<tr><td style="padding:6px 28px 26px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${table}</table></td></tr>\n`; table = ''; } };
+  for (const l of rest) {
+    const m = /^([A-Z][A-Za-z ]{0,30}): (.+)$/.exec(l);
+    if (m) {
+      table += `<tr><td class="hx-line hx-mu" style="padding:9px 16px 9px 0;font:400 13px ${E_BODY};color:#6b6b66;white-space:nowrap;vertical-align:top;border-bottom:1px solid #eeece7;">${escH(m[1])}:</td>`
+        + `<td class="hx-line hx-tx" style="padding:9px 0;font:600 15px/1.4 ${E_BODY};color:#141414;border-bottom:1px solid #eeece7;">${escH(m[2])}</td></tr>`;
+    } else {
+      flush();
+      inner += `<tr><td style="padding:8px 28px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="hx-pn" style="background:#f6f5f2;border-left:4px solid ${E_RED};border-radius:6px;"><tr><td class="hx-tx" style="padding:14px 16px;font:400 15px/1.55 ${E_BODY};color:#2b2b28;">${escH(l)}</td></tr></table></td></tr>\n`;
+    }
+  }
+  flush();
+  return emailShell(emailSite(env), inner);
+}
+
+/** The staff alert's lines, exactly as its plain text (one line each, no blank lines). */
+export function staffAlertLines({ state, club, clubName, planName, member, code, tx, sourceLabel, heard, similar = 0, confirmFailed = false }) {
   const what = {
     created: 'New online membership. Please match it in ABC.',
     queued: 'Online sign-up waiting in ABC for staff to finish (name on card did not match, or a minor).',
@@ -469,7 +582,7 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
     recon_unknown: 'The website could not check an unsettled online sign-up with ABC. Please check ABC by hand and contact the member before anyone tries again.',
     confirm_failed: CONFIRM_FAILED_LINE,
   }[state] || `Online sign-up: ${state}`;
-  const lines = [
+  return [
     what, '',
     // Counsel's sign-in-store sentence for staff (2026-12-19), on every sale.
     ...(state === 'created' ? [STAFF_SIGN_LINE] : []),
@@ -482,9 +595,16 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
     similar > 0 ? `Note: ${similar} other online sign-up${similar === 1 ? '' : 's'} with the same mobile or name in the last 24 hours. Check for a duplicate.` : '',
     `Pay Page reference: ${String(tx).slice(-8)}`,
   ].filter((l) => l !== '');
+}
+
+export async function alertStaff(env, args) {
+  const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const key = env.LEAD_RESEND_API_KEY;
+  if (!to.length || !key) return { sent: 0, status: 0 };
+  const lines = staffAlertLines(args);
   const test = env.JOIN_PREVIEW === 'true' ? '[TEST] ' : '';
   try {
-    const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, subject: `${test}Online sign-up: ${state}`, text: lines.join('\n') });
+    const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, subject: `${test}Online sign-up: ${args.state}`, text: lines.join('\n'), html: staffAlertHtml(lines, env) });
     const status = Number(res.status) || 0;
     return { sent: res.ok ? 1 : 0, status };
   } catch { return { sent: 0, status: 0 }; }
@@ -494,10 +614,11 @@ export async function alertStaff(env, { state, club, clubName, planName, member,
 // from the site, ABC's own agreement email is off). To the member's own address, only for a sale ABC created:
 // counsel's subject, then text: memberEmailText (server/join-flow.mjs) of the key terms box exactly as the checkout
 // showed it, built once by the Worker at the sale and kept on our record (confirm_text) so a retry sends the same words.
-// Plain text; no agreement number, member id or Pay Page id. "[TEST] " before the subject on the test site, as the
+// Plain text plus its HTML layout (multipart); no agreement number, member id or Pay Page id. "[TEST] " before the subject on the test site, as the
 // staff alert. Returns { sent, status } like alertStaff; it never changes the sale's outcome. The sender: LEAD_FROM;
 // the test site's fallback only when JOIN_PREVIEW is on (a real sale is refused earlier without a HYPE sender).
-export async function sendMemberConfirm(env, { to, text }) {
+// HTML part (2026-12-19): memberEmailHtml of the same text, with the gym footer for club; the text part is unchanged.
+export async function sendMemberConfirm(env, { to, text, club }) {
   const addr = String(to || '').trim();
   const key = env.LEAD_RESEND_API_KEY;
   const testSite = env.JOIN_PREVIEW === 'true';
@@ -505,7 +626,7 @@ export async function sendMemberConfirm(env, { to, text }) {
   if (!addr || !key || !text || !from) return { sent: 0, status: 0 };
   const test = testSite ? '[TEST] ' : '';
   try {
-    const res = await resendPost(key, { from, to: [addr], subject: `${test}${MEMBER_EMAIL_SUBJECT}`, text: String(text) });
+    const res = await resendPost(key, { from, to: [addr], subject: `${test}${MEMBER_EMAIL_SUBJECT}`, text: String(text), html: memberEmailHtml(String(text), { club, env }) });
     return { sent: res.ok ? 1 : 0, status: Number(res.status) || 0 };
   } catch { return { sent: 0, status: 0 }; }
 }

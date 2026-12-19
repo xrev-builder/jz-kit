@@ -649,7 +649,7 @@ async function route(request, env, action, ctx) {
       let confirm = null;
       if (outcome.state === 'created') {
         confirm = { sent: 0, status: 0 };
-        try { confirm = await sendMemberConfirm(env, { to: v.member.email, text: terms.emailText }); } catch { confirm = { sent: 0, status: 0 }; }
+        try { confirm = await sendMemberConfirm(env, { to: v.member.email, text: terms.emailText, club }); } catch { confirm = { sent: 0, status: 0 }; }
         if (!confirm || confirm.sent !== 1) {
           try { console.log('join-confirm-failed', JSON.stringify({ club, status: (confirm && confirm.status) || 0, tries: 1 })); } catch { /* logging only */ }
         }
@@ -815,7 +815,7 @@ export async function retryMemberConfirms(env, now = new Date(), limit = 2) {
     // This try's number, read from the row as selected, before saving: never from the row after the save.
     const tries = (Number(row.confirm_tries) || 0) + 1;
     let mail = { sent: 0, status: 0 };
-    try { mail = await sendMemberConfirm(env, { to: row.email, text: row.confirm_text }); } catch { mail = { sent: 0, status: 0 }; }
+    try { mail = await sendMemberConfirm(env, { to: row.email, text: row.confirm_text, club: row.club }); } catch { mail = { sent: 0, status: 0 }; }
     // Not recorded: stop this run (technical reviewer, 2026-12-19). The row would be selected again, so a send that
     // went out would go out again every 15 minutes; the next run tries again only once saving works.
     try { await saveEmailResult(env.JOIN_DB, row.tx, 'confirm', mail || { sent: 0, status: 0 }); } catch {

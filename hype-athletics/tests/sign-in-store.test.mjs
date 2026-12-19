@@ -95,7 +95,7 @@ test('wiring: the page, the Worker, the staff alert and ABC\'s own email', () =>
   assert.match(join, /const testSite = env\.JOIN_PREVIEW === 'true';/);
   assert.match(join, /keyTerms\(plan, \{ groupPlans: list\.plans \|\| \[\], chosen: plan\.addons\.filter\(\(a\) => !a\.held && allowedAddons\.has\(a\.name\)\), testSite \}\)/);
   assert.match(join, /emailText: memberEmailText\(kt\)/);
-  assert.match(join, /sendMemberConfirm\(env, \{ to: v\.member\.email, text: terms\.emailText \}\)/);
+  assert.match(join, /sendMemberConfirm\(env, \{ to: v\.member\.email, text: terms\.emailText, club \}\)/);
   assert.match(join, /saveEmailResult\(env\.JOIN_DB, tx, 'confirm'/);
   const store = read('server/joinstore.js');
   assert.match(store, /\.\.\.\(state === 'created' \? \[STAFF_SIGN_LINE\] : \[\]\)/);
