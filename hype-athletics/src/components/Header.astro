@@ -159,7 +159,9 @@ const logins = [
     backdrop-filter: saturate(1.5) blur(14px); -webkit-backdrop-filter: saturate(1.5) blur(14px);
     border-bottom: 1px solid transparent; transition: border-color var(--d-std) var(--ease);
   }
-  .site-header.scrolled::before { border-bottom-color: var(--line); }
+  /* Once anything scrolls under it, the header is solid, on every page (Jamal, 2026-12-19: card text showed through the
+     logo on /join/). At the top of the page it stays as before. */
+  .site-header.scrolled::before { background: var(--bg); border-bottom-color: var(--line); }
   :global(html.nav-open) .site-header::before { background: var(--bg); }
   .bar { height: var(--header-h); display: flex; align-items: center; gap: 28px; }
   .brand { width: 156px; flex-shrink: 0; display: block; padding: 8px 0; }
