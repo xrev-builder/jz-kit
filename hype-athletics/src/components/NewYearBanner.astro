@@ -8,10 +8,10 @@
 // Built only on the test site, or on the real site once realSiteEnabled is true (Jamal's go; never a timer). While it
 // isn't built, NOTHING of it reaches the page: the markup, the script and the styles all sit inside the one condition
 // below (inline, so no bundled file or shared stylesheet carries them; the real-site build test checks for any trace).
-// Built hidden: the script shows it on Detroit's date through January 10, and the button only from January 1 to
-// January 10. Without the script it never shows.
-// The button opens the checkout for Dearborn Heights (joinHref, the site's one rule for join buttons); it is left out
-// when the checkout isn't shown on this build.
+// Built hidden: the script shows it, and its button, on Detroit's date through January 10. Without the script it never
+// shows.
+// The button goes to the waitlist block on /join/ for Dearborn Heights (joinHref, the site's one rule for join buttons,
+// plus #join-waitlist); it is left out when the checkout isn't shown on this build.
 // The test site only: ?banner-date=YYYY-MM-DD shows the banner as it would look that day (the button state).
 import Icon from './Icon.astro';
 import { NEW_YEAR_BANNER as B } from '../data/new-year-banner.mjs';
@@ -20,6 +20,13 @@ import { joinHref, joinCheckoutShown } from '../data/site';
 
 const testSite = isTestSiteBuild();
 const show = testSite || B.realSiteEnabled === true;
+// Waitlist for now (Jamal, 2026-12-19: "New years special not available yet. They can join the waitlist for this for
+// now"). The banner shows the special as coming (its dates, plans and terms, the reviewer's words above) and its button
+// goes to the waitlist block on /join/. Its two lines are the /join/ block's own, already passed by the legal reviewer,
+// copied word for word (tests/new-year-banner.test.mjs checks they match join.astro). Copies, not an import, so the home
+// page's module graph is unchanged. B.line ("Join in 2027 ...") and B.button.label are not shown while this holds.
+const SOON = 'Not open yet. Join the waitlist and we’ll email you when it opens.';
+const WAITLIST_LABEL = 'Join the waitlist';
 const [before, after] = B.footer.split(B.phone);
 // "Individual plan, $27 enrollment, $27/month" -> name, enrollment, "$27" + "/month". The tile's text reads the same.
 const tiles = B.items.map((item) => {
@@ -80,7 +87,7 @@ const js = `(() => {
   if (/^\\d{4}-\\d{2}-\\d{2}$/.test(today) && today <= showUntil) {
     el.hidden = false;
     const btn = el.querySelector('[data-ny-button]');
-    if (btn) btn.hidden = !(today >= buttonFrom && today <= buttonUntil);
+    if (btn) btn.hidden = !(today <= buttonUntil);
   }
 })();`;
 ---
@@ -94,7 +101,7 @@ const js = `(() => {
           <div class="ny-head">
             <p class="eyebrow red">{B.eyebrow}</p>
             <h2 class="display ny-title" id="ny-banner-h">{B.heading}</h2>
-            <p class="ny-line">{B.line}</p>
+            <p class="ny-line">{SOON}</p>
           </div>
           <ul class="ny-items ny-plans">
             {tiles.map((t) => (
@@ -110,7 +117,7 @@ const js = `(() => {
             <p class="ny-small small">{B.small}</p>
             <div class="ny-act">
               {joinCheckoutShown && (
-                <a href={joinHref('dearborn-heights')} class="btn btn-primary btn-lg ny-btn" data-ny-button data-track="join_click" data-placement="ny_banner" hidden>{B.button.label}<Icon name="ArrowRight" size={16} /></a>
+                <a href={`${joinHref('dearborn-heights')}#join-waitlist`} class="btn btn-primary btn-lg ny-btn" data-ny-button data-track="join_click" data-placement="ny_banner" hidden>{WAITLIST_LABEL}<Icon name="ArrowRight" size={16} /></a>
               )}
               <p class="ny-foot small">{before}<a href={`tel:+1${B.phone.replace(/\D/g, '')}`}>{B.phone}</a>{after}</p>
             </div>

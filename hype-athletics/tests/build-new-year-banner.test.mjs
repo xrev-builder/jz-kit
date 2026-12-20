@@ -39,10 +39,17 @@ test('test-site build: the banner is on the home page only, built hidden, with t
   assert.match(tag, /data-show-until="2027-01-10"/);
   assert.match(tag, /data-test-site="1"/);
   const btn = (home.match(/<a [^>]*data-ny-button[^>]*>/) || [])[0] || '';
-  assert.match(btn, /href="\/join\/\?club=dearborn-heights"/);
+  assert.match(btn, /href="\/join\/\?club=dearborn-heights#join-waitlist"/);
   assert.match(btn, /\shidden(\s|>)/);
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/'/g, '&#39;');
-  for (const w of [B.eyebrow, B.line, ...B.items, B.small, B.button.label]) assert.ok(home.includes(w) || home.includes(esc(w)), w);
+  // Waitlist for now: the /join/ block's line and button words, not the offer line or the checkout label.
+  const SOON = 'Not open yet. Join the waitlist and we’ll email you when it opens.';
+  for (const w of [B.eyebrow, SOON, ...B.items, B.small, 'Join the waitlist']) assert.ok(home.includes(w) || home.includes(esc(w)), w);
+  assert.equal(home.includes(B.line) || home.includes(esc(B.line)), false, B.line);
+  assert.equal(btn.includes(B.button.label), false);   // (the same words may be on other home buttons, so only this one)
+  assert.ok(home.slice(home.indexOf(btn), home.indexOf('</a>', home.indexOf(btn))).includes('Join the waitlist'));
+  // The block the button goes to is on the test site's /join/.
+  assert.ok(readFileSync(join(DIST, 'join', 'index.html'), 'utf8').includes('id="join-waitlist"'));
   assert.ok(home.includes('href="tel:+13134360043"'));
   // Three plan tiles, each with the reviewer's whole line for screen readers.
   assert.equal((home.match(/<li class="ny-plan"/g) || []).length, 3);

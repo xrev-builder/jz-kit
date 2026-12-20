@@ -18,7 +18,7 @@ test('the words: exactly the legal reviewer\'s file, in order, byte for byte', (
   assert.equal(WORDS.length, 9);
   assert.deepEqual([B.eyebrow, B.heading, B.line, ...B.items, B.small, B.footer, B.button.label], WORDS);
   // The button follows the site's join rule for Dearborn Heights (/join/ accepts only the gym names).
-  assert.match(read('src/components/NewYearBanner.astro'), /\{joinCheckoutShown && \(\n\s+<a href=\{joinHref\('dearborn-heights'\)\} class="btn btn-primary btn-lg ny-btn" data-ny-button/);
+  assert.match(read('src/components/NewYearBanner.astro'), /\{joinCheckoutShown && \(\n\s+<a href=\{`\$\{joinHref\('dearborn-heights'\)\}#join-waitlist`\} class="btn btn-primary btn-lg ny-btn" data-ny-button/);
   // The tiles split each plan line at its commas; the pieces put back together are the reviewer's line exactly, and the
   // whole line is in each tile for screen readers.
   for (const item of B.items) {
@@ -53,13 +53,33 @@ test('the switch: off on the real site (Jamal\'s go, never a timer); built on th
   assert.ok(home.indexOf('<NewYearBanner />') > home.indexOf('</section>'));   // under the hero
 });
 
-test('the dates: shown through January 10 (Detroit); the button only January 1 to January 10', () => {
+test('waitlist for now: the line and the button are the /join/ block\'s own words; the button goes to that block; the offer line and checkout label are not shown', () => {
+  const c = read('src/components/NewYearBanner.astro');
+  const join = read('src/pages/join.astro');
+  const soon = c.match(/\nconst SOON = '([^']+)';\n/)[1];
+  const label = c.match(/\nconst WAITLIST_LABEL = '([^']+)';\n/)[1];
+  assert.equal(soon, 'Not open yet. Join the waitlist and we’ll email you when it opens.');
+  assert.ok(join.includes(`<p class="ny-soon">${soon}</p>`), 'the /join/ block has the same line');
+  assert.equal(label, 'Join the waitlist');
+  assert.ok(join.includes(`aria-controls="ny-form">${label}</button>`), 'the /join/ block has the same button words');
+  assert.match(c, /<p class="ny-line">\{SOON\}<\/p>/);
+  assert.match(c, /data-placement="ny_banner" hidden>\{WAITLIST_LABEL\}<Icon/);
+  const body = c.slice(c.lastIndexOf('---') + 3);
+  for (const gone of ['{B.line}', '{B.button.label}']) assert.equal(body.includes(gone), false, gone);
+  // The block it links to, and /join/ scrolling to it once it shows.
+  assert.match(join, /<section class="ny" id="join-waitlist" data-ny /);
+  assert.match(join, /if \(!soonScrolled && nyBox\.id && location\.hash === `#\$\{nyBox\.id\}`\) \{ soonScrolled = true; nyBox\.scrollIntoView\(/);
+  // The home page imports nothing new for it (its built styles keep their order on the real site).
+  assert.equal(/^import .*(server\/|pages\/join)/m.test(c), false);
+});
+
+test('the dates: shown through January 10 (Detroit), with the waitlist button the whole time', () => {
   assert.deepEqual([B.showUntil, B.buttonFrom, B.buttonUntil], ['2027-01-10', '2027-01-01', '2027-01-10']);
   assert.deepEqual([B.buttonFrom, B.buttonUntil], [NEW_YEAR_2027.start, NEW_YEAR_2027.end]);
   // The page's rule, as the script applies it to Detroit's YYYY-MM-DD.
-  const state = (today) => ({ shown: today <= B.showUntil, button: today <= B.showUntil && today >= B.buttonFrom && today <= B.buttonUntil });
-  assert.deepEqual(state('2026-12-23'), { shown: true, button: false });
-  assert.deepEqual(state('2026-12-31'), { shown: true, button: false });
+  const state = (today) => ({ shown: today <= B.showUntil, button: today <= B.showUntil && today <= B.buttonUntil });
+  assert.deepEqual(state('2026-12-23'), { shown: true, button: true });
+  assert.deepEqual(state('2026-12-31'), { shown: true, button: true });
   assert.deepEqual(state('2027-01-01'), { shown: true, button: true });
   assert.deepEqual(state('2027-01-10'), { shown: true, button: true });
   assert.deepEqual(state('2027-01-11'), { shown: false, button: false });
@@ -67,7 +87,7 @@ test('the dates: shown through January 10 (Detroit); the button only January 1 t
   assert.match(c, /new Date\(\)\.toLocaleDateString\('en-CA', \{ timeZone: 'America\/Detroit' \}\)/);
   assert.match(c, /today <= showUntil\) \{\n\s+el\.hidden = false;/);
   assert.match(c, /\/\^\\\\d\{4\}-\\\\d\{2\}-\\\\d\{2\}\$\/\.test\(today\)/);   // the regex survives the template string
-  assert.match(c, /btn\.hidden = !\(today >= buttonFrom && today <= buttonUntil\);/);
+  assert.match(c, /btn\.hidden = !\(today <= buttonUntil\);/);
 });
 
 test('every typed amount equals ABC\'s read: enrollment, monthly, the renewal after 12 months, the yearly fee', () => {
@@ -90,7 +110,7 @@ test('every typed amount equals ABC\'s read: enrollment, monthly, the renewal af
   ]);
   assert.ok(B.small.includes(`Then month to month at ${money(i.after)} / ${money(c.after)} / ${money(f.after)}.`));
   assert.ok(B.small.includes(`${money(B.typed.yearlyFee)} yearly fee each June 1.`));
-  assert.ok(B.line.includes(`from ${money(i.monthly)} a month`));
+  assert.ok(B.line.includes(`from ${money(i.monthly)} a month`));   // kept in the reviewer's file; not shown while the waitlist holds
   // And the join offer in server/abc.js uses the same amounts.
   assert.deepEqual(NEW_YEAR_2027.offers['9554'].map((o) => [o.down, o.monthly]), [i, c, f].map((x) => [x.enrollment, x.monthly]));
 });

@@ -187,7 +187,7 @@ test('waitlist: the page script names none of it (no "New Year", "waitlist", "ne
 test('waitlist: the block, its form and its spam check are built only where they can show (test site, or the real site once switched on)', () => {
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.match(page, /const waitlistBuilt = preview \|\| NEW_YEAR_2027\.enabled === true;/);
-  assert.match(page, /\{waitlistBuilt && <section class="ny" data-ny data-reply-key="waitlist" aria-labelledby="ny-title" hidden>/);
+  assert.match(page, /\{waitlistBuilt && <section class="ny" id="join-waitlist" data-ny data-reply-key="waitlist" aria-labelledby="ny-title" hidden>/);
   // The one <LeadTurnstile /> sits inside that block.
   const i = page.indexOf('{waitlistBuilt && <section'); const j = page.indexOf('</section>}', i);
   assert.ok(i > 0 && j > i);

@@ -101,7 +101,7 @@ const clubs = clubIds.map((id) => {
             <div class="group" data-plan-group hidden>
               {/* The waitlist block: see waitlistBuilt in the frontmatter. Its styles are inline and inside the same gate. */}
               {waitlistBuilt && <style is:inline set:html={waitlistCss} />}
-              {waitlistBuilt && <section class="ny" data-ny data-reply-key="waitlist" aria-labelledby="ny-title" hidden>
+              {waitlistBuilt && <section class="ny" id="join-waitlist" data-ny data-reply-key="waitlist" aria-labelledby="ny-title" hidden>
                 <p class="ny-dates" data-ny-dates></p>
                 <p class="h4 ny-title" id="ny-title" data-ny-title></p>
                 <p class="ny-soon">Not open yet. Join the waitlist and we’ll email you when it opens.</p>
@@ -730,7 +730,11 @@ const clubs = clubIds.map((id) => {
     $('[data-ny-terms]').innerHTML = (w.finePrint || []).map((l: string) => `<li>${esc(l)}</li>`).join('');
     $('[data-ny-terms-box]').hidden = !(w.finePrint || []).length;
     $('[data-ny-opts]').innerHTML = w.offers.map((o: Json, i: number) => `<label><input type="radio" name="option" value="${esc(o.name)}"${i === 0 ? ' required' : ''} /><span>${esc(o.name)}</span></label>`).join('');
+    // Arrived by a link to the block (the home banner's button): it was hidden at load, so the browser could not
+    // scroll to it. Scroll once, when it first shows.
+    if (!soonScrolled && nyBox.id && location.hash === `#${nyBox.id}`) { soonScrolled = true; nyBox.scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth' }); }
   }
+  let soonScrolled = false;
   if (nyBox && nyForm && nyOpen) nyOpen.addEventListener('click', () => {
     const open = nyForm.hidden; nyForm.hidden = !open; nyOpen.setAttribute('aria-expanded', String(open));
     if (open) ($('#ny-first') as HTMLInputElement).focus();
