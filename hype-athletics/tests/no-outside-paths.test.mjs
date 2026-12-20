@@ -23,6 +23,7 @@ test('no test names a path under the home folder (fixtures in the repo instead)'
   const hits = [];
   for (const f of files(DIR)) {
     const name = f.slice(DIR.length);
+    if (name === 'no-outside-paths.test.mjs') continue;   // this file: its allow-list quotes the lines it allows
     readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
       if (line.includes(NEEDLE) && !ALLOW.some(([af, al]) => af === name && al === line)) hits.push(`${name}:${i + 1}: ${line.trim()}`);
     });
