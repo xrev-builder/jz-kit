@@ -12,7 +12,9 @@ Rules (technical reviewer, 2026-12-19; the design of the Chief of Staff's hype-j
      values are never read or sent). JOIN_ENABLED must be plain_text, or nothing is sent.
   3. PATCH, then GET again and compare every name, type and non-secret value, the compatibility date and flags, and
      the build id the site answers at https://<site>/api/join/version: exactly ['JOIN_ENABLED'] may differ (nothing,
-     if it already had that value). Anything else: PATCH the earlier list back and exit 2.
+     if it already had that value). Anything else: PATCH every other binding back as it was and exit 2; the put-back
+     never undoes a stop (off keeps JOIN_ENABLED ''; restore leaves it at its earlier value, still off). If only the
+     version read failed and everything else is as intended: no put-back, exit 3 (the change took effect).
   4. --dry-run prints the planned body and sends nothing (GETs only, no state written).
   5. off and restore are the same code path.
 Never prints a secret: secret bindings carry no value in Cloudflare's reply, and none is sent.
@@ -214,8 +216,19 @@ def main(argv=None):
     log(f'{script} {cmd}: PATCH took {t1 - t0:.1f}s; after: build {build_after}, compatibility {after.get("compatibility_date")} '
         f'{sorted(after.get("compatibility_flags") or [])}, {len(after.get("bindings") or [])} bindings; differences: {changed}')
     if changed != want:
-        log(f'STOP: expected differences {want}, got {changed}; putting the earlier list back')
-        patch(script, planned(binds, cur))
+        extra = [n for n in changed if n != NAME]
+        # Only the served-build read failed; the bindings and compatibility are as intended (technical reviewer):
+        # the change stands. No put-back, no second PATCH: a failed read must never undo a stop.
+        if extra == [CODE_KEYS[2]] and build_after.startswith('unreadable') and changed == sorted(want + extra):
+            what = 'STOP took effect' if cmd == 'off' else 'RESTORE took effect'
+            log(f'{what}; the version read failed ({build_after}): check https://{host}/api/join/version by hand. Exit 3.')
+            return 3
+        # The put-back never undoes a stop (technical reviewer): every other binding goes back to how it was, and
+        # JOIN_ENABLED keeps the safe value: off keeps '' (the stop stands); restore goes back to the value it had
+        # before (still off), since sign-ups come back on only when everything else is intact.
+        safe = value if cmd == 'off' else cur
+        log(f'STOP: expected differences {want}, got {changed}; putting every other binding back, {NAME} stays {safe!r}')
+        patch(script, planned(binds, safe))
         again = get_settings(script)
         log(f'put back; differences from the start now: {diff(s_before, summary(again, site_build(host)))}')
         return 2

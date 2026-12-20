@@ -53,7 +53,8 @@ const run = (argv, S = {}) => {
     'builds = [0]',
     'def build(host):',
     '  builds[0] += 1',
-    '  return "b" * 40 if builds[0] == 1 or not S.get("newBuild") else "c" * 40',
+    '  if builds[0] > 1 and S.get("unreadable"): return "unreadable (URLError)"',
+  '  return "b" * 40 if builds[0] == 1 or not S.get("newBuild") else "c" * 40',
     'js.site_build = build',
     'buf = io.StringIO(); code, msg = None, ""',
     'try:',
@@ -113,18 +114,53 @@ test('join-switch: a JOIN_ENABLED that is not plain_text, or missing, refuses an
   }
 });
 
-test('join-switch: any other difference (a binding, the compatibility date, the served build) puts the earlier list back and exits 2', { skip: noPy }, () => {
+test('join-switch: any other difference (a binding, the compatibility date, a different served build) puts the others back and exits 2; the stop stands', { skip: noPy }, () => {
+  const OFF = BINDS.map((b) => (b.name === 'JOIN_ENABLED' ? { ...b, text: '' } : b));
   for (const S of [{ extra: true }, { compat: true }, { newBuild: true }]) {
     const o = run(['live', 'off'], { binds: BINDS, ...S });
     assert.equal(o.code, 2, JSON.stringify(S));
     assert.equal(patches(o), 2);
-    // The put-back is the earlier list: JOIN_ENABLED's old value, secrets still by name.
-    assert.deepEqual(o.sent[1].bindings, [{ name: 'ABC_APP_KEY', type: 'inherit' }, ...BINDS.slice(1)]);
-    assert.match(o.log, /STOP: expected differences \['JOIN_ENABLED'\], got \[/);
+    // The put-back: every other binding as it was before, secrets still by name, JOIN_ENABLED still '' (never undone).
+    assert.deepEqual(o.sent[1].bindings, [{ name: 'ABC_APP_KEY', type: 'inherit' }, ...OFF.slice(1)]);
+    assert.equal(o.W.bindings.find((b) => b.name === 'JOIN_ENABLED').text, '');
+    if (S.extra) assert.equal(o.W.bindings.find((b) => b.name === 'LEAD_TO_TOUR').text, 'desk@hypeathletics.org');
+    assert.match(o.log, /STOP: expected differences \['JOIN_ENABLED'\], got \[.*\]; putting every other binding back, JOIN_ENABLED stays ''/);
     const want = S.extra ? 'LEAD_TO_TOUR' : S.compat ? '(compatibility_date)' : '(build at /api/join/version)';
     assert.ok(o.log.includes(`'${want}'`), o.log);
     assert.match(o.log, /put back; differences from the start now:/);
   }
+  // During restore, sign-ups come back only when everything else is intact: an extra difference puts the others back
+  // and leaves JOIN_ENABLED at its earlier value (still off).
+  const saved = run(['live', 'off'], { binds: BINDS }).dir;
+  const r = run(['live', 'restore'], { binds: OFF, extra: true, dir: saved });
+  assert.equal(r.code, 2, r.msg);
+  assert.equal(patches(r), 2);
+  assert.equal(r.sent[0].bindings.find((b) => b.name === 'JOIN_ENABLED').text, '1');
+  assert.deepEqual(r.sent[1].bindings, [{ name: 'ABC_APP_KEY', type: 'inherit' }, ...OFF.slice(1)]);
+  assert.equal(r.W.bindings.find((b) => b.name === 'JOIN_ENABLED').text, '');
+  assert.match(r.log, /JOIN_ENABLED stays ''/);
+});
+
+test('join-switch: when only the version read fails, the change stands: no put-back, no second PATCH, exit 3', { skip: noPy }, () => {
+  const o = run(['live', 'off'], { binds: BINDS, unreadable: true });
+  assert.equal(o.code, 3, o.msg);
+  assert.equal(patches(o), 1);
+  assert.equal(o.W.bindings.find((b) => b.name === 'JOIN_ENABLED').text, '');
+  assert.match(o.log, /STOP took effect; the version read failed \(unreadable \(URLError\)\): check https:\/\/hypeathletics\.org\/api\/join\/version by hand\. Exit 3\./);
+  assert.ok(!o.log.includes('putting every other binding back'));
+  // Restore: the same, worded for restore.
+  const r = run(['live', 'restore'], { binds: o.W.bindings, unreadable: true, dir: o.dir });
+  assert.equal(r.code, 3, r.msg);
+  assert.equal(patches(r), 1);
+  assert.equal(r.W.bindings.find((b) => b.name === 'JOIN_ENABLED').text, '1');
+  assert.match(r.log, /RESTORE took effect; the version read failed/);
+  // A version read failure together with any other difference is still a put-back (exit 2).
+  const both = run(['live', 'off'], { binds: BINDS, unreadable: true, extra: true });
+  assert.equal(both.code, 2);
+  assert.equal(patches(both), 2);
+});
+
+test('join-switch: the value already set and nothing else changed is OK', { skip: noPy }, () => {
   // The value was already "": nothing may differ, and nothing does.
   const same = run(['live', 'off'], { binds: BINDS.map((b) => (b.name === 'JOIN_ENABLED' ? { ...b, text: '' } : b)) });
   assert.equal(same.code, 0, same.msg);
