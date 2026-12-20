@@ -617,7 +617,7 @@ test('deploy-live upload: a failed schedules step does not skip the rest; releas
     'dl.dp.api = api; dl.dp.upload_files = lambda *a, **k: 0; dl.dp.worker_source = lambda *a, **k: ""',
     'dl.dp.put_worker = lambda *a, **k: calls.append(("PUT", "worker"))',
     'cfg = {"api": "https://api/acc", "staging": "staging.hypeathletics.org", "releases": "/tmp/none"}',
-    'failed = dl.upload(cfg, {"binds": [], "build": "b", "joining": True})',
+    'failed = dl.upload(cfg, {"binds": [], "build": "b", "joining": True, "site_ns": "site1"})',
     'ran = []',
     'def ok(n): return lambda: ran.append(n)',
     'def bad(): raise SystemExit("new Worker answered the old build")',
