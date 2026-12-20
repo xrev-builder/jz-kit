@@ -3293,6 +3293,26 @@ test('prices: a saved list older than a rules change never quotes a plan the cur
   assert.deepEqual(await prices(), []);
 });
 
+test('plans: a saved list from before a withdrawal (Veteran row cached) never names it: 0 occurrences of its id in the /plans reply (technical reviewer, 2026-12-20)', async () => {
+  const VET = '47ef7942120d4c12812bfcfdcb4afb63';
+  mockAbc(guardRoutes(TERM_RAW));
+  const env = READY();
+  const first = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+  assert.ok(first.plans.length > 0);
+  // The saved row as the live one was before 91926a4: the Veteran plan in it, as ABC sent it.
+  const row = env.JOIN_DB.planCache.get(planCacheKey('9554'));
+  const saved = JSON.parse(row.data);
+  row.data = JSON.stringify({ ...saved, plans: [...saved.plans, { ...normalizePlan(VET_RAW), tab: 'single', minAge: null }] });
+  assert.ok(row.data.includes(VET));
+  const calls0 = calls.length;
+  const txt = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).text();
+  assert.equal(calls.length, calls0, 'served from the saved list');
+  assert.equal(txt.split(VET).length - 1, 0, 'the withdrawn id is in the reply');
+  assert.doesNotMatch(txt, /veteran/i);
+  // The plans still on the list are all there.
+  assert.deepEqual(JSON.parse(txt).plans.map((p) => p.planId).sort(), first.plans.map((p) => p.planId).sort());
+});
+
 test('prices: the edge-cache key carries the host, so a test-site answer is never served on the live site (CTO)', async () => {
   const env = { JOIN_ENABLED: 'true' }; const puts = [];
   globalThis.caches = { default: { match: async () => undefined, put: async (k) => { puts.push(k.url); } } };

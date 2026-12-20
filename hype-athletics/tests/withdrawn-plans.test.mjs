@@ -66,10 +66,18 @@ test('withdrawn: the /join/ flow has no veteran group, link or words', () => {
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
+// ALLOW: [file (path in dist/), exact approved sentence]. Empty today. If HYPE ever wants wording such as a welcome line
+// for veterans that is not the plan or a price, add the file and the exact sentence here with Jamal's go; only that
+// sentence is removed before the check, so the plan name and any price still fail.
+export const ALLOW = [];
 const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
 test('built site: no page or file says Veteran or shows a veteran price', { skip: !MODE ? 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' : false }, () => {
   assert.ok(existsSync(DIST), `${DIST}/ is missing: build first`);
   const text = files(DIST).filter((f) => /\.(html|js|mjs|css|txt|xml|json|svg|webmanifest)$/.test(f));
   assert.ok(text.some((f) => f === join(DIST, 'index.html')), `no index.html in ${DIST}/`);
-  for (const f of text) assert.doesNotMatch(readFileSync(f, 'utf8'), /veteran|data-vet\b|data-unvet/i, f);
+  for (const f of text) {
+    let body = readFileSync(f, 'utf8');
+    for (const [file, sentence] of ALLOW) if (f === join(DIST, file)) body = body.split(sentence).join('');
+    assert.doesNotMatch(body, /veteran|data-vet\b|data-unvet/i, f);
+  }
 });

@@ -152,7 +152,9 @@ async function loadPlans(env, club) {
   const got = await loadPlansCached(env, club);
   // staleReason is internal (the scheduled refresh's); it never reaches a reply.
   const d = got && typeof got === 'object' && 'staleReason' in got ? (({ staleReason, ...rest }) => rest)(got) : got;
-  return d && Array.isArray(d.plans) ? { ...d, plans: d.plans.map((p) => withServerFields(p, env, club)) } : d;
+  // A saved list may be older than the current gym list (e.g. a plan withdrawn since, server/abc.js WITHDRAWN_PLANS):
+  // every row is re-checked against it here, the same rule as a fresh read, before any reply or off-list is built from it.
+  return d && Array.isArray(d.plans) ? { ...d, plans: d.plans.filter((p) => p && (clubAllows(club, p) || isPromoPlan(p))).map((p) => withServerFields(p, env, club)) } : d;
 }
 
 // The plan ids one ABC read of a gym asks for: its listed plans plus the New Year plan ids, at most 24. The New Year
