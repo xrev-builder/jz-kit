@@ -703,6 +703,10 @@ def prepare(cfg, step, restored=False, joining=False):
     site_ns, daypass_ns = namespace_id(cfg, SITE_NS_TITLE), namespace_id(cfg, DAYPASS_NS_TITLE)
     binds = bindings(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals)
     bad = refusals(os.environ, index_html, binds, secrets, joining=joining)
+    # The schedules this release sets must fit in the account's cron triggers, checked before anything is uploaded.
+    room = cron_capacity_problem(account_cron_counts(cfg), crons(joining))
+    if room:
+        bad.append(room)
     if bad:
         raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
     if lead_note:
@@ -714,6 +718,33 @@ def prepare(cfg, step, restored=False, joining=False):
 def crons(joining):
     """The Worker's schedules: the weekly purge always; the 15-minute follow-up only with joining on."""
     return [{'cron': PURGE_CRON}] + ([{'cron': RECON_CRON}] if joining else [])
+
+
+# Cron triggers the whole Cloudflare account may hold: 5 on the free plan (the account stays on it). Learned from
+# Cloudflare error 10072 on the release of 2026-12-19, when the test Worker held '*/15' and this one could not get it.
+ACCOUNT_CRON_LIMIT = 5
+
+
+def cron_capacity_problem(counts, wanted, script=SCRIPT, limit=ACCOUNT_CRON_LIMIT):
+    """counts: {worker name: how many schedules it has now}. This Worker's own are replaced, so they don't count."""
+    others = sum(n for name, n in counts.items() if name != script)
+    if others + len(wanted) <= limit:
+        return ''
+    held = ', '.join(f'{name} {n}' for name, n in sorted(counts.items()) if name != script and n)
+    return (f'the account holds {others} cron triggers on other Workers ({held or "none"}) and this release needs '
+            f'{len(wanted)} ({", ".join(c["cron"] for c in wanted)}); the account allows {limit}')
+
+
+def account_cron_counts(cfg):
+    """How many schedules each Worker in the account has now (read only)."""
+    counts = {}
+    for s in dp.api('GET', f'{cfg["api"]}/workers/scripts') or []:
+        name = s.get('id') or s.get('name') or ''
+        if not name:
+            continue
+        got = dp.api('GET', f'{cfg["api"]}/workers/scripts/{name}/schedules') or {}
+        counts[name] = len(got.get('schedules') or []) if isinstance(got, dict) else len(got)
+    return counts
 
 
 def check_terms_version(base, want, read=None):
@@ -748,9 +779,42 @@ def upload(cfg, ctx):
     src = dp.worker_source(False, noindex_host=cfg['staging'], canonical_host=DOMAIN)
     meta = {'main_module': 'worker.js', 'compatibility_date': '2025-01-01', 'bindings': ctx['binds'], 'keep_bindings': ['secret_text']}
     dp.put_worker(SCRIPT, src, meta, ctx['build'], api_base=cfg['api'])
-    dp.api('PUT', f'{cfg["api"]}/workers/scripts/{SCRIPT}/schedules', '-H', 'content-type: application/json',
-           '--data', json.dumps(crons(ctx.get('joining'))))
-    dp.api('POST', f'{cfg["api"]}/workers/scripts/{SCRIPT}/subdomain', '-H', 'content-type: application/json', '--data', '{"enabled": false}')
+    # Once the Worker is up, a failed step after it does not stop the rest: the next steps and the checks still run,
+    # and the step that failed is reported at the end (finish). Returns what failed.
+    failed = []
+    for name, step in [
+        ('schedules', lambda: dp.api('PUT', f'{cfg["api"]}/workers/scripts/{SCRIPT}/schedules', '-H', 'content-type: application/json',
+                                     '--data', json.dumps(crons(ctx.get('joining'))))),
+        ('workers.dev address off', lambda: dp.api('POST', f'{cfg["api"]}/workers/scripts/{SCRIPT}/subdomain', '-H',
+                                                   'content-type: application/json', '--data', '{"enabled": false}')),
+    ]:
+        try:
+            step()
+        except (SystemExit, Exception) as e:   # dp.api stops with SystemExit; curl or a bad reply raise others
+            print(f'  FAILED: {name}: {e}. Going on with the next steps and the checks.')
+            failed.append(f'{name}: {e}')
+    return failed
+
+
+def run_checks(checks, failed):
+    """The after-upload checks, in order. If one fails, the message names it, every check it skipped, and every
+    upload step that had already failed."""
+    for i, (name, check) in enumerate(checks):
+        try:
+            check()
+        except (SystemExit, Exception) as e:
+            skipped =[n for n, _ in checks[i + 1:]]
+            raise SystemExit(f'{name} failed: {e}'
+                             + (f' Skipped because of it: {", ".join(skipped)}.' if skipped else '')
+                             + (f' Also failed during the upload: {"; ".join(failed)}.' if failed else ''))
+
+
+def finish(failed, done):
+    """The end of stage or release: done, unless an upload step failed (then it says which, and stops non-zero)."""
+    if failed:
+        raise SystemExit(f'{done} But these steps failed and were NOT done: {"; ".join(failed)}. '
+                         f'Every check ran and passed. Fix them by hand, then read them back.')
+    print(done)
 
 
 def stage():
@@ -758,15 +822,21 @@ def stage():
     ctx = prepare(cfg, 'stage')
     print(f'Staging build {ctx["build"]} on https://{cfg["staging"]}/ (noindex)')
     keep_release(cfg, ctx, 'stage')
-    upload(cfg, ctx)
-    if not attached_here(domains(cfg, cfg['staging']), cfg['staging']):
-        attach(cfg, cfg['staging'])
-    print('Checking the new Worker answers…')
-    dp.check_new_worker(f'https://{cfg["staging"]}', ctx['build'])
-    if 'noindex' not in robots_header(f'https://{cfg["staging"]}/'):
-        raise SystemExit(f'https://{cfg["staging"]}/ answered without x-robots-tag noindex. Detach the staging domain by hand now.')
-    print(f'Staged. Review https://{cfg["staging"]}/ ; then cutover --plan, and cutover only with Jamal\'s go, within '
-          f'{MAX_AGE_HOURS} hours of the build.')
+    failed = upload(cfg, ctx)
+
+    def staging_host():
+        if not attached_here(domains(cfg, cfg['staging']), cfg['staging']):
+            attach(cfg, cfg['staging'])
+        print('Checking the new Worker answers…')
+
+    def noindex():
+        if 'noindex' not in robots_header(f'https://{cfg["staging"]}/'):
+            raise SystemExit(f'https://{cfg["staging"]}/ answered without x-robots-tag noindex. Detach the staging domain by hand now.')
+    run_checks([('staging hostname', staging_host),
+                ('check_new_worker', lambda: dp.check_new_worker(f'https://{cfg["staging"]}', ctx['build'])),
+                ('noindex check', noindex)], failed)
+    finish(failed, f'Staged. Review https://{cfg["staging"]}/ ; then cutover --plan, and cutover only with Jamal\'s go, '
+                   f'within {MAX_AGE_HOURS} hours of the build.')
 
 
 def release():
@@ -779,11 +849,11 @@ def release():
           + (' with JOINING ON: the checkout, ABC writes and the 15-minute follow-up' if joining else ' with joining off'))
     if not restored:
         keep_release(cfg, ctx, 'release')
-    upload(cfg, ctx)
-    dp.check_new_worker(f'https://{DOMAIN}', ctx['build'])
-    if joining:
-        check_terms_version(f'https://{DOMAIN}', ctx['stamp']['termsVersion'])
-    print(f'Live: https://{DOMAIN}/ (build {ctx["build"]}). Kept releases: {cfg["releases"]}.\n' + release_rollback_steps(cfg))
+    failed = upload(cfg, ctx)
+    run_checks([('check_new_worker', lambda: dp.check_new_worker(f'https://{DOMAIN}', ctx['build']))]
+               + ([('check_terms_version', lambda: check_terms_version(f'https://{DOMAIN}', ctx['stamp']['termsVersion']))]
+                  if joining else []), failed)
+    finish(failed, f'Live: https://{DOMAIN}/ (build {ctx["build"]}). Kept releases: {cfg["releases"]}.\n' + release_rollback_steps(cfg))
 
 
 def release_rollback_steps(cfg):

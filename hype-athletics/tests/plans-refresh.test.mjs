@@ -23,7 +23,9 @@ test('refresh: no cron is configured for it, on either Worker', () => {
   const m = /\/schedules'[\s\S]*?json\.dumps\((\[[^\]]*\])\)/.exec(dp);
   assert.ok(m, 'the schedules call is found');
   const crons = JSON.parse(m[1].replace(/'/g, '"')).map((x) => x.cron);
-  assert.deepEqual(crons, ['0 9 * * 1', '*/15 * * * *', '0 10 * * *'], 'exactly the three existing schedules');
+  // Two only (2026-12-19): the 15-minute follow-up is the real site's; the account's free plan has 5 triggers in all.
+  assert.deepEqual(crons, ['0 9 * * 1', '0 10 * * *'], 'exactly the two test-site schedules');
+  assert.equal(dp.replace(/^\s*#.*$/gm, '').includes('*/15'), false, 'the test Worker never sends the 15-minute cron');
   assert.ok(!crons.includes(PLANS_REFRESH_CRON));
   // Every wrangler/toml config in the repo (the purge Worker's), and no cron string for the refresh anywhere in deploy/.
   const files = [];

@@ -481,12 +481,15 @@ def main():
     print('Uploading worker…')
     upload_worker(build)
     # Weekly purge of year-old contact details (deploy/worker.js scheduled): Mondays 09:00 UTC.
-    # Every 15 minutes: the follow-up check of unsettled sign-ups (server/join.js reconcileStale; CTO, audit item 2).
     # Daily 10:00 UTC: the LeagueApps reader (server/events.js EVENTS_CRON; must match it exactly).
-    # NOT here, on purpose: the plan refresh (server/join.js PLANS_REFRESH_CRON). Every ABC read is billed and Jamal
-    # has not approved scheduled reads; tests/plans-refresh.test.mjs fails if it is added.
+    # NOT here, on purpose:
+    # - the 15-minute follow-up of unsettled sign-ups ('*/15 * * * *', server/join.js reconcileStale). The account's free
+    #   plan allows 5 cron triggers in all (Cloudflare error 10072, 2026-12-19): the real site needs that one, so the test
+    #   Worker must never take it back. Test-site sign-ups are followed up by hand.
+    # - the plan refresh (server/join.js PLANS_REFRESH_CRON). Every ABC read is billed and Jamal has not approved
+    #   scheduled reads; tests/plans-refresh.test.mjs fails if it is added.
     api('PUT', f'{API}/workers/scripts/{SCRIPT}/schedules', '-H', 'content-type: application/json',
-        '--data', json.dumps([{'cron': '0 9 * * 1'}, {'cron': '*/15 * * * *'}, {'cron': '0 10 * * *'}]))
+        '--data', json.dumps([{'cron': '0 9 * * 1'}, {'cron': '0 10 * * *'}]))
     api('POST', f'{API}/workers/scripts/{SCRIPT}/subdomain', '-H', 'content-type: application/json', '--data', '{"enabled": true}')
     sub = api('GET', f'{API}/workers/subdomain')['subdomain']
     print(f'Live at https://{SCRIPT}.{sub}.workers.dev/')

@@ -562,6 +562,7 @@ const PREPARE = (scenario) => runPy([
   '    return [{"name": n, "type": "secret_text"} for n in S.get("secrets", [])]',
   '  if "/storage/kv/namespaces" in url: return [] if S.get("noNs") else [{"id": "site1", "title": dl.SITE_NS_TITLE}, {"id": "dp1", "title": dl.DAYPASS_NS_TITLE}]',
   '  if "/d1/database?name=" in url: return [{"name": dl.D1_NAME, "uuid": "db1"}]',
+  '  if url.endswith("/schedules"): name = url.split("/workers/scripts/")[1].split("/")[0]; return {"schedules": [{"cron": c} for c in S.get("crons", {}).get(name, [])]}',
   '  raise AssertionError("unexpected " + url)',
   'dl.dp.api = api',
   'if S.get("kept") is not None:   # a kept release record, as keep_release writes it',
@@ -579,6 +580,72 @@ const PREPARE = (scenario) => runPy([
   'out["writes"] = writes; out["secretsRead"] = any(u.endswith("/secrets") for u in reads)',
   'print(json.dumps(out))',
 ].join('\n'));
+
+test('deploy-live prepare: the account\'s cron triggers are counted before any upload; too many refuses with nothing uploaded', { skip: noPy }, () => {
+  const five = ['0 1 * * *', '0 2 * * *', '0 3 * * *', '0 4 * * *', '0 5 * * *'];
+  const fits = PREPARE({ crons: { other: five.slice(0, 4) } });
+  assert.equal(fits.ok, true, fits.msg);
+  assert.deepEqual(fits.writes, []);
+  const full = PREPARE({ crons: { other: five } });
+  assert.equal(full.ok, false);
+  assert.match(full.msg, /the account holds 5 cron triggers on other Workers \(other 5\) and this release needs 1 \(0 9 \* \* 1\); the account allows 5\. Nothing was uploaded\./);
+  assert.deepEqual(full.writes, []);
+  // This Worker's own schedules are replaced, so they don't count against it.
+  const o = runPy([
+    'w2 = dl.crons(True)',
+    'print(json.dumps({',
+    '  "own": dl.cron_capacity_problem({dl.SCRIPT: 2, "hype-athletics-preview": 2, "x": 1}, w2),',
+    '  "tonight": dl.cron_capacity_problem({dl.SCRIPT: 0, "hype-athletics-preview": 3, "x": 1}, w2),',
+    '  "off": dl.cron_capacity_problem({"hype-athletics-preview": 3, "x": 1}, dl.crons(False)),',
+    '  "limit": dl.ACCOUNT_CRON_LIMIT}))',
+  ].join('\n'));
+  assert.equal(o.own, '');
+  assert.match(o.tonight, /holds 4 cron triggers on other Workers \(hype-athletics-preview 3, x 1\) and this release needs 2 \(0 9 \* \* 1, \*\/15 \* \* \* \*\)/);
+  assert.equal(o.off, '');
+  assert.equal(o.limit, 5);
+  const prep = SRC.slice(SRC.indexOf('def prepare('), SRC.indexOf('def crons('));
+  assert.ok(prep.indexOf('cron_capacity_problem(account_cron_counts(cfg), crons(joining))') < prep.lastIndexOf("Nothing was uploaded."));
+});
+
+test('deploy-live upload: a failed schedules step does not skip the rest; release and stage report every failed or skipped step', { skip: noPy }, () => {
+  const o = runPy([
+    'calls = []',
+    'def api(method, url, *a):',
+    '  calls.append((method, url.split("/workers/scripts/")[-1]))',
+    '  if url.endswith("/schedules"): raise SystemExit("PUT schedules failed: [{\\"code\\": 10072}]")',
+    '  return {}',
+    'dl.dp.api = api; dl.dp.upload_files = lambda *a, **k: 0; dl.dp.worker_source = lambda *a, **k: ""',
+    'dl.dp.put_worker = lambda *a, **k: calls.append(("PUT", "worker"))',
+    'cfg = {"api": "https://api/acc", "staging": "staging.hypeathletics.org", "releases": "/tmp/none"}',
+    'failed = dl.upload(cfg, {"binds": [], "build": "b", "joining": True})',
+    'ran = []',
+    'def ok(n): return lambda: ran.append(n)',
+    'def bad(): raise SystemExit("new Worker answered the old build")',
+    'try: dl.run_checks([("check_new_worker", bad), ("check_terms_version", ok("terms"))], failed); r1 = "PASSED"',
+    'except SystemExit as e: r1 = str(e)',
+    'try: dl.run_checks([("check_new_worker", ok("w")), ("check_terms_version", ok("t"))], failed); dl.finish(failed, "Live."); r2 = "PASSED"',
+    'except SystemExit as e: r2 = str(e)',
+    'try: dl.finish([], "Live."); r3 = "PASSED"',
+    'except SystemExit as e: r3 = str(e)',
+    'print(json.dumps({"calls": calls, "failed": failed, "r1": r1, "r2": r2, "r3": r3, "ran": ran}))',
+  ].join('\n'));
+  // The schedules PUT failed, and the subdomain POST still ran after it.
+  assert.deepEqual(o.calls, [['PUT', 'worker'], ['PUT', 'hype-athletics-live/schedules'], ['POST', 'hype-athletics-live/subdomain']]);
+  assert.equal(o.failed.length, 1);
+  assert.match(o.failed[0], /^schedules: PUT schedules failed/);
+  assert.match(o.r1, /^check_new_worker failed: new Worker answered the old build Skipped because of it: check_terms_version\. Also failed during the upload: schedules: PUT schedules failed/);
+  assert.match(o.r2, /^Live\. But these steps failed and were NOT done: schedules: PUT schedules failed.*Every check ran and passed\./);
+  assert.equal(o.r3, 'PASSED');
+  assert.deepEqual(o.ran, ['w', 't']);
+  // release and stage go through run_checks and finish, never straight to the checks.
+  const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def release_rollback_steps('));
+  assert.match(rel, /failed = upload\(cfg, ctx\)\n\s+run_checks\(\[\('check_new_worker'/);
+  assert.match(rel, /\('check_terms_version', lambda: check_terms_version\(/);
+  assert.match(rel, /finish\(failed, f'Live: /);
+  const stg = SRC.slice(SRC.indexOf('def stage():'), SRC.indexOf('def release():'));
+  assert.match(stg, /run_checks\(\[\('staging hostname', staging_host\),\n\s+\('check_new_worker', /);
+  assert.match(stg, /finish\(failed, f'Staged\./);
+});
 
 test('deploy-live prepare: a clean stage passes with no write; secrets are read only once the Worker exists', { skip: noPy }, () => {
   const a = PREPARE({});
@@ -903,7 +970,7 @@ test('deploy-live: the order of steps, and what it never does', () => {
   assert.match(code, /^RECON_CRON = '\*\/15 \* \* \* \*'$/m);
   assert.deepEqual(code.match(/RECON_CRON/g).length, 2);   // the definition and crons() only
   assert.match(code, /def crons\(joining\):\n\s+return \[\{'cron': PURGE_CRON\}\] \+ \(\[\{'cron': RECON_CRON\}\] if joining else \[\]\)/);
-  assert.deepEqual(code.match(/crons\(/g).length, 2);   // defined once, called once (upload)
+  assert.deepEqual(code.match(/crons\(/g).length, 3);   // defined once, called in prepare (the account's room) and upload
   assert.match(code, /json\.dumps\(crons\(ctx\.get\('joining'\)\)\)/);
   assert.equal(/joining\s*=\s*True/.test(code), false);   // never switched on in code
   const rel2 = code.slice(code.indexOf('def release():'), code.indexOf('def release_rollback_steps('));

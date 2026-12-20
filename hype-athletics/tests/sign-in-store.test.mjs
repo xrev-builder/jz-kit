@@ -17,9 +17,13 @@ const quoted = (head, n = 0) => {
 test('each string is the legal reviewer\'s text, byte for byte', () => {
   assert.equal(F.AGREE_LINE, quoted('1. CHECKBOX'));
   assert.equal(F.SIGN_IN_STORE_LINE, quoted('2. LINE UNDER THE CHECKBOX'));
-  // 3: the legal reviewer's later ruling (2026-12-19, launch without the email sending domain, through the Chief of
-  // Staff), word for word; it replaces the file's item 3, whose last sentence said an email was sent.
-  assert.equal(F.CONFIRM_SCREEN_LINE('[gym, address]'), "You're in. Bring a photo ID to the front desk at [gym, address] to pick up your membership card and sign your membership agreement. Below are the terms you agreed to. Please save or print them for your records.");
+  // 3: the legal reviewer's later ruling (2026-12-19 evening, launch without the email sending domain), byte for byte
+  // from its own file; it replaces this file's item 3, whose last sentence said an email was sent.
+  const DONE = readFileSync('/home/jamal/work/xrev/clients/hype-athletics/prep/checkout-done-screen-wording-2026-12-19-evening-from-the-legal-reviewer.txt', 'utf8');
+  const doneLine = DONE.split('\n').find((l) => l.startsWith("You're in. "));
+  assert.equal(F.CONFIRM_SCREEN_LINE('HYPE <gym, address>'), doneLine);
+  assert.match(DONE, /^Then a button: Save or print your terms$/m);
+  assert.ok(read('src/pages/join.astro').includes('data-track="terms_print">Save or print your terms</button>'));
   assert.equal(quoted('3. CONFIRMATION SCREEN').startsWith("You're in. Bring a photo ID to the front desk at [gym, address] to pick up your membership card and sign your membership agreement."), true);
   const subject = (FILE.match(/^Subject: "(.*)"$/m) || [])[1];
   assert.equal(F.MEMBER_EMAIL_SUBJECT, subject);
