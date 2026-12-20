@@ -147,15 +147,36 @@ test('waitlist: /join/ no longer renders any selectable New Year plan', () => {
   // renderPlans draws only the regular card; the waitlist's radios are its form's options, named "option", never a plan.
   const body = (name) => { const i = code.indexOf(`function ${name}(`); return code.slice(i, code.indexOf('\n  }\n', i)); };
   assert.equal(/planCard\(/.test(body('renderPlans')), false);
-  assert.equal(/data-plan\b/.test(body('renderWaitlist')), false);
-  assert.match(body('renderWaitlist'), /name="option"/);
-  assert.match(page, /<form class="ny-form" id="ny-form" data-ny-form data-user-data="helper" method="post" novalidate hidden>/);
+  assert.equal(/data-plan\b/.test(body('renderSoon')), false);
+  assert.match(body('renderSoon'), /name="option"/);
+  assert.match(page, /<form class="ny-form" id="ny-form" data-ny-form data-user-data="helper" data-lead-kind="newyear-waitlist" data-lead-type="newyear_waitlist" data-placement="join_newyear" method="post" novalidate hidden>/);
+});
+
+test('waitlist: the page script names none of it (no "New Year", "waitlist", "newyear", ".ny-" in code), so a build without the block ships no trace', () => {
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.ok(scripts.length >= 1);
+  // Code only: // comments (at a line start or after a space or ; , { } ( )) and /* */ comments removed, as the build does.
+  const code = scripts.join('\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[\s;,{}()])\/\/.*$/gm, '$1');
+  for (const t of ['New Year', 'waitlist', 'Waitlist', 'newyear', '.ny-', 'ny_']) assert.equal(code.includes(t), false, t);
+  // The names it needs come from the block's attributes.
+  assert.match(code, /const k = nyBox\?\.dataset\.replyKey;/);
+  assert.match(code, /kind: f\.leadKind,/);
+  assert.match(code, /lead_type: f\.leadType, placement: f\.placement/);
+  // No HTML comment about it in the page markup: the block's notes live in the frontmatter (never emitted).
+  const markup = page.slice(page.indexOf('\n---', 4) + 4);
+  for (const c of markup.match(/<!--[\s\S]*?-->/g) || []) for (const t of ['New Year', 'waitlist', 'New years']) assert.equal(c.includes(t), false, c.slice(0, 80));
+  // Its styles are inline and inside the gate, never in the page's shared stylesheet.
+  const shared = (page.match(/<style is:global>([\s\S]*?)<\/style>/) || [])[1] || '';
+  assert.ok(shared.length > 0);
+  assert.equal(shared.includes('.ny'), false);
+  assert.match(page, /\{waitlistBuilt && <style is:inline set:html=\{waitlistCss\} \/>\}/);
 });
 
 test('waitlist: the block, its form and its spam check are built only where they can show (test site, or the real site once switched on)', () => {
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.match(page, /const waitlistBuilt = preview \|\| NEW_YEAR_2027\.enabled === true;/);
-  assert.match(page, /\{waitlistBuilt && <section class="ny" data-ny aria-labelledby="ny-title" hidden>/);
+  assert.match(page, /\{waitlistBuilt && <section class="ny" data-ny data-reply-key="waitlist" aria-labelledby="ny-title" hidden>/);
   // The one <LeadTurnstile /> sits inside that block.
   const i = page.indexOf('{waitlistBuilt && <section'); const j = page.indexOf('</section>}', i);
   assert.ok(i > 0 && j > i);
