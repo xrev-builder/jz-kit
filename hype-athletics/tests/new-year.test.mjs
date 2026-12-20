@@ -152,6 +152,17 @@ test('waitlist: /join/ no longer renders any selectable New Year plan', () => {
   assert.match(page, /<form class="ny-form" id="ny-form" data-ny-form data-user-data="helper" data-lead-kind="newyear-waitlist" data-lead-type="newyear_waitlist" data-placement="join_newyear" method="post" novalidate hidden>/);
 });
 
+test('waitlist form: mobile phone optional (legal reviewer, 2026-12-19), checked only when given, sent to user_data only when given', () => {
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  const input = (page.match(/<label for="ny-cell">([^<]*)<\/label>(<input[^>]*>)/) || []);
+  assert.equal(input[1], 'Mobile phone (optional)');
+  assert.equal(/\srequired\b/.test(input[2] || 'required'), false, 'the phone box is not required');
+  for (const id of ['ny-first', 'ny-last', 'ny-email']) assert.match(page, new RegExp(`id="${id}"[^>]*\\srequired`), id);
+  assert.match(page, /: v\('phone'\) && v\('phone'\)\.replace\(\/\\D\/g, ''\)\.length < 10 \? \['Please add a 10-digit mobile number\.', '#ny-cell'\]/);
+  assert.match(page, /!v\('option'\) \? \['Please choose Individual, Couple or Family\.'/);
+  assert.match(page, /person: \{ email: v\('email'\), \.\.\.\(v\('phone'\) \? \{ phone: v\('phone'\) \} : \{\}\), firstName: v\('firstName'\), lastName: v\('lastName'\) \}/);
+});
+
 test('waitlist: the page script names none of it (no "New Year", "waitlist", "newyear", ".ny-" in code), so a build without the block ships no trace', () => {
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);

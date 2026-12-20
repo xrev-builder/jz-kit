@@ -172,13 +172,13 @@ export function alertEmail(lead, src, env = {}) {
   <div style="font:400 15px/1.5 ${FONT_BODY};color:#4a4a47;">${esc(k.verb)}${where ? ' at ' + esc(where) : ''}. ${esc(k.next || 'Call back fast, while HYPE is still on their mind.')}</div>
 </td></tr>
 <tr><td style="padding:16px 28px 6px;">
-  ${button('tel:' + telHref(lead.phone), 'Call ' + prettyPhone(lead.phone), true)}
-  ${button('sms:' + telHref(lead.phone), 'Text', false)}
-  ${lead.email ? button('mailto:' + lead.email, 'Email', false) : ''}
+  ${lead.phone ? button('tel:' + telHref(lead.phone), 'Call ' + prettyPhone(lead.phone), true) : ''}
+  ${lead.phone ? button('sms:' + telHref(lead.phone), 'Text', false) : ''}
+  ${lead.email ? button('mailto:' + lead.email, 'Email', !lead.phone) : ''}
 </td></tr>
 <tr><td style="padding:8px 28px 4px;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-    ${tr('Phone', prettyPhone(lead.phone))}
+    ${lead.phone ? tr('Phone', prettyPhone(lead.phone)) : ''}
     ${lead.email ? tr('Email', lead.email) : ''}
     ${rows.map(([l, v]) => tr(l, v)).join('')}
   </table>
@@ -191,8 +191,8 @@ export function alertEmail(lead, src, env = {}) {
   </td></tr></table>
 </td></tr>`;
   const footer = `Sent by the HYPE Athletics website the moment the form was submitted. Reply to this email to write to ${esc(lead.name)}${lead.email ? '' : ' (they left no email, so call or text)'}.`;
-  const html = shell({ site, preheader: `${lead.name} ${k.verb}. ${prettyPhone(lead.phone)}. Source: ${source}.`, test, inner, footer });
-  const text = [`${k.tag}: ${lead.name}`, `Phone: ${prettyPhone(lead.phone)}`, lead.email ? `Email: ${lead.email}` : '', ...rows.map(([l, v]) => `${l}: ${v}`), `Where they came from: ${source}`, ...srcBits.map(([l, v]) => `${l}: ${v}`)].filter(Boolean).join('\n');
+  const html = shell({ site, preheader: `${lead.name} ${k.verb}.${lead.phone ? ` ${prettyPhone(lead.phone)}.` : ''} Source: ${source}.`, test, inner, footer });
+  const text = [`${k.tag}: ${lead.name}`, lead.phone ? `Phone: ${prettyPhone(lead.phone)}` : '', lead.email ? `Email: ${lead.email}` : '', ...rows.map(([l, v]) => `${l}: ${v}`), `Where they came from: ${source}`, ...srcBits.map(([l, v]) => `${l}: ${v}`)].filter(Boolean).join('\n');
   return { subject, html, text };
 }
 
@@ -270,7 +270,9 @@ export async function handleLead(request, env) {
   const lead = {};
   for (const k of FIELDS) if (data[k] != null && data[k] !== '') lead[k] = String(data[k]).slice(0, k === 'message' ? 2000 : 200).trim();
   if (!KIND[lead.kind]) return json(400, { error: 'bad_kind' });
-  if (!lead.name || digits(lead.phone).length < 10) return json(422, { error: 'missing_fields' });
+  // The waitlist's mobile number is optional (the legal reviewer, 2026-12-19); one that is given is checked as always.
+  const phoneOptional = lead.kind === 'newyear-waitlist' && !lead.phone;
+  if (!lead.name || (!phoneOptional && digits(lead.phone).length < 10)) return json(422, { error: 'missing_fields' });
   if (lead.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.email)) delete lead.email;
   // The waitlist is for emailing people when the offer opens: a good email and one of the three options are required.
   if (lead.kind === 'newyear-waitlist' && (!lead.email || !WAITLIST_OPTIONS.includes(lead.option))) return json(422, { error: 'missing_fields' });

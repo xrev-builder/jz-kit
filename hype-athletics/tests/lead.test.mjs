@@ -163,6 +163,30 @@ test('waitlist: needs a good email and one of Individual, Couple, Family; else 4
   assert.equal(JSON.parse(resends()[0].body).text.includes('New Year option'), false);
 });
 
+test('waitlist: the mobile number is optional (legal reviewer, 2026-12-19); one that is given is still checked; other kinds still need it', async () => {
+  for (const phone of [undefined, '', '   ']) {
+    calls = [];
+    const r = await handleLead(lead({ ...WAIT, phone }), ENV());
+    assert.equal(r.status, 200, JSON.stringify(phone));
+    const [mail] = resends().map((c) => JSON.parse(c.body));
+    assert.equal(/Phone:/.test(mail.text), false, 'no phone line');
+    assert.equal(/tel:|sms:|>Call /.test(mail.html), false, 'no call or text button');
+    assert.match(mail.html, /href="mailto:visitor@example\.com"/);
+  }
+  for (const phone of ['313', '313-555']) {
+    calls = [];
+    assert.equal((await handleLead(lead({ ...WAIT, phone }), ENV())).status, 422, phone);
+    assert.equal(resends().length, 0);
+  }
+  calls = [];
+  assert.equal((await handleLead(lead({ ...WAIT, phone: '(313) 555-0100' }), ENV())).status, 200);
+  assert.match(JSON.parse(resends()[0].body).text, /Phone: \(313\) 555-0100/);
+  // A tour without a phone is still refused.
+  calls = [];
+  assert.equal((await handleLead(lead({ phone: undefined, email: 'visitor@example.com' }), ENV())).status, 422);
+  assert.equal(resends().length, 0);
+});
+
 test('waitlist recipients: LEAD_TO_WAITLIST when set (comma list), else the tour list; LEAD_ALERT_TO wins; on the test site only LEAD_ALERT_TO', async () => {
   const live = { ...ENV(), LEAD_TEST: undefined, LEAD_ALERT_TO: undefined, LEAD_TO_TOUR: 'desk@example.com' };
   const to = async (env) => { calls = []; assert.equal((await handleLead(lead(WAIT), env)).status, 200); return resends().map((c) => JSON.parse(c.body).to); };

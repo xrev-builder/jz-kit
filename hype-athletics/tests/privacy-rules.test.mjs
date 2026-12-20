@@ -21,9 +21,30 @@ test('privacy page: the legal reviewer\'s PAGE TEXT, word for word; the date fro
   const want = plain(page.replace('# Privacy Policy', '').replace('[EFFECTIVE DATE]', '{date}'));
   const src = read('src/pages/privacy.astro');
   const body = src.slice(src.indexOf('<div class="wrap prose-policy"'), src.indexOf('</section>'));
-  assert.equal(text(body), want);
+  // The New Year waitlist bullet is built only with the waitlist (next test): the rest is rev 7 word for word.
+  assert.equal(text(body.replace(WAITLIST_GATED, '')), want);
   assert.match(src, /<Page title="Privacy Policy" /);
   assert.equal(src.includes('[EFFECTIVE DATE]'), false);
+});
+
+// The legal reviewer's waitlist bullet (2026-12-19), exactly: "- **New Year waitlist:** your name, email address, mobile
+// number if you give it, and the plan you're interested in." Right after the Insurance bullet, same switch as /join/.
+const WAITLIST_LI = "<li><b>New Year waitlist:</b> your name, email address, mobile number if you give it, and the plan you're interested in.</li>";
+const WAITLIST_GATED = `{waitlistBuilt && ${WAITLIST_LI}}`;
+test('privacy page: the waitlist bullet, word for word, right after Insurance, built only with the waitlist (test site, or the real site once switched on)', async () => {
+  const src = read('src/pages/privacy.astro');
+  assert.ok(src.includes(`and the insurance plan you picked.</li>${WAITLIST_GATED}\n`), 'on the Insurance line, nothing else on it');
+  assert.equal(src.split(WAITLIST_LI).length - 1, 1);
+  assert.match(src, /const waitlistBuilt = isTestSiteBuild\(\) \|\| NEW_YEAR_2027\.enabled === true;/);
+  // The same switch as the /join/ block.
+  assert.match(read('src/pages/join.astro'), /const waitlistBuilt = preview \|\| NEW_YEAR_2027\.enabled === true;/);
+  assert.equal(text(WAITLIST_LI), plain("**New Year waitlist:** your name, email address, mobile number if you give it, and the plan you're interested in."));
+  // Both sides of the gate: the real site keeps the switch off, so a real-site build has no bullet; the test site has it.
+  const { NEW_YEAR_2027 } = await import('../server/abc.js');
+  assert.equal(NEW_YEAR_2027.enabled, false);
+  const built = (testSite) => (testSite || NEW_YEAR_2027.enabled === true) ? WAITLIST_LI : '';
+  assert.equal(built(false), '');
+  assert.equal(built(true), WAITLIST_LI);
 });
 
 test('privacy date: the build setting, else the constant; a real-site build fails with neither; the test site shows the build day', () => {

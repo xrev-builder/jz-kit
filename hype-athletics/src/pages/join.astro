@@ -115,7 +115,7 @@ const clubs = clubIds.map((id) => {
                     <div class="field"><label for="ny-last">Last name</label><input class="input" id="ny-last" name="lastName" autocomplete="family-name" maxlength="60" required /></div>
                   </div>
                   <div class="field"><label for="ny-email">Email</label><input class="input" id="ny-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="200" required /></div>
-                  <div class="field"><label for="ny-cell">Mobile phone</label><input class="input" id="ny-cell" name="phone" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="20" required /></div>
+                  <div class="field"><label for="ny-cell">Mobile phone (optional)</label><input class="input" id="ny-cell" name="phone" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="20" /></div>
                   <fieldset class="ny-pick"><legend class="label">Which option?</legend><div class="ny-opts" data-ny-opts></div></fieldset>
                   <LeadTurnstile />
                   <p class="err" data-ny-err role="alert" hidden></p>
@@ -741,7 +741,7 @@ const clubs = clubIds.map((id) => {
     const nyErr = $('[data-ny-err]'); nyErr.hidden = true;
     const problem = !v('firstName') || !v('lastName') ? ['Please add your first and last name.', !v('firstName') ? '#ny-first' : '#ny-last']
       : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email')) ? ['Please add your email so we can tell you when it opens.', '#ny-email']
-      : v('phone').replace(/\D/g, '').length < 10 ? ['Please add a 10-digit mobile number.', '#ny-cell']
+      : v('phone') && v('phone').replace(/\D/g, '').length < 10 ? ['Please add a 10-digit mobile number.', '#ny-cell']   // optional; checked when given
       : !v('option') ? ['Please choose Individual, Couple or Family.', '[name="option"]'] : null;
     if (problem) { nyErr.textContent = problem[0]; nyErr.hidden = false; ($(problem[1], nyForm) as HTMLInputElement)?.focus(); return; }
     const send = $('[data-ny-send]') as HTMLButtonElement; const label = send.textContent; send.disabled = true; send.textContent = 'Sending…';
@@ -757,7 +757,7 @@ const clubs = clubIds.map((id) => {
       sendWithUserData(window, {
         moment: 'lead',
         facts: { minor: false, insurance: false, senior: false },
-        person: { email: v('email'), phone: v('phone'), firstName: v('firstName'), lastName: v('lastName') },
+        person: { email: v('email'), ...(v('phone') ? { phone: v('phone') } : {}), firstName: v('firstName'), lastName: v('lastName') },
         events: [{ event: 'generate_lead', lead_type: f.leadType, placement: f.placement }],
       });
       nyForm.hidden = true; nyOpen.hidden = true;
