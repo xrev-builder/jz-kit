@@ -5,12 +5,15 @@
 import Page from '../components/Page.astro';
 import { effectiveDate } from '../lib/privacy-date.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
-import { NEW_YEAR_2027 } from '../../server/abc.js';
 const date = effectiveDate(isTestSiteBuild());
 // The New Year waitlist bullet: the legal reviewer's words (2026-12-19), shipped on the same build as the waitlist and
 // not before, behind the same switch as the /join/ block (join.astro waitlistBuilt). Written on the Insurance line, so
 // a build without it has this page byte for byte as before.
-const waitlistBuilt = isTestSiteBuild() || NEW_YEAR_2027.enabled === true;
+// NEW_YEAR_ON mirrors NEW_YEAR_2027.enabled (server/abc.js). It is a copy, not an import, because importing server/abc.js
+// here reorders the page's two inline stylesheets in the built HTML. tests/privacy-rules.test.mjs fails whenever the
+// two differ, so flipping one without the other cannot pass the tests.
+const NEW_YEAR_ON = false;
+const waitlistBuilt = isTestSiteBuild() || NEW_YEAR_ON === true;
 ---
 <Page title="Privacy Policy" description="This page explains what our website, hypeathletics.org, collects and how we use it.">
   <section class="section">

@@ -768,34 +768,6 @@ const clubs = clubIds.map((id) => {
     } finally { send.disabled = false; send.textContent = label; }
   });
 
-  // One plain sentence: what you pay today and after. Built only from ABC's numbers.
-  function termLine(p: Json) {
-    const d = firstDues(p); const today = money(p.dueToday.total);
-    if (!d) return p.termMonths ? `One payment of ${today} covers ${p.termMonths} months.` : `One payment of ${today}.`;
-    const n = Number(d.payments);
-    if (n > 1) return `${today} today, then ${n} monthly payments of ${money(d.amount)}.`;
-    return `${today} today, then ${money(d.amount)} a month.`;
-  }
-  function planCard(p: Json) {
-    const d = firstDues(p);
-    const om = oneMonthTerms(p);
-    const price = d ? `<b>${money(d.amount)}</b><span class="per">/mo</span>` : om ? `<b>${money(p.dueToday.total)}</b><span class="per">for one month</span>${om.feeLine ? `<span class="per">${esc(om.feeLine)}</span>` : ''}`
-      : `<b>${money(p.dueToday.total)}</b><span class="per">once</span>`;
-    return `<label class="plan">
-      <input type="radio" name="plan" value="${esc(p.planId)}" data-plan />
-      <span class="plan-body">
-        ${p.offerLabel ? `<span class="offer mono">${esc(p.offerLabel)}</span>` : ''}
-        <span class="plan-name">${esc(planTitle(p))}</span>
-        <span class="plan-price">${price}</span>
-        ${d ? `<span class="plan-due">Due today <b>${money(p.dueToday.total)}</b></span>` : ''}
-        <span class="plan-terms">${esc(termLine(p))}</span>
-        ${p.additionalMembers > 0 && p.tab !== 'single' ? `<span class="plan-desc small">Covers you and up to ${esc(p.additionalMembers)} more ${p.additionalMembers === 1 ? 'person' : 'people'}.</span>` : ''}
-        ${p.minAge ? `<span class="plan-desc small">Ages ${esc(p.minAge)} and over. Bring a photo ID to your first visit.</span>` : ''}
-        ${p.description ? `<span class="plan-desc small">${esc(p.description)}</span>` : ''}
-      </span>
-      <span class="plan-check" aria-hidden="true"></span>
-    </label>`;
-  }
   function pickPlan(id: string) {
     st.plan = st.data.plans.find((p: Json) => p.planId === id);
     tsToken = ''; st.addons.clear(); err('plan', '');
@@ -1254,9 +1226,9 @@ const clubs = clubIds.map((id) => {
         st.submitting = false; $('[data-paybox]').classList.remove('busy');
         const i = st.data.plans.findIndex((p: Json) => p.planId === res.plan.planId);
         if (i >= 0) st.data.plans[i] = res.plan;
-        st.plan = res.plan; st.addons.clear();
-        $$('[data-plan]').forEach((r) => { if ((r as HTMLInputElement).value === res.plan.planId) r.closest('.plan')!.outerHTML = planCard(res.plan); });
-        ($(`[data-plan][value="${CSS.escape(res.plan.planId)}"]`) as HTMLInputElement | null)?.click();
+        // Step 1 redrawn from the new numbers, the same path a pick runs: renderPlans picks the card's plan (pickPlan:
+        // add-ons, summary, details, agree box unticked).
+        st.plan = null; renderPlans();
         show('plan');
         // Not always the price: ABC's dates roll over at midnight too (audit low item 8), so the wording stays general.
         err('plan', 'This plan was updated since you started. Please check the details and total again. Your sign-up didn’t go through.');
@@ -1452,11 +1424,11 @@ const clubs = clubIds.map((id) => {
   /* Gym: two selectable cards */
   .join-page .clubs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .join-page .club { position: relative; cursor: pointer; }
-  .join-page .club input, .join-page .plan input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .join-page .club input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   .join-page .club-body { display: grid; gap: 4px; padding: 16px; min-height: 76px; border: 1.5px solid var(--line-strong); border-radius: var(--r-12); background: var(--surface); transition: border-color var(--d-micro) var(--ease), box-shadow var(--d-micro) var(--ease); }
   .join-page .club:hover .club-body { border-color: var(--fg-3); }
   .join-page .club input:checked + .club-body { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-  .join-page .club input:focus-visible + .club-body, .join-page .plan input:focus-visible ~ .plan-body { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .join-page .club input:focus-visible + .club-body { outline: 2px solid var(--focus); outline-offset: 2px; }
 
   /* Gym first: two big photo cards, stacked on phones, side by side from 640px */
   .join-page .gyms { display: grid; gap: 14px; }
@@ -1485,23 +1457,9 @@ const clubs = clubIds.map((id) => {
 
   /* Plans: selectable cards, monthly price big, due today right under it */
   .join-page .plans { display: grid; gap: 10px; }
-  .join-page .plan { position: relative; display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 12px; padding: 20px; border: 1.5px solid var(--line-strong); border-radius: var(--r-12); background: var(--surface); cursor: pointer; transition: border-color var(--d-micro) var(--ease), box-shadow var(--d-micro) var(--ease); }
-  .join-page .plan:hover { border-color: var(--fg-3); }
-  .join-page .plan:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-  .join-page .plan-body { display: grid; gap: 4px; min-width: 0; }
-  .join-page .plan-name { font-weight: 600; font-size: var(--t-16); }
-  .join-page .plan-price { display: flex; align-items: baseline; gap: 4px; }
-  .join-page .plan-price b { font-family: var(--font-display); font-size: var(--t-40); line-height: 1; font-weight: 400; }
-  .join-page .plan-price .per { color: var(--fg-2); }
-  .join-page .plan-due { color: var(--fg-2); }
-  .join-page .plan-due b { color: var(--fg); }
-  .join-page .plan-terms { color: var(--fg-2); font-size: var(--t-14); }
   .join-page .abc-name { font-size: var(--t-11); color: var(--fg-3); }
   .join-page .offer { font-size: var(--t-12); color: var(--accent-text); }
   .join-page .plan-check { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line-strong); flex-shrink: 0; }
-  .join-page .plan:has(input:checked) .plan-check { border: 7px solid var(--accent); }
-  .join-page .plan.skeleton { height: 128px; cursor: default; background: linear-gradient(90deg, var(--surface) 0%, var(--line) 50%, var(--surface) 100%); background-size: 200% 100%; animation: join-shimmer 1.2s linear infinite; }
-  @keyframes join-shimmer { to { background-position: -200% 0; } }
   .join-page .notice > * { margin: 0 0 12px; }
 
   /* Add-ons */
@@ -1614,7 +1572,7 @@ const clubs = clubIds.map((id) => {
   .join-page .visit { display: grid; gap: 8px; width: 100%; }
   .join-page .visit[hidden] { display: none; }
   .join-page .visit > * { margin: 0; }
-  @media (prefers-reduced-motion: reduce) { .join-page .club-body, .join-page .plan { transition: none; } .join-page .plan.skeleton { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .join-page .club-body { transition: none; } }
 
   /* ---- Simpler step 1 (Jamal, 2026-12-16): one column, gym switch, who chips, one plan card ---- */
   /* Nothing may widen the page past the screen: grid tracks may shrink, and long words wrap. */

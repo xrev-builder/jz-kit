@@ -35,14 +35,19 @@ test('privacy page: the waitlist bullet, word for word, right after Insurance, b
   const src = read('src/pages/privacy.astro');
   assert.ok(src.includes(`and the insurance plan you picked.</li>${WAITLIST_GATED}\n`), 'on the Insurance line, nothing else on it');
   assert.equal(src.split(WAITLIST_LI).length - 1, 1);
-  assert.match(src, /const waitlistBuilt = isTestSiteBuild\(\) \|\| NEW_YEAR_2027\.enabled === true;/);
-  // The same switch as the /join/ block.
+  assert.match(src, /const waitlistBuilt = isTestSiteBuild\(\) \|\| NEW_YEAR_ON === true;/);
+  // The same switch as the /join/ block. The page holds a copy of the flag, not an import: importing server/abc.js
+  // reordered the page's inline stylesheets on the real site. The copy must always equal the flag.
   assert.match(read('src/pages/join.astro'), /const waitlistBuilt = preview \|\| NEW_YEAR_2027\.enabled === true;/);
+  const { NEW_YEAR_2027 } = await import('../server/abc.js');
+  const copy = src.match(/\nconst NEW_YEAR_ON = (true|false);\n/);
+  assert.ok(copy, 'privacy.astro has no NEW_YEAR_ON = true|false line');
+  assert.equal(copy[1] === 'true', NEW_YEAR_2027.enabled === true, 'privacy.astro NEW_YEAR_ON differs from NEW_YEAR_2027.enabled');
+  assert.equal(src.includes('server/abc.js\''), false, 'privacy.astro imports server/abc.js (reorders its styles)');
   assert.equal(text(WAITLIST_LI), plain("**New Year waitlist:** your name, email address, mobile number if you give it, and the plan you're interested in."));
   // Both sides of the gate: the real site keeps the switch off, so a real-site build has no bullet; the test site has it.
-  const { NEW_YEAR_2027 } = await import('../server/abc.js');
   assert.equal(NEW_YEAR_2027.enabled, false);
-  const built = (testSite) => (testSite || NEW_YEAR_2027.enabled === true) ? WAITLIST_LI : '';
+  const built = (testSite) => (testSite || copy[1] === 'true') ? WAITLIST_LI : '';
   assert.equal(built(false), '');
   assert.equal(built(true), WAITLIST_LI);
 });

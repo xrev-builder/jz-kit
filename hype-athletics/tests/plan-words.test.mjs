@@ -111,7 +111,8 @@ test('plan words: the card, step 2, the summary and the done screen name the pla
   assert.match(fn('renderChosen'), /<b>\$\{esc\(planTitle\(p\)\)\}<\/b>/);
   assert.match(fn('renderSummary'), /<b>\$\{esc\(planTitle\(p\)\)\}<\/b>/);
   assert.match(fn('result'), /<dt>Plan<\/dt><dd>\$\{esc\(planTitle\(st\.plan\)\)\}<\/dd>/);
-  assert.match(fn('planCard'), /planTitle\(p\)/);
+  // The old radio card (planCard) is gone: the offer card above is the only plan card.
+  assert.equal(PAGE.includes('function planCard('), false);
   // No second set of words anywhere in the page's code.
   const code = PAGE.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
   for (const gone of ['PAY_WORD', 'headline(', 'cardTitle(', 'payShort(', "'12-month membership'", "'Paid in full'", '-month membership`']) {
