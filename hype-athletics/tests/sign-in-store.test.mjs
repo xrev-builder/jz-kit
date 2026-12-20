@@ -18,8 +18,9 @@ test('each string is the legal reviewer\'s text, byte for byte', () => {
   assert.equal(F.AGREE_LINE, quoted('1. CHECKBOX'));
   assert.equal(F.SIGN_IN_STORE_LINE, quoted('2. LINE UNDER THE CHECKBOX'));
   // 3: the legal reviewer's later ruling (2026-12-19 evening, launch without the email sending domain), byte for byte
-  // from its own file; it replaces this file's item 3, whose last sentence said an email was sent.
-  const DONE = readFileSync('/home/jamal/work/xrev/clients/hype-athletics/prep/checkout-done-screen-wording-2026-12-19-evening-from-the-legal-reviewer.txt', 'utf8');
+  // from its own file; it replaces this file's item 3, whose last sentence said an email was sent. The file is a
+  // byte-for-byte copy in the repo of prep/checkout-done-screen-wording-2026-12-19-evening-from-the-legal-reviewer.txt.
+  const DONE = read('tests/fixtures/checkout-done-screen-wording-2026-12-19-evening.txt');
   const doneLine = DONE.split('\n').find((l) => l.startsWith("You're in. "));
   assert.equal(F.CONFIRM_SCREEN_LINE('HYPE <gym, address>'), doneLine);
   assert.match(DONE, /^Then a button: Save or print your terms$/m);

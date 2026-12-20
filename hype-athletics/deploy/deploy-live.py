@@ -704,7 +704,11 @@ def prepare(cfg, step, restored=False, joining=False):
     binds = bindings(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals)
     bad = refusals(os.environ, index_html, binds, secrets, joining=joining)
     # The schedules this release sets must fit in the account's cron triggers, checked before anything is uploaded.
-    room = cron_capacity_problem(account_cron_counts(cfg), crons(joining))
+    counts = account_cron_counts(cfg)
+    # Printed, so a person can compare them with a read by hand (technical reviewer, 2026-12-19).
+    print('Cron triggers in the account now: ' + (', '.join(f'{n} {c}' for n, c in sorted(counts.items())) or 'none')
+          + f' (limit {ACCOUNT_CRON_LIMIT})')
+    room = cron_capacity_problem(counts, crons(joining))
     if room:
         bad.append(room)
     if bad:
@@ -796,7 +800,20 @@ def upload(cfg, ctx):
     return failed
 
 
-def run_checks(checks, failed):
+KILL_JOINING = 'env -u CLOUDFLARE_API_TOKEN python3 deploy/join-switch.py live off'
+
+
+def no_followup_warning(failed, joining):
+    """Joining on and the schedules step failed: sign-ups take money with no 15-minute follow-up of unsettled ones.
+    Said first, with the exact command to turn sign-ups off. Never run by itself: a person decides (technical reviewer,
+    2026-12-19)."""
+    if joining and any(f.startswith('schedules:') for f in failed):
+        return (f'Sign-ups are ON without the 15-minute follow-up. To turn sign-ups off (a person decides): '
+                f'{KILL_JOINING}\n')
+    return ''
+
+
+def run_checks(checks, failed, joining=False):
     """The after-upload checks, in order. If one fails, the message names it, every check it skipped, and every
     upload step that had already failed."""
     for i, (name, check) in enumerate(checks):
@@ -804,15 +821,15 @@ def run_checks(checks, failed):
             check()
         except (SystemExit, Exception) as e:
             skipped =[n for n, _ in checks[i + 1:]]
-            raise SystemExit(f'{name} failed: {e}'
+            raise SystemExit(no_followup_warning(failed, joining) + f'{name} failed: {e}'
                              + (f' Skipped because of it: {", ".join(skipped)}.' if skipped else '')
                              + (f' Also failed during the upload: {"; ".join(failed)}.' if failed else ''))
 
 
-def finish(failed, done):
+def finish(failed, done, joining=False):
     """The end of stage or release: done, unless an upload step failed (then it says which, and stops non-zero)."""
     if failed:
-        raise SystemExit(f'{done} But these steps failed and were NOT done: {"; ".join(failed)}. '
+        raise SystemExit(no_followup_warning(failed, joining) + f'{done} But these steps failed and were NOT done: {"; ".join(failed)}. '
                          f'Every check ran and passed. Fix them by hand, then read them back.')
     print(done)
 
@@ -852,8 +869,9 @@ def release():
     failed = upload(cfg, ctx)
     run_checks([('check_new_worker', lambda: dp.check_new_worker(f'https://{DOMAIN}', ctx['build']))]
                + ([('check_terms_version', lambda: check_terms_version(f'https://{DOMAIN}', ctx['stamp']['termsVersion']))]
-                  if joining else []), failed)
-    finish(failed, f'Live: https://{DOMAIN}/ (build {ctx["build"]}). Kept releases: {cfg["releases"]}.\n' + release_rollback_steps(cfg))
+                  if joining else []), failed, joining=joining)
+    finish(failed, f'Live: https://{DOMAIN}/ (build {ctx["build"]}). Kept releases: {cfg["releases"]}.\n' + release_rollback_steps(cfg),
+           joining=joining)
 
 
 def release_rollback_steps(cfg):

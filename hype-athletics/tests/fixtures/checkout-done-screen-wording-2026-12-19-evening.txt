@@ -1,0 +1,14 @@
+HYPE online join: the "You're in" done screen. Legal reviewer's ruling, 2026-12-19 evening (via the Chief of Staff chat).
+Why: Jamal ordered sign-ups on without the email sending domain, so the site's terms email cannot send. The sentence
+"We emailed you the terms you agreed to." is BLOCKED while that email cannot send. The member must get a copy of the
+recurring-payment authorization at sign-up (Reg E, 12 CFR 1005.10(b); EFTA 15 USC 1693e(a)), so the screen shows it.
+
+The done screen reads, word for word:
+
+You're in. Bring a photo ID to the front desk at HYPE <gym, address> to pick up your membership card and sign your membership agreement. Below are the terms you agreed to. Please save or print them for your records.
+
+Then the full key terms box the member ticked, exactly as shown at checkout, including the charge-until-cancel line.
+Then a button: Save or print your terms
+
+When the sending domain is added and the email goes out, the original sentence may come back. Showing the terms on
+screen is fine to keep either way. Not a lawyer's sign-off: a draft for Jamal's review.

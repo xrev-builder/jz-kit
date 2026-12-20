@@ -637,6 +637,27 @@ test('deploy-live upload: a failed schedules step does not skip the rest; releas
   assert.match(o.r2, /^Live\. But these steps failed and were NOT done: schedules: PUT schedules failed.*Every check ran and passed\./);
   assert.equal(o.r3, 'PASSED');
   assert.deepEqual(o.ran, ['w', 't']);
+  // Joining on and the schedules step failed: said FIRST, with the exact command to turn sign-ups off; never run.
+  const k = runPy([
+    'f = ["schedules: PUT schedules failed"]',
+    'def get(fn):',
+    '  try: fn(); return "PASSED"',
+    '  except SystemExit as e: return str(e)',
+    'def bad(): raise SystemExit("no answer")',
+    'print(json.dumps({',
+    '  "finishOn": get(lambda: dl.finish(f, "Live.", joining=True)),',
+    '  "finishOff": get(lambda: dl.finish(f, "Live.", joining=False)),',
+    '  "finishOther": get(lambda: dl.finish(["workers.dev address off: x"], "Live.", joining=True)),',
+    '  "checkOn": get(lambda: dl.run_checks([("check_new_worker", bad)], f, joining=True))}))',
+  ].join('\n'));
+  const KILL = 'Sign-ups are ON without the 15-minute follow-up. To turn sign-ups off (a person decides): env -u CLOUDFLARE_API_TOKEN python3 deploy/join-switch.py live off\n';
+  assert.ok(k.finishOn.startsWith(KILL + 'Live. But these steps failed'), k.finishOn);
+  assert.ok(k.checkOn.startsWith(KILL + 'check_new_worker failed: no answer'), k.checkOn);
+  for (const s of [k.finishOff, k.finishOther]) assert.equal(s.includes('Sign-ups are ON'), false, s);
+  assert.equal(/subprocess|join-switch\.py['"]\]/.test(SRC.slice(SRC.indexOf('def no_followup_warning('), SRC.indexOf('def run_checks('))), false, 'never runs the kill');
+  assert.match(SRC, /failed, joining=joining\)\n\s+finish\(failed, f'Live: [^\n]*\n\s+joining=joining\)/);
+  // The account's counts are printed before the room check, to compare with a read by hand.
+  assert.match(SRC, /counts = account_cron_counts\(cfg\)\n[^\n]*\n\s+print\('Cron triggers in the account now: '/);
   // release and stage go through run_checks and finish, never straight to the checks.
   const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def release_rollback_steps('));
   assert.match(rel, /failed = upload\(cfg, ctx\)\n\s+run_checks\(\[\('check_new_worker'/);
