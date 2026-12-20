@@ -32,7 +32,7 @@
 
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, validateMember, normalizeTransactionId,
-  payPageUrl, buildAgreementBody, validateSecondaries, promoState, promoOn, detroitDate, agreementOutcome, buildProspectBody,
+  payPageUrl, buildAgreementBody, validateSecondaries, promoState, waitlistState, promoOn, detroitDate, agreementOutcome, buildProspectBody,
   AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
@@ -444,10 +444,11 @@ async function route(request, env, action, ctx) {
     if (!info.online) return json(200, { club, clubName: info.name, blocked: info.blockedReason || 'closed', plans: [] });
     const data = await loadPlans(env, club);
     if (data.error) return json(502, { error: data.error });
-    // New Year offer: dates checked here on the server, Detroit time. New Year plans are listed only when their card
-    // matched them inside the dates; outside, only the regular plans.
-    const promo = promoState(data.plans, club, todayFor(env), undefined, { preview: previewSite(env, request) });
-    const offered = new Set(promo.active ? promo.offers.map((o) => o.planId).filter(Boolean) : []);
+    // New Year (Jamal, 2026-12-19: "New years special not available yet. They can join the waitlist for this for now"):
+    // a waitlist, not a sale. No New Year plan is ever listed (offered stays empty), and the reply carries `waitlist`
+    // (server/abc.js waitlistState: the test site only until Jamal's word) in place of the offer cards.
+    const offered = new Set();
+    const waitlist = waitlistState(club, todayFor(env), undefined, { preview: previewSite(env, request) });
     // A plan whose ABC fee isn't on counsel's exact list is left out, and named in feeOff and the Worker log so a
     // renamed fee in ABC can't empty the page silently (General Counsel, 2026-12-16).
     const off = data.plans.map((p) => ({ planId: p.planId, name: p.name, fees: feeOff(p) })).filter((x) => x.fees.length);
@@ -469,7 +470,7 @@ async function route(request, env, action, ctx) {
     // noCard: a sandbox plan that bills nothing goes from details straight to the sale, with no card step.
     const plans = listedPlans(env, data.plans, { off, offFreq, offKind, offPrice, offered }).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
-    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), pifEnabled: pifEnabled(env) }, plans, promo, feeOff: off, freqOff: offFreq, kindOff: offKind, priceOff: priceAll.map((x) => ({ planId: x.planId, reasons: x.reasons, ...(x.report ? { report: x.report } : {}) })) });
+    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), pifEnabled: pifEnabled(env) }, plans, waitlist, feeOff: off, freqOff: offFreq, kindOff: offKind, priceOff: priceAll.map((x) => ({ planId: x.planId, reasons: x.reasons, ...(x.report ? { report: x.report } : {}) })) });
   }
 
   // (GET /api/join/terms, ABC's online agreement text, was removed 2026-12-19: the agreement is signed in store.)

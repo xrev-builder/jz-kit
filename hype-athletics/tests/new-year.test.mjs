@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { normalizePlan, promoState, sellablePlan, NEW_YEAR_2027, promoOn, priceOff, feeOff, freqOff, kindOff } from '../server/abc.js';
+import { normalizePlan, promoState, waitlistState, sellablePlan, NEW_YEAR_2027, promoOn, priceOff, feeOff, freqOff, kindOff } from '../server/abc.js';
 import { keyTerms, keyTermsText, money } from '../server/join-flow.mjs';
 
 const READ = JSON.parse(readFileSync(new URL('./fixtures/abc-new-year-2027-plans-2026-12-19.json', import.meta.url), 'utf8'));
@@ -118,9 +118,39 @@ test('fallback card and fine print: the reviewer\'s words byte for byte, in orde
   const s = promoState([], '9554', IN, NEW_YEAR_2027, { preview: true });
   assert.deepEqual(s.offers.map((o) => [o.planId, o.priceLine]), FB_PRICES.map((l) => [null, l]));
   assert.deepEqual(s.finePrint, FB_FINE);
+  // The waitlist block (2026-12-19) shows the price lines and the fine print as they are, escaped, nothing added.
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
-  assert.ok(page.includes('${o.priceLine ? `<span class="plan-due">${esc(o.priceLine)}</span>` : \'\'}'));
+  assert.ok(page.includes("w.offers.filter((o: Json) => o.priceLine).map((o: Json) => `<li>${esc(o.priceLine)}</li>`).join('')"));
+  assert.ok(page.includes("(w.finePrint || []).map((l: string) => `<li>${esc(l)}</li>`).join('')"));
   assert.equal(/\$\{money\(o\.down\)\} down/.test(page), false);
+  const w = waitlistState('9554', '2026-12-19', NEW_YEAR_2027, { preview: true });
+  assert.deepEqual(w.offers.map((o) => o.priceLine), FB_PRICES);
+  assert.deepEqual(w.finePrint, FB_FINE);
+});
+
+// ---------------------------------------------------------------- Waitlist, not a sale (Jamal, 2026-12-19)
+test('waitlist: test site only, Dearborn Heights only, from now through January 10; it names no plan and no amount due', () => {
+  for (const day of ['2026-12-19', '2026-12-31', '2027-01-01', '2027-01-10']) assert.equal(waitlistState('9554', day, NEW_YEAR_2027, { preview: true }).active, true, day);
+  assert.deepEqual(waitlistState('9554', '2027-01-11', NEW_YEAR_2027, { preview: true }), { active: false });
+  assert.deepEqual(waitlistState('9554', 'garbage', NEW_YEAR_2027, { preview: true }), { active: false });
+  assert.deepEqual(waitlistState('9554', '2026-12-19', NEW_YEAR_2027), { active: false });   // the real site
+  assert.deepEqual(waitlistState('9553', '2026-12-19', NEW_YEAR_2027, { preview: true }), { active: false });   // no Wayne option
+  const w = waitlistState('9554', '2026-12-19', NEW_YEAR_2027, { preview: true });
+  assert.deepEqual(w.offers.map((o) => Object.keys(o).sort()), [['key', 'name', 'priceLine'], ['key', 'name', 'priceLine'], ['key', 'name', 'priceLine']]);
+  assert.deepEqual(w.offers.map((o) => o.name), ['Individual', 'Couple', 'Family']);
+  assert.equal(/planId|dueToday|down|monthly/.test(JSON.stringify(w)), false);
+});
+
+test('waitlist: /join/ no longer renders any selectable New Year plan', () => {
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  const code = page.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+  for (const gone of ['promoBlock', 'st.promo', 'data.promo', 'offerKey = ', 'offerName = ', 'promo-plans', 'other-plans']) assert.equal(code.includes(gone), false, gone);
+  // renderPlans draws only the regular card; the waitlist's radios are its form's options, named "option", never a plan.
+  const body = (name) => { const i = code.indexOf(`function ${name}(`); return code.slice(i, code.indexOf('\n  }\n', i)); };
+  assert.equal(/planCard\(/.test(body('renderPlans')), false);
+  assert.equal(/data-plan\b/.test(body('renderWaitlist')), false);
+  assert.match(body('renderWaitlist'), /name="option"/);
+  assert.match(page, /<form class="ny-form" id="ny-form" data-ny-form data-user-data="helper" method="post" novalidate hidden>/);
 });
 
 test('fallback card and fine print: every amount in the words equals ABC\'s read (enrollment, monthly, due at sign-up, renewal, yearly fee)', () => {

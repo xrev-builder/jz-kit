@@ -140,3 +140,53 @@ test('one key name: RESEND_API_KEY alone sends nothing (503); LEAD_RESEND_API_KE
   assert.deepEqual(mail.to, ['ops@example.com']);
   assert.match(mail.subject, /^\[TEST\] /);
 });
+
+// ---------------------------------------------------------------- New Year waitlist (/join/, 2026-12-19)
+const WAIT = { kind: 'newyear-waitlist', name: 'Test Person', email: 'visitor@example.com', option: 'Couple' };
+
+test('waitlist: needs a good email and one of Individual, Couple, Family; else 422 and nothing sent', async () => {
+  for (const extra of [{ email: undefined }, { email: 'not-an-email' }, { option: undefined }, { option: 'couple' }, { option: 'Senior' }, { phone: '313' }]) {
+    calls = [];
+    const r = await handleLead(lead({ ...WAIT, ...extra }), ENV());
+    assert.equal(r.status, 422, JSON.stringify(extra));
+    assert.equal(resends().length, 0, JSON.stringify(extra));
+  }
+  calls = [];
+  assert.equal((await handleLead(lead(WAIT), ENV())).status, 200);
+  const [mail] = resends().map((c) => JSON.parse(c.body));
+  assert.match(mail.subject, /^\[TEST\] New Year waitlist: Test Person · Dearborn Heights$/);
+  assert.match(mail.text, /New Year option: Couple/);
+  assert.match(mail.html, /joined the New Year special waitlist at Dearborn Heights\. Email them when the New Year special opens\./);
+  // Another kind never carries an option.
+  calls = [];
+  assert.equal((await handleLead(lead({ email: 'visitor@example.com', option: 'Couple' }), ENV())).status, 200);
+  assert.equal(JSON.parse(resends()[0].body).text.includes('New Year option'), false);
+});
+
+test('waitlist recipients: LEAD_TO_WAITLIST when set (comma list), else the tour list; LEAD_ALERT_TO wins; on the test site only LEAD_ALERT_TO', async () => {
+  const live = { ...ENV(), LEAD_TEST: undefined, LEAD_ALERT_TO: undefined, LEAD_TO_TOUR: 'desk@example.com' };
+  const to = async (env) => { calls = []; assert.equal((await handleLead(lead(WAIT), env)).status, 200); return resends().map((c) => JSON.parse(c.body).to); };
+  assert.deepEqual(await to(live), [['desk@example.com']]);
+  assert.deepEqual(await to({ ...live, LEAD_TO_WAITLIST: ' list@example.com , info@example.com ,' }), [['list@example.com', 'info@example.com']]);
+  assert.deepEqual(await to({ ...live, LEAD_TO_WAITLIST: 'list@example.com', LEAD_ALERT_TO: 'ops@example.com' }), [['ops@example.com']]);
+  // Test site: LEAD_ALERT_TO only; without it, 503 and nothing sent (as every lead).
+  assert.deepEqual(await to({ ...ENV(), LEAD_TO_WAITLIST: 'list@example.com' }), [['ops@example.com']]);
+  calls = [];
+  assert.equal((await handleLead(lead(WAIT), { ...ENV(), LEAD_ALERT_TO: '', LEAD_TO_WAITLIST: 'list@example.com' })).status, 503);
+  assert.equal(calls.length, 0);
+});
+
+test('waitlist: no confirmation email to the person, even with LEAD_AUTOREPLY on; the spam check and the visitor limit apply', async () => {
+  calls = [];
+  const live = { ...ENV(), LEAD_TEST: undefined, LEAD_ALERT_TO: undefined, LEAD_TO_TOUR: 'desk@example.com', LEAD_AUTOREPLY: 'true' };
+  assert.equal((await handleLead(lead(WAIT), live)).status, 200);
+  assert.deepEqual(resends().map((c) => JSON.parse(c.body).to), [['desk@example.com']]);
+  calls = [];
+  assert.equal((await handleLead(lead(WAIT), { ...ENV(), TURNSTILE_SECRET: 's' })).status, 403);
+  assert.equal(resends().length, 0);
+  const env = ENV();
+  for (const d of [new Date(), new Date(Date.now() + H)]) env.JOIN_DB.m.set(await visitorKey(lead(), 'lead', d, 'salt'), LEAD_LIMITS.hour);
+  calls = [];
+  assert.equal((await handleLead(lead(WAIT), env)).status, 429);
+  assert.equal(calls.length, 0);
+});

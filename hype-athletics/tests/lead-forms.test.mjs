@@ -36,7 +36,8 @@ test('every file that sends a lead also renders LeadTurnstile; the widget lives 
   // A sender imports postLead from lead-post AND calls it, in code (comments stripped).
   const senders = SRC.filter(({ s }) => /import\s*\{[^}]*\bpostLead\b[^}]*\}\s*from\s*['"][^'"]*\/lib\/lead-post(?:\.ts)?['"]/.test(s)
     && /\bpostLead\s*\(/.test(s)).map(({ f }) => f).sort();
-  assert.deepEqual(senders, ['src/components/LeadForm.astro', 'src/pages/insurance.astro']);
+  // join.astro: the New Year waitlist form (2026-12-19).
+  assert.deepEqual(senders, ['src/components/LeadForm.astro', 'src/pages/insurance.astro', 'src/pages/join.astro']);
   for (const f of senders) assert.match(SRC.find((x) => x.f === f).s, /<LeadTurnstile \/>/, f);
   const widget = SRC.filter(({ s }) => /class="cf-turnstile"/.test(s)).map(({ f }) => f);
   assert.deepEqual(widget, ['src/components/LeadTurnstile.astro']);

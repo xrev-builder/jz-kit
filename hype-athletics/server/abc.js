@@ -448,6 +448,19 @@ export function promoState(plans, club, today, promo = NEW_YEAR_2027, opts = {})
     }),
   };
 }
+// New Year waitlist (Jamal, 2026-12-19: "New years special not available yet. They can join the waitlist for this for
+// now"). What /join/ shows in place of the offer cards: the offer as coming, and a waitlist form (server/lead.js kind
+// 'newyear-waitlist'). The same switches and gym as the cards (promoOn, clubs), shown from now through the last day. It
+// names no ABC plan and no amount due, so nothing in it can be picked or paid. Words: the title, the dates, counsel's
+// price lines and counsel's fine print, as they are above.
+export function waitlistState(club, today, promo = NEW_YEAR_2027, opts = {}) {
+  const on = promoOn(promo, opts) && promo.clubs.includes(String(club)) && /^\d{4}-\d{2}-\d{2}$/.test(String(today)) && today <= promo.end;
+  if (!on) return { active: false };
+  return {
+    active: true, id: promo.id, title: promo.title, start: promo.start, end: promo.end, finePrint: promo.finePrint || [],
+    offers: (promo.offers[String(club)] || []).map((o) => ({ key: o.key, name: o.name, priceLine: o.priceLine || '' })),
+  };
+}
 const NEW_YEAR_NAME = /new\s*year|\bny\b|nye/i;
 const OFFER_NAME = { individual: /individual|single|\bind\b/i, couple: /couple/i, family: /family/i };
 

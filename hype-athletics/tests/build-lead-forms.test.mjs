@@ -50,8 +50,13 @@ const widgetKey = (html) => (/<div class="cf-turnstile" data-sitekey="([^"]*)"/.
 const API = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
 
 test('every built page that posts to the lead endpoint carries the spam check and sends cf-turnstile-response', { skip }, () => {
-  const lead = pages().filter((p) => p.code.includes('/api/lead'));
-  assert.deepEqual(lead.map((p) => p.f).sort(), ['facilities/index.html', 'insurance/index.html', 'rentals/index.html']);
+  const all = pages();
+  const lead = all.filter((p) => p.code.includes('/api/lead'));
+  // /join/ carries the New Year waitlist form (2026-12-19) whenever the built /join/ is the real page (not the redirect
+  // of a joining-off real-site build).
+  const join = all.find((p) => p.f === 'join/index.html');
+  const want = ['facilities/index.html', 'insurance/index.html', 'rentals/index.html', ...(join && join.html.includes('data-ny-form') ? ['join/index.html'] : [])];
+  assert.deepEqual(lead.map((p) => p.f).sort(), want.sort());
   for (const p of lead) assert.ok(p.code.includes('cf-turnstile-response'), `${p.f}: the code that posts sends the token`);
   const keys = lead.map((p) => widgetKey(p.html));
   if (KEY) {

@@ -569,10 +569,10 @@ test('plans: sample data without keys, Wayne open, no hash in the answer', async
   assert.equal(w.blocked, undefined);       // Wayne open, but it sells only its own "Wayne Only" plans
   assert.equal(w.plans.length, 0);          // the shared $40 plans are never sold at Wayne (Jamal, 2026-12-16)
   const ny = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_PREVIEW: 'true', JOIN_TEST_DATE: '2027-01-03' }, 'plans')).json();
-  assert.equal(ny.promo.active, false);   // switched off until Jamal says, even on the preview test date
-  // Outside the preview the test date is ignored (today, 2026, is outside Jan 1 to 10, 2027).
+  assert.equal(ny.waitlist.active, false);   // not the test site's host: no New Year waitlist
+  assert.equal('promo' in ny, false);         // no offer cards any more (Jamal, 2026-12-19: waitlist only)
   const prod = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_TEST_DATE: '2027-01-03' }, 'plans')).json();
-  if (detroitDate() < '2027-01-01') assert.equal(prod.promo.active, false);
+  assert.equal(prod.waitlist.active, false);
 });
 
 test('plans: live mode sends keys only as headers to ABC', async () => {
@@ -3047,10 +3047,8 @@ test('join page: step 1 runs on join-flow.mjs; details form stays POST; /join/ s
 // The checkout's plan card, worked out exactly as src/pages/join.astro renderPlans/offerCard do.
 async function checkoutCards(plansReply) {
   const { offerable, offerFor, cardPrice, groupKey } = await import('../src/lib/join-flow.mjs');
-  // As join.astro: the offer counts only when active (an inactive promo is { active: false }, with no offers).
-  const promo = plansReply.promo && plansReply.promo.active ? plansReply.promo : null;
-  const offerIds = new Set((promo ? promo.offers : []).map((o) => o.planId).filter(Boolean));
-  const plans = offerable(plansReply.plans.filter((p) => !offerIds.has(p.planId)), { pif: Boolean(plansReply.settings && plansReply.settings.pifEnabled === true) });
+  // As join.astro: every listed plan (the New Year waitlist is no plan, 2026-12-19).
+  const plans = offerable(plansReply.plans, { pif: Boolean(plansReply.settings && plansReply.settings.pifEnabled === true) });
   const out = {};
   for (const [who, partner, key] of [['me', false, 'me'], ['couple', false, 'couple'], ['family', false, 'family'], ['senior', false, 'senior'], ['senior', true, 'senior2']]) {
     const main = offerFor(plans, groupKey(who, partner), 'term').main;
@@ -3890,28 +3888,30 @@ test('New Year reads: the test Worker reads the three plans with ignorePlanAvail
   const ids = Object.values(NEW_YEAR_2027.planIds['9554']);
   assert.equal(ids.length, 3);
   const nyRoutes = () => [...ids.map((id) => [new RegExp(`/clubs/plans/${id}`), ny[`9554/${id}`].body]), ...routes(OK)];
-  // Test Worker, test host, faked date inside the offer: the three cards each carry their plan.
+  // Test Worker, test host, faked date inside the offer: a waitlist only (Jamal, 2026-12-19). The plans are read, but
+  // none is listed and the reply names none.
   mockAbc(nyRoutes());
   const env = { ...READY(), JOIN_PREVIEW: 'true', JOIN_TEST_DATE: '2027-01-05' };
   const d = await (await handleJoin(preq('/api/join/plans?club=9554'), env, 'plans')).json();
   const reads = calls.filter((c) => c.method === 'GET' && /\/clubs\/plans\/[0-9a-f]{32}/.test(c.url));
   for (const id of ids) assert.deepEqual(reads.filter((c) => c.url.includes(id)).map((c) => c.url.endsWith(`/clubs/plans/${id}?ignorePlanAvailabilityWindow=true`)), [true], id);
   assert.equal(reads.filter((c) => !ids.some((id) => c.url.includes(id))).some((c) => c.url.includes('ignorePlanAvailabilityWindow')), false);
-  assert.equal(d.promo.active, true);
-  assert.deepEqual(d.promo.offers.map((o) => o.planId), ids);
-  for (const id of ids) assert.ok(d.plans.some((p) => p.planId === id), id);
+  assert.equal(d.waitlist.active, true);
+  assert.deepEqual(d.waitlist.offers.map((o) => o.name), ['Individual', 'Couple', 'Family']);
+  assert.equal('promo' in d, false);
+  for (const id of ids) { assert.equal(d.plans.some((p) => p.planId === id), false, id); assert.equal(JSON.stringify(d.waitlist).includes(id), false, id); }
   // Real site (no JOIN_PREVIEW, live host): not one read of a New Year id, whatever the date; no offer.
   calls = [];
   mockAbc(nyRoutes());
   const live = await (await handleJoin(req('/api/join/plans?club=9554'), { ...READY(), JOIN_TEST_DATE: '2027-01-05' }, 'plans')).json();
   assert.equal(calls.some((c) => ids.some((id) => c.url.includes(id))), false);
   assert.equal(calls.some((c) => c.url.includes('ignorePlanAvailabilityWindow')), false);
-  assert.deepEqual(live.promo, { active: false });
+  assert.deepEqual(live.waitlist, { active: false });
   // JOIN_PREVIEW on but the live host: the plans may be read (a read only), but no offer shows and none is listed.
   calls = [];
   mockAbc(nyRoutes());
   const mixed = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
-  assert.deepEqual(mixed.promo, { active: false });
+  assert.deepEqual(mixed.waitlist, { active: false });
   for (const id of ids) assert.equal(mixed.plans.some((p) => p.planId === id), false, id);
 });
 

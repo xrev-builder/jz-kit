@@ -6,6 +6,7 @@
 // Prices, fees and terms come only from ABC (server/join.js). Not live: see joinOnlineEnabled in src/data/site.ts.
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
+import LeadTurnstile from '../components/LeadTurnstile.astro';
 import { joinOnlineEnabled, locations } from '../data/site';
 import { HEARD_OPTIONS, AGREE_LINE, SIGN_IN_STORE_LINE, termsVersion } from '../../server/join-flow.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
@@ -60,6 +61,33 @@ const clubs = clubIds.map((id) => {
                  cards show here before any gym is picked (src/lib/front-desk.mjs). -->
             <div class="group fd-both" data-fd-both hidden></div>
             <div class="group" data-plan-group hidden>
+              <!-- New Year special: coming, waitlist only (Jamal, 2026-12-19: "New years special not available yet. They
+                   can join the waitlist for this for now"). Shown only when the plans reply carries an active `waitlist`
+                   (server/abc.js waitlistState: the test site only until Jamal's word). Nothing here can be picked or
+                   paid, and it never touches the plan, the summary or the bottom bar. The title, dates, price lines and
+                   terms are the offer's own (NEW_YEAR_2027, counsel's words), filled in by renderWaitlist(). -->
+              <section class="ny" data-ny aria-labelledby="ny-title" hidden>
+                <p class="ny-dates" data-ny-dates></p>
+                <p class="h4 ny-title" id="ny-title" data-ny-title></p>
+                <p class="ny-soon">Not open yet. Join the waitlist and we’ll email you when it opens.</p>
+                <ul class="ny-prices" data-ny-prices></ul>
+                <details class="ny-terms"><summary>Offer terms</summary><ul class="fine-print" data-ny-terms></ul></details>
+                <button type="button" class="btn btn-secondary ny-open" data-ny-open aria-expanded="false" aria-controls="ny-form">Join the waitlist</button>
+                <form class="ny-form" id="ny-form" data-ny-form data-user-data="helper" method="post" novalidate hidden>
+                  <div class="hp" aria-hidden="true"><label>Company<input type="text" name="company" tabindex="-1" autocomplete="off" /></label></div>
+                  <div class="row2">
+                    <div class="field"><label for="ny-first">First name</label><input class="input" id="ny-first" name="firstName" autocomplete="given-name" maxlength="60" required /></div>
+                    <div class="field"><label for="ny-last">Last name</label><input class="input" id="ny-last" name="lastName" autocomplete="family-name" maxlength="60" required /></div>
+                  </div>
+                  <div class="field"><label for="ny-email">Email</label><input class="input" id="ny-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="200" required /></div>
+                  <div class="field"><label for="ny-cell">Mobile phone</label><input class="input" id="ny-cell" name="phone" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="20" required /></div>
+                  <fieldset class="ny-pick"><legend class="label">Which option?</legend><div class="ny-opts" data-ny-opts></div></fieldset>
+                  <LeadTurnstile />
+                  <p class="err" data-ny-err role="alert" hidden></p>
+                  <button type="submit" class="btn btn-primary" data-ny-send>Join the waitlist</button>
+                </form>
+                <p class="ny-done" data-ny-done tabindex="-1" hidden>You’re on the list. We’ll email you when the New Year special opens.</p>
+              </section>
               <div data-who-wrap>
               <p class="h4" id="q-who">Who is it for?</p>
               <div class="seg who-seg" role="radiogroup" aria-labelledby="q-who" data-who></div>
@@ -254,6 +282,7 @@ const clubs = clubIds.map((id) => {
     firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, AGREE_MISSING_LINE, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown,
     keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE, planTab } from '../lib/join-flow.mjs';
   import { sendWithUserData } from '../lib/user-data.mjs';
+  import { postLead } from '../lib/lead-post';
   import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
   import { pricesFor, type GymId } from '../lib/join-prices';
   type Json = Record<string, any>;
@@ -397,6 +426,7 @@ const clubs = clubIds.map((id) => {
   }
   async function loadClubPlans(n: string) {
     const mine = planReads.next();
+    renderWaitlist(null);   // until this gym's reply says otherwise
     clearSlowLive();   // a new attempt (gym switch, Try again): an old slow sentence goes, so a new one is said again
     const box = $('[data-plans]');
     box.setAttribute('aria-busy', 'true'); box.innerHTML = '<div class="skel" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>';
@@ -430,16 +460,8 @@ const clubs = clubIds.map((id) => {
     st.data = data;
     $('[data-sample]').hidden = !data.sample;
     if (data.blocked) { frontDeskHere('join_front_desk_blocked'); return; }
-    // New Year offer: the server decides (switched off until Jamal says). A card sells only the ABC plan the server
-    // matched to it; otherwise a front-desk line. Offer plans are left out of the regular list.
-    const promo = data.promo && data.promo.active ? data.promo : null;
-    const offerPlanIds = new Set<string>();
-    if (promo) for (const o of promo.offers) if (o.planId) {
-      offerPlanIds.add(o.planId);
-      const p = data.plans.find((x: Json) => x.planId === o.planId);
-      if (p) { p.offerName = o.name; p.offerKey = o.key; }
-    }
-    st.promo = promo;
+    // New Year: a waitlist only (Jamal, 2026-12-19), when the server says so. No New Year plan is in data.plans.
+    renderWaitlist(data.waitlist && data.waitlist.active ? data.waitlist : null);
     renderPlans();
     track('plan_view', { location: clubInfo().id, plan_count: data.plans.length, load_ms: Math.round(performance.now() - t0) });
   }
@@ -561,28 +583,25 @@ const clubs = clubIds.map((id) => {
   }
   function renderPlans() {
     const box = $('[data-plans]'); const data = st.data; if (!data || data.blocked) return;
-    // New Year offer cards (server-switched, OFF now) show above the card for "Just me"; their plans aren't in the groups.
-    const offerIds = new Set((st.promo ? st.promo.offers : []).map((o: Json) => o.planId).filter(Boolean));
     // Only plans /join/ can complete: one that needs a field the form can't collect (e.g. ABC's salesPersonId on
     // some paid-in-full plans) is not offered, so the card shown is always a valid pick and Continue always works.
     // (offerable: joinable, and pay in full only when the server switches it on (JOIN_PIF_ENABLED, off now) and its
     // month-to-month renewal price is known; join-flow.mjs.)
-    const plans = offerable(data.plans.filter((p: Json) => !offerIds.has(p.planId)), { pif: Boolean(data.settings && data.settings.pifEnabled === true) });
-    // Front-desk state (CTO, 2026-12-17): nothing at all this gym can sell online (and no New Year card). The card names no
-    // plan kind, in the normal heading color, with the phone, address and today's hours; the "Who is it for?" bar goes.
-    const nothing = plans.length === 0 && !st.promo;
+    const plans = offerable(data.plans, { pif: Boolean(data.settings && data.settings.pifEnabled === true) });
+    // Front-desk state (CTO, 2026-12-17): nothing at all this gym can sell online. The card names no plan kind, in the
+    // normal heading color, with the phone, address and today's hours; the "Who is it for?" bar goes.
+    const nothing = plans.length === 0;
     ($('[data-who-wrap]') as HTMLElement).hidden = nothing;
     if (nothing) { frontDeskHere('join_front_desk'); return; }
     renderWho(plans);
     const key = groupKey(st.who, st.partner);
-    const promo = st.who === 'me' ? st.promo : null;
     const { main, others } = offerFor(plans, key, st.pay);
     st.groupPlans = plans;   // for the pay comparisons on the card, the options and the summary
     const vet = st.who === 'me' ? offerFor(plans, 'veteran').main : null;
     $('[data-who-hint]').textContent = whoHint(key, main);
     // Nothing to buy for this choice: the call button is the only action, so Continue goes away.
-    ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = !main && !promo;
-    if (!main && !promo) {
+    ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = !main;
+    if (!main) {
       const c = clubInfo();
       st.plan = null; $('[data-addons-group]').hidden = true; renderSummary(); renderPerks();
       $('[data-who-hint]').textContent = '';   // nothing beside it but counsel's words and the phone
@@ -592,24 +611,20 @@ const clubs = clubIds.map((id) => {
     }
     const vetLine = vet ? `<p class="links">Veteran? <button type="button" class="linkish" data-vet>See the veteran plan${firstDues(vet) ? `, ${esc(money(firstDues(vet).amount))}/mo` : ''}</button></p>`
       : st.who === 'veteran' ? '<p class="links"><button type="button" class="linkish" data-unvet>See the regular plan</button></p>' : '';
-    box.innerHTML = (promo ? promoBlock(promo) + (main ? '<p class="h4 other-plans">Other plans</p>' : '') : '')
-      + (main ? offerCard(main, others) : '') + vetLine;
+    box.innerHTML = offerCard(main, others) + vetLine;
     const paySeg = $('.pay-seg', box); if (paySeg) placePill(paySeg, 'pay');
-    // The card is the choice. A New Year card picked by hand stays picked until another choice is made.
-    if (main && !(st.plan && st.plan.offerKey) && (!st.plan || st.plan.planId !== main.planId)) { pickPlan(main.planId); $('.pick', box)?.classList.add('on'); }
+    // The card is the choice.
+    if (!st.plan || st.plan.planId !== main.planId) { pickPlan(main.planId); $('.pick', box)?.classList.add('on'); }
     renderPerks();
   }
-  // New Year offer cards are radio cards (planCard).
-  $('[data-plans]').addEventListener('change', (e) => { const t = e.target as HTMLInputElement; if (t.matches('[data-plan]')) { pickPlan(t.value); $('.pick', $('[data-plans]'))?.classList.remove('on'); } });
   $('[data-plans]').addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
-    const re = () => { st.plan = st.plan && st.plan.offerKey ? null : st.plan; renderPlans(); };
+    const re = () => renderPlans();
     if (t.closest('[data-more]')) { st.open = !st.open; track('pay_options_toggle', { open: st.open }); renderPlans(); return; }
     const pay = t.closest<HTMLElement>('[data-pay]');
     if (pay) { st.pay = pay.dataset.pay; st.open = false; track('pay_option_select', { pay: st.pay }); re(); return; }
     if (t.closest('[data-vet]')) { st.who = 'veteran'; st.pay = 'term'; st.open = false; track('kind_select', { kind: 'veteran' }); re(); return; }
     if (t.closest('[data-unvet]')) { st.who = 'me'; st.pay = 'term'; st.open = false; re(); return; }
-    if (t.closest('[data-main]') && st.plan && st.plan.offerKey) { st.plan = null; renderPlans(); }
   });
   $('[data-who]').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-k]'); if (!b) return;
@@ -665,20 +680,53 @@ const clubs = clubIds.map((id) => {
   }
 
   const fmtDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  function promoBlock(promo: Json) {
-    const cards = promo.offers.map((o: Json) => {
-      const p = o.planId ? st.data.plans.find((x: Json) => x.planId === o.planId) : null;
-      if (p) return planCard(p);
-      return `<div class="plan offer-card soon"><span class="plan-body">
-        <span class="plan-name">${esc(o.name)}</span>
-        <span class="plan-price"><b>${money(o.monthly)}</b><span class="per">/mo</span></span>
-        ${o.priceLine ? `<span class="plan-due">${esc(o.priceLine)}</span>` : ''}
-        <span class="plan-terms">Call the front desk to join at this price.</span></span></div>`;
-    }).join('');
-    return `<div class="promo-banner"><p class="eyebrow red">${esc(fmtDay(promo.start))} to ${esc(fmtDay(promo.end))}</p><p class="display h3">${esc(promo.title)}</p></div>
-      <div class="plans promo-plans">${cards}</div>${finePrint(promo.finePrint)}`;
+  // New Year waitlist block (markup in [data-ny]): the offer's own title, dates, counsel's price lines and terms, and
+  // the options as radio buttons in the waitlist form only. Never a plan, never "Due today", never the bottom bar.
+  const nyBox = $('[data-ny]'); const nyForm = $('[data-ny-form]') as HTMLFormElement; const nyOpen = $('[data-ny-open]');
+  function renderWaitlist(w: Json | null) {
+    nyBox.hidden = !w; if (!w) return;
+    $('[data-ny-dates]').textContent = `${fmtDay(w.start)} to ${fmtDay(w.end)}`;
+    $('[data-ny-title]').textContent = w.title;
+    $('[data-ny-prices]').innerHTML = w.offers.filter((o: Json) => o.priceLine).map((o: Json) => `<li>${esc(o.priceLine)}</li>`).join('');
+    $('[data-ny-terms]').innerHTML = (w.finePrint || []).map((l: string) => `<li>${esc(l)}</li>`).join('');
+    ($('.ny-terms', nyBox) as HTMLElement).hidden = !(w.finePrint || []).length;
+    $('[data-ny-opts]').innerHTML = w.offers.map((o: Json, i: number) => `<label class="ny-opt"><input type="radio" name="option" value="${esc(o.name)}"${i === 0 ? ' required' : ''} /><span>${esc(o.name)}</span></label>`).join('');
   }
-  const finePrint = (lines: string[] = []) => lines.length ? `<ul class="fine-print small muted">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : '';
+  nyOpen.addEventListener('click', () => {
+    const open = nyForm.hidden; nyForm.hidden = !open; nyOpen.setAttribute('aria-expanded', String(open));
+    if (open) ($('#ny-first') as HTMLInputElement).focus();
+  });
+  nyForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(nyForm); const v = (k: string) => String(fd.get(k) ?? '').trim();
+    const nyErr = $('[data-ny-err]'); nyErr.hidden = true;
+    const problem = !v('firstName') || !v('lastName') ? ['Please add your first and last name.', !v('firstName') ? '#ny-first' : '#ny-last']
+      : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email')) ? ['Please add your email so we can tell you when it opens.', '#ny-email']
+      : v('phone').replace(/\D/g, '').length < 10 ? ['Please add a 10-digit mobile number.', '#ny-cell']
+      : !v('option') ? ['Please choose Individual, Couple or Family.', '[name="option"]'] : null;
+    if (problem) { nyErr.textContent = problem[0]; nyErr.hidden = false; ($(problem[1], nyForm) as HTMLInputElement)?.focus(); return; }
+    const send = $('[data-ny-send]') as HTMLButtonElement; send.disabled = true; send.textContent = 'Sending…';
+    try {
+      const res = await postLead(nyForm, {
+        kind: 'newyear-waitlist', name: `${v('firstName')} ${v('lastName')}`, email: v('email'), phone: v('phone'), option: v('option'),
+        location: 'dearborn-heights', company: v('company'), page: location.pathname, source: (window as any).hypeSource?.() ?? {},
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      // user_data around the one event, through the one helper (src/lib/user-data.mjs), which refuses by itself where it
+      // must. This form asks no age, address or senior question and is no insurance form.
+      sendWithUserData(window, {
+        moment: 'lead',
+        facts: { minor: false, insurance: false, senior: false },
+        person: { email: v('email'), phone: v('phone'), firstName: v('firstName'), lastName: v('lastName') },
+        events: [{ event: 'generate_lead', lead_type: 'newyear_waitlist', placement: 'join_newyear' }],
+      });
+      nyForm.hidden = true; nyOpen.hidden = true;
+      const done = $('[data-ny-done]'); done.hidden = false; done.focus();
+    } catch {
+      const c = CLUBS.find((x) => x.number === '9554') || clubInfo();
+      nyErr.textContent = `That didn’t go through. Please try again, or call ${c.name} at ${c.phone}.`; nyErr.hidden = false;
+    } finally { send.disabled = false; send.textContent = 'Join the waitlist'; }
+  });
 
   // One plain sentence: what you pay today and after. Built only from ABC's numbers.
   function termLine(p: Json) {
@@ -794,7 +842,6 @@ const clubs = clubIds.map((id) => {
       ${later ? `<dl class="lines after">${later}</dl>` : ''}
       ${!d && p.termMonths ? `<p class="small muted">Covers ${esc(p.termMonths)} months.</p>` : ''}
       ${(st.secondaries || []).length && st.step !== 'plan' ? `<p class="small"><span class="muted">Members:</span> ${[st.member, ...st.secondaries].filter(Boolean).map((x: Json) => esc(`${x.firstName} ${x.lastName}`)).join(', ')}</p>` : ''}
-      ${p.offerKey && st.data.promo ? finePrint(st.data.promo.finePrint) : ''}
       ${st.data.sample ? '<p class="sample-note mono">Sample prices pulled from ABC on Dec 15, 2026.</p>' : ''}`;
   }
   // Phones: the summary starts folded to one line on the details and pay steps.
@@ -992,6 +1039,9 @@ const clubs = clubIds.map((id) => {
   function turnstile() {
     const key = root.dataset.turnstile;
     if (!key || (window as any).turnstile) return render();
+    // The waitlist form's LeadTurnstile already loads Turnstile's script: wait for it, never load it twice.
+    const had = document.querySelector<HTMLScriptElement>('script[src^="https://challenges.cloudflare.com/turnstile/"]');
+    if (had) { had.addEventListener('load', render, { once: true }); return; }
     const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.onload = render; document.head.appendChild(s);
     function render() { const t = (window as any).turnstile; if (key && t && !$('[data-ts]').childElementCount) t.render($('[data-ts]'), { sitekey: key, theme: 'dark', callback: (v: string) => (tsToken = v) }); }
   }
@@ -1472,12 +1522,31 @@ const clubs = clubIds.map((id) => {
   .join-page .help[hidden] { display: none; }
   .join-page .linklike { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
 
-  /* New Year offer (switched off until Jamal says) */
-  .join-page .promo-banner { display: grid; gap: 4px; padding: 20px 24px; border-radius: var(--r-12); background: var(--accent-soft); border: 1px solid var(--accent); }
-  .join-page .promo-banner > * { margin: 0; }
-  .join-page .offer-card.soon { border-style: dashed; cursor: default; }
-  .join-page .other-plans { margin: 8px 0 0; }
-  .join-page .fine-print { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+  /* New Year waitlist (test site only until Jamal says): one compact card above "Who is it for?", in the plan card's
+     own type (small-caps label, white text), with one accent, the red rule on its left. 24 px below it. */
+  .join-page .ny { display: grid; gap: 12px; margin: 0 0 24px; padding: 20px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 16px; background: var(--surface); }
+  .join-page .ny[hidden], .join-page .ny-form[hidden], .join-page .ny-done[hidden], .join-page .ny-open[hidden], .join-page .ny-terms[hidden] { display: none; }
+  .join-page .ny > * { margin: 0; }
+  .join-page .ny-dates { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-2); }
+  .join-page .ny-title { margin: 0; }
+  .join-page .ny-soon { color: var(--fg); font-size: 15px; line-height: 1.45; }
+  .join-page .ny-prices { list-style: none; padding: 0; display: grid; gap: 4px; font-size: 14px; line-height: 1.45; color: var(--fg-2); }
+  .join-page .ny-terms { font-size: 13px; color: var(--fg-2); }
+  .join-page .ny-terms summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; color: var(--fg-2); }
+  .join-page .fine-print { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; line-height: 1.45; }
+  .join-page .ny-open { justify-self: start; }
+  .join-page .ny-form { display: grid; gap: 14px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .join-page .ny-pick { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 8px; }
+  .join-page .ny-pick legend { padding: 0; margin-bottom: 8px; }
+  .join-page .ny-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .join-page .ny-opt { position: relative; cursor: pointer; }
+  .join-page .ny-opt input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .join-page .ny-opt span { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: var(--r-full); border: 1px solid var(--line-strong); font-size: var(--t-14); }
+  .join-page .ny-opt input:checked + span { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
+  .join-page .ny-opt input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .join-page .ny-form .btn-primary { justify-self: start; }
+  .join-page .ny-done { font-weight: 600; color: var(--fg); }
+  .join-page .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 
   /* Summary */
   .join-page .summary-inner { border: 1px solid var(--line-strong); border-radius: var(--r-12); background: var(--surface); }
