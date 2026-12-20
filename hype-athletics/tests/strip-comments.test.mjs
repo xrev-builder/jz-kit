@@ -36,7 +36,8 @@ test('inline scripts lose their comments and still do the same thing', async () 
   const done = await stripPage(page);
   assert.equal(/note|\/\/ n/.test(done), false, done);
   assert.match(done, /<script>var a=1;<\/script>/);
-  assert.match(done, /<script type="module">const b=2;export\{\};?<\/script>/);
+  // esbuild drops an empty `export {}` when it reprints a module; the tag stays type="module", so it is still a module.
+  assert.match(done, /<script type="module">const b=2;(export\{\};?)?<\/script>/);
 });
 
 test('the step runs on every build, before the build stamp', () => {
