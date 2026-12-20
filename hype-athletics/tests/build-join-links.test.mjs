@@ -48,7 +48,7 @@ function checkoutJoinButtons(all) {
       if (!isJoinClick(tag)) continue;
       if (href === '#plans') { assert.match(tag, /data-placement="hero"/); continue; }   // home "See plans" (day pass on) scrolls to its own picker
       joins++;
-      assert.equal(href.includes('#'), false, `${f}: a join_click link carries a hash: ${tag}`);
+      assert.equal(unesc(href).includes('#'), false, `${f}: a join_click link carries a hash: ${tag}`);
       assert.match(unesc(href), /^\/join\/(\?club=(dearborn-heights|wayne)(&who=(me|couple|family|senior(&partner=1)?))?)?$/, `${f}: ${tag}`);
       assert.equal(attr(tag, 'target'), undefined, `${f}: join opens in the same tab`);
     }
