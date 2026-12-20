@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as F from '../server/join-flow.mjs';
 
-const FILE = readFileSync('/home/jamal/work/xrev/clients/hype-athletics/prep/checkout-sign-in-store-wording-2026-12-19-from-the-legal-reviewer.txt', 'utf8');
+// A byte-for-byte copy in the repo of prep/checkout-sign-in-store-wording-2026-12-19-from-the-legal-reviewer.txt.
+const FILE = readFileSync(new URL('./fixtures/checkout-sign-in-store-wording-2026-12-19.txt', import.meta.url), 'utf8');
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 // The first "..." after a numbered heading in the file (each item's text is in double quotes).
 const quoted = (head, n = 0) => {

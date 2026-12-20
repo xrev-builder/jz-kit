@@ -1,0 +1,28 @@
+HYPE online checkout: wording for "sign the agreement in store" (General Counsel; first written 2026-12-18, corrected 2026-12-19). NOT ON ANY SITE. Goes on the test site first, then the real site with the checkout.
+Choices already made (Jamal, 2026-12-19): the member's email comes from the site and ABC's own agreement email is switched off; HYPE's other fees are listed.
+
+1. CHECKBOX the person ticks before paying (unchanged):
+"I am 18 or older and agree to the key terms above, including that HYPE will charge my payment method as shown until I cancel."
+
+2. LINE UNDER THE CHECKBOX (CHANGED 2026-12-19):
+"You'll sign HYPE's membership agreement at the front desk when you pick up your membership card. It has no charges beyond those shown above. It also includes HYPE's club rules, an injury waiver, and an agreement to settle disputes by arbitration instead of in court. If you choose not to sign it, we'll cancel your membership and refund what you paid."
+(Before: "... It won't add any charge or rule that isn't shown above. ..." Counsel's reason: HYPE's printed form does add rules the member has not seen online, an injury waiver and arbitration among them, so "no new rule" would be untrue.)
+
+3. CONFIRMATION SCREEN after paying (unchanged):
+"You're in. Bring a photo ID to the front desk at [gym, address] to pick up your membership card and sign your membership agreement. We emailed you the terms you agreed to."
+
+4. CONFIRMATION EMAIL to the new member, from the site (the "Next step" paragraph CHANGED 2026-12-19; standalone cancel paragraph REMOVED 2026-12-19):
+Subject: "Your HYPE membership: your terms and next step"
+Body: the key terms box exactly as shown at checkout, the other-fees line (6 below), then:
+"Next step: bring a photo ID to the front desk to pick up your membership card and sign your membership agreement. These are the terms you agreed to online. The agreement you sign has no charges beyond those listed here. It also includes HYPE's club rules, an injury waiver, and an agreement to settle disputes by arbitration instead of in court. If you choose not to sign it, we'll cancel your membership and refund what you paid."
+(The separate cancel paragraph that stood here was removed by General Counsel 2026-12-19: the cancel line is already inside the key terms box, so the email says it once.)
+
+5. ADDED TO THE EMAIL STAFF GET when someone joins online (one sentence ADDED 2026-12-19: "Give the member a copy of the signed agreement."):
+"This member joined online and still needs to sign the membership agreement when they pick up their card. Print the agreement for their plan. Give the member a copy of the signed agreement. If the member does not want to sign it, cancel the membership and refund in full, and tell the manager."
+
+6. OTHER-FEES LINE (NEW 2026-12-19), last item inside the key terms box, directly above the checkbox, and in the member email after the key terms:
+"Other fees, only if they apply: $49 to switch to a lower-priced plan; $5 for each month you freeze (up to 3 months a year); $25 to reactivate after 30 days unpaid; $10 a month more if you stop or change your automatic payments; $[late] if a payment is more than 10 days late; $[returned] for a returned payment; $20 for each guest you let in without a pass. Your dues can also go up at renewal or if sales tax rises."
+The late-payment and returned-payment amounts are not in ABC or in HYPE's 2023 form. On the test site they show as placeholders. On the real site those two items are left out, and HYPE does not charge them to online members, until HYPE gives the amounts.
+
+7. ERROR when the box is not ticked (NEW 2026-12-19, replaces "Please read and agree to the membership agreement."):
+"Please tick the box to confirm you are 18 or older and agree to the key terms above."
