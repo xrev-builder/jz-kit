@@ -479,6 +479,42 @@ test('deploy-live: releases keep the newest 3; two KV namespaces with one title 
   assert.equal(o.none, null);
 });
 
+// 2026-12-19 cutover: the detach DELETE answered 2xx with an empty body, and json.loads stopped the cutover after the
+// detach had worked. An empty 2xx is success; every other shape still stops.
+test('deploy-live detach: an empty 2xx reply is success; a JSON reply must say success; no status, a non-2xx or non-JSON stops', { skip: noPy }, () => {
+  const o = runPy([
+    'seen = []',
+    'def fake(reply):',
+    '  def t(method, url, *args):',
+    '    seen.append([method, url, list(args)])',
+    '    return reply',
+    '  return t',
+    'def run(reply):',
+    '  try: return ["ok", dl.api_delete("https://api.example/x", fake(reply))]',
+    '  except SystemExit as e: return ["stop", str(e)]',
+    'cases = {"empty204": "\\n204", "empty200": "\\n200", "blank200": "  \\n200", "json": json.dumps({"success": True, "result": {"id": "d1"}}) + "\\n200",',
+    '  "jsonFalse": json.dumps({"success": False, "errors": [{"code": 1}]}) + "\\n200", "notJson": "<html>oops</html>\\n200",',
+    '  "err500": "\\n500", "json404": json.dumps({"success": False, "errors": ["gone"]}) + "\\n404", "noStatus": "", "garbage": "{}\\nabc"}',
+    'r = {k: run(v) for k, v in cases.items()}',
+    'det = []',
+    'dl.domains = lambda cfg, h: [{"id": "dom1", "service": dl.SCRIPT}, {"id": "dom2", "service": "other"}]',
+    'dl.detach({"api": "https://api.example/acc"}, "staging.example", delete=lambda u: det.append(u))',
+    'src_ok = "(delete or api_delete)(" in open(spec.origin).read()',
+    'print(json.dumps({"r": r, "args": seen[0], "det": det, "src": src_ok}))',
+  ].join('\n'));
+  for (const k of ['empty204', 'empty200', 'blank200']) assert.deepEqual(o.r[k], ['ok', null], k);
+  assert.deepEqual(o.r.json, ['ok', { id: 'd1' }]);
+  for (const k of ['jsonFalse', 'notJson', 'err500', 'json404', 'noStatus', 'garbage']) assert.equal(o.r[k][0], 'stop', k);
+  assert.match(o.r.err500[1], /HTTP 500/);
+  assert.match(o.r.notJson[1], /HTTP 200, a reply that is not JSON/);
+  assert.match(o.r.noStatus[1], /no HTTP status/);
+  // curl is asked to append the status on its own line; DELETE, the given URL.
+  assert.deepEqual(o.args, ['DELETE', 'https://api.example/x', ['-w', '\n%{http_code}']]);
+  // detach deletes only this Worker's domain, through api_delete by default.
+  assert.deepEqual(o.det, ['https://api.example/acc/workers/domains/dom1']);
+  assert.ok(o.src);
+});
+
 // prepare() end to end against a fake Cloudflare API: every refusal before any write. Points 1, 2, 3, 5 and 9.
 const PREPARE = (scenario) => runPy([
   // JSON in, as a string: JSON's true/false/null are not Python (json.loads turns them into True/False/None).
@@ -676,6 +712,8 @@ const CUTOVER = (scenario) => runPy([
   '    doms[:] = [x for x in doms if x["id"] != did]; return {}',
   '  raise AssertionError("unexpected " + method + " " + url)',
   'dl.dp.api = api',
+  '# The Workers domain detach goes through api_delete (an empty 2xx is success); here it reaches the same fake.',
+  'dl.api_delete = lambda url, text=None: api("DELETE", url)',
   'dl.dp.api_text = lambda method, url, *a: S["zone"]',
   'def wait(base, want, **k):',
   '  if "staging" not in base: step("wait " + base)',

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
+import { joinOnlineOf } from './build-stamp-of.mjs';
 
 const MODE = process.env.HYPE_BUILD;               // 'preview' | 'live' | undefined
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -34,11 +35,13 @@ const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&g
 const pickerData = (html) => [...html.matchAll(/data-plans="([^"]*)"/g)].map((m) => JSON.parse(unesc(m[1])));
 const isJoinClick = (tag) => attr(tag, 'data-track') === 'join_click';
 
-test('preview build: every join button opens /join/ in the same tab; nothing points at ABC sign-up or /membership/#plans', { skip: skip || (MODE !== 'preview' && 'preview only') }, () => {
-  const all = pages();
+// The checkout-shown truths, checked on a preview build and on a joining-on live build (the build's own stamp says
+// which: tests/build-stamp-of.mjs, never a test-only setting).
+function checkoutJoinButtons(all) {
   let joins = 0;
   for (const { f, html } of all) {
-    assert.ok(!html.includes('signup.myiclubonline.com/iclub/signup'), `${f} still links ABC's sign-up page`);
+    // No ABC sign-up link anywhere (any signup.myiclubonline.com address); the member login below stays.
+    assert.ok(!html.includes('signup.myiclubonline.com'), `${f} still links ABC's sign-up page`);
     for (const tag of anchors(html)) {
       const href = attr(tag, 'href') || '';
       assert.ok(!href.startsWith('/membership/#plans'), `${f}: ${tag}`);
@@ -66,10 +69,15 @@ test('preview build: every join button opens /join/ in the same tab; nothing poi
   }
   // The member login is not a join link and stays where it was.
   assert.ok(all.some(({ html }) => html.includes('https://www.myiclubonline.com/iclub/members')));
+}
+
+test('preview build: every join button opens /join/ in the same tab; nothing points at ABC sign-up or /membership/#plans', { skip: skip || (MODE !== 'preview' && 'preview only') }, () => {
+  checkoutJoinButtons(pages());
 });
 
-test('preview build: no typed-in membership price anywhere while the checkout is shown (General Counsel launch condition)', { skip: skip || (MODE !== 'preview' && 'preview only') }, () => {
-  const all = pages();
+// joinOrigin: where /join/ really is on this build (counsel): the test site on a preview build, hypeathletics.org on a
+// joining-on live build.
+function checkoutNoTypedPrices(all, joinOrigin) {
   for (const { f, html } of all) {
     // Membership prices were written "$25/mo" and "$29<small>/mo</small>"; program fees ("$80/month") are not plans.
     assert.ok(!/\$\d+(\.\d{2})?(<small>)?\/mo(?!nth)/.test(html), `${f}: a "/mo" price is typed into the page`);
@@ -84,21 +92,46 @@ test('preview build: no typed-in membership price anywhere while the checkout is
   const llms = readFileSync(join(DIST, 'llms.txt'), 'utf8');
   const memb = llms.split('## Membership')[1].split('\n## ')[0];
   assert.ok(!/\$\d/.test(memb), 'llms.txt membership section has a typed price');
-  // Counsel: the join line points at the page that exists on this build (the test site), never hypeathletics.org/join/.
-  assert.ok(!llms.includes('hypeathletics.org/join/'), 'llms.txt points at the live /join/, which is not live yet');
-  assert.match(memb, /https:\/\/[a-z.-]+\/join\/\?club=wayne/);
+  if (joinOrigin === 'https://hypeathletics.org') {
+    // Joining-on live build: the join lines point at the real /join/, and nothing in llms.txt at ABC's sign-up.
+    assert.match(memb, /https:\/\/hypeathletics\.org\/join\/\?club=wayne/);
+    assert.ok(!llms.includes('signup.myiclubonline.com'), 'llms.txt links ABC\'s sign-up page');
+  } else {
+    // Counsel: the join line points at the page that exists on this build (the test site), never hypeathletics.org/join/.
+    assert.ok(!llms.includes('hypeathletics.org/join/'), 'llms.txt points at the live /join/, which is not live yet');
+    assert.match(memb, /https:\/\/[a-z.-]+\/join\/\?club=wayne/);
+  }
+}
+
+test('preview build: no typed-in membership price anywhere while the checkout is shown (General Counsel launch condition)', { skip: skip || (MODE !== 'preview' && 'preview only') }, () => {
+  checkoutNoTypedPrices(pages(), 'preview');
 });
 
-test('live build: the typed price tables are unchanged (checkout off)', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
+// Live builds come in two kinds (2026-12-19, Jamal turned the checkout on): joining-off (typed tables, ABC sign-up
+// links) and joining-on (the preview's checkout truths on hypeathletics.org). The stamp of the build under test decides.
+const liveJoinOn = () => joinOnlineOf(DIST);
+
+test('live build: membership prices are the typed tables when the checkout is off, and none is typed when it is on', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
   const all = pages();
+  if (liveJoinOn()) { checkoutNoTypedPrices(all, 'https://hypeathletics.org'); return; }
   const wayne = all.find((p) => p.f === join(DIST, 'wayne/index.html')).html;
   assert.ok(wayne.includes('$25/mo') && wayne.includes('Bank draft (EFT)'));
   assert.ok(!all.some(({ html }) => html.includes('data-abc-p')), 'no ABC price tools on the live build');
 });
 
 // CTO, 2026-12-17: the live build may carry the join tools' unused CSS and script files, but no live page may use them.
-test('live build: no page references the ABC price tools, by script name or by the picker\'s scoped style id', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
+// Joining-on: the price pages use them (ABC's prices), the same as the preview build.
+test('live build: no page references the ABC price tools when the checkout is off; the price pages use them when it is on', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
   const all = pages();
+  if (liveJoinOn()) {
+    for (const page of ['dearborn-heights/index.html', 'wayne/index.html', 'insurance/index.html']) {
+      assert.ok(all.find((p) => p.f === join(DIST, page)).html.includes('data-abc-prices'), `${page}: prices come from ABC`);
+    }
+    for (const page of ['index.html', 'membership/index.html']) {
+      assert.ok(all.find((p) => p.f === join(DIST, page)).html.includes('data-abc-picker'), `${page}: the ABC price picker`);
+    }
+    return;
+  }
   for (const { f, html } of all) {
     for (const name of ['AbcPlanPicker', 'AbcPriceFill', 'join-prices']) assert.ok(!html.includes(name), `${f} references ${name}`);
   }
@@ -141,11 +174,17 @@ const builtWith = () => {
 test('live build: every page matches the stored last-release manifest, apart from asset hashes', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
   const pagesNow = pageHashes();
   const date = builtWith();
-  if (process.env.HYPE_WRITE_LIVE_MANIFEST) { writeFileSync(MANIFEST, JSON.stringify({ buildDate: date, pages: pagesNow }, null, 1) + '\n'); return; }
+  // Two valid live shapes (2026-12-19): joining-off and joining-on. One stored manifest, which records the joinOnline
+  // value of the build it was written from (the build's own stamp); the build under test must match it, so a
+  // joining-off build can never pass against a joining-on record, or the other way round.
+  const joinOnline = liveJoinOn();
+  if (process.env.HYPE_WRITE_LIVE_MANIFEST) { writeFileSync(MANIFEST, JSON.stringify({ buildDate: date, joinOnline, pages: pagesNow }, null, 1) + '\n'); return; }
   assert.ok(existsSync(MANIFEST), 'tests/fixtures/live-pages.json is missing: the live pages cannot be checked');
   const stored = JSON.parse(readFileSync(MANIFEST, 'utf8'));
   assert.ok(stored && typeof stored.buildDate === 'string' && stored.pages && typeof stored.pages === 'object',
     'tests/fixtures/live-pages.json has no build date: rewrite it from a live build (HYPE_WRITE_LIVE_MANIFEST=1)');
+  assert.equal(typeof stored.joinOnline, 'boolean', 'tests/fixtures/live-pages.json does not say whether it was written from a joining-on build: rewrite it from a live build (HYPE_WRITE_LIVE_MANIFEST=1)');
+  assert.equal(joinOnline, stored.joinOnline, `this is a joining-${joinOnline ? 'on' : 'off'} build; tests/fixtures/live-pages.json was written from a joining-${stored.joinOnline ? 'on' : 'off'} build`);
   assert.equal(date, stored.buildDate, `this build used ${date}; build again with HYPE_BUILD_DATE=${stored.buildDate} to compare with the manifest`);
   const now = pagesNow;
   const was = stored.pages;
@@ -154,8 +193,9 @@ test('live build: every page matches the stored last-release manifest, apart fro
   assert.deepEqual(changed, [], `live pages changed: ${changed.join(', ')}`);
 });
 
-test('live build with the checkout off: join buttons keep their old targets (live site unchanged)', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
+test('live build: join buttons keep their old targets when the checkout is off, and open /join/ in the same tab when it is on', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
   const all = pages();
+  if (liveJoinOn()) { checkoutJoinButtons(all); return; }
   const home = all.find((p) => p.f === join(DIST, 'index.html')).html;
   const tags = anchors(home);
   assert.ok(tags.some((t) => isJoinClick(t) && attr(t, 'data-placement') === 'header' && attr(t, 'href') === '/membership/#plans'));

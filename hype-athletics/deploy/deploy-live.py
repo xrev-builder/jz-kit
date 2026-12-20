@@ -603,10 +603,32 @@ def attach(cfg, hostname):
     print(f'  attached https://{hostname}/')
 
 
-def detach(cfg, hostname):
+def api_delete(url, text=None):
+    """A Cloudflare DELETE whose success may come back as an empty body (2026-12-19: the Workers custom domain detach
+    answered 2xx with no body, and json.loads stopped the cutover after the detach had worked). curl appends the HTTP
+    status on its own last line. A 2xx with an empty body is success; a JSON body must say success, as dp.api demands;
+    anything else (no status, a non-2xx, a body that is not JSON) stops with the status."""
+    out = (text or dp.api_text)('DELETE', url, '-w', '\n%{http_code}')
+    body, _, code = out.rpartition('\n')
+    code = code.strip()
+    if not code.isdigit():
+        raise SystemExit(f'DELETE {url} failed: no HTTP status in the reply')
+    ok = 200 <= int(code) < 300
+    if ok and not body.strip():
+        return None
+    try:
+        data = json.loads(body)
+    except ValueError:
+        raise SystemExit(f'DELETE {url} failed: HTTP {code}, a reply that is not JSON')
+    if not ok or not isinstance(data, dict) or not data.get('success'):
+        raise SystemExit(f'DELETE {url} failed: HTTP {code} {data.get("errors") if isinstance(data, dict) else data}')
+    return data.get('result')
+
+
+def detach(cfg, hostname, delete=None):
     for d in domains(cfg, hostname):
         if d.get('service') == SCRIPT:
-            dp.api('DELETE', f'{cfg["api"]}/workers/domains/{d["id"]}')
+            (delete or api_delete)(f'{cfg["api"]}/workers/domains/{d["id"]}')
             print(f'  detached https://{hostname}/')
 
 

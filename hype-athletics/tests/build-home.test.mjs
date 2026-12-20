@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, relative, sep } from 'node:path';
 import { photoByKey, allowed, HELD } from '../src/lib/program-photos.mjs';
+import { joinOnlineOf } from './build-stamp-of.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -236,9 +237,14 @@ test('live build: every page\'s share photo matches the stored last-release reco
   const rec = ogRecord();
   const now = Object.fromEntries(Object.entries(rec.pages).map(([p, v]) => [p, v.key]).sort(([a], [b]) => (a < b ? -1 : 1)));
   // Which program pages exist depends on the build date (finished programs drop off), so the record keeps it too.
-  if (process.env.HYPE_WRITE_OG_SOURCES) { writeFileSync(OG_STORED, JSON.stringify({ buildDate: rec.buildDate, pages: now }, null, 1) + '\n'); return; }
+  // Joining-on and joining-off live builds differ (/join/ has a share photo only when it is built): the record keeps
+  // the joinOnline value of the build it came from (its own stamp), and the build under test must match it.
+  const joinOnline = joinOnlineOf(DIST);
+  if (process.env.HYPE_WRITE_OG_SOURCES) { writeFileSync(OG_STORED, JSON.stringify({ buildDate: rec.buildDate, joinOnline, pages: now }, null, 1) + '\n'); return; }
   assert.ok(existsSync(OG_STORED), 'tests/fixtures/live-og-sources.json is missing: the share photos cannot be compared');
   const stored = JSON.parse(readFileSync(OG_STORED, 'utf8'));
+  assert.equal(typeof stored.joinOnline, 'boolean', 'tests/fixtures/live-og-sources.json does not say whether it was written from a joining-on build: rewrite it from a live build (HYPE_WRITE_OG_SOURCES=1)');
+  assert.equal(joinOnline, stored.joinOnline, `this is a joining-${joinOnline ? 'on' : 'off'} build; tests/fixtures/live-og-sources.json was written from a joining-${stored.joinOnline ? 'on' : 'off'} build`);
   assert.equal(rec.buildDate, stored.buildDate, `this build used ${rec.buildDate}; build again with HYPE_BUILD_DATE=${stored.buildDate} to compare`);
   const was = stored.pages;
   const pages = [...new Set([...Object.keys(was), ...Object.keys(now)])].sort();
