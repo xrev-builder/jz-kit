@@ -347,24 +347,44 @@ def put_worker(script, src, meta, build, api_base=None):
 BUILD_TESTS = ['tests/build-join-links.test.mjs', 'tests/build-share.test.mjs', 'tests/build-home.test.mjs']
 
 
+# Stored live records, one per mode (technical reviewer, 2026-12-19): a joining-on and a joining-off release both pass
+# from the same commit. The tests pick the file by the build stamp's joinOnline (tests/build-stamp-of.mjs liveFixture).
+def live_fixtures(join_online):
+    tag = 'on' if join_online else 'off'
+    return [(f'tests/fixtures/live-pages.{tag}.json', 'the live pages'),
+            (f'tests/fixtures/live-og-sources.{tag}.json', 'the share photos')]
+
+
+def stamp_join_online(path=None):
+    """joinOnline from the build's own stamp (.astro/build-stamp.json). A missing stamp or no true/false value stops."""
+    p = path or os.path.join(ROOT, '.astro', 'build-stamp.json')
+    try:
+        v = json.load(open(p, encoding='utf-8')).get('joinOnline')
+    except (OSError, ValueError, AttributeError):
+        raise SystemExit('.astro/build-stamp.json is missing or unreadable: build first. Nothing was uploaded.')
+    if not isinstance(v, bool):
+        raise SystemExit('.astro/build-stamp.json has no joinOnline true/false value: build again. Nothing was uploaded.')
+    return v
+
+
 def check_build(mode):
     """Run the built-site tests on dist/ and refuse to go on if any fails (CTO). mode is 'preview' or 'live'.
     The live deploy path (Cloudflare Pages, not this script) must run the same: npm run build, then
     HYPE_BUILD=live node --test tests/build-join-links.test.mjs tests/build-share.test.mjs tests/build-home.test.mjs,
-    before upload, with HYPE_WRITE_LIVE_MANIFEST and HYPE_WRITE_OG_SOURCES unset, tests/fixtures/live-pages.json and
-    tests/fixtures/live-og-sources.json present, and the build made with HYPE_BUILD_DATE set to the manifest's
-    buildDate (README, release steps)."""
+    before upload, with HYPE_WRITE_LIVE_MANIFEST and HYPE_WRITE_OG_SOURCES unset, the stored records for the build's
+    own mode present (live_fixtures), and the build made with HYPE_BUILD_DATE set to the manifest's buildDate
+    (README, release steps)."""
     print(f'Checking the built site ({mode})…')
     # The manifest test can't be bypassed here (CTO): its write mode writes and passes, so it is refused, and a live
-    # check needs the stored manifest (tests/fixtures/live-pages.json; the test itself also fails without it).
+    # check needs the stored records for the build's mode (the tests themselves also fail without them).
     if os.environ.get('HYPE_WRITE_LIVE_MANIFEST'):
         raise SystemExit('HYPE_WRITE_LIVE_MANIFEST is set: that mode rewrites the manifest instead of checking. Unset it; nothing was uploaded.')
     if os.environ.get('HYPE_WRITE_OG_SOURCES'):
         raise SystemExit('HYPE_WRITE_OG_SOURCES is set: that mode rewrites the stored share photos instead of checking. Unset it; nothing was uploaded.')
-    if mode == 'live' and not os.path.exists(os.path.join(ROOT, 'tests', 'fixtures', 'live-pages.json')):
-        raise SystemExit('tests/fixtures/live-pages.json is missing: the live pages cannot be checked. Nothing was uploaded.')
-    if mode == 'live' and not os.path.exists(os.path.join(ROOT, 'tests', 'fixtures', 'live-og-sources.json')):
-        raise SystemExit('tests/fixtures/live-og-sources.json is missing: the share photos cannot be checked. Nothing was uploaded.')
+    if mode == 'live':
+        for rel, what in live_fixtures(stamp_join_online()):
+            if not os.path.exists(os.path.join(ROOT, rel)):
+                raise SystemExit(f'{rel} is missing: {what} cannot be checked. Nothing was uploaded.')
     env = dict(os.environ, HYPE_BUILD=mode, HYPE_DIST=DIST)
     r = subprocess.run(['node', '--test', *BUILD_TESTS], cwd=ROOT, env=env)
     if r.returncode != 0:

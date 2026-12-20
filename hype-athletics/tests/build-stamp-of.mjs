@@ -34,3 +34,12 @@ export function buildStampOf(dist) {
 
 // True for a joining-on build, false for a joining-off one; fails when it can't be told.
 export const joinOnlineOf = (dist) => buildStampOf(dist).joinOnline;
+
+// The stored live record for a build's mode (technical reviewer, 2026-12-19: one file per mode, so a joining-on and a
+// joining-off release both pass from the same commit): tests/fixtures/<base>.on.json or <base>.off.json. Each file
+// keeps its own joinOnline field and the tests assert it matches, so the two can't cross. deploy/deploy-preview.py
+// live_fixtures names the same files.
+export const liveFixture = (base, joinOnline) => {
+  const tag = joinOnline ? 'on' : 'off';
+  return { url: new URL(`./fixtures/${base}.${tag}.json`, import.meta.url), name: `tests/fixtures/${base}.${tag}.json` };
+};

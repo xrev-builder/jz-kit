@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, relative, sep } from 'node:path';
 import { photoByKey, allowed, HELD } from '../src/lib/program-photos.mjs';
-import { joinOnlineOf } from './build-stamp-of.mjs';
+import { joinOnlineOf, liveFixture } from './build-stamp-of.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -229,22 +229,24 @@ const ogRecord = () => {
 };
 
 // CTO: share-image changes are invisible to the HTML manifest (the og URL stays the same), so the live share photos
-// are stored too: tests/fixtures/live-og-sources.json (page -> photo key) from the last release's live build. This
+// are stored too: tests/fixtures/live-og-sources.on.json / .off.json by the build's mode (page -> photo key) from the
+// last release's live build of that mode. This
 // test lists every page whose share photo changed, for Jamal's sheet of new public imagery. Write it on purpose from a
 // release's live build with HYPE_WRITE_OG_SOURCES=1 (the deploy check refuses that flag); no stored copy fails.
-const OG_STORED = new URL('./fixtures/live-og-sources.json', import.meta.url);
 test('live build: every page\'s share photo matches the stored last-release record (lists the pages that changed)', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
   const rec = ogRecord();
   const now = Object.fromEntries(Object.entries(rec.pages).map(([p, v]) => [p, v.key]).sort(([a], [b]) => (a < b ? -1 : 1)));
   // Which program pages exist depends on the build date (finished programs drop off), so the record keeps it too.
-  // Joining-on and joining-off live builds differ (/join/ has a share photo only when it is built): the record keeps
-  // the joinOnline value of the build it came from (its own stamp), and the build under test must match it.
+  // Joining-on and joining-off live builds differ (/join/ has a share photo only when it is built): one stored record
+  // per mode (live-og-sources.on.json / .off.json, technical reviewer 2026-12-19), picked by the build's own stamp.
+  // Each keeps the joinOnline value it came from and must match. Write mode writes only this build's mode.
   const joinOnline = joinOnlineOf(DIST);
+  const { url: OG_STORED, name } = liveFixture('live-og-sources', joinOnline);
   if (process.env.HYPE_WRITE_OG_SOURCES) { writeFileSync(OG_STORED, JSON.stringify({ buildDate: rec.buildDate, joinOnline, pages: now }, null, 1) + '\n'); return; }
-  assert.ok(existsSync(OG_STORED), 'tests/fixtures/live-og-sources.json is missing: the share photos cannot be compared');
+  assert.ok(existsSync(OG_STORED), `${name} is missing: the share photos of a joining-${joinOnline ? 'on' : 'off'} build cannot be compared (write it from such a build with HYPE_WRITE_OG_SOURCES=1)`);
   const stored = JSON.parse(readFileSync(OG_STORED, 'utf8'));
-  assert.equal(typeof stored.joinOnline, 'boolean', 'tests/fixtures/live-og-sources.json does not say whether it was written from a joining-on build: rewrite it from a live build (HYPE_WRITE_OG_SOURCES=1)');
-  assert.equal(joinOnline, stored.joinOnline, `this is a joining-${joinOnline ? 'on' : 'off'} build; tests/fixtures/live-og-sources.json was written from a joining-${stored.joinOnline ? 'on' : 'off'} build`);
+  assert.equal(typeof stored.joinOnline, 'boolean', `${name} does not say whether it was written from a joining-on build: rewrite it from a live build (HYPE_WRITE_OG_SOURCES=1)`);
+  assert.equal(joinOnline, stored.joinOnline, `this is a joining-${joinOnline ? 'on' : 'off'} build; ${name} was written from a joining-${stored.joinOnline ? 'on' : 'off'} build`);
   assert.equal(rec.buildDate, stored.buildDate, `this build used ${rec.buildDate}; build again with HYPE_BUILD_DATE=${stored.buildDate} to compare`);
   const was = stored.pages;
   const pages = [...new Set([...Object.keys(was), ...Object.keys(now)])].sort();

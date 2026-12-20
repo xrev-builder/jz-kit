@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
-import { joinOnlineOf } from './build-stamp-of.mjs';
+import { joinOnlineOf, liveFixture } from './build-stamp-of.mjs';
 
 const MODE = process.env.HYPE_BUILD;               // 'preview' | 'live' | undefined
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -143,15 +143,15 @@ test('live build: no page references the ABC price tools when the checkout is of
 });
 
 // CTO (c): every live page equals the last release apart from asset hashes. The stored manifest is
-// tests/fixtures/live-pages.json (page -> sha256 of its HTML with /_astro/ file hashes taken out). Write it from a
-// release build with HYPE_WRITE_LIVE_MANIFEST=1; with no manifest stored the test fails.
+// tests/fixtures/live-pages.on.json or live-pages.off.json, by the build's mode (page -> sha256 of its HTML with
+// /_astro/ file hashes taken out). Write it from a release build with HYPE_WRITE_LIVE_MANIFEST=1; with no manifest
+// stored for the build's mode the test fails. (Until 2026-12-19 one file for both modes.)
 // Stored copy: the live build of 8db2295 (written 2026-12-17 by the Chief of Staff; the home page, Adult Leagues and
 // its two program pages, and careers changed on purpose from the c4f5756 copy). Whenever a release INTENDS to change live
 // pages, rewrite it on purpose from that release's live build (HYPE_WRITE_LIVE_MANIFEST=1) and commit it with the
 // release; otherwise this test fails on the intended change.
 // Format since the fixed build date (CTO, 2026-12-17): { buildDate, pages }. The stored 8db2295 copy is the older flat
 // format with no date, so this test fails until it is rewritten from a live build (README, release steps).
-const MANIFEST = new URL('./fixtures/live-pages.json', import.meta.url);
 // "/_astro/index.Ce-d6Jwn.css" -> "/_astro/index.css"; "/_astro/join.astro_astro_type_script_index_0_lang.dIownYf4.js"
 // -> "/_astro/join.astro_astro_type_script_index_0_lang.js": the last dotted segment before the extension is the hash.
 const normalize = (html) => html.replace(/(\/_astro\/[^"'\s)<>]*?)\.[A-Za-z0-9_-]+\.(css|js|mjs|jpe?g|png|webp|avif|svg|woff2?)\b/g, '$1.$2');
@@ -174,17 +174,19 @@ const builtWith = () => {
 test('live build: every page matches the stored last-release manifest, apart from asset hashes', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
   const pagesNow = pageHashes();
   const date = builtWith();
-  // Two valid live shapes (2026-12-19): joining-off and joining-on. One stored manifest, which records the joinOnline
-  // value of the build it was written from (the build's own stamp); the build under test must match it, so a
-  // joining-off build can never pass against a joining-on record, or the other way round.
+  // Two valid live shapes (2026-12-19): joining-off and joining-on, one stored manifest each
+  // (tests/fixtures/live-pages.on.json / .off.json, technical reviewer), picked by the build's own stamp. Each keeps the
+  // joinOnline value it was written from and must match the build, so the two can't cross. Write mode writes only the
+  // file for this build's mode.
   const joinOnline = liveJoinOn();
+  const { url: MANIFEST, name } = liveFixture('live-pages', joinOnline);
   if (process.env.HYPE_WRITE_LIVE_MANIFEST) { writeFileSync(MANIFEST, JSON.stringify({ buildDate: date, joinOnline, pages: pagesNow }, null, 1) + '\n'); return; }
-  assert.ok(existsSync(MANIFEST), 'tests/fixtures/live-pages.json is missing: the live pages cannot be checked');
+  assert.ok(existsSync(MANIFEST), `${name} is missing: the live pages of a joining-${joinOnline ? 'on' : 'off'} build cannot be checked (write it from such a build with HYPE_WRITE_LIVE_MANIFEST=1)`);
   const stored = JSON.parse(readFileSync(MANIFEST, 'utf8'));
   assert.ok(stored && typeof stored.buildDate === 'string' && stored.pages && typeof stored.pages === 'object',
-    'tests/fixtures/live-pages.json has no build date: rewrite it from a live build (HYPE_WRITE_LIVE_MANIFEST=1)');
-  assert.equal(typeof stored.joinOnline, 'boolean', 'tests/fixtures/live-pages.json does not say whether it was written from a joining-on build: rewrite it from a live build (HYPE_WRITE_LIVE_MANIFEST=1)');
-  assert.equal(joinOnline, stored.joinOnline, `this is a joining-${joinOnline ? 'on' : 'off'} build; tests/fixtures/live-pages.json was written from a joining-${stored.joinOnline ? 'on' : 'off'} build`);
+    `${name} has no build date: rewrite it from a live build (HYPE_WRITE_LIVE_MANIFEST=1)`);
+  assert.equal(typeof stored.joinOnline, 'boolean', `${name} does not say whether it was written from a joining-on build: rewrite it from a live build (HYPE_WRITE_LIVE_MANIFEST=1)`);
+  assert.equal(joinOnline, stored.joinOnline, `this is a joining-${joinOnline ? 'on' : 'off'} build; ${name} was written from a joining-${stored.joinOnline ? 'on' : 'off'} build`);
   assert.equal(date, stored.buildDate, `this build used ${date}; build again with HYPE_BUILD_DATE=${stored.buildDate} to compare with the manifest`);
   const now = pagesNow;
   const was = stored.pages;
