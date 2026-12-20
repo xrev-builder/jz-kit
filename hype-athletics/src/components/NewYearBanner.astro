@@ -117,7 +117,7 @@ const js = `(() => {
             <p class="ny-small small">{B.small}</p>
             <div class="ny-act">
               {joinCheckoutShown && (
-                <a href={`${joinHref('dearborn-heights')}#join-waitlist`} class="btn btn-primary btn-lg ny-btn" data-ny-button data-track="join_click" data-placement="ny_banner" hidden>{WAITLIST_LABEL}<Icon name="ArrowRight" size={16} /></a>
+                <a href={`${joinHref('dearborn-heights')}#join-waitlist`} class="btn btn-primary btn-lg ny-btn" data-ny-button data-track="waitlist_click" data-placement="ny_banner" hidden>{WAITLIST_LABEL}<Icon name="ArrowRight" size={16} /></a>
               )}
               <p class="ny-foot small">{before}<a href={`tel:+1${B.phone.replace(/\D/g, '')}`}>{B.phone}</a>{after}</p>
             </div>

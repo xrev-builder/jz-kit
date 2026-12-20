@@ -38,7 +38,8 @@ test('the switch: off on the real site (Jamal\'s go, never a timer); built on th
   assert.match(c, /const show = testSite \|\| B\.realSiteEnabled === true;/);
   assert.match(c, /const testSite = isTestSiteBuild\(\);/);
   assert.match(c, /aria-labelledby="ny-banner-h" hidden>/);
-  assert.match(c, /data-ny-button data-track="join_click" data-placement="ny_banner" hidden>/);
+  // Not a join: the button goes to the waitlist, so it sends its own event (join_click stays for real join buttons).
+  assert.match(c, /data-ny-button data-track="waitlist_click" data-placement="ny_banner" hidden>/);
   // The date override is honoured only on the test-site build.
   assert.match(c, /if \(el\.dataset\.testSite === '1'\) \{\n\s+const d = new URLSearchParams\(location\.search\)\.get\('banner-date'\);/);
   assert.match(c, /data-test-site=\{testSite \? '1' : undefined\}/);
