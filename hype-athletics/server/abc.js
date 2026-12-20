@@ -1085,9 +1085,9 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, 
   if (priceOff(p, club, promo, { preview: opts && opts.preview === true, today: opts && opts.feeToday }).length) return null;
   // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
   // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
-  if (!isPromoPlan(p, promo)) return clubAllows(club, p) ? p : null;
-  const s = promoState(plans, club, today, promo, { preview: opts && opts.preview === true });
-  return s.active && s.offers.some((o) => o.planId === planId) ? p : null;
+  // New Year plans: never sold, on any site (Jamal, 2026-12-19: "New years special not available yet. They can join the
+  // waitlist for this for now"). /join/ shows a waitlist instead (waitlistState).
+  return isPromoPlan(p, promo) ? null : clubAllows(club, p) ? p : null;
 }
 
 // ---------------------------------------------------------------- Prospect ("start your membership", staff finish payment)

@@ -51,11 +51,14 @@ const API = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
 
 test('every built page that posts to the lead endpoint carries the spam check and sends cf-turnstile-response', { skip }, () => {
   const all = pages();
-  const lead = all.filter((p) => p.code.includes('/api/lead'));
-  // /join/ carries the New Year waitlist form (2026-12-19) whenever the built /join/ is the real page (not the redirect
-  // of a joining-off real-site build).
+  // /join/ posts a lead only through the New Year waitlist form (2026-12-19), which is built only where it can show
+  // (join.astro waitlistBuilt: the test site, or the real site once switched on). Where it isn't built, /join/'s script
+  // still carries the posting code but has no form to send it from, so that page is not a lead page.
+  const lead = all.filter((p) => p.code.includes('/api/lead') && (p.f !== 'join/index.html' || p.html.includes('data-ny-form')));
   const join = all.find((p) => p.f === 'join/index.html');
   const want = ['facilities/index.html', 'insurance/index.html', 'rentals/index.html', ...(join && join.html.includes('data-ny-form') ? ['join/index.html'] : [])];
+  if (MODE === 'preview') assert.ok(want.includes('join/index.html'), 'the test site builds the waitlist form');
+  if (MODE === 'live') assert.equal(join ? join.html.includes('cf-turnstile') : false, false, 'the real site /join/ has no waitlist spam check');
   assert.deepEqual(lead.map((p) => p.f).sort(), want.sort());
   for (const p of lead) assert.ok(p.code.includes('cf-turnstile-response'), `${p.f}: the code that posts sends the token`);
   const keys = lead.map((p) => widgetKey(p.html));

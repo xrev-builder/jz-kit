@@ -40,13 +40,12 @@ test('HYPE\'s three plans, as read: $27 enrollment plus the first month today, 1
   for (const p of DH) assert.deepEqual([feeOff(p), freqOff(p), kindOff(p)], [[], [], []], p.name);
 });
 
-test('test site, inside the dates: each card sells exactly its own plan; outside the dates or on the real site, nothing', () => {
+test('test site, inside the dates: each offer still matches its own plan, but nothing is sold anywhere (Jamal, 2026-12-19: waitlist only)', () => {
   const s = promoState(DH, '9554', IN, NEW_YEAR_2027, { preview: true });
   assert.equal(s.active, true);
   assert.deepEqual(s.offers.map((o) => [o.key, o.planId]), [['individual', IDS.individual], ['couple', IDS.couple], ['family', IDS.family]]);
   for (const id of Object.values(IDS)) {
-    assert.equal(sellablePlan(DH, id, '9554', IN, NEW_YEAR_2027, { preview: true }).planId, id);
-    for (const day of ['2026-12-19', '2026-12-31', '2027-01-11']) assert.equal(sellablePlan(DH, id, '9554', day, NEW_YEAR_2027, { preview: true }), null, `${id} ${day}`);
+    for (const day of [IN, '2026-12-19', '2026-12-31', '2027-01-11']) assert.equal(sellablePlan(DH, id, '9554', day, NEW_YEAR_2027, { preview: true }), null, `${id} ${day}`);
     assert.equal(sellablePlan(DH, id, '9554', IN, NEW_YEAR_2027), null, `${id} real site`);
   }
   assert.equal(promoState(DH, '9554', '2027-01-01', NEW_YEAR_2027, { preview: true }).active, true);
@@ -151,6 +150,17 @@ test('waitlist: /join/ no longer renders any selectable New Year plan', () => {
   assert.equal(/data-plan\b/.test(body('renderWaitlist')), false);
   assert.match(body('renderWaitlist'), /name="option"/);
   assert.match(page, /<form class="ny-form" id="ny-form" data-ny-form data-user-data="helper" method="post" novalidate hidden>/);
+});
+
+test('waitlist: the block, its form and its spam check are built only where they can show (test site, or the real site once switched on)', () => {
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.match(page, /const waitlistBuilt = preview \|\| NEW_YEAR_2027\.enabled === true;/);
+  assert.match(page, /\{waitlistBuilt && <section class="ny" data-ny aria-labelledby="ny-title" hidden>/);
+  // The one <LeadTurnstile /> sits inside that block.
+  const i = page.indexOf('{waitlistBuilt && <section'); const j = page.indexOf('</section>}', i);
+  assert.ok(i > 0 && j > i);
+  assert.equal(page.split('<LeadTurnstile />').length - 1, 1);
+  assert.ok(page.indexOf('<LeadTurnstile />') > i && page.indexOf('<LeadTurnstile />') < j);
 });
 
 test('fallback card and fine print: every amount in the words equals ABC\'s read (enrollment, monthly, due at sign-up, renewal, yearly fee)', () => {

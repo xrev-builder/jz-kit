@@ -154,7 +154,7 @@ export function alertEmail(lead, src, env = {}) {
   const test = env.LEAD_TEST === 'true';
   const k = KIND[lead.kind];
   const where = LOCATION_NAMES[lead.location] || '';
-  const subject = `${test ? '[TEST] ' : ''}${k.subject || `New ${k.tag.toLowerCase()}`}:${lead.name}${where ? ' · ' + where : ''}`;
+  const subject = `${test ? '[TEST] ' : ''}${k.subject || `New ${k.tag.toLowerCase()}`}: ${lead.name}${where ? ' · ' + where : ''}`;
   const rows = detailRows(lead);
   const source = sourceLabel(src);
   const tr = (label, value) => `<tr><td style="padding:9px 16px 9px 0;font:400 13px ${FONT_BODY};color:#8f8f89;white-space:nowrap;vertical-align:top;border-bottom:1px solid #f0eee9;">${esc(label)}</td><td style="padding:9px 0;font:600 15px/1.4 ${FONT_BODY};color:#141414;border-bottom:1px solid #f0eee9;">${esc(value)}</td></tr>`;

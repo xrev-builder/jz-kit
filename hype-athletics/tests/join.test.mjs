@@ -295,11 +295,12 @@ test('buildAgreementBody: the two test-join switches change only what they name'
   assert.deepEqual(agreementSwitches({}), { txDashes: false, sendDues: false });
 });
 
-test('New Year plans are sellable only inside the dates and only when matched', () => {
+test('New Year plans are never sold, on any site, inside the dates or not (Jamal, 2026-12-19: waitlist only)', () => {
   const ny = NY('a'.repeat(32), 'New Year Individual', '27.00');
   const P = { ...ON, planIds: { '9554': { individual: ny.planId }, '9553': {} } };
   const plans = [MTM, ny];
-  assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05', P).planId, ny.planId);
+  assert.equal(promoState(plans, '9554', '2027-01-05', P).offers[0].planId, ny.planId);   // matched, still not sold
+  for (const opts of [{}, { preview: true }]) assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05', P, opts), null, JSON.stringify(opts));
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-11', P), null);
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2026-12-31', P), null);
   assert.equal(sellablePlan(plans, MTM.planId, '9554', '2026-12-31', P).planId, MTM.planId);
@@ -311,8 +312,8 @@ test('New Year plans are sellable only inside the dates and only when matched', 
   const real = { ...NEW_YEAR_2027, planIds: P.planIds };
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05', real), null);
   assert.equal(promoState(plans, '9554', '2027-01-05', real).active, false);
-  // The test site (previewSite): previewEnabled switches it on there, still only inside the dates.
-  assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05', real, { preview: true }).planId, ny.planId);
+  // The test site (previewSite): previewEnabled shows the waitlist there, and the plan is still never sold.
+  assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05', real, { preview: true }), null);
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-11', real, { preview: true }), null);
   assert.equal(promoState(plans, '9554', '2026-12-31', real, { preview: true }).active, false);
 });

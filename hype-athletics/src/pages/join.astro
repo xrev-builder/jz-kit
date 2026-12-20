@@ -10,8 +10,13 @@ import LeadTurnstile from '../components/LeadTurnstile.astro';
 import { joinOnlineEnabled, locations } from '../data/site';
 import { HEARD_OPTIONS, AGREE_LINE, SIGN_IN_STORE_LINE, termsVersion } from '../../server/join-flow.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
+import { NEW_YEAR_2027 } from '../../server/abc.js';
 const preview = isTestSiteBuild();
 if (!joinOnlineEnabled && !preview) return Astro.redirect('/membership/');
+// The New Year waitlist block (and its form's spam check) is in the page only where it can show: the test site, or the
+// real site once NEW_YEAR_2027.enabled is switched on (Chief of Staff, 2026-12-19: the real site's /join/ loads exactly
+// what it did before). The server still decides when it shows (waitlistState).
+const waitlistBuilt = preview || NEW_YEAR_2027.enabled === true;
 // The key-terms wording version this page shows (server/join-flow.mjs termsVersion), sent with the tick; the server
 // refuses a sale whose version is not its own (technical reviewer, 2026-12-19).
 const termsVersionShown = await termsVersion();
@@ -66,7 +71,7 @@ const clubs = clubIds.map((id) => {
                    (server/abc.js waitlistState: the test site only until Jamal's word). Nothing here can be picked or
                    paid, and it never touches the plan, the summary or the bottom bar. The title, dates, price lines and
                    terms are the offer's own (NEW_YEAR_2027, counsel's words), filled in by renderWaitlist(). -->
-              <section class="ny" data-ny aria-labelledby="ny-title" hidden>
+              {waitlistBuilt && <section class="ny" data-ny aria-labelledby="ny-title" hidden>
                 <p class="ny-dates" data-ny-dates></p>
                 <p class="h4 ny-title" id="ny-title" data-ny-title></p>
                 <p class="ny-soon">Not open yet. Join the waitlist and we’ll email you when it opens.</p>
@@ -87,7 +92,7 @@ const clubs = clubIds.map((id) => {
                   <button type="submit" class="btn btn-primary" data-ny-send>Join the waitlist</button>
                 </form>
                 <p class="ny-done" data-ny-done tabindex="-1" hidden>You’re on the list. We’ll email you when the New Year special opens.</p>
-              </section>
+              </section>}
               <div data-who-wrap>
               <p class="h4" id="q-who">Who is it for?</p>
               <div class="seg who-seg" role="radiogroup" aria-labelledby="q-who" data-who></div>
@@ -426,8 +431,8 @@ const clubs = clubIds.map((id) => {
   }
   async function loadClubPlans(n: string) {
     const mine = planReads.next();
-    renderWaitlist(null);   // until this gym's reply says otherwise
     clearSlowLive();   // a new attempt (gym switch, Try again): an old slow sentence goes, so a new one is said again
+    renderWaitlist(null);   // until this gym's reply says otherwise
     const box = $('[data-plans]');
     box.setAttribute('aria-busy', 'true'); box.innerHTML = '<div class="skel" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>';
     $('[data-addons-group]').hidden = true;
@@ -682,8 +687,10 @@ const clubs = clubIds.map((id) => {
   const fmtDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   // New Year waitlist block (markup in [data-ny]): the offer's own title, dates, counsel's price lines and terms, and
   // the options as radio buttons in the waitlist form only. Never a plan, never "Due today", never the bottom bar.
-  const nyBox = $('[data-ny]'); const nyForm = $('[data-ny-form]') as HTMLFormElement; const nyOpen = $('[data-ny-open]');
+  // Absent on a real-site build until the offer is switched on there (waitlistBuilt): then nothing below does anything.
+  const nyBox = $('[data-ny]') as HTMLElement | null; const nyForm = $('[data-ny-form]') as HTMLFormElement | null; const nyOpen = $('[data-ny-open]') as HTMLElement | null;
   function renderWaitlist(w: Json | null) {
+    if (!nyBox) return;
     nyBox.hidden = !w; if (!w) return;
     $('[data-ny-dates]').textContent = `${fmtDay(w.start)} to ${fmtDay(w.end)}`;
     $('[data-ny-title]').textContent = w.title;
@@ -692,11 +699,11 @@ const clubs = clubIds.map((id) => {
     ($('.ny-terms', nyBox) as HTMLElement).hidden = !(w.finePrint || []).length;
     $('[data-ny-opts]').innerHTML = w.offers.map((o: Json, i: number) => `<label class="ny-opt"><input type="radio" name="option" value="${esc(o.name)}"${i === 0 ? ' required' : ''} /><span>${esc(o.name)}</span></label>`).join('');
   }
-  nyOpen.addEventListener('click', () => {
+  if (nyBox && nyForm && nyOpen) nyOpen.addEventListener('click', () => {
     const open = nyForm.hidden; nyForm.hidden = !open; nyOpen.setAttribute('aria-expanded', String(open));
     if (open) ($('#ny-first') as HTMLInputElement).focus();
   });
-  nyForm.addEventListener('submit', async (e) => {
+  if (nyBox && nyForm && nyOpen) nyForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(nyForm); const v = (k: string) => String(fd.get(k) ?? '').trim();
     const nyErr = $('[data-ny-err]'); nyErr.hidden = true;
