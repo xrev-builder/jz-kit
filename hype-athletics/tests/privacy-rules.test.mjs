@@ -9,7 +9,8 @@ import { effectiveDate, effectiveDay, PRIVACY_EFFECTIVE_DATE } from '../src/lib/
 import { sendMetaPurchase } from '../server/joinstore.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-const LEGAL = '/home/jamal/work/xrev/clients/hype-athletics/prep/privacy-page-FINAL-TEXT-rev7-2026-12-19-from-the-legal-reviewer.md';
+// A byte-for-byte copy in the repo of prep/privacy-page-FINAL-TEXT-rev7-2026-12-19-from-the-legal-reviewer.md.
+const LEGAL = new URL('./fixtures/privacy-page-FINAL-TEXT-rev7-2026-12-19.md', import.meta.url);
 // Visible text of a piece of markup: tags out, whitespace folded.
 const text = (html) => html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 // The legal file's markdown as plain text: bold and link marks out.
