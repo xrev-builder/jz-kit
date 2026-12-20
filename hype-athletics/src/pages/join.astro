@@ -273,6 +273,11 @@ const clubs = clubIds.map((id) => {
               <h2 id="h-done" class="display h2" tabindex="-1" data-result-title></h2>
               <p class="lede" data-result-text></p>
               <dl class="result-facts" data-result-facts></dl>
+              <div class="done-terms" data-done-terms hidden>
+                <div class="keyterms" data-done-keyterms></div>
+                <p class="small done-agreed" data-done-agreed></p>
+                <button type="button" class="btn btn-primary" data-terms-print data-track="terms_print">Save or print your terms</button>
+              </div>
               <div class="visit card card-pad" data-visit hidden>
                 <p class="h4">Your first visit</p>
                 <p data-visit-where></p>
@@ -685,15 +690,22 @@ const clubs = clubIds.map((id) => {
   function renderKeyTerms() {
     const p = st.plan; const box = $('[data-keyterms]'); if (!p) { box.innerHTML = ''; return; }
     // The consent label: counsel's One Month wording for a pass, the standard label (as written in the HTML) otherwise.
-    const om = oneMonthTerms(p);
-    $('[data-agree-text]').textContent = om ? om.label : AGREE_DEFAULT;
-    // The box itself: keyTerms (server/join-flow.mjs), the same function the member's confirmation email uses, so the
-    // email shows exactly what was shown here. Its last item is counsel's other-fees line (placeholders for the two
-    // fees HYPE hasn't given only on the test site; left out on the real site).
-    const chosen = p.addons.filter((a: Json) => st.addons.has(a.name) && !a.held);
-    const kt = keyTerms(p, { groupPlans: st.groupPlans || [], chosen, testSite: preview });
-    // No agreement link (JOIN_AGREEMENT_URL is gone, technical reviewer 2026-12-19): the agreement is signed in store.
-    box.innerHTML = kt && kt.items.length ? `<p class="label">Key terms</p>
+    $('[data-agree-text]').textContent = agreeLabel(p);
+    box.innerHTML = keyTermsHtml(termsOf(p, st.addons, st.groupPlans));
+  }
+  // The consent label for a plan (renderKeyTerms, and the done screen's copy of what was ticked).
+  const agreeLabel = (p: Json) => { const om = oneMonthTerms(p); return om ? om.label : AGREE_DEFAULT; };
+  // The key terms for a plan, its chosen add-ons and its group: keyTerms (server/join-flow.mjs), the same function the
+  // member's confirmation email uses. Its last item is counsel's other-fees line (placeholders for the two fees HYPE
+  // hasn't given only on the test site; left out on the real site). The details step and the done screen both call it.
+  function termsOf(p: Json, addons: Set<string>, groupPlans: Json[] | undefined) {
+    const chosen = p.addons.filter((a: Json) => addons.has(a.name) && !a.held);
+    return keyTerms(p, { groupPlans: groupPlans || [], chosen, testSite: preview });
+  }
+  // The box's markup, everything escaped. No agreement link (JOIN_AGREEMENT_URL is gone, technical reviewer
+  // 2026-12-19): the agreement is signed in store.
+  function keyTermsHtml(kt: Json) {
+    return kt && kt.items.length ? `<p class="label">Key terms</p>
       <dl class="kt">${kt.rows.map(([a, b, c]: string[]) => `<div><dt>${esc(a)}</dt><dd class="amt">${esc(b)}</dd><dd class="what">${esc(c)}</dd></div>`).join('')}</dl>
       <ul>${kt.items.map((t: string) => `<li>${ktItem(t)}</li>`).join('')}</ul>` : '';
   }
@@ -1205,6 +1217,9 @@ const clubs = clubIds.map((id) => {
     $('[data-busy-note]').hidden = false;
     $('[data-live]').textContent = 'Creating your membership. This can take up to a minute. Please don’t close this page.';
     track('join_submit', { location: clubInfo().id });
+    // What this sale is made on, frozen as it is sent: the plan, its add-ons and its group (the key terms the person
+    // ticked). The done screen shows the terms from this, never from a later read.
+    st.sold = { plan: st.plan, addons: new Set(st.addons), groupPlans: st.groupPlans };
     let res: Json = { state: 'check' };
     try {
       const r = await fetch('/api/join/agreement', {
@@ -1332,7 +1347,8 @@ const clubs = clubIds.map((id) => {
     const first = (st.member && st.member.firstName) || '';
     const T: Json = {
       // Counsel's confirmation screen (sign the agreement in store, 2026-12-19), its "[gym, address]" from the gym's own
-      // facts. ABC's agreement email is off (server/abc.js); the site emails the terms (server/joinstore.js).
+      // facts. ABC's agreement email is off (server/abc.js). The line no longer says an email was sent (legal reviewer,
+      // 2026-12-19): the terms are on this screen, to save or print.
       created: [first ? `Welcome to HYPE, ${first}!` : 'Welcome to HYPE!', CONFIRM_SCREEN_LINE(`HYPE ${c.name}, ${c.street}, ${c.city}`)],
       queued: ['We’ve got your sign-up', 'A staff member needs to finish one step, usually because the name on the card doesn’t match or the member is under age. We’ll contact you. Please don’t sign up again.'],
       check: ['We’re confirming your sign-up', 'This took longer than usual, so our staff will confirm it and contact you. Please don’t sign up again; you won’t be charged twice.'],
@@ -1353,7 +1369,21 @@ const clubs = clubIds.map((id) => {
       const n = nextPayments(st.plan);
       if (n) facts.push(`<div><dt>Next charge</dt><dd>${n.fee ? `${money(n.fee.amount)} yearly fee on ${esc(n.fee.on)}, then ` : ''}${money(n.monthly)} on ${esc(n.firstDue)}</dd></div>`);
     }
+    // For the printed copy only (it must say who agreed and when): the member's name and today's date.
+    if (state === 'created') {
+      const who = [st.member && st.member.firstName, st.member && st.member.lastName].filter(Boolean).join(' ');
+      if (who) facts.push(`<div class="print-only"><dt>Member</dt><dd>${esc(who)}</dd></div>`);
+      facts.push(`<div class="print-only"><dt>Date</dt><dd>${esc(new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }))}</dd></div>`);
+    }
     $('[data-result-facts]').innerHTML = facts.join('');
+    // Created only (legal reviewer, 2026-12-19): the key terms the person ticked, from the plan the sale was made on
+    // (st.sold, frozen as it was sent), through the same functions as the details step, then the box's own words, then
+    // the print button. Every other state: none of it.
+    const done = $('[data-done-terms]'); const sold = st.sold;
+    const doneHtml = state === 'created' && sold && sold.plan ? keyTermsHtml(termsOf(sold.plan, sold.addons, sold.groupPlans)) : '';
+    $('[data-done-keyterms]').innerHTML = doneHtml;
+    $('[data-done-agreed]').textContent = doneHtml ? agreeLabel(sold.plan) : '';
+    done.hidden = !doneHtml;
     const visit = $('[data-visit]');
     visit.hidden = state !== 'created';
     $('[data-visit-where]').textContent = `HYPE ${c.name}, ${c.street}, ${c.city}`;
@@ -1366,6 +1396,10 @@ const clubs = clubIds.map((id) => {
     if (state === 'created') saleEvent(res.report || {});   // one success event per sale: purchase (CTO removed join_complete)
     show('done');
   }
+
+  // The done screen's "Save or print your terms": the browser's own print (Save as PDF is in the same dialog). Its click
+  // event is the plain data-track name (terms_print) with the page path: no terms text, no personal data.
+  $('[data-terms-print]').addEventListener('click', () => window.print());
 
   // Start. A gym link like /join/?club=dearborn-heights (or ?club=9554) arrives with the gym chosen.
   setCall();
@@ -1869,4 +1903,26 @@ const clubs = clubIds.map((id) => {
   .join-page .payframe { height: 564px; }
   @media (min-width: 640px) { .join-page .payframe { height: 564px; } }
   .join-page .paybox { min-height: 0; }
+
+  /* The done screen's terms (created only) and their printed copy. */
+  .join-page .done-terms { display: grid; gap: 12px; justify-items: start; margin-top: 8px; text-align: left; }
+  .join-page .done-terms[hidden] { display: none; }
+  .join-page .done-terms .keyterms { margin-bottom: 0; width: 100%; }
+  .join-page .done-agreed { color: var(--fg-2); }
+  .join-page .print-only { display: none; }
+  @media print {
+    /* Only the done screen prints: everything else on the page (site header, footer, phone bars, step bar, summary,
+       other steps, banners) is hidden whatever its name, and the done screen sits at the top of the page. */
+    body * { visibility: hidden !important; }
+    .join-page [data-step="done"], .join-page [data-step="done"] * { visibility: visible !important; }
+    .join-page [data-step="done"] { position: absolute; left: 0; top: 0; width: 100%; margin: 0; padding: 0; }
+    /* Dark text on white, even in dark mode. */
+    html, body, .join-page [data-step="done"], .join-page [data-step="done"] * { background: #fff !important; color: #000 !important; box-shadow: none !important; }
+    .join-page [data-step="done"] .keyterms, .join-page [data-step="done"] .visit { border: 1px solid #000 !important; }
+    .join-page [data-step="done"] a { text-decoration: none !important; }
+    /* On paper: the name, the date and the rest of the facts; not the buttons, the map link or the icon. */
+    .join-page .print-only { display: block; }
+    .join-page [data-step="done"] .actions, .join-page [data-terms-print], .join-page [data-visit-map], .join-page [data-result-icon] { display: none !important; }
+    .join-page .done-terms, .join-page .keyterms, .join-page .result-facts > div { break-inside: avoid; }
+  }
 </style>

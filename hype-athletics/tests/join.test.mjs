@@ -2597,15 +2597,15 @@ test('pay in full (counsel round 2): no fee override, "Includes your $40 yearly 
   assert.match(flow, /return 'yearly fee';/);
   assert.match(flow, /`\$\{money\(l\.total\)\} \$\{plainLine\(l\.name, p\)\}`/);
   assert.match(flow, /parts\.join\(', '\)/);
-  assert.match(src, /const kt = keyTerms\(p, \{ groupPlans: st\.groupPlans \|\| \[\], chosen, testSite: preview \}\);/);
+  assert.match(src, /return keyTerms\(p, \{ groupPlans: groupPlans \|\| \[\], chosen, testSite: preview \}\);/);
   assert.ok(!src.includes('First monthly payment on'));
   // Consent label: R5 (pay in full) withdrawn in counsel round 3; every plan uses R6, fixed in the HTML. The one
   // exception (counsel, 2026-12-17): a One Month pass swaps in its own label from server/join-flow.mjs, and back to
   // the HTML label (AGREE_DEFAULT, read from that HTML) for anything else. That is the only assignment to the label.
   assert.ok(!src.includes('including the payment of'));   // the pass wording lives in join-flow.mjs, not the page
   const labelSets = src.match(/data-agree-text\]'\)\.textContent\s*=[^;]*;/g) || [];
-  assert.deepEqual(labelSets, ["data-agree-text]').textContent = om ? om.label : AGREE_DEFAULT;"]);
-  assert.match(src, /const om = oneMonthTerms\(p\);\s*\n\s*\$\('\[data-agree-text\]'\)\.textContent = om \? om\.label : AGREE_DEFAULT;/);
+  assert.deepEqual(labelSets, ["data-agree-text]').textContent = agreeLabel(p);"]);
+  assert.match(src, /const agreeLabel = \(p: Json\) => \{ const om = oneMonthTerms\(p\); return om \? om\.label : AGREE_DEFAULT; \};/);
   assert.match(src, /const AGREE_DEFAULT = root\.querySelector\('\[data-agree-text\]'\)\?\.textContent \|\| '';/);
   assert.ok(!/data-agree-text\]'\)\.(innerHTML|innerText)|data-agree-text[^\n]*\.append/.test(src));
   // Since 2026-12-19 the standard label is counsel's sign-in-store AGREE_LINE (server/join-flow.mjs), placed in the HTML.

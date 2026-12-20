@@ -17,7 +17,10 @@ const quoted = (head, n = 0) => {
 test('each string is the legal reviewer\'s text, byte for byte', () => {
   assert.equal(F.AGREE_LINE, quoted('1. CHECKBOX'));
   assert.equal(F.SIGN_IN_STORE_LINE, quoted('2. LINE UNDER THE CHECKBOX'));
-  assert.equal(F.CONFIRM_SCREEN_LINE('[gym, address]'), quoted('3. CONFIRMATION SCREEN'));
+  // 3: the legal reviewer's later ruling (2026-12-19, launch without the email sending domain, through the Chief of
+  // Staff), word for word; it replaces the file's item 3, whose last sentence said an email was sent.
+  assert.equal(F.CONFIRM_SCREEN_LINE('[gym, address]'), "You're in. Bring a photo ID to the front desk at [gym, address] to pick up your membership card and sign your membership agreement. Below are the terms you agreed to. Please save or print them for your records.");
+  assert.equal(quoted('3. CONFIRMATION SCREEN').startsWith("You're in. Bring a photo ID to the front desk at [gym, address] to pick up your membership card and sign your membership agreement."), true);
   const subject = (FILE.match(/^Subject: "(.*)"$/m) || [])[1];
   assert.equal(F.MEMBER_EMAIL_SUBJECT, subject);
   assert.equal(F.MEMBER_EMAIL_NEXT_STEP, quoted('4. CONFIRMATION EMAIL', 0));
@@ -93,7 +96,8 @@ test('wiring: the page, the Worker, the staff alert and ABC\'s own email', () =>
   }
   assert.match(page, /CONFIRM_SCREEN_LINE\(`HYPE \$\{c\.name\}, \$\{c\.street\}, \$\{c\.city\}`\)/);
   assert.ok(!page.includes('Your agreement is on its way to your email'));
-  assert.match(page, /keyTerms\(p, \{ groupPlans: st\.groupPlans \|\| \[\], chosen, testSite: preview \}\)/);
+  assert.match(page, /keyTerms\(p, \{ groupPlans: groupPlans \|\| \[\], chosen, testSite: preview \}\)/);
+  assert.match(page, /box\.innerHTML = keyTermsHtml\(termsOf\(p, st\.addons, st\.groupPlans\)\);/);
   const join = read('server/join.js');
   assert.match(join, /const testSite = env\.JOIN_PREVIEW === 'true';/);
   assert.match(join, /keyTerms\(plan, \{ groupPlans: list\.plans \|\| \[\], chosen: plan\.addons\.filter\(\(a\) => !a\.held && allowedAddons\.has\(a\.name\)\), testSite \}\)/);

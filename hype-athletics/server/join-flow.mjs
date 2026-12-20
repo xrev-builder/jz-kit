@@ -546,7 +546,9 @@ export const AGREE_MISSING_LINE = 'Please tick the box to confirm you are 18 or 
 // 2. The line under the box.
 export const SIGN_IN_STORE_LINE = "You'll sign HYPE's membership agreement at the front desk when you pick up your membership card. It has no charges beyond those shown above. It also includes HYPE's club rules, an injury waiver, and an agreement to settle disputes by arbitration instead of in court. If you choose not to sign it, we'll cancel your membership and refund what you paid.";
 // 3. The confirmation screen after paying. where: counsel's "[gym, address]", e.g. "HYPE Wayne, 4635 Howe Rd, Wayne".
-export const CONFIRM_SCREEN_LINE = (where) => `You're in. Bring a photo ID to the front desk at ${where} to pick up your membership card and sign your membership agreement. We emailed you the terms you agreed to.`;
+// The legal reviewer's ruling of 2026-12-19 (launch without the email sending domain): the email sentence is gone and
+// the terms are shown on the screen below this line (join.astro result()).
+export const CONFIRM_SCREEN_LINE = (where) => `You're in. Bring a photo ID to the front desk at ${where} to pick up your membership card and sign your membership agreement. Below are the terms you agreed to. Please save or print them for your records.`;
 // 4. The member's confirmation email, from the site: the subject, then the key terms box exactly as shown at checkout
 // (its last item is the other-fees line, 6), then the next-step paragraph. No standalone cancel paragraph (counsel,
 // 2026-12-19: the cancel line is already in the key terms box, so the email says it once).
