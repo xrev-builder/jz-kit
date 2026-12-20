@@ -27,9 +27,10 @@ test('inline scripts lose their comments and still do the same thing', async () 
   const out = await stripScript(code);
   for (const gone of ['Opt-out model', 'a block note', 'trailing note']) assert.equal(out.includes(gone), false, gone);
   assert.ok(out.includes("http://example.com/a // not a comment"));
-  const run = (c) => { const ctx = {}; vm.runInNewContext(c, ctx); return ctx.seen; };
-  assert.deepEqual(run(out), run(code));
-  assert.deepEqual(run(out), [2, 'http://example.com/a // not a comment', 'x2']);
+  // The arrays come from another realm (vm): compare their JSON, not the objects.
+  const run = (c) => { const ctx = {}; vm.runInNewContext(c, ctx); return JSON.stringify(ctx.seen); };
+  assert.equal(run(out), run(code));
+  assert.equal(run(out), JSON.stringify([2, 'http://example.com/a // not a comment', 'x2']));
   // In a page: a classic script, a module script, and set:html-style code with </script> in a string.
   const page = `<script>// note\nvar a = 1;</script><script type="module">/* note */ const b = 2; export {};</script><script>var t = "<\\/script>"; // n</script>`;
   const done = await stripPage(page);

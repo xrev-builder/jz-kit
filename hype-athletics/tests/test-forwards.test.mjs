@@ -32,9 +32,9 @@ test('the build step: adds them in a PUBLIC_PREVIEW build only; a real-site buil
   } finally { if (was === undefined) delete process.env.PUBLIC_PREVIEW; else process.env.PUBLIC_PREVIEW = was; }
 });
 
-test('astro.config runs the step, before previewOnly (the last step that changes dist/; only buildStamp, which writes nothing into dist/, follows), and public/_redirects (both builds) does not name /home-b/', () => {
+test('astro.config runs the step, before previewOnly and stripComments (the steps that change dist/ after it: previewOnly removes test-site-only media, stripComments removes comments from the pages; buildStamp, which writes nothing into dist/, follows them), and public/_redirects (both builds) does not name /home-b/', () => {
   const cfg = readFileSync(new URL('../astro.config.mjs', import.meta.url), 'utf8');
   assert.match(cfg, /import testForwards from '\.\/integrations\/test-forwards\.mjs';/);
-  assert.match(cfg, /integrations: \[[^\n]*testForwards\(\), previewOnly\(\), buildStamp\(\)\]/);
+  assert.match(cfg, /integrations: \[[^\n]*testForwards\(\), previewOnly\(\), stripComments\(\), buildStamp\(\)\]/);
   assert.ok(!readFileSync(new URL('../public/_redirects', import.meta.url), 'utf8').includes('home-b'));
 });

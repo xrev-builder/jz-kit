@@ -401,7 +401,8 @@ test('build stamp: every dist/ file, written last in the build', async () => {
   assert.deepEqual(Object.keys(rec).sort(), ['_headers', 'index.html', 'og/a.jpg']);
   assert.equal(rec['index.html'], '4ea140588150773ce3aace786aeef7f4049ce100fa649c94fbbddb960f1da942');   // sha256("home")
   const cfg = readFileSync(join(ROOT, 'astro.config.mjs'), 'utf8');
-  assert.match(cfg, /integrations: \[[^\]]*previewOnly\(\), buildStamp\(\)\]/, 'buildStamp is not the last integration');
+  // Last, after every step that changes dist/ (previewOnly, then stripComments: integrations/strip-comments.mjs).
+  assert.match(cfg, /integrations: \[[^\]]*previewOnly\(\), stripComments\(\), buildStamp\(\)\]/, 'buildStamp is not the last integration');
 });
 
 test('deploy-live point 10: cutover refuses a build more than 48 hours old', { skip: noPy }, () => {

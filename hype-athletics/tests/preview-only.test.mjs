@@ -205,9 +205,10 @@ test('the md5 list is the files as they are in the repo', async () => {
 test('astro.config runs the step', () => {
   const cfg = readFileSync(new URL('../astro.config.mjs', import.meta.url), 'utf8');
   assert.match(cfg, /import previewOnly from '\.\/integrations\/preview-only\.mjs';/);
-  // previewOnly is the last step that changes dist/; only buildStamp follows it, and it writes nothing into dist/
-  // (it records dist/ as the strip left it, under .astro/; integrations/build-stamp.mjs).
-  assert.match(cfg, /integrations: \[[^\n]*previewOnly\(\), buildStamp\(\)\]/);
+  // previewOnly runs before the stamp. After it, only stripComments changes dist/ (it removes comments from the pages
+  // that remain; it deletes no file and adds no reference, so it can't undo the strip), then buildStamp, which writes
+  // nothing into dist/ (it records dist/ as the two steps left it, under .astro/; integrations/build-stamp.mjs).
+  assert.match(cfg, /integrations: \[[^\n]*previewOnly\(\), stripComments\(\), buildStamp\(\)\]/);
   const stamp = readFileSync(new URL('../integrations/build-stamp.mjs', import.meta.url), 'utf8');
   const writes = stamp.match(/\b(writeFile|mkdir|rm|rmdir|unlink|rename|copyFile|cp|appendFile|truncate|createWriteStream)(Sync)?\(join\([^)]*\)/g) || [];
   assert.deepEqual(writes, ["mkdir(join(root, '.astro')", "writeFile(join(root, '.astro', 'build-stamp.json')"]);
