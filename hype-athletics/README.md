@@ -88,6 +88,15 @@ Every live release (CTO, 2026-12-17), before upload:
 - The real release build uses today's date (no `HYPE_BUILD_DATE`); the fixed date is for the comparison only.
 - Until the fixed date is in, a manifest failure on a later day must be read page by page, never rewritten blindly.
 
+### Stopping online sign-ups in trouble (runbook)
+In this order:
+1. **Seconds, no build:** `python3 deploy/join-switch.py live off`. It clears `JOIN_ENABLED` on the live Worker by a settings change: every `/api/join/*` call except `version` answers 404 and makes 0 ABC calls. It sends the full binding list back (secrets by name only), then checks that nothing else changed: every binding, the compatibility date and flags, and the build that `https://hypeathletics.org/api/join/version` answers. If anything else changed, it puts the earlier list back and exits 2. Add `--dry-run` to see the plan without sending anything, and use `show` to see the switches. `preview` instead of `live` works on the test site.
+2. **If needed, the off release:** a joining-off build released with `deploy/deploy-live.py` (no `--joining-on`), so the Join buttons stop pointing at `/join/`. Its stored records (`tests/fixtures/live-*.off.json`) are already in the repo, so no commit is needed first.
+
+To restore: `python3 deploy/join-switch.py live restore` puts back the value the last `off` saved (`--dry-run` first if you want). With no saved value it refuses. If step 2 was done, release the joining-on build again (`release --joining-on`).
+
+Login: it uses `CLOUDFLARE_API_TOKEN` when set, else the wrangler login, which expires in about an hour. On HTTP 401 it says so: run `npx wrangler whoami` to refresh it, then run the command again. The saved value and the log live outside the repo, in `~/.local/state/hype-join-switch/` (or `HYPE_JOIN_SWITCH_DIR`).
+
 The production build (no `PUBLIC_PREVIEW`) is indexable; its forms post to `/api/lead`, served by the Worker (`server/lead.js`).
 
 ## Free day pass (`/day-pass/`)
