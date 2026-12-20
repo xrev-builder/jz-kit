@@ -748,7 +748,19 @@ export function isPromoPlan(p, promo = NEW_YEAR_2027) {
 // Prices, fees and terms still come only from ABC's GET /clubs/plans/{planId}, read fresh before every sale.
 // tab: which Single / Couple / Family / Senior tab shows it. minAge: youngest age for everyone on the plan.
 export const SENIOR_MIN_AGE = 59;
-export const ALLOWED_PLANS = {
+// WITHDRAWN: plans taken off online joining entirely, the one switch (Jamal, 2026-12-20: "Take the veteran price off
+// the site"). A plan here is dropped from ALLOWED_PLANS, EXPECTED and OPEN_PLANS below, so it is never read from ABC,
+// listed, quoted or sold: a sale for it gets plan_unavailable like any plan not on the gym's list, before any POST.
+// Its lines below stay as they were (tab, guard price, counsel's note). Bringing one back: delete its line here, and
+// for Veteran also put back the /join/ veteran link and its "who" words (git: the commit that added this list);
+// tests/withdrawn-plans.test.mjs fails until both are done.
+export const WITHDRAWN_PLANS = Object.freeze({
+  '9554': Object.freeze({ '47ef7942120d4c12812bfcfdcb4afb63': 'Veteran Individual - 12 Months Term' }),
+});
+export const isWithdrawn = (club, planId) => Object.prototype.hasOwnProperty.call(WITHDRAWN_PLANS[String(club)] || {}, String(planId || ''));
+const withoutWithdrawn = (table) => Object.fromEntries(Object.entries(table)
+  .map(([club, ids]) => [club, Object.fromEntries(Object.entries(ids).filter(([id]) => !isWithdrawn(club, id)))]));
+export const ALLOWED_PLANS = withoutWithdrawn({
   // Dearborn Heights. Singles: the 3 plans on ABC's online list (prep/56). The rest: research/abc-dh-all-plans-2026-12-16.json.
   '9554': {
     d088fd4dbd01421ab41bedb627535d01: { tab: 'single' },   // Individual MTM
@@ -794,7 +806,7 @@ export const ALLOWED_PLANS = {
     // neither. Cancelled by hand in ABC by 2026-12-30 (Chief of Staff, with Jamal's go).
     '5a89d5418be04ad48f747e39494be8da': { tab: 'single', sandbox: true, pay: 'mtm' },
   },
-};
+});
 // PRICE GUARD (CTO, 2026-12-17, after HYPE's 12-month Individual plan read $0.10 in ABC): a regular plan is offered
 // online only while ABC's dues equal the price the site prints for it. ONE table, keyed by club and plan id; every
 // ALLOWED_PLANS id outside the sandbox has an entry (tested), so a new plan can never go unguarded.
@@ -813,7 +825,7 @@ export const ALLOWED_PLANS = {
 //   3. counsel's holds lifted;
 //   then a code change here, not only a variable.
 const NO_TYPED_PRICE = 'no price printed on the site';
-export const EXPECTED = {
+export const EXPECTED = withoutWithdrawn({
   '9554': {
     d088fd4dbd01421ab41bedb627535d01: { yearly: true, tier: 'Individual' },      // Individual MTM
     '52148a47fd584eebb15e7406b05cacd5': { yearly: true, tier: 'Individual' },     // individual - 12 Month Term
@@ -842,7 +854,7 @@ export const EXPECTED = {
     '94dc5725d95247d091682782050089f1': { yearly: true, tier: 'Family' },         // Wayne Only Family - 12 Months Term
     c39dee8a27a3438abee810b7b06bf67a: { yearly: true, tier: 'Senior (59+)' },    // Wayne Only Senior - 12 Months Term
   },
-};
+});
 export const PRICE_FLOOR_CENTS = 500;   // under $5 a month: never offered online (CTO)
 // ABC's name for the first month's dues inside today's payment, on both gyms' MTM and 12-month plans (research reads
 // 2026-12-16). When a plan has this line it must equal the typed price too; the dues schedules are checked either way.
@@ -907,7 +919,9 @@ export function previewSite(env, request) {
 // New Year plans are not listed either, so none sells online until one is added here.
 // Notes: the plan's name and kind only. Confirmed by the legal reviewer, 2026-12-19, with one change (Veteran: "one
 // veteran, 12-month term").
-export const OPEN_PLANS = Object.freeze({
+// WITHDRAWN_PLANS (above) are dropped from this list too; each gym's list stays frozen.
+const frozenLists = (t) => Object.freeze(Object.fromEntries(Object.entries(t).map(([club, ids]) => [club, Object.freeze(ids)])));
+export const OPEN_PLANS = frozenLists(withoutWithdrawn({
   '9554': Object.freeze({
     d088fd4dbd01421ab41bedb627535d01: 'Individual MTM: one person, month to month.',
     '47ef7942120d4c12812bfcfdcb4afb63': 'Veteran Individual - 12 Months Term: one veteran, 12-month term.',
@@ -921,7 +935,7 @@ export const OPEN_PLANS = Object.freeze({
     af7ef0b9a58e4b748e3ca99a5c948207: 'Wayne Only Couple - 12 Months Term: two people, 12-month term.',
     c39dee8a27a3438abee810b7b06bf67a: 'Wayne Only Senior - 12 Months Term: one person 59 or over, 12-month term.',
   }),
-});
+}));
 export const openNote = (club, planId) => ((OPEN_PLANS[String(club)] || {})[String(planId || '')]) || '';
 export const isOpenPlan = (club, planId) => typeof openNote(club, planId) === 'string' && openNote(club, planId).trim() !== '';
 // Test seam only (tests/join.test.mjs): the older tests exercise the other guards and the sale with every plan open;

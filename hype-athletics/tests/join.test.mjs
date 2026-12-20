@@ -2419,7 +2419,7 @@ test('join flow: Me + 1 is never offered (no chip, never a card or another way t
     const plans = flowPlans(club);
     const { chips } = whoChoices(plans);
     assert.ok(!chips.includes('plus1'));
-    for (const who of [...chips, 'veteran', 'senior2']) for (const pay of ['term', 'mtm', 'pif', 'onemonth']) {
+    for (const who of [...chips, 'senior2']) for (const pay of ['term', 'mtm', 'pif', 'onemonth']) {
       const { main, others } = offerFor(plans, who, pay);
       for (const p of [main, ...others.map((o) => o.plan)].filter(Boolean)) assert.ok(!/\+\s*1/.test(p.name), `${club} ${who} ${pay}: ${p.name}`);
     }
@@ -2452,7 +2452,7 @@ test('join flow: Senior with partner maps to the Senior Couple plans; Just me to
 test('join flow: the 12-month membership is the default card; other ways to pay are the rest, in order', async () => {
   const { offerFor, payOf } = await import('../src/lib/join-flow.mjs');
   const dh = flowPlans('9554');
-  for (const [who, name] of [['me', 'individual - 12 Month Term'], ['couple', 'Couple - 12 Months Term'], ['family', 'Family - 12 Months Term'], ['veteran', 'Veteran Individual - 12 Months Term']]) {
+  for (const [who, name] of [['me', 'individual - 12 Month Term'], ['couple', 'Couple - 12 Months Term'], ['family', 'Family - 12 Months Term']]) {
     const { main } = offerFor(dh, who);
     assert.equal(main.name, name); assert.equal(payOf(main), 'term');
   }
@@ -3373,7 +3373,7 @@ test('price guard: every pay-in-full and One Month id in ALLOWED_PLANS has a fai
   assert.equal(kinds.onemonth.length, 1);
 });
 
-test('price guard: tier plans read the site\'s one typed copy (Couple is Adult Couple); Veteran is guard-only at $32', async () => {
+test('price guard: tier plans read the site\'s one typed copy (Couple is Adult Couple); Veteran is withdrawn, so no guard price', async () => {
   const { MEMBERSHIP_TIERS } = await import('../src/data/membership-tiers.mjs');
   const eft = (gym, name) => MEMBERSHIP_TIERS[gym].find((t) => t.name === name).eft * 100;
   assert.equal(expectedCents('9554', TERM_ID), eft('dearborn-heights', 'Individual'));
@@ -3382,7 +3382,7 @@ test('price guard: tier plans read the site\'s one typed copy (Couple is Adult C
   assert.equal(expectedCents('9554', 'd8351cb661544f1d828c695b55cc5ab9'), eft('dearborn-heights', 'Adult Couple'));
   assert.equal(expectedCents('9553', 'af7ef0b9a58e4b748e3ca99a5c948207'), eft('wayne', 'Adult Couple'));
   assert.equal(expectedCents('9553', 'c39dee8a27a3438abee810b7b06bf67a'), eft('wayne', 'Senior (59+)'));
-  assert.equal(expectedCents('9554', VET_ID), 3200);
+  assert.equal(expectedCents('9554', VET_ID), null);   // withdrawn (Jamal, 2026-12-20): off EXPECTED with ALLOWED_PLANS
   assert.equal(MEMBERSHIP_TIERS['dearborn-heights'].some((t) => /veteran/i.test(t.name)), false);   // not in the public table
   // Every tier named in EXPECTED exists in the typed table at that gym, with a price.
   for (const club of ['9554', '9553']) for (const [id, e] of Object.entries(EXPECTED[club])) if (e.tier) assert.ok(Number.isInteger(expectedCents(club, id)), `${club} ${id}`);
@@ -3419,7 +3419,7 @@ test('price guard: New Year plans skip the typed check but keep the $5 floor; th
   assert.deepEqual(priceOff(normalizePlan(NADIA), '9003'), []);
 });
 
-test('price guard: with 52148a47 at $0.10 in ABC, /plans and /prices drop it, the pay page and the sale refuse it with 0 POSTs; MTM and Veteran stay', async () => {
+test('price guard: with 52148a47 at $0.10 in ABC, /plans and /prices drop it, the pay page and the sale refuse it with 0 POSTs; MTM stays; Veteran (withdrawn) is never listed', async () => {
   const cheap = priced(TERM_RAW, '0.10');
   const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));
   let d;
@@ -3427,7 +3427,7 @@ test('price guard: with 52148a47 at $0.10 in ABC, /plans and /prices drop it, th
     mockAbc(guardRoutes(cheap));
     d = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
   } finally { console.log = orig; }
-  assert.deepEqual(d.plans.map((p) => p.planId).sort(), [MTM_ID, VET_ID].sort());
+  assert.deepEqual(d.plans.map((p) => p.planId).sort(), [MTM_ID]);
   assert.deepEqual(d.priceOff, [{ planId: TERM_ID, reasons: ['monthly', 'first_month', 'floor'] }]);
   const line = logs.find((l) => l.startsWith('join-price-off'));
   assert.ok(line, 'logged');
@@ -3450,8 +3450,34 @@ test('price guard: with 52148a47 at $0.10 in ABC, /plans and /prices drop it, th
   // At the typed $40 the same plan is listed again.
   mockAbc(guardRoutes(TERM_RAW));
   const ok = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
-  assert.deepEqual(ok.plans.map((p) => p.planId).sort(), [MTM_ID, TERM_ID, VET_ID].sort());
+  assert.deepEqual(ok.plans.map((p) => p.planId).sort(), [MTM_ID, TERM_ID].sort());
   assert.deepEqual(ok.priceOff, []);
+});
+
+test('withdrawn (Jamal, 2026-12-20): Veteran, listed by ABC at its old $32, is never read, listed or quoted, and its sale gets plan_unavailable with 0 POSTs, every plan open', async () => {
+  // Every plan open (ALL_OPEN) and ABC still answering for 47ef: only WITHDRAWN_PLANS keeps it off.
+  const env = READY();
+  mockAbc(guardRoutes(TERM_RAW));
+  const d = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
+  assert.deepEqual(d.plans.map((p) => p.planId).sort(), [MTM_ID, TERM_ID].sort());
+  assert.equal(JSON.stringify(d).includes(VET_ID), false);
+  mockAbc(guardRoutes(TERM_RAW));
+  const prices = await (await handleJoin(req('/api/join/prices?club=9554'), env, 'prices')).json();
+  assert.ok(Array.isArray(prices.prices));
+  assert.equal(JSON.stringify(prices).includes(VET_ID) || /veteran/i.test(JSON.stringify(prices)), false);
+  assert.equal(prices.prices.some((x) => x.cents === 3200), false);   // no $32 row
+  mockAbc(guardRoutes(TERM_RAW));
+  assert.equal((await handleJoin(req('/api/join/paypage', { club: '9554', planId: VET_ID }), { ...env, ABC_PPS_ID: 'pps' }, 'paypage')).status, 409);
+  mockAbc(guardRoutes(TERM_RAW));
+  const r = await handleJoin(req('/api/join/agreement', { ...SALE(), planId: VET_ID, shownSummary: planSummary(normalizePlan(VET_RAW)) }), env, 'agreement');
+  const body = await r.json();
+  assert.deepEqual([r.status, body.error, 'plan' in body], [409, 'plan_unavailable', false]);
+  assert.equal(abcPosts().length, 0);
+  // The same answer as an id that was never on the list.
+  mockAbc(guardRoutes(TERM_RAW));
+  const never = await handleJoin(req('/api/join/agreement', { ...SALE(), planId: 'c'.repeat(32), shownSummary: planSummary(MTM) }), env, 'agreement');
+  assert.deepEqual([never.status, (await never.json()).error], [409, 'plan_unavailable']);
+  assert.equal(calls.some((c) => c.url.includes(VET_ID)), false, 'ABC was asked for the withdrawn plan');
 });
 
 test('price guard, layer 2: shown $89 today and $40 a month, a fresh ABC read of $0.10 gives plan_unavailable with no plan in the reply, 0 POSTs', async () => {
@@ -3609,7 +3635,9 @@ test('ABC read 2026-12-17 19:39: exactly these six plans are missing the yearly 
   for (const [key, v] of Object.entries(read.results)) {
     const [club, id] = key.split('/'); const raw = v.body.paymentPlan;
     const p = normalizePlan(raw);
-    if (EXPECTED[club][id].yearly) {
+    // Veteran (47ef7942) is withdrawn (Jamal, 2026-12-20): off EXPECTED with ALLOWED_PLANS; it was the 16th checked.
+    assert.equal(Boolean(EXPECTED[club][id]), Boolean(allowedEntry(club, id)), key);
+    if (EXPECTED[club][id] && EXPECTED[club][id].yearly) {
       checked++;
       if (priceOffLog(p, club, { today: '2026-12-17' }).reasons.includes('fee_missing')) missing.push(`${club} ${id}`);
     }
@@ -3617,7 +3645,7 @@ test('ABC read 2026-12-17 19:39: exactly these six plans are missing the yearly 
     // No fee name or date in the read takes a plan off (the June 1 name is known); only Wayne PIF's locker line does.
     assert.deepEqual(feeOff(p).filter((x) => x.reason !== 'locker_line'), [], key);
   }
-  assert.equal(checked, 16);   // the monthly and 12-month plans on both gyms' lists
+  assert.equal(checked, 15);   // the monthly and 12-month plans on both gyms' lists (16 before Veteran was withdrawn)
   // When HYPE finishes its ABC edits, a new read flips these off this list.
   assert.deepEqual(missing.sort(), [
     '9554 29174b883efe4ceb8a7e1c5a10f37c18',   // Couple - 12 Months Term
@@ -3632,7 +3660,8 @@ test('ABC read 2026-12-17 19:39: exactly these six plans are missing the yearly 
 // ---------------------------------------------------------------- Checkout wording HYPE asked for (2026-12-17 meeting)
 // Counsel's exact strings, every amount from ABC's lines. Built on the 19:39 ABC read, as ABC sends it.
 const READ_1939 = () => JSON.parse(readFileSync(new URL('./fixtures/abc-allowed-plans-2026-12-17T1939.json', import.meta.url), 'utf8'));
-const plans1939 = (club) => Object.entries(READ_1939().results).filter(([k]) => k.startsWith(club + '/')).map(([, v]) => normalizePlan(v.body.paymentPlan));
+// Only plans still on the gym's list, as the server hands them to the page (a withdrawn plan, e.g. Veteran, is not).
+const plans1939 = (club) => Object.entries(READ_1939().results).filter(([k]) => k.startsWith(club + '/') && allowedEntry(club, k.split('/')[1])).map(([, v]) => normalizePlan(v.body.paymentPlan));
 
 test('wording: due today in ABC parts, "Due today: $49 enrollment fee + $40 first month = $89", only from known lines that add up', async () => {
   const { dueTodayLine, todayParts, whoOf } = await import('../src/lib/join-flow.mjs');

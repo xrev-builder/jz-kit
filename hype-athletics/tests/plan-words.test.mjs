@@ -35,7 +35,7 @@ function allPlans() {
 
 test('plan words: every listed plan has one name, and the term is ABC\'s own length', () => {
   const plans = allPlans();
-  assert.ok(plans.length >= 25, `${plans.length} plans`);
+  assert.ok(plans.length >= 24, `${plans.length} plans`);   // 25 before Veteran was withdrawn (2026-12-20)
   for (const { club, id, raw, p } of plans) {
     const word = payWord(p); const who = whoWord(p);
     assert.ok(word && who, `${club} ${id}`);
@@ -53,7 +53,7 @@ test('plan words: every listed plan has one name, and the term is ABC\'s own len
   assert.equal(title('9554', 'd088fd4dbd01421ab41bedb627535d01'), 'Just me · Month to month');
   assert.equal(title('9554', 'ea7670c254c646068e9b641c197f3cc0'), 'Just me · Pay in full');
   assert.equal(title('9554', '70175f9996d440ef96e903305cc96e16'), 'Just me · One month');
-  assert.equal(title('9554', '47ef7942120d4c12812bfcfdcb4afb63'), 'Veteran · 12 months');
+  assert.equal(plans.some((x) => x.id === '47ef7942120d4c12812bfcfdcb4afb63'), false);   // withdrawn (Jamal, 2026-12-20)
   assert.equal(title('9554', 'f3cbe1005c3c405eb6b2f0794b501e29'), 'Senior 59+, with partner · 12 months');
   assert.equal(title('9553', '94dc5725d95247d091682782050089f1'), 'Family · 12 months');
   // A term plan ABC says is another length is named by that length, never "12".

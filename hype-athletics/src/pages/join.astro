@@ -515,7 +515,7 @@ const clubs = clubIds.map((id) => {
   // A plan's name on the card, step 2, the summary and the done screen: payWord, whoWord and planTitle in
   // server/join-flow.mjs, one source (technical reviewer, 2026-12-19). whoLabel is only for a choice with no plan.
   const whoLabel = () => groupKey(st.who, st.partner) === 'senior2' ? 'Senior 59+, with partner'
-    : st.who === 'veteran' ? 'Veteran' : (WHO.find(([k]) => k === st.who) || [null, 'Just me'])[1];
+    : (WHO.find(([k]) => k === st.who) || [null, 'Just me'])[1];
   const months = (n: number) => `${n} ${n === 1 ? 'month' : 'months'}`;
   function whoHint(key: string, p: Json | null) {
     const age = p && p.minAge ? `Ages ${p.minAge} and over. Bring a photo ID to your first visit.` : '';
@@ -597,15 +597,14 @@ const clubs = clubIds.map((id) => {
   }
   function renderWho(plans: Json[]) {
     const c = whoChoices(plans);
-    if (st.who !== 'veteran' && !c.chips.includes(st.who)) st.who = c.chips[0] || 'me';
+    if (!c.chips.includes(st.who)) st.who = c.chips[0] || 'me';
     if (!c.partnerSwitch) st.partner = c.seniorCoupleOnly;
     partnerSeg.hidden = !(st.who === 'senior' && c.partnerSwitch);
     ($('[data-partner-wrap]') as HTMLElement).hidden = partnerSeg.hidden;   // its label and indent go with it
     $$('[data-partner]').forEach((b) => b.setAttribute('aria-checked', String(Boolean(b.dataset.partner) === st.partner)));
     if (!partnerSeg.hidden) placePill(partnerSeg, 'partner');
-    const on = st.who === 'veteran' ? 'me' : st.who;
     $('[data-who]').innerHTML = '<span class="seg-pill" aria-hidden="true"></span>' + WHO.filter(([k]) => c.chips.includes(k))
-      .map(([k, label]) => `<button type="button" role="radio" aria-checked="${k === on}" data-k="${k}">${esc(label)}</button>`).join('');
+      .map(([k, label]) => `<button type="button" role="radio" aria-checked="${k === st.who}" data-k="${k}">${esc(label)}</button>`).join('');
     placePill($('[data-who]'), 'who');
   }
   // The front-desk card for the picked gym, in place of the plans: no plan kind named, normal heading color, the
@@ -637,7 +636,6 @@ const clubs = clubIds.map((id) => {
     const key = groupKey(st.who, st.partner);
     const { main, others } = offerFor(plans, key, st.pay);
     st.groupPlans = plans;   // for the pay comparisons on the card, the options and the summary
-    const vet = st.who === 'me' ? offerFor(plans, 'veteran').main : null;
     $('[data-who-hint]').textContent = whoHint(key, main);
     // Nothing to buy for this choice: the call button is the only action, so Continue goes away.
     ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = !main;
@@ -649,9 +647,7 @@ const clubs = clubIds.map((id) => {
       $$('[data-fd-call]', box).forEach((a) => a.addEventListener('click', () => track('phone_click', { placement: 'join_kind', kind: key })));
       return;
     }
-    const vetLine = vet ? `<p class="links">Veteran? <button type="button" class="linkish" data-vet>See the veteran plan${firstDues(vet) ? `, ${esc(money(firstDues(vet).amount))}/mo` : ''}</button></p>`
-      : st.who === 'veteran' ? '<p class="links"><button type="button" class="linkish" data-unvet>See the regular plan</button></p>' : '';
-    box.innerHTML = offerCard(main, others) + vetLine;
+    box.innerHTML = offerCard(main, others);
     const paySeg = $('.pay-seg', box); if (paySeg) placePill(paySeg, 'pay');
     // The card is the choice.
     if (!st.plan || st.plan.planId !== main.planId) { pickPlan(main.planId); $('.pick', box)?.classList.add('on'); }
@@ -663,8 +659,6 @@ const clubs = clubIds.map((id) => {
     if (t.closest('[data-more]')) { st.open = !st.open; track('pay_options_toggle', { open: st.open }); renderPlans(); return; }
     const pay = t.closest<HTMLElement>('[data-pay]');
     if (pay) { st.pay = pay.dataset.pay; st.open = false; track('pay_option_select', { pay: st.pay }); re(); return; }
-    if (t.closest('[data-vet]')) { st.who = 'veteran'; st.pay = 'term'; st.open = false; track('kind_select', { kind: 'veteran' }); re(); return; }
-    if (t.closest('[data-unvet]')) { st.who = 'me'; st.pay = 'term'; st.open = false; re(); return; }
   });
   $('[data-who]').addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-k]'); if (!b) return;
@@ -1617,7 +1611,7 @@ const clubs = clubIds.map((id) => {
   @media (max-width: 959px) { .join-page .join-grid { grid-template-columns: minmax(0, 1fr); } }
   .join-page .join-main, .join-page .step, .join-page .group { grid-template-columns: minmax(0, 1fr); }
   .join-page .group > *, .join-page .offer > *, .join-page .step > * { min-width: 0; max-width: 100%; }
-  .join-page .pick, .join-page .other, .join-page .chosen, .join-page .who-hint, .join-page .links { overflow-wrap: anywhere; }
+  .join-page .pick, .join-page .other, .join-page .chosen, .join-page .who-hint { overflow-wrap: anywhere; }
   @media (max-width: 959px) { .join-page .join-grid[data-now="plan"] .summary { order: 3; } }
   .join-page .opt-title { margin: 20px 0 0; }
   /* The site's skewed buttons lean a few px past their box: keep them inside the screen at 375. */
@@ -1677,7 +1671,6 @@ const clubs = clubIds.map((id) => {
   .join-page .due { margin-top: 10px !important; font-size: 16px; }
   .join-page .fee { margin-top: 4px !important; font-size: 14px; color: var(--fg-2); }
   .join-page .after { margin-top: 12px !important; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; color: var(--fg-2); }
-  .join-page .links { margin: 14px 0 0; font-size: 15px; color: var(--fg-2); }
   .join-page .linkish { display: inline; background: none; border: 0; padding: 0; margin: 0; color: var(--fg); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: inherit; }
   .join-page .others { margin-top: 8px; border-top: 1px solid var(--line); }
   .join-page .others[hidden] { display: none; }
@@ -1819,7 +1812,6 @@ const clubs = clubIds.map((id) => {
   .join-page .pick .after { margin: 0 !important; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.45; color: var(--fg-2); }
   .join-page .price b, .join-page .tl-what { animation: jsp-swap 220ms ease-out; }
   @keyframes jsp-swap { from { opacity: 0; transform: translateY(5px); } }
-  .join-page .links { margin: 14px 2px 0; font-size: 14px; }
   .join-page .skel { gap: 14px; padding: 28px; border-radius: 20px; border-color: var(--line-strong); background: var(--surface); min-height: 318px; align-content: start; }
   .join-page .skel span:first-child { width: 34%; height: 52px; }
   .join-page .skel span:nth-child(2) { width: 100%; height: 56px; border-radius: 14px; margin-bottom: 6px; }

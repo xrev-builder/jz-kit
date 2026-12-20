@@ -33,7 +33,7 @@ test('purchase event (GA4): exactly these keys, with the plan facts and a real i
   assert.deepEqual(planFacts(senior2), { plan_tab: 'senior', plan_type: 'Senior 59+, with partner', plan_term: 'Month to month' });
   assert.equal(planTab({ name: 'Family - Paid In Full' }), 'family');
   assert.equal(planTab({ name: 'Couple MTM', tab: 'nonsense' }), 'couple');
-  assert.equal(planTab({ name: 'Veteran Individual - 12 Months Term' }), 'single');
+  assert.equal(planTab({ name: 'Individual MTM' }), 'single');
   for (const p of [PLAN, senior2, { name: 'Couple MTM' }, { name: 'Family - 12 Months Term', termMonths: 12 }]) assert.ok(PLAN_TABS.includes(planTab(p)));
   // A term with no length from ABC says no length (never "12").
   assert.equal(purchaseParams(ID, 'wayne', {}, { ...PLAN, termMonths: undefined }).items[0].item_name, 'Just me');

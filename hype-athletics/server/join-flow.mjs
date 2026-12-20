@@ -18,7 +18,6 @@ export function whoOf(p) {
   if (tab === 'senior' || /senior/i.test(n)) return /couple/i.test(n) ? 'senior2' : 'senior';
   if (tab === 'family' || /family/i.test(n)) return 'family';
   if (tab === 'couple' || /couple/i.test(n)) return 'couple';
-  if (/veteran/i.test(n)) return 'veteran';
   return 'me';
 }
 
@@ -37,7 +36,6 @@ export function payOf(p) {
 export function whoChoices(plans) {
   const have = new Set((plans || []).map(whoOf));
   const chips = WHO.map(([k]) => k).filter((k) => have.has(k)
-    || (k === 'me' && have.has('veteran'))
     || (k === 'senior' && have.has('senior2')));
   return { chips, partnerSwitch: have.has('senior') && have.has('senior2'), seniorCoupleOnly: !have.has('senior') && have.has('senior2') };
 }
@@ -311,7 +309,7 @@ export const termText = (p) => (payOf(p) === 'term' && termKnown(p) ? monthsText
 // nothing else. The term length is ABC's termInMonths (termText); the other words are the card's own.
 const PAY_WORDS = { mtm: 'Month to month', pif: 'Pay in full', onemonth: 'One month' };
 export const payWord = (p) => (payOf(p) === 'term' ? termText(p) : PAY_WORDS[payOf(p)]);
-const WHO_WORDS = { ...Object.fromEntries(WHO), senior2: 'Senior 59+, with partner', veteran: 'Veteran' };
+const WHO_WORDS = { ...Object.fromEntries(WHO), senior2: 'Senior 59+, with partner' };
 export const whoWord = (p) => WHO_WORDS[whoOf(p)] || WHO_WORDS.me;
 // ---------------------------------------------------------------- the GA4 purchase event
 // The value is the real amount paid today (Jamal, 2026-12-19, via the Chief of Staff; technical reviewer re-ruled the
@@ -381,7 +379,7 @@ export function purchaseSource(channel, heardKey) {
 // tab, one of PLAN_TABS; plan_type and plan_term are the words the plan card shows (whoWord, payWord).
 // They go to the GA4 data layer only; Meta and Google Ads get adsPurchaseParams (value, currency, event id).
 export const PLAN_TABS = ['single', 'couple', 'family', 'senior'];
-const TAB_OF_WHO = { me: 'single', veteran: 'single', couple: 'couple', family: 'family', senior: 'senior', senior2: 'senior' };
+const TAB_OF_WHO = { me: 'single', couple: 'couple', family: 'family', senior: 'senior', senior2: 'senior' };
 export const planTab = (p) => (p && PLAN_TABS.includes(p.tab) ? p.tab : TAB_OF_WHO[whoOf(p)] || 'single');
 export const planFacts = (p) => ({ plan_tab: planTab(p), plan_type: whoWord(p), plan_term: payWord(p) || '' });
 

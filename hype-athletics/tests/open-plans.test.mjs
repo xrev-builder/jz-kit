@@ -18,8 +18,9 @@ test('OPEN_PLANS: both gyms, frozen, every entry a 32-hex id on the gym\'s ALLOW
       assert.equal(openNote(club, id), note);
     }
   }
-  // The legal reviewer's one change (2026-12-19).
-  assert.equal(openNote('9554', '47ef7942120d4c12812bfcfdcb4afb63'), 'Veteran Individual - 12 Months Term: one veteran, 12-month term.');
+  // The legal reviewer's one change (2026-12-19) was the Veteran note; that plan is withdrawn (Jamal, 2026-12-20), so
+  // it is off this list too (tests/withdrawn-plans.test.mjs).
+  assert.equal(openNote('9554', '47ef7942120d4c12812bfcfdcb4afb63'), '');
   // The sandbox club is never on it, and nothing from another gym counts.
   assert.equal('9003' in OPEN_PLANS, false);
   assert.equal(isOpenPlan('9553', 'd088fd4dbd01421ab41bedb627535d01'), false);
