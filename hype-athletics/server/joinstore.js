@@ -401,6 +401,15 @@ export async function finishAttempt(db, tx, outcome, now = new Date()) {
   ).bind(tx, outcome.state, outcome.code || '', outcome.agreementNumber || '', outcome.memberId || '', now.toISOString()).run();
 }
 
+// ABC's reply shape for a sign-up it did not create (server/join.js replyRecord, already masked): its own UPDATE, apart
+// from finishAttempt, so a database without the reply_* columns yet still records the outcome (technical reviewer,
+// 2026-12-21). Created rows never get these; they stay NULL.
+export async function saveReplyRecord(db, tx, rec) {
+  const r = rec && typeof rec === 'object' ? rec : {};
+  await db.prepare('UPDATE join_attempts SET reply_code = ?2, reply_message = ?3, reply_keys = ?4, reply_http = ?5, reply_timed_out = ?6 WHERE tx = ?1')
+    .bind(tx, String(r.code || ''), String(r.message || ''), String(r.keys || ''), Number.isInteger(r.http) ? r.http : null, r.timedOut ? 1 : 0).run();
+}
+
 // +1 only while the count is under limit (the ABC meter's read count, CTO 2026-12-18). Returns the new count, or null
 // at the limit: the DO UPDATE's WHERE fails, nothing is counted and RETURNING gives no row. A first row (no conflict) is
 // inserted as 1, so a limit under 1 is refused before the statement.

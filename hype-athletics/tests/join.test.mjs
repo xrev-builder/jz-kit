@@ -9,10 +9,10 @@ import {
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
   onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff, freqOff, kindOff,
   kindSwitchedOff, priceOff, priceOffLog, expectedCents, EXPECTED, PRICE_FLOOR_CENTS, CLUBS,
-  OPEN_PLANS, isOpenPlan, setOpenForTests, abcGet, abcGetOnce, abcPost, CapReached, setAbcMeter,
+  OPEN_PLANS, isOpenPlan, setOpenForTests, abcGet, abcGetOnce, abcPost, CapReached, setAbcMeter, PRE_CHARGE_CODES,
 } from '../server/abc.js';
 import { abcField, payOf, termEndKnown, saleValue, termsVersion, adsPurchaseParams } from '../server/join-flow.mjs';
-import { handleJoin, agreementBlockers, reconcileStale, meterAbc } from '../server/join.js';
+import { handleJoin, agreementBlockers, reconcileStale, meterAbc, replyRecord, maskReplyText } from '../server/join.js';
 import { cleanTracking, adsEmail, adsPhone, startAttempt, purgeOldCounters, visitorKey, metaEmail, metaPhone, sendMetaPurchase, fbcFromClick, adsUploadOk, claimMetaSend, saveMetaResult, bareUrl, PLAN_CACHE_VERSION, planCacheKey, META_USER_FIELDS } from '../server/joinstore.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -507,6 +507,10 @@ class FakeD1 {
           if (a[5]) r.member_id = a[5];
           return { meta: { changes: 1 } };
         }
+        if (/^UPDATE join_attempts SET reply_code = \?2, reply_message = \?3, reply_keys = \?4, reply_http = \?5, reply_timed_out = \?6 WHERE tx = \?1$/.test(sql)) {   // saveReplyRecord
+          db.log.push('reply');
+          const r = db.attempts.get(a[0]); if (r) Object.assign(r, { reply_code: a[1], reply_message: a[2], reply_keys: a[3], reply_http: a[4], reply_timed_out: a[5] }); return {};
+        }
         if (/UPDATE join_attempts SET state = \?2, code/.test(sql)) {   // finishAttempt
           const r = db.attempts.get(a[0]); if (r) Object.assign(r, { state: a[1], code: a[2], agreement_number: a[3], member_id: a[4] }); return {};
         }
@@ -727,11 +731,84 @@ test('saveEmailResult: only named email records have columns; Resend status only
   const schema = readFileSync(new URL('../deploy/join-schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /alert_sent INTEGER, alert_status INTEGER,\n  confirm_sent INTEGER, confirm_status INTEGER/);
   const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
-  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match"/);
+  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match\nreply_code reply_message reply_keys reply_http reply_timed_out"/);
   assert.match(migrate, /alert_sent\|alert_status\|confirm_sent\|confirm_status\|confirm_tries\) type="INTEGER"/);
   assert.match(schema, /terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER,\n/);
   assert.match(schema, /\n  plan_name TEXT,\n/);
-  assert.match(schema, /\n  utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT\n\);/);
+  assert.match(schema, /\n  utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT,\n/);
+  assert.match(schema, /\n  reply_code TEXT, reply_message TEXT, reply_keys TEXT, reply_http INTEGER, reply_timed_out INTEGER\n\);/);
+  assert.match(migrate, /reply_http\|reply_timed_out\) type="INTEGER"/);
+});
+
+// ---- ABC's reply on a sign-up it did not create (technical reviewer, 2026-12-21, after two live "0106" replies)
+const saleWithReply = async (abcReply) => {
+  mockAbc(routes(abcReply));
+  const env = READY();
+  const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));
+  let d;
+  try { d = await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json(); } finally { console.log = orig; }
+  return { d, env, row: env.JOIN_DB.attempts.get(TX32), lines: logs.filter((l) => l.startsWith('join-reply ')).map((l) => JSON.parse(l.slice('join-reply '.length))) };
+};
+
+test('reply record: a bare "0106" from ABC stays check, and its code, message and result keys are stored and logged once', async () => {
+  const { d, row, lines, env } = await saleWithReply({ status: { messageCode: '0106' } });
+  assert.equal(d.state, 'check');
+  assert.equal(row.state, 'check');
+  assert.equal(row.code, '0106');   // unknown codes stay 'check'; never a PRE_CHARGE code
+  assert.equal(PRE_CHARGE_CODES.includes('0106'), false);
+  assert.deepEqual([row.reply_code, row.reply_message, row.reply_keys, row.reply_http, row.reply_timed_out], ['0106', '', '', 200, 0]);
+  assert.deepEqual(lines, [{ club: '9554', state: 'check', code: '0106', message: '', keys: '', http: 200, timedOut: 0 }]);
+  assert.equal(abcPosts().length, 1);   // never retried
+  assert.ok(env.JOIN_DB.log.includes('reply'));
+  // With a message and result keys: the message masked, the key names only.
+  const two = await saleWithReply({ status: { messageCode: '0106', message: 'Payment declined' }, result: { zeta: 'x', agreementNumber: '', memberId: '' } });
+  assert.deepEqual([two.row.state, two.row.reply_code, two.row.reply_message, two.row.reply_keys], ['check', '0106', 'Payment declined', 'agreementNumber,memberId,zeta']);
+});
+
+test('reply record: an email and a 9-digit number in ABC\'s message are stored masked; ids and personal fields never', async () => {
+  const MID = 'ab12cd34'.repeat(4);
+  const { row, lines } = await saleWithReply({ status: { messageCode: '0106', message: `Member t@example.com agreement 123456789 failed for ${MID}, call (313) 555-0100` },
+    result: { memberId: MID, agreementNumber: '123456789' } });
+  assert.equal(row.state, 'check');
+  assert.equal(row.reply_message, 'Member [email] agreement [number] failed for [id], call ([number]');
+  assert.equal(row.reply_keys, 'agreementNumber,memberId');
+  const stored = JSON.stringify([row.reply_code, row.reply_message, row.reply_keys, lines]);
+  for (const bad of ['t@example.com', '123456789', MID, '555-0100', MEMBER.firstName, MEMBER.lastName, MEMBER.cellPhone, TX32]) assert.equal(stored.includes(bad), false, bad);
+  // Cut to 200 after masking; masking first, so a long number is never left half visible.
+  assert.equal(maskReplyText(`${'a'.repeat(195)} 1234567890123`), `${'a'.repeat(195)} [num`);
+  assert.equal(maskReplyText('x'.repeat(500)).length, 200);
+  assert.equal(maskReplyText('code 12345 ok'), 'code 12345 ok');   // under 6 digits stays
+});
+
+test('reply record: time-outs, HTTP errors and other non-created outcomes are recorded; a created sale stores nothing new and logs no reply line', async () => {
+  assert.deepEqual(replyRecord({ ok: false, http: 0, timedOut: true, body: null }), { code: '', message: '', keys: '', http: 0, timedOut: 1 });
+  assert.deepEqual(replyRecord(null), { code: '', message: '', keys: '', http: null, timedOut: 0 });
+  assert.deepEqual(replyRecord({ http: 503, body: { status: { messageCode: 'X', message: 'busy' }, result: ['a'] } }), { code: 'X', message: 'busy', keys: '', http: 503, timedOut: 0 });
+  assert.equal(replyRecord({ http: 200, body: { status: {}, result: { 'bad key!': 1, ok_key: 2 } } }).keys, 'ok_key');
+  // HTTP 500 from ABC: check, recorded.
+  const err = await saleWithReply({ status: 500, body: { status: { messageCode: 'API-ERR', message: 'Server error' } } });
+  assert.deepEqual([err.row.state, err.row.reply_code, err.row.reply_message, err.row.reply_http], ['check', 'API-ERR', 'Server error', 500]);
+  // Stale hash: plan_changed, recorded.
+  const pc = await saleWithReply({ status: { messageCode: 'API-MEM-DT-0020', message: 'Plan validation changed' } });
+  assert.deepEqual([pc.row.state, pc.row.reply_code], ['plan_changed', 'API-MEM-DT-0020']);
+  // Created: no reply_* fields, no 'reply' write, no join-reply line.
+  const ok = await saleWithReply(OK);
+  assert.equal(ok.row.state, 'created');
+  for (const k of ['reply_code', 'reply_message', 'reply_keys', 'reply_http', 'reply_timed_out']) assert.equal(k in ok.row, false, k);
+  assert.equal(ok.env.JOIN_DB.log.includes('reply'), false);
+  assert.deepEqual(ok.lines, []);
+});
+
+test('reply record: a database without the reply_* columns still records the outcome (its own UPDATE, after finishAttempt)', async () => {
+  mockAbc(routes({ status: { messageCode: '0106' } }));
+  const env = READY(); const db = env.JOIN_DB; const orig = db.prepare.bind(db);
+  db.prepare = (sql) => (/reply_code/.test(sql) ? { bind: () => ({ run: async () => { throw new Error('D1_ERROR: no such column: reply_code'); } }) } : orig(sql));
+  const logs = []; const o = console.log; console.log = (...a) => logs.push(a.join(' '));
+  let d;
+  try { d = await (await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement')).json(); } finally { console.log = o; }
+  assert.equal(d.state, 'check');
+  assert.deepEqual([db.attempts.get(TX32).state, db.attempts.get(TX32).code], ['check', '0106']);
+  assert.ok(logs.some((l) => l.startsWith('join-reply ') && l.includes('"code":"0106"')));
 });
 
 test('agreement: every source field saved, hashes for Data Manager, one source note to ABC; junk dropped', async () => {

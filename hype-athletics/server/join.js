@@ -39,7 +39,7 @@ import {
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue, keyTerms, memberEmailText, termsVersion, TERMS_LABEL } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
-import { startAttempt, finishAttempt, saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
+import { startAttempt, finishAttempt, saveReplyRecord,saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk, unsentConfirms, CONFIRM_TRIES } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
@@ -297,6 +297,32 @@ export function replyShape(r) {
     http: r ? r.http : null, timedOut: Boolean(r && r.timedOut),
     messageCode: String(st.messageCode || ''), message: String(st.message || '').slice(0, 200),
     resultKeys: Object.keys(res).sort(), hasMemberId: Boolean(res.memberId), hasAgreementNumber: Boolean(res.agreementNumber),
+  };
+}
+// What ABC answered for a sign-up it did NOT create (technical reviewer, 2026-12-21, after two live sign-ups came back
+// with a bare "0106" and the live site kept no log): logged as one line and kept on the join_attempts row (reply_*).
+// ABC's code; its message with email-like text, ids and runs of 6 or more digits (spaces, dots, dashes, brackets and +
+// between them allowed) masked, then cut to 200 characters; the result key names, sorted; the HTTP status; timedOut.
+// Never names, contact details, member or agreement ids, or any value from `result`.
+export const REPLY_MESSAGE_MAX = 200;
+export function maskReplyText(s, max = REPLY_MESSAGE_MAX) {
+  return String(s == null ? '' : s).slice(0, 2000)
+    .replace(/[^\s@]+@[^\s@]+/g, '[email]')
+    .replace(/\b[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}\b/gi, '[id]')
+    .replace(/\d(?:[\s().+-]*\d){5,}/g, '[number]')
+    .slice(0, max);
+}
+export function replyRecord(r) {
+  const b = (r && r.body && typeof r.body === 'object') ? r.body : null;
+  const st = (b && b.status && typeof b.status === 'object') ? b.status : {};
+  const res = (b && b.result && typeof b.result === 'object' && !Array.isArray(b.result)) ? b.result : {};
+  const http = Number(r && r.http);
+  return {
+    code: maskReplyText(st.messageCode, 40),
+    message: maskReplyText(st.message),
+    keys: Object.keys(res).filter((k) => /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k)).sort().slice(0, 20).join(','),
+    http: r && Number.isInteger(http) && http >= 0 && http < 1000 ? http : null,
+    timedOut: r && r.timedOut ? 1 : 0,
   };
 }
 // What we sent: the Pay Page id format, the birthday format (digits shown as 9), the schedule names and which billing
@@ -637,14 +663,21 @@ async function route(request, env, action, ctx) {
     // and the 15-minute follow-up check (reconcileStale) looks it up at ABC and alerts staff.
     let runShape = {};
     const settle = (async () => {
-      let outcome;
+      let outcome; let r = null;
       // 25 seconds, not 60 (CTO): inside the ~30 seconds waitUntil gets after a disconnect. A time-out is 'check'.
       try {
-        const r = await abcPost(env, club, '/members/agreements', agreement, AGREEMENT_TIMEOUT_MS);
+        r = await abcPost(env, club, '/members/agreements', agreement, AGREEMENT_TIMEOUT_MS);
         runShape = replyShape(r);
         outcome = agreementOutcome(r);
       } catch { outcome = { state: 'check' }; }   // never thrown today; if it were, staff check, nobody retries
       try { await finishAttempt(env.JOIN_DB, tx, outcome); } catch { /* the alert below still goes out */ }
+      // Not created (check, queued, error, plan_changed, a time-out): ABC's reply shape, masked (replyRecord), as one log
+      // line and on the row. Unknown codes stay 'check' (agreementOutcome); nothing here changes the outcome.
+      if (outcome.state !== 'created') {
+        const rec = replyRecord(r);
+        try { console.log('join-reply', JSON.stringify({ club, state: outcome.state, ...rec })); } catch { /* logging only */ }
+        try { await saveReplyRecord(env.JOIN_DB, tx, rec); } catch { /* columns missing until the migration: the log line stands */ }
+      }
       // The member's confirmation email (counsel's sign-in-store wording, 2026-12-19; ABC's own agreement email is off),
       // only for a sale ABC created, BEFORE the staff alert so the alert can say when it did not go (ruling D). Its
       // result is saved on our record; a failure is logged with no personal data, and the 15-minute follow-up retries

@@ -60,7 +60,12 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   -- More attribution tags from the ad links (technical reviewer's ruling 4, 2026-12-19): the campaign id both Google
   -- Ads and Meta add (utm_id), and Google Ads' network, device and keyword match type. Like the utm_ fields: stored,
   -- never sent to Meta or Google Ads.
-  utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT
+  utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT,
+  -- ABC's reply when it did NOT create the sign-up (technical reviewer, 2026-12-21; server/join.js replyRecord): its
+  -- messageCode, its message masked (emails, ids, runs of 6+ digits) and cut to 200, the result key names (comma
+  -- separated, sorted), the HTTP status and 1 when the call timed out. No names, contact details or ids. NULL on
+  -- created rows and on rows from before 2026-12-21.
+  reply_code TEXT, reply_message TEXT, reply_keys TEXT, reply_http INTEGER, reply_timed_out INTEGER
 );
 CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at);
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);

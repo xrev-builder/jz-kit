@@ -12,7 +12,8 @@ COLUMNS="channel source_label utm_campaign campaign_id heard heard_other utm_sou
 gclid gbraid wbraid fbclid msclkid ttclid referrer landing_page first_seen ga_client_id fbc fbp consent_ad_user_data
 consent_ad_personalization page_path email_sha256 phone_sha256 draft_tx note_state meta_state gpc opt_out has_minor ads_upload_ok
 recon_at recon_result alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at
-confirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match"
+confirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match
+reply_code reply_message reply_keys reply_http reply_timed_out"
 
 have="$(npx wrangler d1 execute "$DB" "$WHERE" --json --command "PRAGMA table_info(join_attempts)")"
 for col in $COLUMNS; do
@@ -25,6 +26,8 @@ for col in $COLUMNS; do
   case "$col" in gpc|opt_out|has_minor|ads_upload_ok) type="INTEGER DEFAULT 0" ;; esac
   # Email results: NULL means never tried, so no default.
   case "$col" in alert_sent|alert_status|confirm_sent|confirm_status|confirm_tries) type="INTEGER" ;; esac
+  # ABC's reply on a sign-up it did not create (2026-12-21): NULL on older and created rows, so no default.
+  case "$col" in reply_http|reply_timed_out) type="INTEGER" ;; esac
   echo "adding $col"
   npx wrangler d1 execute "$DB" "$WHERE" --command "ALTER TABLE join_attempts ADD COLUMN $col $type"
 done
