@@ -268,7 +268,9 @@ test('deploy-live joining: stage, cutover and a plain release refuse a joining-o
   assert.match(prep, /if joining and step != 'release':/);
   assert.match(prep, /bad \+= joining_problems\(stamp, code_facts\(\), secrets, actual, join_env_bad, leads=lead_vals\)/);
   assert.match(prep, /lead_vals, lead_bad, lead_note = lead_env\(os\.environ\)\n\s+bad \+= lead_bad/);
-  assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals\)/);
+  assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals\)/);
+  // The switches come from switch_env, and a bad value is a refusal before anything is uploaded (2026-12-21).
+  assert.match(prep, /switch_vals, switch_bad = switch_env\(os\.environ\)\n\s+bad \+= switch_bad/);
   const plan = SRC.slice(SRC.indexOf('def cutover_plan('), SRC.indexOf('def plan_text('));
   assert.match(plan, /bad = joining_off_problems\(kept or \{\}\)/);
   const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def release_rollback_steps('));
