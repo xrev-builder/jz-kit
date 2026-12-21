@@ -732,13 +732,14 @@ test('saveEmailResult: only named email records have columns; Resend status only
   const schema = readFileSync(new URL('../deploy/join-schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /alert_sent INTEGER, alert_status INTEGER,\n  confirm_sent INTEGER, confirm_status INTEGER/);
   const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
-  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match\nreply_code reply_message reply_keys reply_http reply_timed_out pay_type pay_account_types"/);
+  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match\nreply_code reply_message reply_keys reply_http reply_timed_out pay_type pay_account_types pay_draft_type"/);
   assert.match(migrate, /alert_sent\|alert_status\|confirm_sent\|confirm_status\|confirm_tries\) type="INTEGER"/);
   assert.match(schema, /terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER,\n/);
   assert.match(schema, /\n  plan_name TEXT,\n/);
   assert.match(schema, /\n  utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT,\n/);
   assert.match(schema, /\n  reply_code TEXT, reply_message TEXT, reply_keys TEXT, reply_http INTEGER, reply_timed_out INTEGER,\n/);
-  assert.match(schema, /\n  pay_type TEXT, pay_account_types TEXT\n\);/);
+  assert.match(schema, /\n  pay_type TEXT, pay_account_types TEXT,\n/);
+  assert.match(schema, /\n  pay_draft_type TEXT\n\);/);
   assert.match(migrate, /reply_http\|reply_timed_out\) type="INTEGER"/);
 });
 
@@ -897,6 +898,109 @@ test('payment type: a refusal echoes what was received ("got", cut to 40) and lo
   // The page never shows "got" to the person: it reads only res.error / res.state.
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.equal(/\bres\.got\b|\.got\b/.test(page), false);
+});
+
+// ---- JOIN_CARD_DRAFT_SECOND_PASS (technical reviewer, 2026-12-21, for the live "0106" replies)
+const TX2 = '11111111-2222-3333-4444-555555555555';
+const TX2_32 = '11111111222233334444555555555555';
+const BASE_PAY = () => ({ plan: MTM, hash: 1, member: MEMBER, payment: { transactionId: TX, paymentType: 'Credit Card' } });
+
+test('card second pass OFF: the body is byte for byte what it was (one card transaction in both card slots); anything but boolean true is off', () => {
+  assert.ok(MTM.dueToday.total > 0 && hasRecurring(MTM));
+  const before = JSON.stringify(buildAgreementBody(BASE_PAY()));
+  for (const off of [false, undefined, 'true', 1, null]) assert.equal(JSON.stringify(buildAgreementBody({ ...BASE_PAY(), cardSecondPass: off })), before, String(off));
+  assert.equal(JSON.stringify(buildAgreementBody(BASE_PAY()).payPageBillingInfo),
+    `{"payPageDueTodayCreditCard":{"todayCreditCardTransactionId":"${TX32}"},"payPageDraftCreditCard":{"draftCreditCardTransactionId":"${TX32}"}}`);
+  // The bank split, unchanged; a card second pass is still refused while off.
+  const bank = { ...BASE_PAY(), payment: { ...BASE_PAY().payment, draft: { transactionId: TX2, paymentType: 'Bank Account' } } };
+  assert.equal(JSON.stringify(buildAgreementBody(bank).payPageBillingInfo),
+    `{"payPageDueTodayCreditCard":{"todayCreditCardTransactionId":"${TX32}"},"payPageDraftBankAccount":{"draftAccountTransactionId":"${TX2_32}"}}`);
+  assert.throws(() => buildAgreementBody({ ...BASE_PAY(), payment: { ...BASE_PAY().payment, draft: { transactionId: TX2, paymentType: 'Credit Card' } } }), /draft_payment_type/);
+});
+
+test('card second pass ON: today on pass 1 only, the monthly dues on the draft transaction (card or bank); missing draft, same tx, bad type refused', () => {
+  const on = (payment, plan = MTM) => buildAgreementBody({ ...BASE_PAY(), plan, payment, cardSecondPass: true });
+  const card = on({ transactionId: TX, paymentType: 'Credit Card', draft: { transactionId: TX2, paymentType: 'Credit Card' } });
+  assert.equal(JSON.stringify(card.payPageBillingInfo),
+    `{"payPageDueTodayCreditCard":{"todayCreditCardTransactionId":"${TX32}"},"payPageDraftCreditCard":{"draftCreditCardTransactionId":"${TX2_32}"}}`);
+  const bank = on({ transactionId: TX, paymentType: 'Credit Card', draft: { transactionId: TX2, paymentType: 'Bank Account' } });
+  assert.equal(JSON.stringify(bank.payPageBillingInfo),
+    `{"payPageDueTodayCreditCard":{"todayCreditCardTransactionId":"${TX32}"},"payPageDraftBankAccount":{"draftAccountTransactionId":"${TX2_32}"}}`);
+  // Everything else in the body is the same as off.
+  const { payPageBillingInfo: _a, ...restOn } = card; const { payPageBillingInfo: _b, ...restOff } = buildAgreementBody(BASE_PAY());
+  assert.equal(JSON.stringify(restOn), JSON.stringify(restOff));
+  assert.throws(() => on({ transactionId: TX, paymentType: 'Credit Card' }), /draft_needed/);
+  assert.throws(() => on({ transactionId: TX, paymentType: 'Credit Card', draft: { transactionId: TX, paymentType: 'Credit Card' } }), /draft_transaction/);
+  for (const bad of ['credit card', 'eft', '', 'Credit/Debit Card']) assert.throws(() => on({ transactionId: TX, paymentType: 'Credit Card', draft: { transactionId: TX2, paymentType: bad } }), /draft_payment_type/, bad);
+  // Nothing due today: one pass as before, on or off.
+  const noToday = { ...MTM, dueToday: { ...MTM.dueToday, total: 0 } };
+  assert.equal(JSON.stringify(on({ transactionId: TX, paymentType: 'Credit Card' }, noToday)), JSON.stringify(buildAgreementBody({ ...BASE_PAY(), plan: noToday })));
+});
+
+test('card second pass, the sale: OFF the POST body is the same bytes for every off value; ON a missing draft is 400 draft_needed with 0 POSTs and no row; ON with a card draft both ids go to ABC and pay_draft_type is kept', async () => {
+  const post = async (env, body = SALE()) => {
+    calls = [];
+    mockAbc(routes(OK));
+    const e = { ...READY(), ...env };
+    const r = await handleJoin(req('/api/join/agreement', body), e, 'agreement');
+    return { r, d: await r.json(), posts: abcPosts().map((c) => c.body), row: e.JOIN_DB.attempts.get(TX32), db: e.JOIN_DB };
+  };
+  const base = await post({});
+  assert.equal(base.d.state, 'created');
+  assert.equal(base.posts.length, 1);
+  for (const v of ['', 'false', 'TRUE', 'yes', ' true']) {
+    const o = await post({ JOIN_CARD_DRAFT_SECOND_PASS: v });
+    assert.equal(o.d.state, 'created', v);
+    assert.equal(o.posts[0], base.posts[0], `${v}: the POST body changed`);
+    assert.equal(o.row.pay_draft_type, '', v);
+  }
+  // ON, no draft: refused before any record or POST.
+  const ON = { JOIN_CARD_DRAFT_SECOND_PASS: 'true' };
+  const miss = await post(ON);
+  assert.deepEqual([miss.r.status, miss.d], [400, { error: 'draft_needed' }]);
+  assert.equal(miss.posts.length, 0);
+  assert.equal(miss.db.attempts.size, 0);
+  // ON, same transaction twice: draft_transaction, no POST, no row.
+  const same = await post(ON, { ...SALE(), payment: { transactionId: TX, paymentType: 'Credit Card', draft: { transactionId: TX, paymentType: 'Credit Card' } } });
+  assert.deepEqual([same.r.status, same.d.error, same.posts.length, same.db.attempts.size], [400, 'draft_transaction', 0, 0]);
+  // ON, a card draft: created; ABC gets both ids, each in its own slot; the row keeps both types.
+  const two = await post(ON, { ...SALE(), accountTypes: 'card', payment: { transactionId: TX, paymentType: 'Credit Card', draft: { transactionId: TX2, paymentType: 'Credit Card' } } });
+  assert.equal(two.d.state, 'created');
+  assert.equal(two.posts.length, 1);
+  assert.deepEqual(JSON.parse(two.posts[0]).payPageBillingInfo, { payPageDueTodayCreditCard: { todayCreditCardTransactionId: TX32 }, payPageDraftCreditCard: { draftCreditCardTransactionId: TX2_32 } });
+  assert.deepEqual([two.row.draft_tx, two.row.pay_type, two.row.pay_draft_type, two.row.pay_account_types], [TX2_32, 'Credit Card', 'Credit Card', 'card']);
+  // A bank draft keeps working, on or off; pay_draft_type 'Bank Account'. A long draft type would be refused, so the
+  // cut to 40 is checked on startAttempt directly.
+  const bankDraft = { ...SALE(), payment: { transactionId: TX, paymentType: 'Credit Card', draft: { transactionId: TX2, paymentType: 'Bank Account' } } };
+  for (const env of [{}, ON]) {
+    const b = await post(env, bankDraft);
+    assert.equal(b.d.state, 'created');
+    assert.deepEqual(JSON.parse(b.posts[0]).payPageBillingInfo.payPageDraftBankAccount, { draftAccountTransactionId: TX2_32 });
+    assert.equal(b.row.pay_draft_type, 'Bank Account');
+  }
+  const db = new FakeD1();
+  await startAttempt(db, { tx: 'c'.repeat(32), club: '9554', planId: 'p1', member: { ...MEMBER, email: 'q@example.com' }, payDraftType: 'D'.repeat(60) });
+  assert.equal(db.attempts.get('c'.repeat(32)).pay_draft_type, 'D'.repeat(40));
+  // The page is told: /plans settings.cardDraftSecondPass.
+  mockAbc(routes(OK));
+  assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json()).settings.cardDraftSecondPass, false);
+  mockAbc(routes(OK));
+  assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), { ...READY(), ...ON }, 'plans')).json()).settings.cardDraftSecondPass, true);
+});
+
+test('card second pass, the page: the second card pass runs only with settings.cardDraftSecondPass === true; one placeholder line, in one constant', () => {
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  const LINE = 'Part 2 of 2: Now add the card for your monthly payments. It can be the same card.';
+  assert.equal(page.split(LINE).length - 1, 1, 'the wording sits in one place');
+  assert.ok(page.includes(`const CARD_SECOND_PASS_LINE = '${LINE}';`));
+  assert.match(page, /const cardSecond = \(\) => canSplit\(\) && st\.draftChoice !== 'bank' && Boolean\(st\.data && st\.data\.settings && st\.data\.settings\.cardDraftSecondPass === true\);/);
+  assert.match(page, /const twoPasses = \(\) => canSplit\(\) && \(st\.draftChoice === 'bank' \|\| cardSecond\(\)\);/);
+  // Pass 2 asks the Pay Page for a card only when the switch is on; the bank split still asks for eft.
+  assert.match(page, /phase === 'draft' \? \(cardSecond\(\) \? 'card' : 'eft'\)/);
+  assert.match(page, /phase === 'draft'\n\s+\? \(cardSecond\(\) \? CARD_SECOND_PASS_LINE : `Part 2 of 2: bank account for your monthly dues\. Your card was not charged yet\.`\)/);
+  // The Pay Page message handler splits for both kinds of second pass, through st.firstPay and preparePay('draft').
+  assert.match(page, /if \(twoPasses\(\)\) \{\n\s+if \(!st\.firstPay\) \{ st\.firstPay = got; track\('payment_part1'\); preparePay\('draft', true\); return; \}/);
+  assert.equal(/draftChoice === 'bank'\) \{/.test(page), false, 'no split left that ignores the switch');
 });
 
 test('payment type: the row keeps the Pay Page paymentType as sent and the accountTypes the page asked for, even when ABC does not create it', async () => {

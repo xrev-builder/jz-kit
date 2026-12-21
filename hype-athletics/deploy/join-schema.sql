@@ -69,7 +69,10 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   -- The Pay Page (technical reviewer, 2026-12-21; server/joinstore.js startAttempt): its paymentType exactly as its
   -- message gave it, cut to 40, and the accountTypes the page asked for (card, eft, card,eft; '' otherwise). Saved at
   -- the start, so every row has them. NULL on rows from before 2026-12-21.
-  pay_type TEXT, pay_account_types TEXT
+  pay_type TEXT, pay_account_types TEXT,
+  -- The second Pay Page pass's paymentType (the monthly dues' own transaction, draft_tx), as sent, cut to 40; '' when
+  -- there was none. NULL on rows from before 2026-12-21.
+  pay_draft_type TEXT
 );
 CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at);
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);

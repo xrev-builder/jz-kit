@@ -136,6 +136,11 @@ LEAD_ENV = {'LEAD_FROM': 'HYPE_LIVE_LEAD_FROM', 'LEAD_TO_TOUR': 'HYPE_LIVE_LEAD_
             'LEAD_TO_INSURANCE': 'HYPE_LIVE_LEAD_TO_INSURANCE', 'LEAD_TO_RENTAL_DH': 'HYPE_LIVE_LEAD_TO_RENTAL_DH',
             'LEAD_TO_RENTAL_WAYNE': 'HYPE_LIVE_LEAD_TO_RENTAL_WAYNE', 'LEAD_TO_WAITLIST': 'HYPE_LIVE_LEAD_TO_WAITLIST',
             'LEAD_ALERT_TO': 'HYPE_LIVE_LEAD_ALERT_TO'}
+# Plain on/off switches every stage and release binds (technical reviewer, 2026-12-21), read from this environment:
+# empty (off, the default) or exactly "true". Anything else is refused; a secret with one of these names is refused.
+#   JOIN_CARD_DRAFT_SECOND_PASS: a card payer with an amount due today and monthly dues gives a second card on a
+#   second Pay Page pass for the monthly dues (server/abc.js buildAgreementBody, src/pages/join.astro).
+SWITCH_ENV = {'JOIN_CARD_DRAFT_SECOND_PASS': 'HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS'}
 # Set together or not at all (insurance falls back to tour in server/lead.js).
 LEAD_REQUIRED = ('LEAD_FROM', 'LEAD_TO_TOUR', 'LEAD_TO_RENTAL_DH', 'LEAD_TO_RENTAL_WAYNE')
 LEAD_OFF_NOTE = ('No lead-form settings (HYPE_LIVE_LEAD_*) are set: the tour, rental and insurance forms will answer '
@@ -208,7 +213,22 @@ def refusals(env, index_html, bindings=(), secret_names=(), joining=False):
         elif n in LEAD_ENV:
             out.append(f'the Worker has a secret named {n}: it is bound as a plain value from {LEAD_ENV[n]}; '
                        f'delete the secret first')
+        elif n in SWITCH_ENV:
+            out.append(f'the Worker has a secret named {n}: it is bound as a plain value from {SWITCH_ENV[n]}; '
+                       f'delete the secret first')
     return out
+
+
+def switch_env(env):
+    """The on/off switches from this environment: ({name: '' or 'true'}, problems). Unset or empty is off ('')."""
+    vals, out = {}, []
+    for name, var in SWITCH_ENV.items():
+        v = str(env.get(var, '')).strip()
+        if v not in ('', 'true'):
+            out.append(f'{var} must be empty (off) or "true", got {v[:40]!r}')
+            v = ''
+        vals[name] = v
+    return vals, out
 
 
 def lead_env(env):
@@ -519,7 +539,7 @@ def file_record():
     return rec
 
 
-def bindings(build, site_ns, daypass_ns, d1_id, joining=None, leads=None):
+def bindings(build, site_ns, daypass_ns, d1_id, joining=None, leads=None, switches=None):
     """joining: None (joining off: JOIN_ENABLED and ABC_AGREEMENTS_ENABLED bound empty, so a release without the flag
     turns the checkout back off), or the values from joining_env() for `release --joining-on`. leads: the set values
     from lead_env(), bound as plain text joining on or off (LEAD_FROM once: --joining-on binds its own)."""
@@ -535,6 +555,9 @@ def bindings(build, site_ns, daypass_ns, d1_id, joining=None, leads=None):
         {'type': 'plain_text', 'name': 'META_CAPI_ENABLED', 'text': 'false'},
         {'type': 'plain_text', 'name': 'JOIN_BUILD_ID', 'text': build},
     ]
+    # The on/off switches (SWITCH_ENV), always bound: '' (off) unless switch_env read exactly "true".
+    for name in SWITCH_ENV:
+        out.append({'type': 'plain_text', 'name': name, 'text': 'true' if (switches or {}).get(name) == 'true' else ''})
     if joining:
         for name in ('JOIN_ALERT_TO', 'LEAD_FROM', 'ABC_DAILY_CAP', 'ABC_SALE_RESERVE', 'JOIN_MIN_AGE'):
             out.append({'type': 'plain_text', 'name': name, 'text': str(joining[name])})
@@ -696,12 +719,14 @@ def prepare(cfg, step, restored=False, joining=False):
     db = d1_id(cfg)
     actual = d1_schema(cfg, db)
     bad = schema_problems(expected_schema(), actual)
+    switch_vals, switch_bad = switch_env(os.environ)
+    bad += switch_bad
     if joining:
         bad += joining_problems(stamp, code_facts(), secrets, actual, join_env_bad, leads=lead_vals)
     if bad:
         raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
     site_ns, daypass_ns = namespace_id(cfg, SITE_NS_TITLE), namespace_id(cfg, DAYPASS_NS_TITLE)
-    binds = bindings(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals)
+    binds = bindings(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals)
     bad = refusals(os.environ, index_html, binds, secrets, joining=joining)
     # The schedules this release sets must fit in the account's cron triggers, checked before anything is uploaded.
     counts = account_cron_counts(cfg)

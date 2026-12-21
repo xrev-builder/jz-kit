@@ -127,7 +127,7 @@ export async function purgeOldCounters(db, now = new Date()) {
 // planName: the plan's name as ABC gave it, kept for alerts sent later (plan_name).
 // The Pay Page accountTypes values the page may ask for (server/abc.js safePayPageUrl uses the same rule).
 export const PAY_ACCOUNT_TYPES = /^(card|eft|card,eft)$/;
-export async function startAttempt(db, { tx, draftTx = '', club, planId, planName = '', member, dueToday, source = {}, tracking = {}, terms = {}, payType = '', payAccountTypes = '', now = new Date() }) {
+export async function startAttempt(db, { tx, draftTx = '', club, planId, planName = '', member, dueToday, source = {}, tracking = {}, terms = {}, payType = '', payAccountTypes = '', payDraftType = '', now = new Date() }) {
   // The purge runs with every new sign-up (simple, no scheduler). It never blocks a sign-up.
   try { await purgeOldContacts(db, now); } catch { /* tried again with the next sign-up */ }
   const eh = await emailKey(member.email);
@@ -155,6 +155,9 @@ export async function startAttempt(db, { tx, draftTx = '', club, planId, planNam
     // keeps them whatever ABC answers.
     pay_type: String(payType ?? '').slice(0, 40),
     pay_account_types: PAY_ACCOUNT_TYPES.test(String(payAccountTypes ?? '')) ? String(payAccountTypes) : '',
+    // The second Pay Page pass's paymentType (monthly dues: bank draft, or a card with JOIN_CARD_DRAFT_SECOND_PASS),
+    // as sent, cut to 40; '' when there was no second pass (2026-12-21).
+    pay_draft_type: String(payDraftType ?? '').slice(0, 40),
   };
   if (!row.utm_campaign && source.utmCampaign) row.utm_campaign = source.utmCampaign;
   const cols = Object.keys(row);   // column names come from this code only, never from the browser

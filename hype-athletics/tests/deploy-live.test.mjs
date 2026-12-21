@@ -58,8 +58,35 @@ test('deploy-live: every refusal (test-site build, sandbox settings, write switc
   assert.match(o.joining.join(' '), /JOIN_ENABLED is set/);
   assert.match(o.secret.join(' '), /secret named JOIN_SANDBOX_KEY/);
   assert.match(o.secret.join(' '), /secret named JOIN_ENABLED/);
-  assert.deepEqual(o.names, ['SITE', 'DAYPASS', 'JOIN_DB', 'SITE_URL', 'JOIN_ENABLED', 'ABC_AGREEMENTS_ENABLED', 'META_CAPI_ENABLED', 'JOIN_BUILD_ID']);
+  assert.deepEqual(o.names, ['SITE', 'DAYPASS', 'JOIN_DB', 'SITE_URL', 'JOIN_ENABLED', 'ABC_AGREEMENTS_ENABLED', 'META_CAPI_ENABLED', 'JOIN_BUILD_ID', 'JOIN_CARD_DRAFT_SECOND_PASS']);
   assert.deepEqual(o.joinEnabled, ['']);
+});
+
+test('deploy-live switches: JOIN_CARD_DRAFT_SECOND_PASS is always bound, empty by default, "true" only when set exactly; anything else refused; never a secret', { skip: noPy }, () => {
+  const o = runPy([
+    'cases = {"none": {}, "empty": {"HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS": ""}, "on": {"HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS": "true"},',
+    '  "spaced": {"HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS": " true "}, "yes": {"HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS": "yes"}, "TRUE": {"HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS": "TRUE"}}',
+    'r = {k: list(dl.switch_env(v)) for k, v in cases.items()}',
+    'val = lambda b: [x["text"] for x in b if x["name"] == "JOIN_CARD_DRAFT_SECOND_PASS"]',
+    'REAL = "<html></html>"',
+    'b = dl.bindings("a" * 40, "ns1", "ns2", "d1")',
+    'print(json.dumps({"r": r, "default": val(b), "on": val(dl.bindings("a" * 40, "ns1", "ns2", "d1", switches=r["on"][0])),',
+    '  "junk": val(dl.bindings("a" * 40, "ns1", "ns2", "d1", switches={"JOIN_CARD_DRAFT_SECOND_PASS": "yes"})),',
+    '  "secret": dl.refusals({}, REAL, b, ["JOIN_CARD_DRAFT_SECOND_PASS"]), "clean": dl.refusals({}, REAL, b, [])}))',
+  ].join('\n'));
+  assert.deepEqual(o.r.none, [{ JOIN_CARD_DRAFT_SECOND_PASS: '' }, []]);
+  assert.deepEqual(o.r.empty, [{ JOIN_CARD_DRAFT_SECOND_PASS: '' }, []]);
+  assert.deepEqual(o.r.on, [{ JOIN_CARD_DRAFT_SECOND_PASS: 'true' }, []]);
+  assert.deepEqual(o.r.spaced, [{ JOIN_CARD_DRAFT_SECOND_PASS: 'true' }, []]);
+  for (const k of ['yes', 'TRUE']) { assert.equal(o.r[k][0].JOIN_CARD_DRAFT_SECOND_PASS, ''); assert.match(o.r[k][1].join(' '), /HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS must be empty \(off\) or "true"/, k); }
+  assert.deepEqual(o.default, ['']);
+  assert.deepEqual(o.on, ['true']);
+  assert.deepEqual(o.junk, ['']);
+  assert.match(o.secret.join(' '), /secret named JOIN_CARD_DRAFT_SECOND_PASS: it is bound as a plain value from HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS/);
+  assert.deepEqual(o.clean, []);
+  // The test site binds it empty too (deploy/deploy-preview.py).
+  const preview = readFileSync(new URL('../deploy/deploy-preview.py', import.meta.url), 'utf8');
+  assert.match(preview, /\{'type': 'plain_text', 'name': 'JOIN_CARD_DRAFT_SECOND_PASS', 'text': ''\}/);
 });
 
 // JOINING ON (technical reviewer, 2026-12-19): release --joining-on only, with every check.

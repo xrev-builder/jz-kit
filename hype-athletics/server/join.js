@@ -33,7 +33,7 @@
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, waitlistState, promoOn, detroitDate, agreementOutcome, buildProspectBody,
-  AgreementInputError, PAY_TYPE_CARD, PAY_TYPE_BANK, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
+  AgreementInputError, PAY_TYPE_CARD, PAY_TYPE_BANK, hasRecurring, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
 } from './abc.js';
@@ -265,6 +265,9 @@ export const memberEmailReady = (env, testSite) => Boolean(env && env.LEAD_RESEN
   && (testSite === true || HYPE_SENDER_RE.test(String((env && env.LEAD_FROM) || '').trim()));
 // Pay in full online: off unless JOIN_PIF_ENABLED is "true".
 export const pifEnabled = (env) => Boolean(env && env.JOIN_PIF_ENABLED === 'true');
+// Card for the monthly dues on a second Pay Page pass (technical reviewer, 2026-12-21, after the live "0106" replies):
+// off unless JOIN_CARD_DRAFT_SECOND_PASS is exactly "true". The page is told through /plans settings.
+export const cardDraftSecondPass = (env) => Boolean(env && env.JOIN_CARD_DRAFT_SECOND_PASS === 'true');
 // One Month plans (General Counsel, 2026-12-17): off online until counsel passes their key terms. Off unless
 // JOIN_ONE_MONTH_ENABLED is "true" (set nowhere): hidden from the plans reply, 409 on the card step and the sale.
 // HOLD (General Counsel, 2026-12-17): nobody turns this on until (1) ABC is shown not to bill the recurring $40 yearly
@@ -500,7 +503,7 @@ async function route(request, env, action, ctx) {
     // noCard: a sandbox plan that bills nothing goes from details straight to the sale, with no card step.
     const plans = listedPlans(env, data.plans, { off, offFreq, offKind, offPrice, offered }).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
-    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), pifEnabled: pifEnabled(env) }, plans, waitlist, feeOff: off, freqOff: offFreq, kindOff: offKind, priceOff: priceAll.map((x) => ({ planId: x.planId, reasons: x.reasons, ...(x.report ? { report: x.report } : {}) })) });
+    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), pifEnabled: pifEnabled(env), cardDraftSecondPass: cardDraftSecondPass(env) }, plans, waitlist, feeOff: off, freqOff: offFreq, kindOff: offKind, priceOff: priceAll.map((x) => ({ planId: x.planId, reasons: x.reasons, ...(x.report ? { report: x.report } : {}) })) });
   }
 
   // (GET /api/join/terms, ABC's online agreement text, was removed 2026-12-19: the agreement is signed in store.)
@@ -572,6 +575,10 @@ async function route(request, env, action, ctx) {
     if (inList && payOf(inList) === 'pif' && (!pifEnabled(env) || pifRenewalMonthly(list.plans, inList) == null)) return json(409, { error: 'needs_staff' });
     const listed = sellablePlan(list.plans, planId, club, todayFor(env), undefined, kindSwitches(env, request));
     if (!listed) return json(409, { error: 'plan_unavailable' });
+    // JOIN_CARD_DRAFT_SECOND_PASS on, an amount due today and monthly dues: the monthly dues need their own (second)
+    // Pay Page transaction. Without one: draft_needed, from the saved plan list, before the fresh plan read, any record
+    // or any POST. buildAgreementBody checks it again on the fresh plan.
+    if (cardDraftSecondPass(env) && tx && ((listed.dueToday && listed.dueToday.total) || 0) > 0 && hasRecurring(listed) && !payment.draft) return json(400, { error: 'draft_needed' });
 
     // Fresh plan and hash right before the sign-up (never cached, never taken from the browser).
     const raw = await planDetail(env, club, planId);
@@ -638,6 +645,7 @@ async function route(request, env, action, ctx) {
         campaignId: source.campaignId,
         salesPersonId: onlineSalesperson(env, club) || undefined,   // HYPE's online salesperson, when set
         ...agreementSwitches(env),   // ABC_TX_DASHES, ABC_SEND_DUES_SCHEDULES: settled by the one real test join
+        cardSecondPass: cardDraftSecondPass(env),   // JOIN_CARD_DRAFT_SECOND_PASS
       });
     } catch (e) {
       if (e instanceof AgreementInputError && e.message === 'payment_type') return payTypeRefused('payment', payment.paymentType);
@@ -671,7 +679,8 @@ async function route(request, env, action, ctx) {
     // The Pay Page's paymentType as sent, and the accountTypes the page asked for (checked and cut in startAttempt).
     const payType = typeof (body.payment || {}).paymentType === 'string' ? body.payment.paymentType : '';
     const payAccountTypes = typeof body.accountTypes === 'string' ? body.accountTypes : '';
-    const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, planName: plan.name, member: v.member, dueToday: plan.dueToday.total, source, tracking, terms, payType, payAccountTypes });
+    const payDraftType = payment.draft && typeof payment.draft.paymentType === 'string' ? payment.draft.paymentType : '';
+    const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, planName: plan.name, member: v.member, dueToday: plan.dueToday.total, source, tracking, terms, payType, payAccountTypes, payDraftType });
     if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
 
     // The ABC call, our record of its outcome and the staff alert are ONE promise, handed to waitUntil before it is

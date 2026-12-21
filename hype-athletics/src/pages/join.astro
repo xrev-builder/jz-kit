@@ -1076,6 +1076,12 @@ const clubs = clubIds.map((id) => {
   // Monthly dues by bank account while today's amount goes on a card (ABC's own page offers this): two Pay Page
   // passes, card first, then the bank account. Only when there is both an amount due today and monthly dues.
   const canSplit = () => (st.plan.dueToday.total || 0) > 0 && recurring(st.plan);
+  // JOIN_CARD_DRAFT_SECOND_PASS (server settings.cardDraftSecondPass, technical reviewer 2026-12-21): a card payer
+  // also gives the card for the monthly dues on a second Pay Page pass. Off: one card pass, as before.
+  const cardSecond = () => canSplit() && st.draftChoice !== 'bank' && Boolean(st.data && st.data.settings && st.data.settings.cardDraftSecondPass === true);
+  const twoPasses = () => canSplit() && (st.draftChoice === 'bank' || cardSecond());
+  // PLACEHOLDER wording, held for Jamal's go (public copy): the one line for the card second pass.
+  const CARD_SECOND_PASS_LINE = 'Part 2 of 2: Now add the card for your monthly payments. It can be the same card.';
   $$('input[name="draft"]').forEach((r) => r.addEventListener('change', () => {
     st.draftChoice = (r as HTMLInputElement).value; st.firstPay = null;
     track('draft_choice', { method: st.draftChoice });
@@ -1086,10 +1092,10 @@ const clubs = clubIds.map((id) => {
     show('pay'); err('pay', ''); if (!keepToken && phase === 'today') resetTurnstile();
     $('[data-busy-note]').hidden = true;
     $('[data-paychoice]').hidden = !canSplit() || phase === 'draft';
-    const split = canSplit() && st.draftChoice === 'bank';
+    const split = twoPasses();
     $('[data-pay-phase]').hidden = !split;
     $('[data-pay-phase]').textContent = phase === 'draft'
-      ? `Part 2 of 2: bank account for your monthly dues. Your card was not charged yet.`
+      ? (cardSecond() ? CARD_SECOND_PASS_LINE : `Part 2 of 2: bank account for your monthly dues. Your card was not charged yet.`)
       : `Part 1 of 2: card for today’s ${money(st.plan.dueToday.total)}`;
     turnstile();
     const box = $('[data-paybox]');
@@ -1101,7 +1107,7 @@ const clubs = clubIds.map((id) => {
     const t0 = performance.now();
     try {
       // A bank account can't pay an amount due today (ABC), so card only then.
-      const accountTypes = phase === 'draft' ? 'eft' : (st.plan.dueToday.total || 0) > 0 ? 'card' : 'card,eft';
+      const accountTypes = phase === 'draft' ? (cardSecond() ? 'card' : 'eft') : (st.plan.dueToday.total || 0) > 0 ? 'card' : 'card,eft';
       if (phase !== 'draft') st.payAccountTypes = accountTypes;   // sent with the sign-up, kept on our record
       const r = await fetch('/api/join/paypage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, accountTypes, planId: st.plan.planId }) });
       if (r.ok) url = (await r.json()).url || '';
@@ -1187,7 +1193,7 @@ const clubs = clubIds.map((id) => {
     }
     if (!d.transactionId) { track('payment_error'); err('pay', d.errorMessage ? 'The payment form reported a problem. Please check your card details and try again.' : 'Payment was not completed.'); return; }
     const got = { transactionId: String(d.transactionId), paymentType: String(d.paymentType || '') };
-    if (canSplit() && st.draftChoice === 'bank') {
+    if (twoPasses()) {
       if (!st.firstPay) { st.firstPay = got; track('payment_part1'); preparePay('draft', true); return; }
       await submitAgreement(st.firstPay.transactionId, st.firstPay.paymentType, got);
       return;

@@ -598,7 +598,11 @@ export const PAY_TYPE_CARD = 'Credit Card';
 export const PAY_TYPE_BANK = 'Bank Account';
 const dashed = (t) => `${t.slice(0, 8)}-${t.slice(8, 12)}-${t.slice(12, 16)}-${t.slice(16, 20)}-${t.slice(20)}`;
 // noBilling: a sandbox plan that bills nothing (noCardPlan): no payPageBillingInfo at all, no card step.
-export function buildAgreementBody({ plan, hash, member, secondaries = [], addons = [], payment, campaignId, salesPersonId, txDashes = false, sendDues = false, noBilling = false }) {
+// cardSecondPass (JOIN_CARD_DRAFT_SECOND_PASS, technical reviewer 2026-12-21, after the live "0106" replies): with an
+// amount due today AND monthly dues, the monthly dues need their own Pay Page transaction (payment.draft, a second pass),
+// card or bank; the first pass's transaction goes only in payPageDueTodayCreditCard. Off: exactly as before (one card
+// transaction in both card slots).
+export function buildAgreementBody({ plan, hash, member, secondaries = [], addons = [], payment, campaignId, salesPersonId, txDashes = false, sendDues = false, noBilling = false, cardSecondPass = false }) {
   if (!plan || !plan.planId) throw new AgreementInputError('plan');
   if (hash === undefined || hash === null || hash === '') throw new AgreementInputError('hash');
   if (noBilling && (((plan.dueToday && plan.dueToday.total) || 0) > 0 || hasRecurring(plan))) throw new AgreementInputError('billing_needed');
@@ -629,11 +633,14 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
     // a second Pay Page transaction (payment.draft). INFERRED from the spec (both slots exist in payPageBillingInfo);
     // confirm on 9003 before real use.
     const draftTx = payment.draft ? normalizeTransactionId(payment.draft.transactionId) : '';
+    const secondPass = cardSecondPass === true && dueToday > 0;
+    if (secondPass && !payment.draft) throw new AgreementInputError('draft_needed');
     if (payment.draft) {
       const dType = String(payment.draft.paymentType ?? '');
       if (!draftTx || draftTx === plain) throw new AgreementInputError('draft_transaction');
-      if (dType !== PAY_TYPE_BANK) throw new AgreementInputError('draft_payment_type');
-      pay.payPageDraftBankAccount = { draftAccountTransactionId: fmt(draftTx) };
+      if (secondPass && dType === PAY_TYPE_CARD) pay.payPageDraftCreditCard = { draftCreditCardTransactionId: fmt(draftTx) };
+      else if (dType === PAY_TYPE_BANK) pay.payPageDraftBankAccount = { draftAccountTransactionId: fmt(draftTx) };
+      else throw new AgreementInputError('draft_payment_type');
     } else if (isCard) pay.payPageDraftCreditCard = { draftCreditCardTransactionId: tx };
     else pay.payPageDraftBankAccount = { draftAccountTransactionId: tx };
   }

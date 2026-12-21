@@ -13,7 +13,7 @@ gclid gbraid wbraid fbclid msclkid ttclid referrer landing_page first_seen ga_cl
 consent_ad_personalization page_path email_sha256 phone_sha256 draft_tx note_state meta_state gpc opt_out has_minor ads_upload_ok
 recon_at recon_result alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at
 confirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match
-reply_code reply_message reply_keys reply_http reply_timed_out pay_type pay_account_types"
+reply_code reply_message reply_keys reply_http reply_timed_out pay_type pay_account_types pay_draft_type"
 
 have="$(npx wrangler d1 execute "$DB" "$WHERE" --json --command "PRAGMA table_info(join_attempts)")"
 for col in $COLUMNS; do

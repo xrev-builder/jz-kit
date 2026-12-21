@@ -269,7 +269,9 @@ def upload_worker(build):
             {'type': 'plain_text', 'name': 'JOIN_SALESPERSON_MAP', 'text': ''},
             # Launch guard (General Counsel): no online sale until both are set. Empty until HYPE supplies them.
             {'type': 'plain_text', 'name': 'JOIN_PIF_ENABLED', 'text': ''},   # pay in full off until a test join in ABC
-            {'type': 'plain_text', 'name': 'JOIN_ONE_MONTH_ENABLED', 'text': ''},   # One Month off until counsel passes its key terms
+            {'type': 'plain_text', 'name': 'JOIN_ONE_MONTH_ENABLED', 'text': ''},
+            # Card for the monthly dues on a second Pay Page pass (technical reviewer, 2026-12-21): off until turned on.
+            {'type': 'plain_text', 'name': 'JOIN_CARD_DRAFT_SECOND_PASS', 'text': ''},   # One Month off until counsel passes its key terms
             {'type': 'plain_text', 'name': 'JOIN_AGREEMENT_URL', 'text': ''},
             # Preview only: show verification codes on screen until SMS/email providers are configured.
             {'type': 'plain_text', 'name': 'DAYPASS_DEMO', 'text': ''},   # off (Jamal, 2026-12-16): no codes on screen; day passes need real SMS + email
