@@ -552,7 +552,15 @@ async function route(request, env, action, ctx) {
     if (!tx && !CLUBS[club].sandbox) return json(400, { error: 'payment' });
     // A Pay Page transaction comes with ABC's paymentType, exactly "Credit Card" or "Bank Account" (technical reviewer,
     // 2026-12-21): anything else is refused here, before any record or ABC call. buildAgreementBody checks it again.
-    if (tx && ![PAY_TYPE_CARD, PAY_TYPE_BANK].includes(String((body.payment || {}).paymentType ?? ''))) return json(400, { error: 'payment_type' });
+    // A refusal echoes the value received ("got", String, cut to 40) and logs it once with the gym only (technical
+    // reviewer, 2026-12-21), so a spelling ABC sends that we don't expect is seen at once. The page never shows "got".
+    const payTypeRefused = (which, value) => {
+      const got = String(value).slice(0, 40);
+      try { console.log('join-paytype-refused', JSON.stringify({ club, got, which })); } catch { /* logging only */ }
+      return json(400, { error: which === 'draft' ? 'draft_payment_type' : 'payment_type', got });
+    };
+    const payment = (body.payment && typeof body.payment === 'object') ? body.payment : {};
+    if (tx && ![PAY_TYPE_CARD, PAY_TYPE_BANK].includes(String(payment.paymentType ?? ''))) return payTypeRefused('payment', payment.paymentType);
 
     // Only a plan in the club's current online list, and a New Year plan only inside its dates.
     const list = await loadPlans(env, club);
@@ -632,6 +640,8 @@ async function route(request, env, action, ctx) {
         ...agreementSwitches(env),   // ABC_TX_DASHES, ABC_SEND_DUES_SCHEDULES: settled by the one real test join
       });
     } catch (e) {
+      if (e instanceof AgreementInputError && e.message === 'payment_type') return payTypeRefused('payment', payment.paymentType);
+      if (e instanceof AgreementInputError && e.message === 'draft_payment_type') return payTypeRefused('draft', (payment.draft || {}).paymentType);
       if (e instanceof AgreementInputError) return json(400, { error: e.message });
       throw e;
     }

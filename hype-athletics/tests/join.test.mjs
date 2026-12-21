@@ -860,6 +860,45 @@ test('payment type: a refused value is a 400 payment_type with no record, no loc
   }
 });
 
+test('payment type: a refusal echoes what was received ("got", cut to 40) and logs one join-paytype-refused line; 0 POSTs, no row', async () => {
+  const refused = async (payment) => {
+    calls = [];
+    mockAbc(routes(OK));
+    const env = READY();
+    const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));
+    let r;
+    try { r = await handleJoin(req('/api/join/agreement', { ...SALE(), payment }), env, 'agreement'); } finally { console.log = orig; }
+    const lines = logs.filter((l) => l.startsWith('join-paytype-refused ')).map((l) => JSON.parse(l.slice('join-paytype-refused '.length)));
+    return { status: r.status, body: await r.json(), lines, env, raw: logs.filter((l) => l.startsWith('join-paytype-refused ')).join('\n') };
+  };
+  // ABC's own page label, not its message value: refused, and the value comes back.
+  const a = await refused({ transactionId: TX, paymentType: 'Credit/Debit Card' });
+  assert.deepEqual([a.status, a.body], [400, { error: 'payment_type', got: 'Credit/Debit Card' }]);
+  assert.deepEqual(a.lines, [{ club: '9554', got: 'Credit/Debit Card', which: 'payment' }]);
+  assert.equal(abcPosts().length, 0);
+  assert.equal(a.env.JOIN_DB.attempts.size, 0);
+  for (const bad of [TX, TX32, MEMBER.firstName, MEMBER.lastName, MEMBER.email, MEMBER.cellPhone]) assert.equal(a.raw.includes(bad), false, bad);
+  // 60 characters: echoed and logged cut to 40.
+  const long = 'Q'.repeat(60);
+  const b = await refused({ transactionId: TX, paymentType: long });
+  assert.deepEqual([b.status, b.body.got, b.lines[0].got], [400, 'Q'.repeat(40), 'Q'.repeat(40)]);
+  // Missing: String() of what came, so a missing field reads as "undefined".
+  const c = await refused({ transactionId: TX });
+  assert.deepEqual([c.body.error, c.body.got], ['payment_type', 'undefined']);
+  // A bad bank-draft type (the second Pay Page): its own value, which 'draft'; still no POST and no row.
+  const d = await refused({ transactionId: TX, paymentType: 'Credit Card', draft: { transactionId: '11111111-2222-3333-4444-555555555555', paymentType: 'eft' } });
+  assert.deepEqual([d.status, d.body], [400, { error: 'draft_payment_type', got: 'eft' }]);
+  assert.deepEqual(d.lines, [{ club: '9554', got: 'eft', which: 'draft' }]);
+  assert.equal(abcPosts().length, 0);
+  assert.equal(d.env.JOIN_DB.attempts.size, 0);
+  // Other refusals carry no "got".
+  const e = await refused({ transactionId: TX, paymentType: 'Credit Card', draft: { transactionId: TX, paymentType: 'Bank Account' } });
+  assert.deepEqual([e.body, e.lines], [{ error: 'draft_transaction' }, []]);
+  // The page never shows "got" to the person: it reads only res.error / res.state.
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.equal(/\bres\.got\b|\.got\b/.test(page), false);
+});
+
 test('payment type: the row keeps the Pay Page paymentType as sent and the accountTypes the page asked for, even when ABC does not create it', async () => {
   // Card, accepted and created.
   mockAbc(routes(OK));
