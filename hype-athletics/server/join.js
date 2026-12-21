@@ -33,7 +33,7 @@
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, waitlistState, promoOn, detroitDate, agreementOutcome, buildProspectBody,
-  AgreementInputError, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
+  AgreementInputError, PAY_TYPE_CARD, PAY_TYPE_BANK, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
 } from './abc.js';
@@ -318,7 +318,9 @@ export function replyRecord(r) {
   const res = (b && b.result && typeof b.result === 'object' && !Array.isArray(b.result)) ? b.result : {};
   const http = Number(r && r.http);
   return {
-    code: maskReplyText(st.messageCode, 40),
+    // ABC's code as sent when it is only [A-Za-z0-9._-], up to 40; anything else is stored as '' (technical reviewer,
+    // 2026-12-21: not masked, so a numeric code like '123456' stays readable).
+    code: /^[A-Za-z0-9._-]{1,40}$/.test(String(st.messageCode ?? '')) ? String(st.messageCode) : '',
     message: maskReplyText(st.message),
     keys: Object.keys(res).filter((k) => /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k)).sort().slice(0, 20).join(','),
     http: r && Number.isInteger(http) && http >= 0 && http < 1000 ? http : null,
@@ -548,6 +550,9 @@ async function route(request, env, action, ctx) {
     let tx = normalizeTransactionId(body.payment && body.payment.transactionId);
     // No card step only for a sandbox plan that bills nothing (checked below, once the plan is read).
     if (!tx && !CLUBS[club].sandbox) return json(400, { error: 'payment' });
+    // A Pay Page transaction comes with ABC's paymentType, exactly "Credit Card" or "Bank Account" (technical reviewer,
+    // 2026-12-21): anything else is refused here, before any record or ABC call. buildAgreementBody checks it again.
+    if (tx && ![PAY_TYPE_CARD, PAY_TYPE_BANK].includes(String((body.payment || {}).paymentType ?? ''))) return json(400, { error: 'payment_type' });
 
     // Only a plan in the club's current online list, and a New Year plan only inside its dates.
     const list = await loadPlans(env, club);
@@ -653,7 +658,10 @@ async function route(request, env, action, ctx) {
     const allowedAddons = new Set(Array.isArray(body.addons) ? body.addons.map(String) : []);
     const kt = keyTerms(plan, { groupPlans: list.plans || [], chosen: plan.addons.filter((a) => !a.held && allowedAddons.has(a.name)), testSite });
     const terms = { version: termsShown, label: TERMS_LABEL, agreedAt: new Date().toISOString(), emailText: memberEmailText(kt) };
-    const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, planName: plan.name, member: v.member, dueToday: plan.dueToday.total, source, tracking, terms });
+    // The Pay Page's paymentType as sent, and the accountTypes the page asked for (checked and cut in startAttempt).
+    const payType = typeof (body.payment || {}).paymentType === 'string' ? body.payment.paymentType : '';
+    const payAccountTypes = typeof body.accountTypes === 'string' ? body.accountTypes : '';
+    const lock = await startAttempt(env.JOIN_DB, { tx, draftTx, club, planId, planName: plan.name, member: v.member, dueToday: plan.dueToday.total, source, tracking, terms, payType, payAccountTypes });
     if (!lock.ok) return json(202, { state: 'check', reason: lock.reason });
 
     // The ABC call, our record of its outcome and the staff alert are ONE promise, handed to waitUntil before it is

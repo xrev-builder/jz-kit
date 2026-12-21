@@ -10,6 +10,7 @@ import {
   onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff, freqOff, kindOff,
   kindSwitchedOff, priceOff, priceOffLog, expectedCents, EXPECTED, PRICE_FLOOR_CENTS, CLUBS,
   OPEN_PLANS, isOpenPlan, setOpenForTests, abcGet, abcGetOnce, abcPost, CapReached, setAbcMeter, PRE_CHARGE_CODES,
+  PAY_TYPE_CARD, PAY_TYPE_BANK,
 } from '../server/abc.js';
 import { abcField, payOf, termEndKnown, saleValue, termsVersion, adsPurchaseParams } from '../server/join-flow.mjs';
 import { handleJoin, agreementBlockers, reconcileStale, meterAbc, replyRecord, maskReplyText } from '../server/join.js';
@@ -731,12 +732,13 @@ test('saveEmailResult: only named email records have columns; Resend status only
   const schema = readFileSync(new URL('../deploy/join-schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /alert_sent INTEGER, alert_status INTEGER,\n  confirm_sent INTEGER, confirm_status INTEGER/);
   const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
-  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match\nreply_code reply_message reply_keys reply_http reply_timed_out"/);
+  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match\nreply_code reply_message reply_keys reply_http reply_timed_out pay_type pay_account_types"/);
   assert.match(migrate, /alert_sent\|alert_status\|confirm_sent\|confirm_status\|confirm_tries\) type="INTEGER"/);
   assert.match(schema, /terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER,\n/);
   assert.match(schema, /\n  plan_name TEXT,\n/);
   assert.match(schema, /\n  utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT,\n/);
-  assert.match(schema, /\n  reply_code TEXT, reply_message TEXT, reply_keys TEXT, reply_http INTEGER, reply_timed_out INTEGER\n\);/);
+  assert.match(schema, /\n  reply_code TEXT, reply_message TEXT, reply_keys TEXT, reply_http INTEGER, reply_timed_out INTEGER,\n/);
+  assert.match(schema, /\n  pay_type TEXT, pay_account_types TEXT\n\);/);
   assert.match(migrate, /reply_http\|reply_timed_out\) type="INTEGER"/);
 });
 
@@ -809,6 +811,84 @@ test('reply record: a database without the reply_* columns still records the out
   assert.equal(d.state, 'check');
   assert.deepEqual([db.attempts.get(TX32).state, db.attempts.get(TX32).code], ['check', '0106']);
   assert.ok(logs.some((l) => l.startsWith('join-reply ') && l.includes('"code":"0106"')));
+});
+
+test('reply record: ABC\'s code is kept as sent when only [A-Za-z0-9._-] (up to 40), never masked; anything else is stored as \'\'', async () => {
+  const six = await saleWithReply({ status: { messageCode: '123456', message: 'x' } });
+  assert.deepEqual([six.row.state, six.row.reply_code, six.lines[0].code], ['check', '123456', '123456']);
+  for (const bad of ['01 06', 'a@b', 'x'.repeat(41), 'API/0106']) {
+    const r = await saleWithReply({ status: { messageCode: bad } });
+    assert.equal(r.row.reply_code, '', bad);
+    assert.equal(r.lines[0].code, '', bad);
+  }
+  assert.equal(replyRecord({ http: 200, body: { status: { messageCode: 'API-MEM-VAL_0109.x' } } }).code, 'API-MEM-VAL_0109.x');
+  assert.equal(replyRecord({ http: 200, body: { status: { messageCode: 106 } } }).code, '106');
+});
+
+// ---- The Pay Page's paymentType and the accountTypes the page asked for (technical reviewer, 2026-12-21)
+test('payment type: exactly "Credit Card" or "Bank Account" (ABC\'s Pay Page values); both, neither or any other spelling is payment_type', () => {
+  assert.deepEqual([PAY_TYPE_CARD, PAY_TYPE_BANK], ['Credit Card', 'Bank Account']);
+  const body = (paymentType, plan = MTM) => buildAgreementBody({ plan, hash: 1, member: MEMBER, payment: { transactionId: TX, paymentType } });
+  // Card: today and the monthly draft on the one Pay Page transaction (prep/54 step 5).
+  const card = body('Credit Card').payPageBillingInfo;
+  assert.deepEqual(card, { payPageDueTodayCreditCard: { todayCreditCardTransactionId: TX32 }, payPageDraftCreditCard: { draftCreditCardTransactionId: TX32 } });
+  // Bank: only with nothing due today (no due-today bank slot), monthly draft on the bank account.
+  const noToday = { ...MTM, dueToday: { ...MTM.dueToday, total: 0 } };
+  assert.deepEqual(body('Bank Account', noToday).payPageBillingInfo, { payPageDraftBankAccount: { draftAccountTransactionId: TX32 } });
+  for (const bad of ['card/eft', '', 'foo', 'Credit Card / Bank Account', 'credit card', 'CREDIT CARD', 'Credit Card ', 'card', 'Bank', 'eft', undefined, null, 1]) {
+    assert.throws(() => body(bad), /payment_type/, String(bad));
+    assert.throws(() => body(bad, noToday), /payment_type/, String(bad));
+  }
+  // The second transaction (bank draft) must be exactly "Bank Account".
+  const TX2 = '11111111-2222-3333-4444-555555555555';
+  for (const bad of ['bank account', 'eft', 'Credit Card', '']) {
+    assert.throws(() => buildAgreementBody({ plan: MTM, hash: 1, member: MEMBER, payment: { transactionId: TX, paymentType: 'Credit Card', draft: { transactionId: TX2, paymentType: bad } } }), /draft_payment_type/, bad);
+  }
+});
+
+test('payment type: a refused value is a 400 payment_type with no record, no lock and no ABC POST', async () => {
+  for (const bad of ['card/eft', '', 'foo']) {
+    calls = [];
+    mockAbc(routes(OK));
+    const env = READY();
+    const r = await handleJoin(req('/api/join/agreement', { ...SALE(), payment: { transactionId: TX, paymentType: bad } }), env, 'agreement');
+    assert.deepEqual([r.status, (await r.json()).error], [400, 'payment_type'], bad);
+    assert.equal(abcPosts().length, 0, bad);
+    assert.equal(calls.some((c) => c.url.startsWith('https://api.abcfinancial.com/')), false, `${bad}: no ABC call at all`);
+    assert.equal(env.JOIN_DB.attempts.size, 0, bad);
+    assert.equal(env.JOIN_DB.log.includes('insert'), false, bad);
+  }
+});
+
+test('payment type: the row keeps the Pay Page paymentType as sent and the accountTypes the page asked for, even when ABC does not create it', async () => {
+  // Card, accepted and created.
+  mockAbc(routes(OK));
+  let env = READY();
+  let d = await (await handleJoin(req('/api/join/agreement', { ...SALE(), accountTypes: 'card' }), env, 'agreement')).json();
+  assert.equal(d.state, 'created');
+  assert.deepEqual([env.JOIN_DB.attempts.get(TX32).pay_type, env.JOIN_DB.attempts.get(TX32).pay_account_types], ['Credit Card', 'card']);
+  // ABC refuses (bare 0106): the row still has both.
+  calls = [];
+  mockAbc(routes({ status: { messageCode: '0106' } }));
+  env = READY();
+  d = await (await handleJoin(req('/api/join/agreement', { ...SALE(), accountTypes: 'card,eft' }), env, 'agreement')).json();
+  assert.equal(d.state, 'check');
+  assert.deepEqual([env.JOIN_DB.attempts.get(TX32).pay_type, env.JOIN_DB.attempts.get(TX32).pay_account_types], ['Credit Card', 'card,eft']);
+  // accountTypes the page may not ask for, or none sent: ''.
+  for (const bad of [undefined, '', 'CARD', 'card;eft', 'eft,card', 'card,eft,x', ['card'], 7]) {
+    calls = [];
+    mockAbc(routes(OK));
+    env = READY();
+    await handleJoin(req('/api/join/agreement', { ...SALE(), accountTypes: bad }), env, 'agreement');
+    assert.equal(env.JOIN_DB.attempts.get(TX32).pay_account_types, '', String(bad));
+  }
+  // startAttempt itself: paymentType kept as given, cut to 40, no other change; accountTypes checked.
+  const db = new FakeD1();
+  const m = { ...MEMBER, email: 'p@example.com' };
+  await startAttempt(db, { tx: 'a'.repeat(32), club: '9554', planId: 'p1', member: m, payType: ` Odd ${'Z'.repeat(60)}`, payAccountTypes: 'eft' });
+  assert.deepEqual([db.attempts.get('a'.repeat(32)).pay_type, db.attempts.get('a'.repeat(32)).pay_account_types], [` Odd ${'Z'.repeat(35)}`, 'eft']);
+  await startAttempt(db, { tx: 'b'.repeat(32), club: '9554', planId: 'p2', member: m });
+  assert.deepEqual([db.attempts.get('b'.repeat(32)).pay_type, db.attempts.get('b'.repeat(32)).pay_account_types], ['', '']);
 });
 
 test('agreement: every source field saved, hashes for Data Manager, one source note to ABC; junk dropped', async () => {

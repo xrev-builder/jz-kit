@@ -593,6 +593,9 @@ export class AgreementInputError extends Error {}
 //   ABC_SEND_DUES_SCHEDULES="true"  also lists the plan's dues schedules by name in `schedules` (code 0024 says
 //                               "schedules required by the payment plan" must be sent; default: add-ons only)
 export const agreementSwitches = (env) => ({ txDashes: (env && env.ABC_TX_DASHES) === 'true', sendDues: (env && env.ABC_SEND_DUES_SCHEDULES) === 'true' });
+// The Pay Page's paymentType values (GUIDE p8; prep/54-abc-api-how-to-use-2026-12-15.md step 4).
+export const PAY_TYPE_CARD = 'Credit Card';
+export const PAY_TYPE_BANK = 'Bank Account';
 const dashed = (t) => `${t.slice(0, 8)}-${t.slice(8, 12)}-${t.slice(12, 16)}-${t.slice(16, 20)}-${t.slice(20)}`;
 // noBilling: a sandbox plan that bills nothing (noCardPlan): no payPageBillingInfo at all, no card step.
 export function buildAgreementBody({ plan, hash, member, secondaries = [], addons = [], payment, campaignId, salesPersonId, txDashes = false, sendDues = false, noBilling = false }) {
@@ -605,10 +608,13 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
   if (!plain) throw new AgreementInputError('transaction');
   const fmt = (t) => (txDashes ? dashed(t) : t);
   const tx = fmt(plain);
-  const type = String(payment.paymentType || '').toLowerCase();
-  const isCard = type.includes('card');
-  const isBank = /bank|eft|ach|checking|savings/.test(type);
-  if (!isCard && !isBank) throw new AgreementInputError('payment_type');
+  // ABC's Pay Page names the account type in its message exactly "Credit Card" or "Bank Account" (GUIDE p8, prep/54
+  // step 4). Exact match only (technical reviewer, 2026-12-21): anything else, or a value that reads as both, is refused
+  // with payment_type before any record or ABC call. The value as ABC sent it is kept on the row (pay_type).
+  const type = String(payment.paymentType ?? '');
+  const isCard = type === PAY_TYPE_CARD;
+  const isBank = type === PAY_TYPE_BANK;
+  if (isCard === isBank) throw new AgreementInputError('payment_type');
 
   const dueToday = (plan.dueToday && plan.dueToday.total) || 0;
   const recurring = hasRecurring(plan);
@@ -624,9 +630,9 @@ export function buildAgreementBody({ plan, hash, member, secondaries = [], addon
     // confirm on 9003 before real use.
     const draftTx = payment.draft ? normalizeTransactionId(payment.draft.transactionId) : '';
     if (payment.draft) {
-      const dType = String(payment.draft.paymentType || '').toLowerCase();
+      const dType = String(payment.draft.paymentType ?? '');
       if (!draftTx || draftTx === plain) throw new AgreementInputError('draft_transaction');
-      if (!/bank|eft|ach|checking|savings/.test(dType)) throw new AgreementInputError('draft_payment_type');
+      if (dType !== PAY_TYPE_BANK) throw new AgreementInputError('draft_payment_type');
       pay.payPageDraftBankAccount = { draftAccountTransactionId: fmt(draftTx) };
     } else if (isCard) pay.payPageDraftCreditCard = { draftCreditCardTransactionId: tx };
     else pay.payPageDraftBankAccount = { draftAccountTransactionId: tx };

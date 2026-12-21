@@ -1102,6 +1102,7 @@ const clubs = clubIds.map((id) => {
     try {
       // A bank account can't pay an amount due today (ABC), so card only then.
       const accountTypes = phase === 'draft' ? 'eft' : (st.plan.dueToday.total || 0) > 0 ? 'card' : 'card,eft';
+      if (phase !== 'draft') st.payAccountTypes = accountTypes;   // sent with the sign-up, kept on our record
       const r = await fetch('/api/join/paypage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, accountTypes, planId: st.plan.planId }) });
       if (r.ok) url = (await r.json()).url || '';
       else if (r.status === 409 && st.step === 'pay') {
@@ -1222,7 +1223,7 @@ const clubs = clubIds.map((id) => {
           club: st.club, planId: st.plan.planId, shownSummary: st.plan.summary, addons: [...st.addons],
           // The tick and the key-terms version this page showed (checked by the server before any ABC call).
           agreed: ($('[data-agree]') as HTMLInputElement).checked === true, termsVersion: root.dataset.termsVersion || '',
-          member: st.member, secondaries: st.secondaries || [], payment: { transactionId, paymentType, ...(draft ? { draft } : {}) }, turnstile: tsToken,
+          member: st.member, secondaries: st.secondaries || [], payment: { transactionId, paymentType, ...(draft ? { draft } : {}) }, accountTypes: st.payAccountTypes || '', turnstile: tsToken,
           source: (window as any).hypeSource?.() || {}, page: pageData(), heard: st.heard || undefined,
           ...(sandboxPage ? { sandboxRun: sbxRun } : {}),
         }),

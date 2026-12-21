@@ -125,7 +125,9 @@ export async function purgeOldCounters(db, now = new Date()) {
 // time), and the member email's text built from the key terms shown (plan terms only, no personal details), so the
 // follow-up can retry the email word for word.
 // planName: the plan's name as ABC gave it, kept for alerts sent later (plan_name).
-export async function startAttempt(db, { tx, draftTx = '', club, planId, planName = '', member, dueToday, source = {}, tracking = {}, terms = {}, now = new Date() }) {
+// The Pay Page accountTypes values the page may ask for (server/abc.js safePayPageUrl uses the same rule).
+export const PAY_ACCOUNT_TYPES = /^(card|eft|card,eft)$/;
+export async function startAttempt(db, { tx, draftTx = '', club, planId, planName = '', member, dueToday, source = {}, tracking = {}, terms = {}, payType = '', payAccountTypes = '', now = new Date() }) {
   // The purge runs with every new sign-up (simple, no scheduler). It never blocks a sign-up.
   try { await purgeOldContacts(db, now); } catch { /* tried again with the next sign-up */ }
   const eh = await emailKey(member.email);
@@ -148,6 +150,11 @@ export async function startAttempt(db, { tx, draftTx = '', club, planId, planNam
     terms_version: String(terms.version || ''), terms_label: String(terms.label || ''),
     terms_agreed_at: String(terms.agreedAt || ''), confirm_text: String(terms.emailText || ''),
     plan_name: String(planName || '').slice(0, 200),
+    // The Pay Page's paymentType exactly as its message gave it, cut to 40 (technical reviewer, 2026-12-21), and the
+    // accountTypes the page asked the Pay Page for ('' unless card, eft or card,eft). Kept from the start, so a row
+    // keeps them whatever ABC answers.
+    pay_type: String(payType ?? '').slice(0, 40),
+    pay_account_types: PAY_ACCOUNT_TYPES.test(String(payAccountTypes ?? '')) ? String(payAccountTypes) : '',
   };
   if (!row.utm_campaign && source.utmCampaign) row.utm_campaign = source.utmCampaign;
   const cols = Object.keys(row);   // column names come from this code only, never from the browser

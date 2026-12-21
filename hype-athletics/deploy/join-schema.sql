@@ -65,7 +65,11 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   -- messageCode, its message masked (emails, ids, runs of 6+ digits) and cut to 200, the result key names (comma
   -- separated, sorted), the HTTP status and 1 when the call timed out. No names, contact details or ids. NULL on
   -- created rows and on rows from before 2026-12-21.
-  reply_code TEXT, reply_message TEXT, reply_keys TEXT, reply_http INTEGER, reply_timed_out INTEGER
+  reply_code TEXT, reply_message TEXT, reply_keys TEXT, reply_http INTEGER, reply_timed_out INTEGER,
+  -- The Pay Page (technical reviewer, 2026-12-21; server/joinstore.js startAttempt): its paymentType exactly as its
+  -- message gave it, cut to 40, and the accountTypes the page asked for (card, eft, card,eft; '' otherwise). Saved at
+  -- the start, so every row has them. NULL on rows from before 2026-12-21.
+  pay_type TEXT, pay_account_types TEXT
 );
 CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at);
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);
