@@ -1,6 +1,6 @@
 // Render every email the site can send about a person to files, WITHOUT SENDING (Jamal, 2026-12-19: HYPE-branded emails;
 // the pictures go to him before anything is published). Writes, into the folder given (made if missing):
-//   customer-front-desk-pass-<gym>.html and .txt   the pass emailed to the person (DESK_PASS_EMAIL; proposed words)
+//   customer-front-desk-pass-<gym>.html and .txt   the pass emailed to the person (DESK_PASS_EMAIL)
 //   staff-front-desk-pass-<gym>, staff-tour, staff-rental, staff-insurance, staff-waitlist   the staff alerts
 // and, for the card checkout (off on the real site today):
 //   member-<site>-<gym>.html and .txt   the member email (real site and test site; Dearborn Heights, Wayne, no gym)

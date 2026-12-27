@@ -757,8 +757,11 @@ export function staffAlertHtml(lines, env) {
 // rows: [label, value, href?]. An empty value leaves its row out.
 export function emailTable(rows) {
   const cell = `border-top:1px solid ${E_RULE};vertical-align:top;`;
-  const html = rows.filter(([, v]) => String(v ?? '') !== '').map(([label, value, href]) => `<tr><td class="hx-line hx-mu" width="34%" style="padding:10px 16px 10px 0;font:400 14px/1.45 ${E_BODY};color:${E_MUTED};${cell}">${escH(label)}</td>`
-    + `<td class="hx-line hx-tx" style="padding:10px 0;font:600 15px/1.45 ${E_BODY};color:${E_INK};${cell}word-break:break-word;white-space:pre-line;">${href ? `<a href="${escH(href)}" class="hx-tx" style="color:${E_INK};text-decoration:underline;">${escH(value)}</a>` : escH(value)}</td></tr>`).join('');
+  // An email address: a little smaller, and on a narrow phone it wraps after its "@", never inside ".com".
+  const isMail = (href) => String(href || '').startsWith('mailto:');
+  const shown = (value, href) => (isMail(href) ? escH(value).replace('@', '@<wbr>') : escH(value));
+  const html = rows.filter(([, v]) => String(v ?? '') !== '').map(([label, value, href]) => `<tr><td class="hx-line hx-mu" width="28%" style="padding:10px 12px 10px 0;font:400 14px/1.45 ${E_BODY};color:${E_MUTED};${cell}">${escH(label)}</td>`
+    + `<td class="hx-line hx-tx" style="padding:10px 0;font:600 15px/1.45 ${E_BODY};color:${E_INK};${cell}word-break:break-word;white-space:pre-line;">${href ? `<a href="${escH(href)}" class="hx-tx" style="color:${E_INK};text-decoration:underline;${isMail(href) ? 'font-size:14px;' : ''}">${shown(value, href)}</a>` : escH(value)}</td></tr>`).join('');
   return `<tr><td style="padding:20px ${E_PAD} 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${html}</table></td></tr>\n`;
 }
 // Buttons at least 44 px tall. buttons: [label, href]; the first is the red one.
@@ -800,8 +803,8 @@ export function deskPassAlertHtml(args, env) {
 }
 
 // ---------------------------------------------------------------- the front desk pass, emailed to the person
-// Off unless DESK_PASS_EMAIL is "true" (deploy-live.py HYPE_LIVE_DESK_PASS_EMAIL). PROPOSED WORDS (Chief of Staff,
-// 2026-12-27): not to be switched on before the legal reviewer passes them and Jamal has seen the email.
+// Off unless DESK_PASS_EMAIL is "true" (deploy-live.py HYPE_LIVE_DESK_PASS_EMAIL). The words are passed by the legal
+// reviewer as written (2026-12-27): change none without them.
 export const DESK_PASS_SUBJECT = 'Your HYPE front desk pass';
 // Each gym's directions link, as on the site (src/data/site.ts mapsUrl).
 export const CLUB_MAPS = Object.freeze({

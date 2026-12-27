@@ -8,7 +8,7 @@ import { deskPassAlertHtml, deskPassAlertLines } from '../server/joinstore.js';
 
 const ENV = { SITE_URL: 'https://hypeathletics.org' };
 const decode = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
-const visible = (html) => decode(html.replace(/<head>[\s\S]*?<\/head>/i, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+const visible = (html) => decode(html.replace(/<head>[\s\S]*?<\/head>/i, ' ').replace(/<wbr>/g, '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 const hrefs = (html) => [...html.matchAll(/\shref="([^"]*)"/g)].map((m) => decode(m[1]));
 
 const PASS = { clubName: 'Wayne', planName: 'Couple · 12 months', due: '$110', member: { firstName: 'Mary', lastName: 'Jones', email: 'mary@example.com', cellPhone: '3135550100' }, submitted: 'Dec 27, 2026, 2:05 PM', abc: 'noted' };
@@ -76,6 +76,13 @@ test('form alerts: each says what happened, where, and what to do next; the deta
   assert.ok(visible(alertEmail({ ...LEADS.rental, location: 'belle-isle' }, {}, ENV).html).includes('renting space at Belle Isle.'));
   const t = alertEmail(LEADS.tour, {}, { ...ENV, LEAD_TEST: 'true' });
   assert.ok(t.subject.startsWith('[TEST] ') && visible(t.html).startsWith('TEST from the preview site.'));
+});
+
+test('an email address in the table may wrap after its "@" only as a layout hint: the address and its link are whole', () => {
+  for (const h of [deskPassAlertHtml(PASS, ENV), alertEmail(LEADS.tour, SRC, ENV).html]) {
+    assert.equal((h.match(/<wbr>/g) || []).length, 1);
+    assert.match(h, /href="mailto:mary@example\.com" class="hx-tx" style="[^"]*font-size:14px;">mary@<wbr>example\.com<\/a>/);
+  }
 });
 
 test('scripts/render-join-emails.mjs writes every email to files and sends nothing', async () => {

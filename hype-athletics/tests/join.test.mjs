@@ -2899,11 +2899,29 @@ test('front desk pass email (DESK_PASS_EMAIL): off unless exactly "true"; on, on
   for (const s of ['Hi Test,', 'Name: Test Person', 'Gym: HYPE Dearborn Heights', `Plan: ${o.d.pass.plan}`, 'Nothing has been charged.']) assert.ok(m.text.includes(s), s);
   assert.equal(`${m.subject}${m.text}${m.html}`.includes(o.d.pass.code), false, 'no code');
   assert.deepEqual([o.row.confirm_sent, o.row.confirm_status, o.row.alert_sent], [1, 200, 1]);
+  // The pass screen's line only when the email service accepted it (legal, 2026-12-27).
+  assert.equal(o.d.emailed, true);
+  assert.equal('emailed' in (await deskRun(DESK())).d, false, 'switch off: no word of it');
   // The same request again: the same pass, no email.
-  assert.equal((await deskRun(env)).mail.length, 0);
+  const same = await deskRun(env);
+  assert.deepEqual([same.d.state, same.mail.length, 'emailed' in same.d], ['pass', 0, false]);
+  // No answer in time: the pass is given without the line, and the email's result is still saved when it comes.
+  const { setPassEmailWaitForTests, PASS_EMAIL_WAIT_MS } = await import('../server/join.js');
+  assert.equal(PASS_EMAIL_WAIT_MS, 2500);
+  setPassEmailWaitForTests(20);
+  try {
+    const slowEnv = DESK({ DESK_PASS_EMAIL: 'true' }); const later = [];
+    let answer; const held = new Promise((r) => { answer = r; });
+    mockAbc([[/api\.resend\.com/, async () => { await held; return { status: 200, body: {} }; }], ...deskRoutes()]);
+    const r = await handleJoin(req('/api/join/prospect', deskBody()), slowEnv, 'prospect', { waitUntil: (p) => later.push(p) });
+    const d = await r.json();
+    assert.deepEqual([r.status, d.state, 'emailed' in d], [200, 'pass', false]);
+    answer(); await Promise.all(later);
+    assert.equal(slowEnv.JOIN_DB.attempts.get(DESK_ID).confirm_sent, 1);
+  } finally { setPassEmailWaitForTests(0); }
   // Resend refuses everything: the pass stands and the row says so.
   const bad = await deskRun(DESK({ DESK_PASS_EMAIL: 'true' }), deskBody(), [[/api\.resend\.com/, { status: 500, body: {} }], ...deskRoutes()]);
-  assert.deepEqual([bad.status, bad.d.state, bad.row.confirm_sent, bad.row.confirm_status], [200, 'pass', 0, 500]);
+  assert.deepEqual([bad.status, bad.d.state, bad.row.confirm_sent, bad.row.confirm_status, 'emailed' in bad.d], [200, 'pass', 0, 500, false]);
   // The row did not save: staff still get the alert, the person gets no email.
   const unsaved = DESK({ DESK_PASS_EMAIL: 'true' }); unsaved.JOIN_DB.failDesk = true;
   const u = await deskRun(unsaved);
@@ -3085,7 +3103,9 @@ test('front desk pass: the request id never appears in a URL, an outside call, a
 
 test('front desk pass screen: no code (Jamal, 2026-12-27); the name is the big line, then email, gym, plan, due, the screenshot line', () => {
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
-  assert.match(page, /<p class="pass-name" data-pass-name><\/p>\n\s+<p class="pass-email" data-pass-email><\/p>\n\s+<p data-pass-gym><\/p>\n\s+<p><span class="muted">Plan:<\/span> <span data-pass-plan><\/span><\/p>\n\s+<p><span class="muted">Due at sign-up:<\/span> <b data-pass-due><\/b><\/p>\n\s+<p class="small" data-pass-shot>Take a screenshot so you have it at the desk\.<\/p>/);
+  assert.match(page, /<p class="pass-name" data-pass-name><\/p>\n\s+<p class="pass-email" data-pass-email><\/p>\n\s+<p data-pass-gym><\/p>\n\s+<p><span class="muted">Plan:<\/span> <span data-pass-plan><\/span><\/p>\n\s+<p><span class="muted">Due at sign-up:<\/span> <b data-pass-due><\/b><\/p>\n\s+<p class="small" data-pass-shot>Take a screenshot so you have it at the desk\.<\/p>\n\s+<p class="small" data-pass-emailed hidden>We also emailed this to you\.<\/p>/);
+  // Shown only when the server says the email was accepted.
+  assert.ok(page.includes("showPass(res.pass, res.emailed === true);") && page.includes("$('[data-pass-emailed]').hidden = !emailed;"));
   assert.equal(/data-pass-code|pass-code|p\.code\)|textContent = p\.code/.test(page), false, 'the code is never put on the page');
   const sp = page.slice(page.indexOf('function showPass('), page.indexOf('\n  }\n', page.indexOf('function showPass(')));
   assert.equal(sp.includes('code'), false);

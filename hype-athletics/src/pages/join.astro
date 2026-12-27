@@ -289,6 +289,7 @@ const clubs = clubIds.map((id) => {
                 <p><span class="muted">Plan:</span> <span data-pass-plan></span></p>
                 <p><span class="muted">Due at sign-up:</span> <b data-pass-due></b></p>
                 <p class="small" data-pass-shot>Take a screenshot so you have it at the desk.</p>
+                <p class="small" data-pass-emailed hidden>We also emailed this to you.</p>
                 <p>Nothing has been charged. You are not a member yet. Your membership starts when you pay at the front desk.</p>
                 <p data-pass-people hidden><span class="muted">Also on this membership:</span> <span data-pass-people-names></span></p>
                 <p data-pass-id>Bring a photo ID.</p>
@@ -1303,7 +1304,7 @@ const clubs = clubIds.map((id) => {
       res = await r.json();
     } catch {}
     st.submitting = false;
-    if (r && r.ok && res.state === 'pass' && res.pass) { showPass(res.pass); passEvent(res); return; }
+    if (r && r.ok && res.state === 'pass' && res.pass) { showPass(res.pass, res.emailed === true); passEvent(res); return; }
     resetTurnstile();   // the token was used up: a fresh check for the next try
     if (r && r.status === 403) { err('details', 'Please finish the check above first.'); return; }
     // Someone on the plan is missing or doesn't fit its rules: the server's own plain words (PEOPLE_LINES).
@@ -1312,7 +1313,7 @@ const clubs = clubIds.map((id) => {
     if (r && r.status === 409) { st.replan = true; err('details', `That plan is no longer open online. Please choose again. ${stopEnding(false)}`); return; }
     err('details', DESK_FAILED_LINE);
   }
-  function showPass(p: Json) {
+  function showPass(p: Json, emailed = false) {
     result('pass');
     // "First Last" and the email under it (Jamal, 2026-12-27): from the server's reply (the saved row on a replay), else
     // from the form just filled in. Text only; never in a URL, an event or a log line.
@@ -1327,6 +1328,7 @@ const clubs = clubIds.map((id) => {
     $('[data-pass-gym]').textContent = `HYPE ${p.clubName}`;
     $('[data-pass-plan]').textContent = p.plan;
     $('[data-pass-due]').textContent = money(p.dueToday);
+    $('[data-pass-emailed]').hidden = !emailed;   // only when the server says the email was accepted
   }
   // One analytics event per pass (2026-12-27): desk_pass, never "purchase", with location, plan_id and value (the
   // amount due at sign-up, dollars) only: no code, no personal detail in its parameters. Through the one helper, as the
