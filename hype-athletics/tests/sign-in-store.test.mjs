@@ -106,7 +106,8 @@ test('wiring: the page, the Worker, the staff alert and ABC\'s own email', () =>
   assert.match(page, /CONFIRM_SCREEN_LINE\(`HYPE \$\{c\.name\}, \$\{c\.street\}, \$\{c\.city\}`\)/);
   assert.ok(!page.includes('Your agreement is on its way to your email'));
   assert.match(page, /keyTerms\(p, \{ groupPlans: groupPlans \|\| \[\], chosen, testSite: preview \}\)/);
-  assert.match(page, /box\.innerHTML = keyTermsHtml\(termsOf\(p, st\.addons, st\.groupPlans\)\);/);
+  // The online sale's box: termsOf unchanged, no lead line (the pass mode branch is deskTerms, legal 2026-12-27).
+  assert.match(page, /box\.innerHTML = deskMode\(\) \? keyTermsHtml\(deskTerms\(termsOf\(p, st\.addons, st\.groupPlans\)\), DESK_TERMS_LEAD\) : keyTermsHtml\(termsOf\(p, st\.addons, st\.groupPlans\)\);/);
   const join = read('server/join.js');
   assert.match(join, /const testSite = env\.JOIN_PREVIEW === 'true';/);
   assert.match(join, /keyTerms\(plan, \{ groupPlans: list\.plans \|\| \[\], chosen: plan\.addons\.filter\(\(a\) => !a\.held && allowedAddons\.has\(a\.name\)\), testSite \}\)/);

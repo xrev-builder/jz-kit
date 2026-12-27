@@ -2794,13 +2794,13 @@ test('front desk pass: a double click (same request id) gets the same pass with 
   assert.equal(again.status, 200);
   assert.deepEqual(again.d.pass, first.d.pass);
   assert.equal(first.d.ads, false, 'no date of birth: age unknown, so no user_data'); assert.equal(again.d.ads, undefined, 'a repeat carries no ads flag, so the page sends no second event');
+  assert.equal(again.abc.length, 0); assert.equal(again.mail.length, 0);
+  assert.equal(calls.filter((c) => c.url.includes('challenges.cloudflare.com')).length, 0, 'the replay made no Turnstile call');   // calls: the replay's own
   // ads: true only for an adult by the date of birth given, on a plan that is not an insurance plan.
   const adult = await deskRun(DESK(), deskBody({ member: { ...MEMBER, birthday: '1990-04-02' } }));
   assert.equal(adult.d.ads, true);
   const minor = await deskRun(DESK(), deskBody({ member: { ...MEMBER, birthday: `${new Date().getFullYear() - 17}-01-01` } }));
   assert.equal(minor.status, 200); assert.equal(minor.d.ads, false);
-  assert.equal(again.abc.length, 0); assert.equal(again.mail.length, 0);
-  assert.equal(calls.filter((c) => c.url.includes('challenges.cloudflare.com')).length, 0);
   // A new request id is a new pass.
   const other = await deskRun(env, deskBody({ requestId: 'cd'.repeat(16) }));
   assert.notEqual(other.d.pass.code, first.d.pass.code);

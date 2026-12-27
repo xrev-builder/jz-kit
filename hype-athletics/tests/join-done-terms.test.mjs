@@ -46,7 +46,9 @@ test('built from the plan the sale was made on (frozen as sent), the same functi
   assert.ok(result.includes('done.hidden = !doneHtml;'));
   assert.equal(/st\.plan|st\.addons|st\.groupPlans/.test(result.slice(result.indexOf('const done = '), result.indexOf('done.hidden'))), false, 'never the live state');
   // The details step: the same two functions on the same three things.
-  assert.ok(PAGE.includes('box.innerHTML = keyTermsHtml(termsOf(p, st.addons, st.groupPlans));'));
+  // Off pass mode (the online sale): keyTermsHtml(termsOf(...)) as before, no lead line. Pass mode: deskTerms over it.
+  assert.ok(PAGE.includes('box.innerHTML = deskMode() ? keyTermsHtml(deskTerms(termsOf(p, st.addons, st.groupPlans)), DESK_TERMS_LEAD) : keyTermsHtml(termsOf(p, st.addons, st.groupPlans));'));
+  assert.ok(PAGE.includes('function keyTermsHtml(kt: Json, lead = \'\') {'));
   assert.ok(PAGE.includes("$('[data-agree-text]').textContent = agreeLabel(p);"));
   // Other states unchanged.
   for (const s of ['queued', 'check', 'prospect', 'error', 'off']) assert.match(result, new RegExp(`\\n\\s+${s}: \\[`), s);
