@@ -76,7 +76,10 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   -- JOIN_REFUSED_TO_PROSPECT (2026-12-27; server/join.js prospectAfterRefusal): after a definite refusal, one POST
   -- /prospects per sale. prospect_state: sending (claimed), then added, timeout, failed or cap; NULL when never tried.
   -- prospect_http: ABC's HTTP status; prospect_id: ABC's id when it gave a 32-hex one. No personal fields.
-  prospect_state TEXT, prospect_http INTEGER, prospect_id TEXT
+  prospect_state TEXT, prospect_http INTEGER, prospect_id TEXT,
+  -- The front desk pass (2026-12-27; server/join.js deskPass): state 'desk_pass', no card, nothing charged. pass_code:
+  -- the 8-character code the person shows at the desk (XXXX-XXXX, random, no personal details); NULL on sales.
+  pass_code TEXT
 );
 CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at);
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);

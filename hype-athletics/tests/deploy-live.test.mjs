@@ -343,7 +343,7 @@ test('deploy-live joining: stage, cutover and a plain release refuse a joining-o
   assert.match(prep, /if joining and step != 'release':/);
   assert.match(prep, /bad \+= joining_problems\(stamp, code_facts\(\), secrets, actual, join_env_bad, leads=lead_vals\)/);
   assert.match(prep, /lead_vals, lead_bad, lead_note = lead_env\(os\.environ\)\n\s+bad \+= lead_bad/);
-  assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals, paused=paused\)\n/);
+  assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals, paused=paused, prospects=prospects\)\n/);
   // The switches come from switch_env, and a bad value is a refusal before anything is uploaded (2026-12-21).
   assert.match(prep, /switch_vals, switch_bad = switch_env\(os\.environ\)\n\s+bad \+= switch_bad/);
   const plan = SRC.slice(SRC.indexOf('def cutover_plan('), SRC.indexOf('def plan_text('));
@@ -678,7 +678,7 @@ const PREPARE = (scenario) => runPy([
   '  os.environ["HYPE_LIVE_RELEASES"] = d; sys.argv = ["deploy-live.py", "restore", W]',
   '  dl.restore()',
   'try:',
-  '  ctx = dl.prepare(cfg, S.get("step", "stage"), restored=bool(S.get("restored")), joining=bool(S.get("joining")), paused=bool(S.get("paused"))); out = {"ok": True, "d1": ctx["d1"], "kv": [ctx["site_ns"], ctx["daypass_ns"]], "binds": {b["name"]: b.get("text") for b in ctx["binds"] if b["type"] == "plain_text"}}',
+  '  ctx = dl.prepare(cfg, S.get("step", "stage"), restored=bool(S.get("restored")), joining=bool(S.get("joining")), paused=bool(S.get("paused")), prospects=bool(S.get("prospects"))); out = {"ok": True, "d1": ctx["d1"], "kv": [ctx["site_ns"], ctx["daypass_ns"]], "binds": {b["name"]: b.get("text") for b in ctx["binds"] if b["type"] == "plain_text"}}',
   'except SystemExit as e:',
   '  out = {"ok": False, "msg": str(e)}',
   'out["writes"] = writes; out["secretsRead"] = any(u.endswith("/secrets") for u in reads)',
@@ -715,14 +715,83 @@ test('deploy-live --joining-paused: the only binding that differs from --joining
   assert.deepEqual(o.crons, [{ cron: '0 9 * * 1' }, { cron: '*/15 * * * *' }]);
   // release passes joining for both modes (every joining check, the cron) and paused only with its own flag.
   const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def release_rollback_steps('));
-  assert.match(rel, /paused = '--joining-paused' in sys\.argv\n\s+if joining and paused:\n\s+raise SystemExit\('Refused: --joining-on and --joining-paused together\. Nothing was uploaded\.'\)/);
-  assert.match(rel, /ctx = prepare\(cfg, 'release', restored=restored, joining=joining or paused, paused=paused\)/);
-  assert.match(rel, /\('check_terms_version', [^\n]*\n\s+if joining or paused else \[\]\)/);
+  assert.match(rel, /paused = '--joining-paused' in sys\.argv\n\s+prospects = '--joining-prospects' in sys\.argv\n\s+if joining \+ paused \+ prospects > 1:\n\s+raise SystemExit\('Refused: only one of --joining-on, --joining-paused and --joining-prospects\. Nothing was uploaded\.'\)/);
+  assert.match(rel, /ctx = prepare\(cfg, 'release', restored=restored, joining=joining or paused or prospects, paused=paused, prospects=prospects\)/);
+  assert.match(rel, /\('check_terms_version', [^\n]*\n\s+if joining or paused or prospects else \[\]\)/);
   assert.match(rel, /\('check_paused', lambda: check_paused\(f'https:\/\/\{DOMAIN\}', ctx\['build'\], read_settings\)\)\] if paused else \[\]/);
   assert.match(rel, /\('check_lead_from', lambda: check_lead_from\(ctx\['binds'\], read_settings\)\)/);
   const prep = SRC.slice(SRC.indexOf('def prepare('), SRC.indexOf('def keep_release('));
-  assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals, paused=paused\)/);
-  assert.match(prep, /'joining': bool\(joining\), 'paused': bool\(paused\)/);
+  assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals, paused=paused, prospects=prospects\)/);
+  assert.match(prep, /'joining': bool\(joining\), 'paused': bool\(paused\), 'prospects': bool\(prospects\)/);
+});
+
+test('deploy-live --joining-prospects bindings: as --joining-on except ABC_AGREEMENTS_ENABLED \'\', plus ABC_PROSPECTS_ENABLED and ABC_PAYPAGE_OFF "true"; refusals', { skip: noPy }, () => {
+  const o = runPy([
+    'J = {"JOIN_ALERT_TO": "a@b.co", "LEAD_FROM": "HYPE <x@hypeathletics.org>", "ABC_DAILY_CAP": "300", "ABC_SALE_RESERVE": "100", "JOIN_MIN_AGE": "18"}',
+    'on = dl.bindings("a" * 40, "ns1", "ns2", "d1", joining=J)',
+    'pr = dl.bindings("a" * 40, "ns1", "ns2", "d1", joining=J, prospects=True)',
+    'pt = lambda bs: {b["name"]: b.get("text") for b in bs if b["type"] == "plain_text"}',
+    'REAL = "<html></html>"',
+    'noOff = [b for b in pr if b["name"] != "ABC_PAYPAGE_OFF"]',
+    'agOn = [dict(b, text="true") if b["name"] == "ABC_AGREEMENTS_ENABLED" else b for b in pr]',
+    'print(json.dumps({"on": pt(on), "pr": pt(pr), "refPr": dl.refusals({}, REAL, pr, [], prospects=True),',
+    '  "refPrAsJoining": dl.refusals({}, REAL, pr, [], joining=True), "refNoOff": dl.refusals({}, REAL, noOff, [], prospects=True),',
+    '  "refAgOn": dl.refusals({}, REAL, agOn, [], prospects=True), "secret": dl.refusals({}, REAL, pr, ["ABC_PROSPECTS_ENABLED"], prospects=True),',
+    '  "aloneNoJoining": pt(dl.bindings("a" * 40, "ns1", "ns2", "d1", prospects=True)) == pt(dl.bindings("a" * 40, "ns1", "ns2", "d1")),',
+    '  "sandbox": list(dl.SANDBOX_NAMES), "settings": dl.PROSPECTS_SETTINGS}))',
+  ].join('\n'));
+  const diff = [...new Set([...Object.keys(o.on), ...Object.keys(o.pr)])].filter((k) => o.on[k] !== o.pr[k]).sort();
+  assert.deepEqual(diff, ['ABC_AGREEMENTS_ENABLED', 'ABC_PAYPAGE_OFF', 'ABC_PROSPECTS_ENABLED']);
+  assert.deepEqual([o.pr.JOIN_ENABLED, o.pr.ABC_AGREEMENTS_ENABLED, o.pr.ABC_PROSPECTS_ENABLED, o.pr.ABC_PAYPAGE_OFF], ['true', '', 'true', 'true']);
+  assert.deepEqual(o.settings, { JOIN_ENABLED: 'true', ABC_AGREEMENTS_ENABLED: '', ABC_PROSPECTS_ENABLED: 'true', ABC_PAYPAGE_OFF: 'true' });
+  assert.deepEqual(o.refPr, []);
+  assert.match(o.refPrAsJoining.join(' '), /ABC_PROSPECTS_ENABLED is set/);
+  assert.match(o.refNoOff.join(' '), /--joining-prospects needs ABC_PAYPAGE_OFF bound "true"/);
+  assert.match(o.refAgOn.join(' '), /ABC_AGREEMENTS_ENABLED is set/);
+  assert.match(o.secret.join(' '), /secret named ABC_PROSPECTS_ENABLED/);
+  assert.equal(o.aloneNoJoining, true, 'prospects without the joining values binds nothing more');
+  assert.ok(o.sandbox.includes('JOIN_DESK_PASS_PREVIEW'), 'the test-site switch is refused on the real site');
+  // prepare: release only, alone; the command line refuses stage and cutover.
+  for (const [s, j, pz] of [['stage', true, false], ['cutover', true, false], ['release', false, false], ['release', true, true]]) {
+    const p = PREPARE({ step: s, joining: j, paused: pz, prospects: true });
+    assert.equal(p.ok, false, s);
+    assert.match(p.msg, /--joining-prospects is for release only, on its own/, s);
+    assert.deepEqual(p.writes, [], s);
+  }
+  for (const step of ['stage', 'cutover']) {
+    const r = spawnSync('python3', [join(ROOT, 'deploy', 'deploy-live.py'), step, '--joining-prospects', '--jamal-said-go'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+    assert.notEqual(r.status, 0, step);
+    assert.match(r.stderr, /--joining-prospects is for release only: stage and cutover go with joining off\. Nothing changed\./, step);
+  }
+  const preview = readFileSync(new URL('../deploy/deploy-preview.py', import.meta.url), 'utf8');
+  assert.match(preview, /\{'type': 'plain_text', 'name': 'JOIN_DESK_PASS_PREVIEW', 'text': 'true'\}/);
+  assert.equal(/'name': 'ABC_PROSPECTS_ENABLED'/.test(preview), false, 'the test site never binds the ABC prospect switch');
+});
+
+test('deploy-live --joining-prospects read-back: the four switches exactly, the version, then agreement and Pay Page shut; anything else stops', { skip: noPy }, () => {
+  const o = runPy([
+    'B = "b" * 40',
+    'GOOD = {"JOIN_ENABLED": "true", "ABC_AGREEMENTS_ENABLED": "", "ABC_PROSPECTS_ENABLED": "true", "ABC_PAYPAGE_OFF": "true"}',
+    'def run(over=None, ag=(503, "not_enabled"), pp=(503, "paypage_not_ready"), ver=None):',
+    '  s = dict(GOOD, **(over or {}))',
+    '  binds = [{"type": "plain_text", "name": k, "text": v} for k, v in s.items() if v is not None]',
+    '  seq = list(ver or [(200, B)])',
+    '  posts = []',
+    '  def read(u): st, b = seq.pop(0) if len(seq) > 1 else seq[0]; return st, {"build": b}',
+    '  def post(u, body): posts.append(u); return (ag if u.endswith("/agreement") else pp)[0], {"error": (ag if u.endswith("/agreement") else pp)[1]}',
+    '  try: dl.check_prospects("https://x", B, lambda: {"bindings": binds}, read, post, sleep=lambda n: None); return ["PASSED", posts]',
+    '  except SystemExit as e: return [str(e), posts]',
+    'print(json.dumps({"ok": run(), "agOn": run({"ABC_AGREEMENTS_ENABLED": "true"}), "ppOn": run({"ABC_PAYPAGE_OFF": ""}), "missing": run({"ABC_PROSPECTS_ENABLED": None}),',
+    '  "agOpen": run(ag=(403, "verify")), "ppOpen": run(pp=(200, None)), "spread": run(ver=[(200, "c" * 40), (200, B)]), "old": run(ver=[(200, "c" * 40)])}))',
+  ].join('\n'));
+  assert.equal(o.ok[0], 'PASSED');
+  assert.deepEqual(o.ok[1], ['https://x/api/join/agreement', 'https://x/api/join/paypage']);
+  for (const k of ['agOn', 'ppOn', 'missing']) { assert.match(o[k][0], /reads back as .*, not .*Stop sign-ups now \(a person decides\): env -u CLOUDFLARE_API_TOKEN python3 deploy\/join-switch\.py live off/, k); assert.deepEqual(o[k][1], [], k); }
+  assert.match(o.agOpen[0], /POST https:\/\/x\/api\/join\/agreement answered 403 'verify', not 503 'not_enabled': a card path may be open/);
+  assert.match(o.ppOpen[0], /POST https:\/\/x\/api\/join\/paypage answered 200 None, not 503 'paypage_not_ready'/);
+  assert.equal(o.spread[0], 'PASSED');
+  assert.match(o.old[0], /api\/join\/version answered 200 with build c{40}, not b{40}/);
+  assert.deepEqual(o.old[1], [], 'no POST before the new Worker answers');
 });
 
 test('deploy-live --joining-paused refusals: with --joining-on, for stage and cutover, a build that is not joining-on', { skip: noPy }, () => {
@@ -734,7 +803,7 @@ test('deploy-live --joining-paused refusals: with --joining-on, for stage and cu
     'print(json.dumps({"both": rel("--joining-on", "--joining-paused"), "bothRev": rel("--joining-paused", "--joining-on"),',
     '  "stamp": dl.joining_problems({"joinOnline": False, "termsVersion": "a" * 64}, {"termsVersion": "a" * 64}, [], {})}))',
   ].join('\n'));
-  for (const k of ['both', 'bothRev']) assert.equal(o[k], 'Refused: --joining-on and --joining-paused together. Nothing was uploaded.', k);
+  for (const k of ['both', 'bothRev']) assert.equal(o[k], 'Refused: only one of --joining-on, --joining-paused and --joining-prospects. Nothing was uploaded.', k);
   assert.match(o.stamp.join(' '), /the build stamp does not say joining on/);
   // prepare refuses it outside release, or without the joining checks, before anything is read or written.
   for (const [s, j] of [['stage', true], ['cutover', true], ['release', false]]) {
@@ -883,8 +952,10 @@ test('deploy-live upload: a failed schedules step does not skip the rest; releas
   const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def release_rollback_steps('));
   // Paused: check_paused is FIRST (CTO, 2026-12-27); every mode then runs check_new_worker, check_lead_from, and
   // (joining on or paused) check_terms_version, in that order.
-  assert.match(rel, /failed = upload\(cfg, ctx\)\n\s+read_settings = lambda: dp\.api\('GET', f'\{cfg\["api"\]\}\/workers\/scripts\/\{SCRIPT\}\/settings'\)\n\s+# [^\n]*\n\s+run_checks\(\(\[\('check_paused', lambda: check_paused\(f'https:\/\/\{DOMAIN\}', ctx\['build'\], read_settings\)\)\] if paused else \[\]\)\n\s+\+ \[\('check_new_worker', lambda: dp\.check_new_worker\(f'https:\/\/\{DOMAIN\}', ctx\['build'\]\)\),\n\s+\('check_lead_from', lambda: check_lead_from\(ctx\['binds'\], read_settings\)\)\]\n\s+\+ \(\[\('check_terms_version', lambda: check_terms_version\(f'https:\/\/\{DOMAIN\}', ctx\['stamp'\]\['termsVersion'\]\)\)\]\n\s+if joining or paused else \[\]\),\n\s+failed, joining=joining\)/);
+  // Prospects (2026-12-27): check_prospects first likewise (only one mode runs at a time).
+  assert.match(rel, /failed = upload\(cfg, ctx\)\n\s+read_settings = lambda: dp\.api\('GET', f'\{cfg\["api"\]\}\/workers\/scripts\/\{SCRIPT\}\/settings'\)\n\s+# [^\n]*\n\s+# [^\n]*\n\s+run_checks\(\(\[\('check_paused', lambda: check_paused\(f'https:\/\/\{DOMAIN\}', ctx\['build'\], read_settings\)\)\] if paused else \[\]\)\n\s+\+ \(\[\('check_prospects', lambda: check_prospects\(f'https:\/\/\{DOMAIN\}', ctx\['build'\], read_settings\)\)\] if prospects else \[\]\)\n\s+\+ \[\('check_new_worker', lambda: dp\.check_new_worker\(f'https:\/\/\{DOMAIN\}', ctx\['build'\]\)\),\n\s+\('check_lead_from', lambda: check_lead_from\(ctx\['binds'\], read_settings\)\)\]\n\s+\+ \(\[\('check_terms_version', lambda: check_terms_version\(f'https:\/\/\{DOMAIN\}', ctx\['stamp'\]\['termsVersion'\]\)\)\]\n\s+if joining or paused or prospects else \[\]\),\n\s+failed, joining=joining\)/);
   assert.equal((rel.match(/'check_paused'/g) || []).length, 1);
+  assert.equal((rel.match(/'check_prospects'/g) || []).length, 1);
   assert.match(rel, /\('check_terms_version', lambda: check_terms_version\(/);
   assert.match(rel, /finish\(failed, f'Live: /);
   const stg = SRC.slice(SRC.indexOf('def stage():'), SRC.indexOf('def release():'));
@@ -942,7 +1013,7 @@ test('deploy-live point 1: stage refuses once hypeathletics.org is attached; rel
   ].join('\n'));
   for (const step of ['release', 'cutover', 'rollback']) assert.match(o[step], new RegExp(`^${step} changes the live site: run it only with Jamal's go`));
   const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def rollback_steps('));
-  for (const step of ["need_go('release')", "prepare(cfg, 'release', restored=restored, joining=joining or paused, paused=paused)", "keep_release(cfg, ctx, 'release')", 'upload(cfg, ctx)', "dp.check_new_worker(f'https://{DOMAIN}'"]) {
+  for (const step of ["need_go('release')", "prepare(cfg, 'release', restored=restored, joining=joining or paused or prospects, paused=paused, prospects=prospects)", "keep_release(cfg, ctx, 'release')", 'upload(cfg, ctx)', "dp.check_new_worker(f'https://{DOMAIN}'"]) {
     assert.ok(rel.includes(step), step);
   }
 });

@@ -45,6 +45,14 @@ repo: the source the build saw is checked against `git archive <commit>`.
                              reads back JOIN_ENABLED '' and LEAD_FROM, and checks /api/join/plans?club=9554 answers 404
                              and /api/join/version answers the build. Never with --joining-on; release only. Reopening
                              stays `join-switch.py live restore` (it puts back the value its last "off" saved).
+  release --joining-prospects --jamal-said-go
+                             FRONT DESK PASSES (2026-12-27; Jamal: sign-ups without a card). The same checks as
+                             --joining-on, but binds JOIN_ENABLED "true", ABC_AGREEMENTS_ENABLED '', ABC_PROSPECTS_ENABLED
+                             "true" and ABC_PAYPAGE_OFF "true": the person gets a pass to pay at the desk, staff get an
+                             alert, ABC gets a prospect. After the upload, FIRST: the four read back exactly, the version
+                             answers the build, and POST /api/join/agreement (503 not_enabled) and /api/join/paypage (503
+                             paypage_not_ready) are shut. Needs join-migrate.sh first (pass_code). Release only, alone.
+                             Off again: join-switch.py live off (sign-ups off), or a release with another mode.
   restore <commit>           Local only, changes nothing online: unpacks a kept release (releases/<commit>/dist.tar.gz
                              into dist/, its stamp into .astro/). Then, with Jamal's go:
                              HYPE_BUILD_ID=<commit> deploy-live.py release --restored --jamal-said-go
@@ -178,9 +186,11 @@ TERMS_COLUMNS = ('terms_version', 'terms_label', 'terms_agreed_at', 'confirm_tex
 OPEN_GYMS = ('9554', '9553')
 NOINDEX_META = '<meta name="robots" content="noindex'
 # Names that open test-site-only paths. Never bound, never a secret, never in the environment of a live deploy.
-SANDBOX_NAMES = ('JOIN_SANDBOX', 'JOIN_SANDBOX_WRITES', 'JOIN_SANDBOX_KEY', 'JOIN_PREVIEW', 'JOIN_TEST_DATE', 'LEAD_TEST', 'DAYPASS_DEMO')
+SANDBOX_NAMES = ('JOIN_SANDBOX', 'JOIN_SANDBOX_WRITES', 'JOIN_SANDBOX_KEY', 'JOIN_PREVIEW', 'JOIN_TEST_DATE', 'LEAD_TEST', 'DAYPASS_DEMO',
+                 'JOIN_DESK_PASS_PREVIEW')
 MUST_BE_EMPTY = ('ABC_AGREEMENTS_ENABLED', 'ABC_PROSPECTS_ENABLED', 'JOIN_ENABLED')
 JOINING_SWITCHES = ('ABC_AGREEMENTS_ENABLED', 'JOIN_ENABLED')   # "true" only with release --joining-on
+PROSPECTS_SWITCHES = ('ABC_PROSPECTS_ENABLED', 'JOIN_ENABLED')   # "true" only with release --joining-prospects
 INTERNAL_TABLE = re.compile(r'^(sqlite_|_cf_|d1_)')
 TABLE_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 # Never source (integrations/build-stamp.mjs SKIP_DIRS and SKIP_FILE: the same lists).
@@ -213,10 +223,11 @@ def settings(env=None):
 
 # ---------------------------------------------------------------- pure checks (tests/deploy-live.test.mjs)
 
-def refusals(env, index_html, bindings=(), secret_names=(), joining=False):
+def refusals(env, index_html, bindings=(), secret_names=(), joining=False, prospects=False):
     """Every reason this deploy must not go on ([] when none). joining: `release --joining-on`, where JOIN_ENABLED and
     ABC_AGREEMENTS_ENABLED are bound "true" by bindings() itself; ABC_PROSPECTS_ENABLED stays refused, and none of the
-    three may ever be a secret."""
+    three may ever be a secret. prospects (`release --joining-prospects`): JOIN_ENABLED and ABC_PROSPECTS_ENABLED may be
+    "true", ABC_AGREEMENTS_ENABLED stays refused, and ABC_PAYPAGE_OFF must be bound "true"."""
     out = []
     # The same rule as src/lib/build-mode.mjs: exactly "1" is the test-site build.
     if str(env.get('PUBLIC_PREVIEW', '')) == '1':
@@ -229,10 +240,13 @@ def refusals(env, index_html, bindings=(), secret_names=(), joining=False):
     for b in bindings:
         if b.get('name') in SANDBOX_NAMES:
             out.append(f'the Worker would get {b["name"]}')
-        allowed = joining and b.get('name') in JOINING_SWITCHES and str(b.get('text', '')) == 'true'
+        allowed = (joining and b.get('name') in JOINING_SWITCHES and str(b.get('text', '')) == 'true') or (
+            prospects and b.get('name') in PROSPECTS_SWITCHES and str(b.get('text', '')) == 'true')
         if b.get('name') in MUST_BE_EMPTY and str(b.get('text', '')).strip() and not allowed:
             out.append(f'{b["name"]} is set: write switches and online joining stay off'
-                       + ('' if joining else ' (only release --joining-on turns the checkout on)'))
+                       + ('' if joining or prospects else ' (only release --joining-on turns the checkout on)'))
+    if prospects and not any(b.get('name') == 'ABC_PAYPAGE_OFF' and b.get('type') == 'plain_text' and b.get('text') == 'true' for b in bindings):
+        out.append('--joining-prospects needs ABC_PAYPAGE_OFF bound "true": no card form may load in this mode')
     for n in secret_names:
         if n in SANDBOX_NAMES or n in MUST_BE_EMPTY:
             out.append(f'the Worker has a secret named {n}: delete it first')
@@ -566,11 +580,13 @@ def file_record():
     return rec
 
 
-def bindings(build, site_ns, daypass_ns, d1_id, joining=None, leads=None, switches=None, paused=False):
+def bindings(build, site_ns, daypass_ns, d1_id, joining=None, leads=None, switches=None, paused=False, prospects=False):
     """joining: None (joining off: JOIN_ENABLED and ABC_AGREEMENTS_ENABLED bound empty, so a release without the flag
     turns the checkout back off), or the values from joining_env() for `release --joining-on`. leads: the set values
     from lead_env(), bound as plain text joining on or off (LEAD_FROM once: --joining-on binds its own).
-    paused (`release --joining-paused`, 2026-12-27): everything --joining-on binds, except JOIN_ENABLED ''."""
+    paused (`release --joining-paused`, 2026-12-27): everything --joining-on binds, except JOIN_ENABLED ''.
+    prospects (`release --joining-prospects`, 2026-12-27): everything --joining-on binds, except ABC_AGREEMENTS_ENABLED
+    '', plus ABC_PROSPECTS_ENABLED and ABC_PAYPAGE_OFF "true": the front desk pass, no card form."""
     out = [
         {'type': 'kv_namespace', 'name': 'SITE', 'namespace_id': site_ns},
         {'type': 'kv_namespace', 'name': 'DAYPASS', 'namespace_id': daypass_ns},
@@ -578,7 +594,7 @@ def bindings(build, site_ns, daypass_ns, d1_id, joining=None, leads=None, switch
         {'type': 'plain_text', 'name': 'SITE_URL', 'text': f'https://{DOMAIN}'},
         # Online joining (src/data/site.ts joinOnlineEnabled, server/join.js): off unless release --joining-on.
         {'type': 'plain_text', 'name': 'JOIN_ENABLED', 'text': 'true' if joining and not paused else ''},
-        {'type': 'plain_text', 'name': 'ABC_AGREEMENTS_ENABLED', 'text': 'true' if joining else ''},
+        {'type': 'plain_text', 'name': 'ABC_AGREEMENTS_ENABLED', 'text': 'true' if joining and not prospects else ''},
         # Meta Conversions API off until General Counsel answers (as on the test site).
         {'type': 'plain_text', 'name': 'META_CAPI_ENABLED', 'text': 'false'},
         {'type': 'plain_text', 'name': 'JOIN_BUILD_ID', 'text': build},
@@ -589,6 +605,9 @@ def bindings(build, site_ns, daypass_ns, d1_id, joining=None, leads=None, switch
     if joining:
         for name in ('JOIN_ALERT_TO', 'LEAD_FROM', 'ABC_DAILY_CAP', 'ABC_SALE_RESERVE', 'JOIN_MIN_AGE'):
             out.append({'type': 'plain_text', 'name': name, 'text': str(joining[name])})
+    if joining and prospects:
+        out.append({'type': 'plain_text', 'name': 'ABC_PROSPECTS_ENABLED', 'text': 'true'})
+        out.append({'type': 'plain_text', 'name': 'ABC_PAYPAGE_OFF', 'text': 'true'})
     for name in LEAD_ENV:
         if (leads or {}).get(name) and not (joining and name == 'LEAD_FROM'):
             out.append({'type': 'plain_text', 'name': name, 'text': str(leads[name])})
@@ -700,7 +719,7 @@ def load_stamp(path=None):
 
 # ---------------------------------------------------------------- upload steps
 
-def prepare(cfg, step, restored=False, joining=False, paused=False):
+def prepare(cfg, step, restored=False, joining=False, paused=False, prospects=False):
     """Every check before an upload (stage or release). Uploads nothing. Returns what the upload needs.
     joining: `release --joining-on` (technical reviewer, 2026-12-19): the checkout and ABC writes on, only after every
     joining check passes; without it the build must be joining off, and the release binds both switches empty."""
@@ -717,6 +736,10 @@ def prepare(cfg, step, restored=False, joining=False, paused=False):
     # paused). Never with --joining-on, never outside release (main() and release() refuse both too).
     if paused and (not joining or step != 'release'):
         bad.append('--joining-paused is for release only, on its own (not with --joining-on)')
+    # --joining-prospects (2026-12-27): a joining-on build with every joining check, but the front desk pass in place
+    # of the card checkout (bindings: ABC_AGREEMENTS_ENABLED '', ABC_PROSPECTS_ENABLED and ABC_PAYPAGE_OFF "true").
+    if prospects and (not joining or paused or step != 'release'):
+        bad.append('--joining-prospects is for release only, on its own (not with --joining-on or --joining-paused)')
     if not joining:
         bad += joining_off_problems(stamp)
     join_vals, join_env_bad = joining_env(os.environ) if joining else (None, [])
@@ -758,8 +781,8 @@ def prepare(cfg, step, restored=False, joining=False, paused=False):
     if bad:
         raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
     site_ns, daypass_ns = namespace_id(cfg, SITE_NS_TITLE), namespace_id(cfg, DAYPASS_NS_TITLE)
-    binds = bindings(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals, paused=paused)
-    bad = refusals(os.environ, index_html, binds, secrets, joining=joining)
+    binds = bindings(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals, paused=paused, prospects=prospects)
+    bad = refusals(os.environ, index_html, binds, secrets, joining=joining and not prospects, prospects=prospects)
     # The schedules this release sets must fit in the account's cron triggers, checked before anything is uploaded.
     counts = account_cron_counts(cfg)
     # Printed, so a person can compare them with a read by hand (technical reviewer, 2026-12-19).
@@ -773,7 +796,7 @@ def prepare(cfg, step, restored=False, joining=False, paused=False):
     if lead_note:
         print(lead_note)
     return {'build': build, 'stamp': stamp, 'files': files, 'binds': binds, 'site_ns': site_ns, 'daypass_ns': daypass_ns, 'd1': db,
-            'joining': bool(joining), 'paused': bool(paused)}
+            'joining': bool(joining), 'paused': bool(paused), 'prospects': bool(prospects)}
 
 
 def crons(joining):
@@ -961,28 +984,87 @@ def check_paused(base, build, read_settings, read=None, tries=12, sleep=None):
     print(f'  joining paused: JOIN_ENABLED \'\', /api/join/plans 404, /api/join/version {build}')
 
 
+PROSPECTS_SETTINGS = {'JOIN_ENABLED': 'true', 'ABC_AGREEMENTS_ENABLED': '', 'ABC_PROSPECTS_ENABLED': 'true', 'ABC_PAYPAGE_OFF': 'true'}
+
+
+def check_prospects(base, build, read_settings, read=None, post=None, tries=12, sleep=None):
+    """After a --joining-prospects upload (2026-12-27): the four switches read back exactly as PROSPECTS_SETTINGS
+    (plain text), /api/join/version answers this build (waited for, as check_paused), then the card paths are shut:
+    POST /api/join/agreement answers 503 not_enabled and POST /api/join/paypage 503 paypage_not_ready (no ABC call
+    either way: both answer before any). Any difference stops, with the command that turns sign-ups off."""
+    got = {b.get('name'): b for b in ((read_settings() or {}).get('bindings') or [])}
+    for name, want in PROSPECTS_SETTINGS.items():
+        b = got.get(name)
+        shown = None if not b else (b.get('text') if b.get('type') == 'plain_text' else f'<{b.get("type")}>')
+        if shown != want:
+            raise SystemExit(f'the Worker\'s {name} reads back as {shown!r}, not {want!r}. '
+                             f'Stop sign-ups now (a person decides): {KILL_JOINING}')
+
+    def default_read(u):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u, headers={'user-agent': 'hype-live-deploy-check', 'cache-control': 'no-cache'}), timeout=15) as r:
+                return r.status, json.loads(r.read().decode('utf-8') or '{}')
+        except urllib.error.HTTPError as e:
+            return e.code, {}
+
+    def default_post(u, body):
+        req = urllib.request.Request(u, data=json.dumps(body).encode(), method='POST',
+                                     headers={'user-agent': 'hype-live-deploy-check', 'content-type': 'application/json'})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.status, json.loads(r.read().decode('utf-8') or '{}')
+        except urllib.error.HTTPError as e:
+            try:
+                return e.code, json.loads(e.read().decode('utf-8') or '{}')
+            except ValueError:
+                return e.code, {}
+    read, post = read or default_read, post or default_post
+    sleep = sleep or __import__('time').sleep
+    status, body = read(f'{base}/api/join/version')
+    v = str((body or {}).get('build') or '')
+    for _ in range(tries - 1):
+        if status == 200 and v == build:
+            break
+        sleep(10)
+        status, body = read(f'{base}/api/join/version')
+        v = str((body or {}).get('build') or '')
+    if status != 200 or v != build:
+        raise SystemExit(f'{base}/api/join/version answered {status} with build {v or "none"}, not {build}.')
+    for path, error in (('agreement', 'not_enabled'), ('paypage', 'paypage_not_ready')):
+        status, body = post(f'{base}/api/join/{path}', {'club': '9554'})
+        if status != 503 or (body or {}).get('error') != error:
+            raise SystemExit(f'POST {base}/api/join/{path} answered {status} {(body or {}).get("error")!r}, not 503 {error!r}: '
+                             f'a card path may be open. Stop sign-ups now (a person decides): {KILL_JOINING}')
+    print(f'  front desk passes: {", ".join(f"{k} {v!r}" for k, v in PROSPECTS_SETTINGS.items())}; '
+          f'/api/join/agreement and /api/join/paypage shut; /api/join/version {build}')
+
+
 def release():
     need_go('release')
     restored = '--restored' in sys.argv
     joining = '--joining-on' in sys.argv
     paused = '--joining-paused' in sys.argv
-    if joining and paused:
-        raise SystemExit('Refused: --joining-on and --joining-paused together. Nothing was uploaded.')
+    prospects = '--joining-prospects' in sys.argv
+    if joining + paused + prospects > 1:
+        raise SystemExit('Refused: only one of --joining-on, --joining-paused and --joining-prospects. Nothing was uploaded.')
     cfg = settings()
-    ctx = prepare(cfg, 'release', restored=restored, joining=joining or paused, paused=paused)
+    ctx = prepare(cfg, 'release', restored=restored, joining=joining or paused or prospects, paused=paused, prospects=prospects)
     print(f'Releasing build {ctx["build"]} to https://{DOMAIN}/' + (' (a kept release, put back)' if restored else '')
           + (' with JOINING PAUSED: a joining-on build and its settings, JOIN_ENABLED empty (reopen: join-switch.py live restore)' if paused
+             else ' with FRONT DESK PASSES: sign-ups on, no card form, no ABC agreement, ABC prospects on' if prospects
              else ' with JOINING ON: the checkout, ABC writes and the 15-minute follow-up' if joining else ' with joining off'))
     if not restored:
         keep_release(cfg, ctx, 'release')
     failed = upload(cfg, ctx)
     read_settings = lambda: dp.api('GET', f'{cfg["api"]}/workers/scripts/{SCRIPT}/settings')
     # Paused: the sign-ups-off proof goes FIRST (CTO, 2026-12-27), so another check failing can never skip it.
+    # Prospects: the card-paths-shut proof goes first, for the same reason.
     run_checks(([('check_paused', lambda: check_paused(f'https://{DOMAIN}', ctx['build'], read_settings))] if paused else [])
+               + ([('check_prospects', lambda: check_prospects(f'https://{DOMAIN}', ctx['build'], read_settings))] if prospects else [])
                + [('check_new_worker', lambda: dp.check_new_worker(f'https://{DOMAIN}', ctx['build'])),
                   ('check_lead_from', lambda: check_lead_from(ctx['binds'], read_settings))]
                + ([('check_terms_version', lambda: check_terms_version(f'https://{DOMAIN}', ctx['stamp']['termsVersion']))]
-                  if joining or paused else []),
+                  if joining or paused or prospects else []),
                failed, joining=joining)   # paused: sign-ups are off, so no "ON without the follow-up" warning
     finish(failed, f'Live: https://{DOMAIN}/ (build {ctx["build"]}). Kept releases: {cfg["releases"]}.\n' + release_rollback_steps(cfg),
            joining=joining)
@@ -1176,9 +1258,11 @@ if __name__ == '__main__':
     step = sys.argv[1] if len(sys.argv) > 1 else ''
     if step not in steps:
         raise SystemExit('Usage: deploy-live.py stage | cutover --plan | cutover --jamal-said-go | release --jamal-said-go '
-                         '[--restored] [--joining-on | --joining-paused] | restore <commit> | rollback --jamal-said-go')
+                         '[--restored] [--joining-on | --joining-paused | --joining-prospects] | restore <commit> | rollback --jamal-said-go')
     if '--joining-on' in sys.argv and step != 'release':
         raise SystemExit('--joining-on is for release only: stage and cutover go with joining off. Nothing changed.')
     if '--joining-paused' in sys.argv and step != 'release':
         raise SystemExit('--joining-paused is for release only: stage and cutover go with joining off. Nothing changed.')
+    if '--joining-prospects' in sys.argv and step != 'release':
+        raise SystemExit('--joining-prospects is for release only: stage and cutover go with joining off. Nothing changed.')
     steps[step]()

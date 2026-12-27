@@ -284,6 +284,78 @@ export async function saveProspectResult(db, tx, { state, http = null, id = '' }
     .bind(tx, String(state), Number.isInteger(http) ? http : null, /^[0-9a-f]{32}$/i.test(String(id || '')) ? String(id) : '', now.toISOString()).run();
 }
 
+// ---------------------------------------------------------------- front desk pass (Jamal, 2026-12-27)
+// "give them something where they can just give it to the front desk and they could charge them from there and give a
+// membership card and be on their way immediately." No card online: one join_attempts row, state 'desk_pass', keyed
+// by the page's request id (tx = 32 hex, made once per pass on the page), so a double click or a resent request gets
+// the same pass, never a second ABC call or alert. Plain columns, like every other row; purged after 1 year with them.
+// The code: 8 characters from 31 (no 0, 1, I, L, O), XXXX-XXXX, from crypto.getRandomValues, nothing personal in it.
+export const PASS_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const PASS_CODE_RE = /^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/;
+export function newPassCode() {
+  const out = [];
+  while (out.length < 8) {
+    for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < 248 && out.length < 8) out.push(PASS_ALPHABET[b % 31]);   // 248 = 8 x 31: no bias
+  }
+  return `${out.slice(0, 4).join('')}-${out.slice(4).join('')}`;
+}
+export const DESK_PASS_STATE = 'desk_pass';
+// 'saved', or 'exists' when a row with this request id is already there (then readDeskPass gives its pass).
+export async function startDeskPass(db, { tx, club, planId, planName, dueToday, code, member, source = {}, now = new Date() }) {
+  const row = {
+    tx, created_at: now.toISOString(), updated_at: now.toISOString(), club, plan_id: planId, plan_name: String(planName || '').slice(0, 200),
+    email_hash: await emailKey(member.email), state: DESK_PASS_STATE,
+    first_name: member.firstName || '', last_name: member.lastName || '', email: member.email || '', phone: member.cellPhone || '',
+    due_today: Number.isInteger(dueToday) ? dueToday : null, pass_code: code,
+    channel: source.channel || '', source_label: source.label || '', campaign_id: source.campaignId || '',
+    heard: source.heard || '', heard_other: source.heardOther || '', utm_campaign: source.utmCampaign || '',
+  };
+  const cols = Object.keys(row);
+  const r = await db.prepare(`INSERT INTO join_attempts (${cols.join(', ')}) VALUES (${cols.map((_, i) => `?${i + 1}`).join(', ')}) ON CONFLICT(tx) DO NOTHING`)
+    .bind(...cols.map((c) => row[c])).run();
+  return r && r.meta && r.meta.changes === 1 ? 'saved' : 'exists';
+}
+// The pass a request id already has (a double click): only a desk_pass row, only the fields the pass shows.
+export async function readDeskPass(db, tx) {
+  return db.prepare(`SELECT pass_code, club, plan_name, due_today, first_name FROM join_attempts WHERE tx = ?1 AND state = '${DESK_PASS_STATE}'`).bind(tx).first();
+}
+
+// The staff alert for a pass (legal reviewer, 2026-12-27: "Due at sign-up", the same words as the pass). abc: what
+// became of the ABC prospect: noted (made, with the pass code in its notes), added (made, the note did not save),
+// failed, cap, timeout, or off (not tried: the test site, or no ABC keys).
+export const DESK_ABC_LINE = Object.freeze({
+  noted: 'yes, the pass code is in the prospect\'s notes',
+  added: 'yes, but the note with the pass code did not save',
+  failed: 'no, ABC did not take it: add them by hand',
+  cap: 'no, ABC did not take it: add them by hand',
+  timeout: 'unknown, ABC did not answer: check ABC before adding them',
+  off: 'not tried (test site)',
+});
+export function deskPassAlertLines({ code, clubName, planName, due, member, submitted, abc }) {
+  return [
+    'Someone asked to join online and will pay at the front desk. Nobody has been charged. Please call them.',
+    `Front desk pass: ${code}`,
+    `Name: ${member.firstName} ${member.lastName}`, `Email: ${member.email || ''}`, `Mobile: ${member.cellPhone || ''}`,
+    `Gym: HYPE ${clubName}`, `Plan: ${planName}`,
+    `Due at sign-up, as shown to them: ${due}`,
+    `Submitted: ${submitted}`,
+    `In ABC as a prospect: ${DESK_ABC_LINE[abc] || DESK_ABC_LINE.failed}`,
+    'Reply to this email to write to them.',
+  ];
+}
+export async function alertDeskPass(env, args) {
+  const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const key = env.LEAD_RESEND_API_KEY;
+  if (!to.length || !key) return { sent: 0, status: 0 };
+  const lines = deskPassAlertLines(args);
+  const test = env.JOIN_PREVIEW === 'true' ? '[TEST] ' : '';
+  try {
+    const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyToFor(args.member && args.member.email),
+      subject: `${test}Online sign-up: front desk pass ${args.code}, HYPE ${args.clubName}`, text: lines.join('\n'), html: staffAlertHtml(lines, env) });
+    return { sent: res.ok ? 1 : 0, status: Number(res.status) || 0 };
+  } catch { return { sent: 0, status: 0 }; }
+}
+
 export async function saveNoteResult(db, tx, result, now = new Date()) {
   await db.prepare('UPDATE join_attempts SET note_state = ?2, updated_at = ?3 WHERE tx = ?1').bind(tx, String(result), now.toISOString()).run();
 }

@@ -425,6 +425,11 @@ class FakeD1 {
         if (/INSERT INTO join_counters/.test(sql)) { db.log.push(`bump:${a[0]}`); const n = (db.counters.get(a[0]) || 0) + 1; db.counters.set(a[0], n); return { n }; }
         if (/FROM join_plan_cache/.test(sql)) return db.planCache.get(a[0]) || null;
         if (/^SELECT n FROM join_counters/.test(sql)) { db.log.push(`read:${a[0]}`); return db.counters.has(a[0]) ? { n: db.counters.get(a[0]) } : null; }   // readCounter
+        if (/^SELECT pass_code, club, plan_name, due_today, first_name FROM join_attempts WHERE tx = \?1 AND state = 'desk_pass'$/.test(sql)) {   // readDeskPass
+          db.log.push('desk-read');
+          const r = db.attempts.get(a[0]);
+          return r && r.state === 'desk_pass' ? { pass_code: r.pass_code, club: r.club, plan_name: r.plan_name, due_today: r.due_today, first_name: r.first_name } : null;
+        }
         if (/SELECT COUNT\(\*\) AS n FROM join_attempts/.test(sql)) {   // recentSimilar
           const [tx, since, phone, fn, ln] = a;
           const n = [...db.attempts.values()].filter((r) => r.tx !== tx && r.created_at > since
@@ -450,6 +455,13 @@ class FakeD1 {
         throw new Error('unexpected sql ' + sql);
       },
       async run() {
+        if (/^INSERT INTO join_attempts \([^)]*\) VALUES \([^)]*\) ON CONFLICT\(tx\) DO NOTHING$/.test(sql)) {   // startDeskPass
+          if (db.failDesk) throw new Error('D1_ERROR: no such column: pass_code');
+          const cols = /INSERT INTO join_attempts \(([^)]*)\)/.exec(sql)[1].split(',').map((c) => c.trim());
+          const row = Object.fromEntries(cols.map((c, i) => [c, a[i]]));
+          if (db.attempts.has(row.tx)) return { meta: { changes: 0 } };
+          db.log.push('desk-insert'); db.attempts.set(row.tx, row); return { meta: { changes: 1 } };
+        }
         if (/INSERT INTO join_attempts/.test(sql)) {
           // INSERT ... SELECT ?1..?n WHERE NOT EXISTS (live sign-up for ?n+1 email hash, ?n+2 club, ?n+3 plan since ?n+4)
           const cols = /INSERT INTO join_attempts \(([^)]*)\)/.exec(sql)[1].split(',').map((c) => c.trim());
@@ -744,7 +756,7 @@ test('saveEmailResult: only named email records have columns; Resend status only
   const schema = readFileSync(new URL('../deploy/join-schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /alert_sent INTEGER, alert_status INTEGER,\n  confirm_sent INTEGER, confirm_status INTEGER/);
   const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
-  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match\nreply_code reply_message reply_keys reply_http reply_timed_out pay_type pay_account_types pay_draft_type\nprospect_state prospect_http prospect_id"/);
+  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match\nreply_code reply_message reply_keys reply_http reply_timed_out pay_type pay_account_types pay_draft_type\nprospect_state prospect_http prospect_id pass_code"/);
   assert.match(migrate, /alert_sent\|alert_status\|confirm_sent\|confirm_status\|confirm_tries\) type="INTEGER"/);
   assert.match(schema, /terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER,\n/);
   assert.match(schema, /\n  plan_name TEXT,\n/);
@@ -752,7 +764,8 @@ test('saveEmailResult: only named email records have columns; Resend status only
   assert.match(schema, /\n  reply_code TEXT, reply_message TEXT, reply_keys TEXT, reply_http INTEGER, reply_timed_out INTEGER,\n/);
   assert.match(schema, /\n  pay_type TEXT, pay_account_types TEXT,\n/);
   assert.match(schema, /\n  pay_draft_type TEXT,\n/);
-  assert.match(schema, /\n  prospect_state TEXT, prospect_http INTEGER, prospect_id TEXT\n\);/);
+  assert.match(schema, /\n  prospect_state TEXT, prospect_http INTEGER, prospect_id TEXT,\n/);
+  assert.match(schema, /\n  pass_code TEXT\n\);/);
   assert.match(migrate, /reply_http\|reply_timed_out\) type="INTEGER"/);
   assert.match(migrate, /case "\$col" in prospect_http\) type="INTEGER" ;; esac/);
 });
@@ -2696,6 +2709,172 @@ test('refused to prospect, ON: a failed or unanswered prospect POST never change
   // Sandbox clubs: only with JOIN_SANDBOX_WRITES (the source line).
   const src = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
   assert.match(src, /if \(refusedToProspect\(env\) && outcome\.state === 'error' && definiteRefusal\(r\) && \(!CLUBS\[club\]\.sandbox \|\| sandboxWritesOn\(env\)\)\) \{/);
+});
+
+// ---- The front desk pass (Jamal, 2026-12-27): sign-ups without a card; release --joining-prospects.
+const DESK = (extra = {}) => ({ ...READY(), ABC_AGREEMENTS_ENABLED: '', ABC_PROSPECTS_ENABLED: 'true', ABC_PAYPAGE_OFF: 'true', ...extra });
+const DESK_ID = 'ab'.repeat(16);
+const DESK_PID = 'c'.repeat(32);
+const deskBody = (extra = {}) => ({ club: '9554', requestId: DESK_ID, planId: MTM_ID, shownSummary: planSummary(MTM), member: MEMBER, turnstile: 't', ...extra });
+const deskRoutes = ({ prospect = { status: { message: 'success' }, result: { prospectId: DESK_PID } }, note = { status: { message: 'success' } } } = {}) =>
+  [[/\/prospects\/[0-9a-f]{32}\/notes$/, note], [/\/prospects$/, prospect], ...routes(OK)];
+const deskRun = async (env, body = deskBody(), r = deskRoutes()) => {
+  calls = []; mockAbc(r);
+  const res = await handleJoin(req('/api/join/prospect', body), env, 'prospect');
+  const abc = calls.filter((c) => c.url.startsWith('https://api.abcfinancial.com/'));
+  return { status: res.status, d: await res.json(), abc, posts: abc.filter((c) => c.method === 'POST'), alert: alerts()[0] || '', mail: calls.filter((c) => c.url.includes('api.resend.com')).map((c) => JSON.parse(c.body)), row: env.JOIN_DB.attempts.get(String(body.requestId)) };
+};
+
+test('front desk pass: off unless ABC_PROSPECTS_ENABLED and ABC_PAYPAGE_OFF with agreements off (or the test site switch); no ABC call when off', async () => {
+  for (const [label, env] of [['card checkout', READY()], ['prospects without paypage off', { ...READY(), ABC_AGREEMENTS_ENABLED: '', ABC_PROSPECTS_ENABLED: 'true' }],
+    ['agreements on too', DESK({ ABC_AGREEMENTS_ENABLED: 'true' })], ['preview switch without JOIN_PREVIEW', { ...READY(), JOIN_DESK_PASS_PREVIEW: 'true' }]]) {
+    const o = await deskRun(env);
+    assert.equal(o.status, 503, label); assert.equal(o.d.error, 'not_enabled', label);
+    assert.equal(o.abc.length, 0, label); assert.equal(o.mail.length, 0, label);
+  }
+  // The plans reply tells the page.
+  mockAbc(routes(OK));
+  assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json()).settings.deskPass, false);
+  assert.equal((await (await handleJoin(req('/api/join/plans?club=9554'), DESK(), 'plans')).json()).settings.deskPass, true);
+  // In this mode no card path can open: the agreement and the Pay Page both answer 503 with no ABC write.
+  const env = DESK(); calls = []; mockAbc(routes(OK));
+  const ag = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+  assert.deepEqual([ag.status, (await ag.json()).error], [503, 'not_enabled']);
+  const pp = await handleJoin(req('/api/join/paypage', { club: '9554' }), env, 'paypage');
+  assert.deepEqual([pp.status, (await pp.json()).error], [503, 'paypage_not_ready']);
+  assert.equal(calls.filter((c) => c.method === 'POST' && c.url.startsWith('https://api.abcfinancial.com/')).length, 0);
+});
+
+test('front desk pass: the pass, the row, one ABC prospect plus one note with the code, and the staff alert in the passed words', async () => {
+  const { PASS_CODE_RE } = await import('../server/joinstore.js');
+  const { planTitle, money } = await import('../server/join-flow.mjs');
+  const env = DESK();
+  mockAbc(routes(OK));
+  const listed = (await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json()).plans.find((p) => p.planId === MTM_ID);
+  const o = await deskRun(env);
+  assert.equal(o.status, 200);
+  assert.equal(o.d.state, 'pass');
+  const p = o.d.pass;
+  assert.match(p.code, PASS_CODE_RE);
+  assert.deepEqual(p, { code: p.code, firstName: 'Test', club: '9554', clubName: 'Dearborn Heights', plan: planTitle(listed), dueToday: listed.dueToday.total });
+  assert.equal(JSON.stringify(o.d).includes(MEMBER.email), false, 'no email or phone in the reply');
+  // The row: plain, frozen plan and amount, the code.
+  assert.deepEqual([o.row.state, o.row.pass_code, o.row.plan_id, o.row.plan_name, o.row.due_today, o.row.email, o.row.phone],
+    ['desk_pass', p.code, MTM_ID, planTitle(listed), listed.dueToday.total, MEMBER.email, MEMBER.cellPhone]);
+  // ABC: no agreement, one prospect (the fixed prospect fields), one note on that prospect with the code.
+  assert.equal(o.posts.length, 2);
+  assert.match(o.posts[0].url, /\/9554\/prospects$/);
+  assert.deepEqual(Object.keys(JSON.parse(o.posts[0].body).prospects[0].prospect.personal).sort(), ['email', 'firstName', 'lastName', 'mobilePhone', 'sendEmail']);
+  assert.match(o.posts[1].url, new RegExp(`/9554/prospects/${DESK_PID}/notes$`));
+  assert.deepEqual(JSON.parse(o.posts[1].body), { note: { text: `Online front desk pass ${p.code}. Plan: ${planTitle(listed)}. Due at sign-up, as shown online: ${money(listed.dueToday.total)}. Nothing was charged online.` } });
+  assert.equal(o.abc.some((c) => c.url.includes('/members/agreements')), false);
+  assert.deepEqual([o.row.prospect_state, o.row.prospect_id, o.row.note_state, o.row.alert_sent], ['noted', DESK_PID, 'added', 1]);
+  // The staff alert: one, to JOIN_ALERT_TO, reply_to the person, the passed wording.
+  assert.equal(o.mail.length, 1);
+  const m = o.mail[0];
+  assert.deepEqual(m.to, ['staff@example.com']);
+  assert.equal(m.reply_to, MEMBER.email);
+  assert.equal(m.subject, `Online sign-up: front desk pass ${p.code}, HYPE Dearborn Heights`);
+  const lines = m.text.split('\n');
+  assert.deepEqual(lines.slice(0, 8), [
+    'Someone asked to join online and will pay at the front desk. Nobody has been charged. Please call them.',
+    `Front desk pass: ${p.code}`, 'Name: Test Person', `Email: ${MEMBER.email}`, `Mobile: ${MEMBER.cellPhone}`,
+    'Gym: HYPE Dearborn Heights', `Plan: ${planTitle(listed)}`, `Due at sign-up, as shown to them: ${money(listed.dueToday.total)}`]);
+  assert.match(lines[8], /^Submitted: [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2}\s?[AP]M$/);
+  assert.deepEqual(lines.slice(9), ['In ABC as a prospect: yes, the pass code is in the prospect\'s notes', 'Reply to this email to write to them.']);
+});
+
+test('front desk pass: a double click (same request id) gets the same pass with no second ABC call, alert or Turnstile check', async () => {
+  const env = DESK();
+  const first = await deskRun(env);
+  const again = await deskRun(env);
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.d, first.d);
+  assert.equal(again.abc.length, 0); assert.equal(again.mail.length, 0);
+  assert.equal(calls.filter((c) => c.url.includes('challenges.cloudflare.com')).length, 0);
+  // A new request id is a new pass.
+  const other = await deskRun(env, deskBody({ requestId: 'cd'.repeat(16) }));
+  assert.notEqual(other.d.pass.code, first.d.pass.code);
+  // A request id that isn't 32 hex is refused before anything.
+  const bad = await deskRun(DESK(), deskBody({ requestId: 'x' }));
+  assert.equal(bad.status, 400); assert.equal(bad.abc.length, 0);
+});
+
+test('front desk pass: ABC failing, not answering, the note failing, or the cap never stop the pass; the alert says which', async () => {
+  const cases = [
+    ['prospect 502', { prospect: { status: 502, body: {} } }, 1, 'failed', 'no, ABC did not take it: add them by hand'],
+    ['note 500', { note: { status: 500, body: {} } }, 2, 'added', 'yes, but the note with the pass code did not save'],
+    ['no prospect id', { prospect: { status: { message: 'success' }, result: {} } }, 1, 'added', 'yes, but the note with the pass code did not save'],
+  ];
+  for (const [label, r, posts, state, line] of cases) {
+    const env = DESK();
+    const o = await deskRun(env, deskBody(), deskRoutes(r));
+    assert.equal(o.status, 200, label); assert.equal(o.d.state, 'pass', label);
+    assert.equal(o.posts.length, posts, label);
+    assert.equal(o.row.prospect_state, state, label);
+    assert.match(o.alert, new RegExp(`In ABC as a prospect: ${line.replace(/[()]/g, '\\$&')}`), label);
+  }
+  // A thrown prospect POST (network).
+  {
+    const env = DESK();
+    const o = await deskRun(env, deskBody(), deskRoutes({ prospect: () => { throw new Error('network'); } }));
+    assert.equal(o.d.state, 'pass');
+    assert.ok(['failed', 'timeout'].includes(o.row.prospect_state), o.row.prospect_state);
+  }
+  // The day's cap reached: no prospect POST, the pass and the alert still go.
+  // (The plan list is read first, so it is saved; then the counter is put at the cap.)
+  const env = DESK({ ABC_DAILY_CAP: '300' });
+  mockAbc(routes(OK));
+  await handleJoin(req('/api/join/plans?club=9554'), env, 'plans');
+  env.JOIN_DB.counters.set(`abc:${detroitDate()}`, 300);
+  const capped = await deskRun(env);
+  assert.equal(capped.d.state, 'pass');
+  assert.equal(capped.posts.length, 0);
+  assert.equal(capped.row.prospect_state, 'cap');
+  assert.match(capped.alert, /In ABC as a prospect: no, ABC did not take it: add them by hand/);
+});
+
+test('front desk pass: the test site shows it with no ABC write; a changed plan or a failed save; the row is purged with the rest', async () => {
+  // Test site: JOIN_PREVIEW and JOIN_DESK_PASS_PREVIEW, ABC_PROSPECTS_ENABLED never needed; ABC is never written.
+  const t = await deskRun({ ...READY(), JOIN_PREVIEW: 'true', JOIN_DESK_PASS_PREVIEW: 'true' });
+  assert.equal(t.d.state, 'pass');
+  assert.equal(t.posts.length, 0);
+  assert.match(t.mail[0].subject, /^\[TEST\] Online sign-up: front desk pass /);
+  assert.match(t.alert, /In ABC as a prospect: not tried \(test site\)/);
+  // Even with ABC_PROSPECTS_ENABLED on the test site, no ABC write.
+  const t2 = await deskRun({ ...DESK(), JOIN_PREVIEW: 'true' });
+  assert.equal(t2.posts.length, 0);
+  // The plan's summary changed since the page showed it: 409, nothing saved or sent.
+  const ch = await deskRun(DESK(), deskBody({ shownSummary: 'old' }));
+  assert.deepEqual([ch.status, ch.d.error, ch.posts.length, ch.mail.length, ch.row], [409, 'plan_changed', 0, 0, undefined]);
+  const gone = await deskRun(DESK(), deskBody({ planId: 'f'.repeat(32) }));
+  assert.deepEqual([gone.status, gone.d.error], [409, 'plan_unavailable']);
+  // The database refuses the row (e.g. before the migration): the person still gets the pass, staff still get the alert.
+  const env = DESK(); env.JOIN_DB.failDesk = true;
+  const f = await deskRun(env);
+  assert.equal(f.d.state, 'pass'); assert.equal(f.mail.length, 1); assert.equal(f.row, undefined);
+  // Purge: a desk_pass row's contact fields go after a year like every other settled row.
+  const { purgeOldContacts } = await import('../server/joinstore.js');
+  const db = new FakeD1(); db.attempts.set('p1', { tx: 'p1', state: 'desk_pass', created_at: '2020-01-01T00:00:00.000Z', first_name: 'A', last_name: 'B', email: 'a@b.co', phone: '1', email_hash: 'h' });
+  await purgeOldContacts(db);
+  assert.deepEqual([db.attempts.get('p1').first_name, db.attempts.get('p1').email], ['', '']);
+});
+
+test('CTO, 2026-12-27: nothing in server/ reads lead_submissions; only the insert, the send result and the purge touch it', async () => {
+  const dir = new URL('../server/', import.meta.url);
+  const { readdirSync } = await import('node:fs');
+  const files = readdirSync(dir).filter((f) => /\.(m?js)$/.test(f));
+  assert.ok(files.includes('lead.js') && files.includes('joinstore.js'));
+  const uses = [];
+  for (const f of files) {
+    const src = readFileSync(new URL(f, dir), 'utf8');
+    for (const m of src.matchAll(/[^\n]*lead_submissions[^\n]*/g)) if (!/^\s*\/\//.test(m[0])) uses.push(`${f}: ${m[0].trim()}`);
+  }
+  for (const u of uses) {
+    assert.equal(/SELECT|FROM lead_submissions|RETURNING/i.test(u), false, u);
+    assert.ok(/INSERT INTO lead_submissions \(\$\{cols\.join|UPDATE lead_submissions SET send_status = \?2, send_http = \?3, sent_at = \?4 WHERE id = \?1|UPDATE lead_submissions SET name = NULL, phone = NULL, email = NULL, insurer = NULL, message = NULL/.test(u), u);
+  }
+  assert.equal(uses.length, 3, uses.join('\n'));
 });
 
 test('audit 3: an unknown outcome keeps the lock for 24 hours', async () => {

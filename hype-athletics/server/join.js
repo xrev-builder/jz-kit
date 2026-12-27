@@ -37,10 +37,11 @@ import {
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
 } from './abc.js';
-import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue, keyTerms, memberEmailText, termsVersion, TERMS_LABEL } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
+import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue, keyTerms, memberEmailText, termsVersion, TERMS_LABEL, money, planTitle } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveReplyRecord, claimProspect, saveProspectResult,saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
-  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk, unsentConfirms, CONFIRM_TRIES } from './joinstore.js';
+  readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk, unsentConfirms, CONFIRM_TRIES,
+  newPassCode, startDeskPass, readDeskPass, alertDeskPass } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -293,6 +294,45 @@ async function prospectAfterRefusal(env, club, tx, member, campaignId) {
   try { await saveProspectResult(env.JOIN_DB, tx, res); } catch { /* the log line stands */ }
   return res.state;
 }
+// The front desk pass (2026-12-27). On the real site: ABC_PROSPECTS_ENABLED and ABC_PAYPAGE_OFF "true" with
+// ABC_AGREEMENTS_ENABLED off (deploy-live.py release --joining-prospects), so no card form can load. On the test site
+// JOIN_DESK_PASS_PREVIEW (with JOIN_PREVIEW) shows it without any ABC write. The plans reply tells the page
+// (settings.deskPass), which then goes from details straight to the pass step.
+export const deskPassOn = (env) => Boolean(env) && ((on(env, 'ABC_PROSPECTS_ENABLED') && on(env, 'ABC_PAYPAGE_OFF') && !on(env, 'ABC_AGREEMENTS_ENABLED'))
+  || (env.JOIN_PREVIEW === 'true' && on(env, 'JOIN_DESK_PASS_PREVIEW')));
+// ABC is written only on the real site with live keys: never on the test site.
+export const abcProspectWrites = (env) => on(env, 'ABC_PROSPECTS_ENABLED') && live(env) && env.JOIN_PREVIEW !== 'true';
+// What the page shows: the code, first name, gym, plan and amount due (cents). Nothing else from the row.
+export const deskPassReply = (row) => ({ state: 'pass', pass: { code: String(row.pass_code || ''), firstName: String(row.first_name || ''),
+  club: String(row.club || ''), clubName: (CLUBS[row.club] || {}).name || '', plan: String(row.plan_name || ''), dueToday: Number(row.due_today) || 0 } });
+// The ABC prospect for a pass, then one note with the pass code (POST /prospects/{id}/notes, body { note: { text } },
+// ABC's "Add Prospect Notes"). Each call on the cap, at most 8 seconds, never retried. Returns noted, added, failed,
+// cap or timeout; saved on the row when the row exists. Never throws.
+async function deskProspect(env, club, tx, member, campaignId, { code, planName, due }, rowSaved) {
+  let res = { state: 'failed', http: null, id: '' };
+  try {
+    await abcBudget(env);
+    const r = await abcPost(env, club, '/prospects', buildProspectBody({ member, campaignId }), NOTE_TIMEOUT_MS);
+    const out = (r && r.body && r.body.result) || {};
+    const id = out.prospectId || out.memberId || (Array.isArray(out.prospects) && out.prospects[0] && (out.prospects[0].prospectId || out.prospects[0].memberId)) || '';
+    res = { state: r && r.ok ? 'added' : r && r.timedOut ? 'timeout' : 'failed', http: r && Number.isInteger(r.http) ? r.http : null, id: String(id || '') };
+  } catch (e) { res = { state: e instanceof CapReached ? 'cap' : 'failed', http: null, id: '' }; }
+  let note = '';
+  if (res.state === 'added' && /^[0-9a-f]{32}$/i.test(res.id)) {
+    try {
+      await abcBudget(env);
+      const n = await abcPost(env, club, `/prospects/${res.id}/notes`, { note: { text: `Online front desk pass ${code}. Plan: ${planName}. Due at sign-up, as shown online: ${due}. Nothing was charged online.` } }, NOTE_TIMEOUT_MS);
+      note = n && n.ok ? 'added' : n && n.timedOut ? 'timeout' : 'failed';
+    } catch (e) { note = e instanceof CapReached ? 'cap' : 'failed'; }
+    if (note === 'added') res = { ...res, state: 'noted' };
+  }
+  try { console.log('join-desk-prospect', JSON.stringify({ club, state: res.state, http: res.http, note })); } catch { /* logging only */ }
+  if (rowSaved) {
+    try { await saveProspectResult(env.JOIN_DB, tx, res); } catch { /* the log line stands */ }
+    if (note) { try { await saveNoteResult(env.JOIN_DB, tx, note); } catch { /* the log line stands */ } }
+  }
+  return res.state;
+}
 // One Month plans (General Counsel, 2026-12-17): off online until counsel passes their key terms. Off unless
 // JOIN_ONE_MONTH_ENABLED is "true" (set nowhere): hidden from the plans reply, 409 on the card step and the sale.
 // HOLD (General Counsel, 2026-12-17): nobody turns this on until (1) ABC is shown not to bill the recurring $40 yearly
@@ -528,7 +568,7 @@ async function route(request, env, action, ctx) {
     // noCard: a sandbox plan that bills nothing goes from details straight to the sale, with no card step.
     const plans = listedPlans(env, data.plans, { off, offFreq, offKind, offPrice, offered }).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
-    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), pifEnabled: pifEnabled(env), cardDraftSecondPass: cardDraftSecondPass(env) }, plans, waitlist, feeOff: off, freqOff: offFreq, kindOff: offKind, priceOff: priceAll.map((x) => ({ planId: x.planId, reasons: x.reasons, ...(x.report ? { report: x.report } : {}) })) });
+    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), pifEnabled: pifEnabled(env), cardDraftSecondPass: cardDraftSecondPass(env), deskPass: deskPassOn(env) && !info.sandbox }, plans, waitlist, feeOff: off, freqOff: offFreq, kindOff: offKind, priceOff: priceAll.map((x) => ({ planId: x.planId, reasons: x.reasons, ...(x.report ? { report: x.report } : {}) })) });
   }
 
   // (GET /api/join/terms, ABC's online agreement text, was removed 2026-12-19: the agreement is signed in store.)
@@ -837,15 +877,65 @@ async function route(request, env, action, ctx) {
     return json(status, { ...outcome, memberId: undefined, report });   // the member id stays with ABC and staff
   }
 
-  // POST /api/join/prospect: "start your membership"; staff finish payment. Off until Jamal's go.
+  // POST /api/join/prospect: the front desk pass (Jamal, 2026-12-27). No card: the person gets a pass to show at the
+  // desk, staff get an alert to call them, and (real site, ABC_PROSPECTS_ENABLED) ABC gets a prospect with the pass
+  // code in its notes. Off unless deskPassOn. The pass shows the plan and the amount due as the cached plan list has
+  // them at submit (the same list and summary the page showed), frozen on the row.
   if (action === 'prospect') {
-    if (!on(env, 'ABC_PROSPECTS_ENABLED') || !live(env) || CLUBS[club].sandbox) return json(503, { error: 'not_enabled' });
+    if (!deskPassOn(env) || CLUBS[club].sandbox) return json(503, { error: 'not_enabled' });
+    if (!env.JOIN_DB) return json(503, { error: 'not_configured' });
+    const tx = String(body.requestId || '');
+    if (!/^[0-9a-f]{32}$/.test(tx)) return json(400, { error: 'input' });
+    // The same request again (a double click, a resend): the same pass, nothing sent twice. Before Turnstile, whose
+    // token works once. The id is 128 random bits from the page.
+    const again = await readDeskPass(env.JOIN_DB, tx);
+    if (again) return json(200, deskPassReply(again));
     if (!(await turnstileOk(request, env, body.turnstile))) return json(403, { error: 'verify' });
+    const planId = String(body.planId || '');
+    if (!/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'plan' });
+    const list = await loadPlans(env, club);
+    if (list.error) return json(502, { error: list.error });
+    const listed = sellablePlan(list.plans, planId, club, todayFor(env), undefined, kindSwitches(env, request));
+    if (!listed) return json(409, { error: 'plan_unavailable' });
+    if (String(body.shownSummary || '') !== String(listed.summary || '')) return json(409, { error: 'plan_changed' });
     const v = validateMember(body.member || {}, ['firstName', 'lastName', 'email', 'cellPhone']);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
-    await abcBudget(env);
-    const r = await abcPost(env, club, '/prospects', buildProspectBody({ member: v.member, campaignId: (readHeard(body.heard) || {}).campaignId || campaignFor(body.source, env).campaignId }));
-    return r.ok ? json(200, { state: 'prospect' }) : json(r.timedOut ? 202 : 502, { state: r.timedOut ? 'check' : 'error' });
+    const minAge = minAgeOf(env);
+    const age = ageOn(body.member && body.member.birthday, detroitDate());
+    if (minAge !== null && age !== null && age < minAge) return json(400, { error: 'too_young', minAge });
+    const source = { ...campaignFor(body.source, env), label: sourceLabel(body.source && typeof body.source === 'object' ? body.source : {}), utmCampaign: String((body.source && body.source.utm_campaign) || '').slice(0, 100) };
+    const heard = readHeard(body.heard);
+    if (heard && heard.campaignId) source.campaignId = heard.campaignId;
+    source.heard = heard ? heard.label : '';
+    source.heardOther = heard ? heard.other : '';
+    const planName = planTitle(listed);
+    const dueToday = Number.isInteger(listed.dueToday && listed.dueToday.total) ? listed.dueToday.total : 0;
+    const now = new Date();
+    let code = newPassCode();
+    let saved = 'failed';
+    try { saved = await startDeskPass(env.JOIN_DB, { tx, club, planId, planName, dueToday, code, member: v.member, source, now }); }
+    catch (e) { try { console.log('join-desk-store-error', JSON.stringify({ club, error: errReason(e) })); } catch { /* logging only */ } }
+    if (saved === 'exists') {   // the same request id won a race: its pass
+      const had = await readDeskPass(env.JOIN_DB, tx);
+      return had ? json(200, deskPassReply(had)) : json(409, { error: 'input' });
+    }
+    const clubName = CLUBS[club].name;
+    // ABC and the staff alert after the reply (waitUntil): the person has the pass at once. If saving failed, the alert
+    // still goes (it carries everything staff need); the log line says the row is missing.
+    const work = (async () => {
+      const abc = abcProspectWrites(env) ? await deskProspect(env, club, tx, v.member, source.campaignId, { code, planName, due: money(dueToday) }, saved === 'saved') : 'off';
+      let mail = { sent: 0, status: 0 };
+      try {
+        mail = await alertDeskPass(env, { code, clubName, planName, due: money(dueToday), member: v.member, abc,
+          submitted: now.toLocaleString('en-US', { timeZone: 'America/Detroit', dateStyle: 'medium', timeStyle: 'short' }) });
+      } catch { mail = { sent: 0, status: 0 }; }
+      if (saved === 'saved') { try { await saveEmailResult(env.JOIN_DB, tx, 'alert', mail); } catch { /* the log line stands */ } }
+      try { console.log('join-desk-pass', JSON.stringify({ club, saved, abc, alert: mail.status || 0 })); } catch { /* logging only */ }
+    })();
+    let handed = false;
+    try { if (ctx && typeof ctx.waitUntil === 'function') { ctx.waitUntil(work); handed = true; } } catch { handed = false; }
+    if (!handed) await work;
+    return json(200, deskPassReply({ pass_code: code, club, plan_name: planName, due_today: dueToday, first_name: v.member.firstName }));
   }
 
   return json(404, { error: 'not_found' });

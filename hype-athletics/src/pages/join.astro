@@ -252,10 +252,14 @@ const clubs = clubIds.map((id) => {
                 <p class="mono small" data-pay-loading>Loading the secure payment form…</p>
               </div>
             </div>
+            <!-- Front desk pass mode (settings.deskPass, 2026-12-27): no card form; legal reviewer passed this text. -->
+            <div class="desk" data-desk hidden>
+              <p>Get a front desk pass now and pay when you visit. Nothing is charged online.</p>
+              <div class="actions"><button type="button" class="btn btn-primary" data-desk-go>Get my front desk pass</button></div>
+            </div>
             <div class="pay-alt" data-pay-alt hidden>
               <p data-pay-alt-text></p>
               <div class="actions">
-                <button type="button" class="btn btn-secondary" data-prospect hidden>Start my membership, finish payment at the front desk</button>
                 <a class="btn btn-secondary" data-call href="#">Call the front desk</a>
               </div>
             </div>
@@ -273,6 +277,17 @@ const clubs = clubIds.map((id) => {
               <h2 id="h-done" class="display h2" tabindex="-1" data-result-title></h2>
               <p class="lede" data-result-text></p>
               <dl class="result-facts" data-result-facts></dl>
+              <!-- The front desk pass (2026-12-27): big and easy to show on a phone; legal reviewer passed this text. -->
+              <div class="pass card card-pad" data-pass hidden>
+                <p class="pass-code mono" data-pass-code></p>
+                <p class="h3 pass-name" data-pass-name></p>
+                <p data-pass-gym></p>
+                <p><span class="muted">Plan:</span> <span data-pass-plan></span></p>
+                <p><span class="muted">Due at sign-up:</span> <b data-pass-due></b></p>
+                <p>Nothing has been charged. You are not a member yet. Your membership starts when you pay at the front desk.</p>
+                <p>Bring a photo ID.</p>
+                <div class="actions start"><button type="button" class="btn btn-primary" data-pass-print data-track="pass_print">Save or print this pass</button><a class="btn btn-secondary" data-call href="#">Call the front desk</a></div>
+              </div>
               <div class="done-terms" data-done-terms hidden>
                 <div class="keyterms" data-done-keyterms></div>
                 <p class="small done-agreed" data-done-agreed></p>
@@ -309,7 +324,7 @@ const clubs = clubIds.map((id) => {
 
     <!-- Phones: total and the next button always in reach -->
     <div class="mbar" data-mbar hidden>
-      <div><span class="small muted">Due today</span><b data-mbar-due></b><button type="button" class="linkish small" data-mbar-details aria-expanded="false">See details</button></div>
+      <div><span class="small muted" data-mbar-due-label>Due today</span><b data-mbar-due></b><button type="button" class="linkish small" data-mbar-details aria-expanded="false">See details</button></div>
       <button type="button" class="btn btn-primary" data-mbar-go>Continue</button>
     </div>
   </section>
@@ -837,8 +852,11 @@ const clubs = clubIds.map((id) => {
     const due = p.dueToday;
     const chosen = p.addons.filter((a: Json) => st.addons.has(a.name) && !a.held);
     const d = firstDues(p);
-    $('[data-summary-due]').textContent = `${money(due.total)} due today`;
+    // Front desk pass mode: "Due at sign-up" in place of "Due today" (legal reviewer, 2026-12-27): nothing is paid online.
+    const dueWord = deskMode() ? 'Due at sign-up' : 'Due today';
+    $('[data-summary-due]').textContent = `${money(due.total)} ${dueWord.toLowerCase()}`;
     $('[data-mbar-due]').textContent = money(due.total);
+    $('[data-mbar-due-label]').textContent = dueWord;
     // A short receipt: what today's amount is made of, then the next dated payments. No number twice.
     const extra = p.additionalMembers || 0;
     const family = whoOf(p) === 'family';
@@ -859,7 +877,7 @@ const clubs = clubIds.map((id) => {
       <p class="sum-plan"><b>${esc(planTitle(p))}</b><span class="muted small">HYPE ${esc(clubInfo().name)}${covers ? ` · ${esc(covers)}` : ''}</span></p>
       <dl class="lines">
         ${due.lines.filter((l: Json) => (l.total || 0) > 0).map((l: Json) => line(esc(plainLine(l.name, p).replace(/^./, (x) => x.toUpperCase())), money(l.total))).join('')}
-        ${line('Due today', money(due.total), 'total')}
+        ${line(dueWord, money(due.total), 'total')}
       </dl>
       ${later ? `<dl class="lines after">${later}</dl>` : ''}
       ${!d && p.termMonths ? `<p class="small muted">Covers ${esc(p.termMonths)} months.</p>` : ''}
@@ -1051,7 +1069,7 @@ const clubs = clubIds.map((id) => {
     const go = $('[data-primary="details"]') as HTMLButtonElement;
     const label = go.innerHTML;
     go.classList.add('is-busy'); go.setAttribute('aria-busy', 'true'); go.disabled = true; go.textContent = 'Getting payment ready…';
-    Promise.resolve(st.plan.noCard ? prepareNoCard() : preparePay()).finally(() => { go.classList.remove('is-busy'); go.removeAttribute('aria-busy'); go.disabled = false; go.innerHTML = label; });
+    Promise.resolve(st.plan.noCard ? prepareNoCard() : deskMode() ? prepareDesk() : preparePay()).finally(() => { go.classList.remove('is-busy'); go.removeAttribute('aria-busy'); go.disabled = false; go.innerHTML = label; });
   });
 
   // No agreement panel, no lock and no ABC agreement read on this page (General Counsel, 2026-12-19): the box is
@@ -1090,6 +1108,7 @@ const clubs = clubIds.map((id) => {
   async function preparePay(phase: 'today' | 'draft' = 'today', keepToken = false) {
     if (phase === 'today') { st.firstPay = null; if (!canSplit()) st.draftChoice = 'card'; }
     show('pay'); err('pay', ''); if (!keepToken && phase === 'today') resetTurnstile();
+    $('[data-desk]').hidden = true; $('[data-pay-note]').hidden = false; $('[data-paybox]').hidden = false; $('#h-pay').textContent = 'Secure payment';
     $('[data-busy-note]').hidden = true;
     $('[data-paychoice]').hidden = !canSplit() || phase === 'draft';
     const split = twoPasses();
@@ -1151,27 +1170,54 @@ const clubs = clubIds.map((id) => {
       await submitAgreement('', '');
     });
   }
-  async function payAlt() {
+  // The card form could not load. (The old "Start my membership" button is gone: the no-card path is now the front
+  // desk pass, chosen by the server's settings.deskPass before the pay step, 2026-12-27.)
+  function payAlt() {
     $('[data-pay-alt]').hidden = false;
     $('[data-pay-alt-text]').textContent = 'Online payment isn’t available yet. You can call the front desk to finish joining.';
-    const b = $('[data-prospect]'); b.hidden = true;
-    // "Start my membership" shows only if the server has that step switched on.
-    try {
-      const r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, probe: true }) });
-      if (r.status !== 503) { b.hidden = false; $('[data-pay-alt-text]').textContent = 'Online payment isn’t available yet. Start your membership now and the front desk will finish payment with you.'; }
-    } catch {}
   }
-  $('[data-prospect]').addEventListener('click', async () => {
-    if (st.submitting) return; st.submitting = true;
-    const b = $('[data-prospect]') as HTMLButtonElement; b.disabled = true;
-    let res: Json = { state: 'error' };
+
+  // ------------------------------------------------------------ front desk pass (2026-12-27)
+  // settings.deskPass (server/join.js deskPassOn): no card form at all. Details go straight to this step: one button,
+  // the spam check, then the pass. One request id per pass, made once, so a double click or a resend gets the same pass.
+  const deskMode = () => Boolean(st.data && st.data.settings && st.data.settings.deskPass === true) && !(st.plan && st.plan.noCard);
+  const newRequestId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  function prepareDesk() {
+    show('pay'); err('pay', ''); resetTurnstile();
+    $('#h-pay').textContent = 'Finish at the front desk';
+    for (const sel of ['[data-pay-note]', '[data-paychoice]', '[data-pay-phase]', '[data-busy-note]', '[data-pay-alt]', '[data-paybox]']) $(sel).hidden = true;
+    $('[data-desk]').hidden = false;
+    turnstile();
+    if (!st.deskRequest) st.deskRequest = newRequestId();
+  }
+  $('[data-desk-go]').addEventListener('click', async () => {
+    if (st.submitting || st.done) return;
+    if (root.dataset.turnstile && !tsToken) { err('pay', 'Please finish the check above first.'); return; }
+    st.submitting = true; err('pay', '');
+    const b = $('[data-desk-go]') as HTMLButtonElement; b.disabled = true;
+    let r: Response | null = null; let res: Json = {};
     try {
-      const r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: st.club, member: st.member, turnstile: tsToken, source: (window as any).hypeSource?.() || {}, heard: st.heard || undefined }) });
+      r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+        club: st.club, requestId: st.deskRequest, planId: st.plan.planId, shownSummary: st.plan.summary, member: st.member,
+        turnstile: tsToken, source: (window as any).hypeSource?.() || {}, heard: st.heard || undefined }) });
       res = await r.json();
     } catch {}
     st.submitting = false; b.disabled = false;
-    result(res.state === 'prospect' ? 'prospect' : res.state === 'check' ? 'check' : 'error');
+    if (r && r.ok && res.state === 'pass' && res.pass) { showPass(res.pass); return; }
+    if (r && r.status === 403) { resetTurnstile(); err('pay', 'Please finish the check above first.'); return; }
+    if (r && r.status === 409) { show('plan'); pickClub(st.club); err('plan', `That plan is no longer open online. Please choose again. ${stopEnding(false)}`); return; }
+    result('error');
   });
+  function showPass(p: Json) {
+    result('pass');
+    $('[data-pass-code]').textContent = p.code;
+    $('[data-pass-name]').textContent = p.firstName;
+    $('[data-pass-gym]').textContent = `HYPE ${p.clubName}`;
+    $('[data-pass-plan]').textContent = p.plan;
+    $('[data-pass-due]').textContent = money(p.dueToday);
+    track('desk_pass', { location: clubInfo().id, plan_id: st.plan ? st.plan.planId : '' });   // no code, no name
+  }
+  $('[data-pass-print]').addEventListener('click', () => window.print());
 
   // ABC's Pay Page posts the transaction id back. Accept it only from ABC's exact origin, only from the Pay Page frame
   // on this page, and only while the pay step is showing.
@@ -1342,7 +1388,7 @@ const clubs = clubIds.map((id) => {
 
   // ------------------------------------------------------------ result
   function result(state: string, res: Json = {}) {
-    st.done = state === 'created' || state === 'queued' || state === 'prospect' || state === 'check';
+    st.done = state === 'created' || state === 'queued' || state === 'prospect' || state === 'check' || state === 'pass';
     st.submitting = false;
     const c = clubInfo();
     const first = (st.member && st.member.firstName) || '';
@@ -1354,16 +1400,19 @@ const clubs = clubIds.map((id) => {
       queued: ['We’ve got your sign-up', 'A staff member needs to finish one step, usually because the name on the card doesn’t match or the member is under age. We’ll contact you. Please don’t sign up again.'],
       check: ['We’re confirming your sign-up', 'This took longer than usual, so our staff will confirm it and contact you. Please don’t sign up again; you won’t be charged twice.'],
       prospect: ['You’re on your way', `We saved your details. The HYPE ${c.name} front desk will contact you to finish payment.`],
+      // The front desk pass (legal reviewer passed, 2026-12-27); the pass itself is the data-pass block.
+      pass: ['Your front desk pass', `Show this at the HYPE ${c.name} front desk.`],
       error: ['We couldn’t finish online', 'Please call the front desk and we’ll sign you up.'],
       off: ['Online sign-up isn’t open yet', 'Nothing was charged. Please call the front desk and we’ll sign you up.'],
     };
     const [title, text] = T[state] || T.error;
     $('[data-result-title]').textContent = title;
     $('[data-result-text]').textContent = text;
-    $('[data-result-icon]').classList.toggle('warn', state !== 'created' && state !== 'prospect');
+    $('[data-result-icon]').classList.toggle('warn', state !== 'created' && state !== 'prospect' && state !== 'pass');
+    $('[data-pass]').hidden = state !== 'pass';
     const facts: string[] = [];
     if (res.agreementNumber) facts.push(`<div><dt>Agreement number</dt><dd class="mono">${esc(res.agreementNumber)}</dd></div>`);
-    if (st.plan) facts.push(`<div><dt>Plan</dt><dd>${esc(planTitle(st.plan))}</dd></div>`);
+    if (st.plan && state !== 'pass') facts.push(`<div><dt>Plan</dt><dd>${esc(planTitle(st.plan))}</dd></div>`);   // the pass shows its own
     if (st.plan && state === 'created') {
       facts.push(`<div><dt>Paid today</dt><dd>${money(st.plan.dueToday.total)}</dd></div>`);
       // Same date order as the key terms (counsel C1): the yearly fee first when it comes before the first monthly payment.
@@ -1608,6 +1657,11 @@ const clubs = clubIds.map((id) => {
   .join-page .result-facts div { display: flex; gap: 12px; }
   .join-page .result-facts dt { color: var(--fg-3); min-width: 140px; }
   .join-page .result-facts dd { margin: 0; }
+  /* The front desk pass: the code large enough to read across a desk from a phone. */
+  .join-page .pass { display: grid; gap: 8px; text-align: left; }
+  .join-page .pass p { margin: 0; }
+  .join-page .pass-code { font-size: clamp(2.2rem, 11vw, 3.4rem); font-weight: 700; letter-spacing: 0.08em; line-height: 1.1; word-break: keep-all; white-space: nowrap; }
+  .join-page .pass-name { margin: 0; }
   .join-page .visit { display: grid; gap: 8px; width: 100%; }
   .join-page .visit[hidden] { display: none; }
   .join-page .visit > * { margin: 0; }
