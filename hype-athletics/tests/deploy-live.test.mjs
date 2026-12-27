@@ -758,12 +758,25 @@ test('deploy-live --joining-paused read-back: JOIN_ENABLED \'\', /api/join/plans
     '  binds = [] if join is None else [join]',
     '  answers = {"plans": (plans, {}), "version": (ver[0], {"build": B if ver[1] is None else ver[1]})}',
     '  read = lambda u: answers["plans" if "/plans" in u else "version"]',
-    '  try: dl.check_paused("https://x", B, lambda: {"bindings": binds}, read); return "PASSED"',
+    '  naps.clear()',
+    '  try: dl.check_paused("https://x", B, lambda: {"bindings": binds}, read, sleep=naps.append); return "PASSED"',
     '  except SystemExit as e: return str(e)',
+    'naps = []',
     'pt = lambda t: {"type": "plain_text", "name": "JOIN_ENABLED", "text": t}',
-    'print(json.dumps({"ok": run(pt("")), "open": run(pt("true")), "missing": run(None), "secret": run({"type": "secret_text", "name": "JOIN_ENABLED"}),',
-    '  "plans200": run(pt(""), plans=200), "plans503": run(pt(""), plans=503), "verOld": run(pt(""), ver=(200, "c" * 40)), "ver404": run(pt(""), ver=(404, ""))}))',
+    'out = {"ok": run(pt("")), "okNaps": len(naps), "open": run(pt("true")), "missing": run(None), "secret": run({"type": "secret_text", "name": "JOIN_ENABLED"}),',
+    '  "plans200": run(pt(""), plans=200), "plans503": run(pt(""), plans=503), "verOld": run(pt(""), ver=(200, "c" * 40)), "verOldNaps": len(naps), "ver404": run(pt(""), ver=(404, ""))}',
+    // The new Worker spreading: the version answers the old build twice, then this one: passes after two waits.
+    'seq = [(200, {"build": "c" * 40}), (200, {"build": "c" * 40}), (200, {"build": B})]',
+    'naps.clear()',
+    'try: dl.check_paused("https://x", B, lambda: {"bindings": [pt("")]}, lambda u: (404, {}) if "/plans" in u else seq.pop(0), sleep=naps.append); out["spread"] = "PASSED"',
+    'except SystemExit as e: out["spread"] = str(e)',
+    'out["spreadNaps"] = naps[:]',
+    'print(json.dumps(out))',
   ].join('\n'));
+  assert.equal(o.okNaps, 0, 'no wait when the version already answers the build');
+  assert.equal(o.spread, 'PASSED');
+  assert.deepEqual(o.spreadNaps, [10, 10]);
+  assert.equal(o.verOldNaps, 11, 'twelve reads in all, then it stops');
   assert.equal(o.ok, 'PASSED');
   for (const k of ['open', 'missing', 'secret']) assert.match(o[k], /the Worker's JOIN_ENABLED reads back as .*, not '': sign-ups may be open\. Stop them now \(a person decides\): env -u CLOUDFLARE_API_TOKEN python3 deploy\/join-switch\.py live off/, k);
   for (const k of ['plans200', 'plans503']) assert.match(o[k], /api\/join\/plans\?club=9554 answered \d+, not 404/, k);
@@ -868,7 +881,10 @@ test('deploy-live upload: a failed schedules step does not skip the rest; releas
   assert.match(SRC, /counts = account_cron_counts\(cfg\)\n[^\n]*\n\s+print\('Cron triggers in the account now: '/);
   // release and stage go through run_checks and finish, never straight to the checks.
   const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def release_rollback_steps('));
-  assert.match(rel, /failed = upload\(cfg, ctx\)\n\s+read_settings = lambda: dp\.api\('GET', f'\{cfg\["api"\]\}\/workers\/scripts\/\{SCRIPT\}\/settings'\)\n\s+run_checks\(\[\('check_new_worker'/);
+  // Paused: check_paused is FIRST (CTO, 2026-12-27); every mode then runs check_new_worker, check_lead_from, and
+  // (joining on or paused) check_terms_version, in that order.
+  assert.match(rel, /failed = upload\(cfg, ctx\)\n\s+read_settings = lambda: dp\.api\('GET', f'\{cfg\["api"\]\}\/workers\/scripts\/\{SCRIPT\}\/settings'\)\n\s+# [^\n]*\n\s+run_checks\(\(\[\('check_paused', lambda: check_paused\(f'https:\/\/\{DOMAIN\}', ctx\['build'\], read_settings\)\)\] if paused else \[\]\)\n\s+\+ \[\('check_new_worker', lambda: dp\.check_new_worker\(f'https:\/\/\{DOMAIN\}', ctx\['build'\]\)\),\n\s+\('check_lead_from', lambda: check_lead_from\(ctx\['binds'\], read_settings\)\)\]\n\s+\+ \(\[\('check_terms_version', lambda: check_terms_version\(f'https:\/\/\{DOMAIN\}', ctx\['stamp'\]\['termsVersion'\]\)\)\]\n\s+if joining or paused else \[\]\),\n\s+failed, joining=joining\)/);
+  assert.equal((rel.match(/'check_paused'/g) || []).length, 1);
   assert.match(rel, /\('check_terms_version', lambda: check_terms_version\(/);
   assert.match(rel, /finish\(failed, f'Live: /);
   const stg = SRC.slice(SRC.indexOf('def stage():'), SRC.indexOf('def release():'));

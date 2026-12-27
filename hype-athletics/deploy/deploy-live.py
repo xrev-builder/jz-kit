@@ -924,7 +924,7 @@ def stage():
                    f'within {MAX_AGE_HOURS} hours of the build.')
 
 
-def check_paused(base, build, read_settings, read=None):
+def check_paused(base, build, read_settings, read=None, tries=12, sleep=None):
     """After a --joining-paused upload (2026-12-27): the Worker's JOIN_ENABLED reads back '' (plain text), the sign-up
     API answers 404 (/api/join/plans?club=9554), and /api/join/version answers this build. Any difference stops."""
     got_b = next((b for b in ((read_settings() or {}).get('bindings') or []) if b.get('name') == 'JOIN_ENABLED'), None)
@@ -940,12 +940,22 @@ def check_paused(base, build, read_settings, read=None):
         except urllib.error.HTTPError as e:
             return e.code, {}
     read = read or default_read
+    sleep = sleep or __import__('time').sleep
     status, _ = read(f'{base}/api/join/plans?club=9554')
     if status != 404:
         raise SystemExit(f'{base}/api/join/plans?club=9554 answered {status}, not 404: sign-ups may be open. '
                          f'Stop them now (a person decides): {KILL_JOINING}')
     status, body = read(f'{base}/api/join/version')
     got = str((body or {}).get('build') or '')
+    # check_paused runs FIRST (CTO, 2026-12-27), before check_new_worker, so the new Worker may still be spreading:
+    # the version is read again, a few times, until it answers this build. The two sign-ups-off proofs above are not
+    # waited for: the Worker live before this release is paused too, so they hold the whole time or it stops.
+    for _ in range(tries - 1):
+        if status == 200 and got == build:
+            break
+        sleep(10)
+        status, body = read(f'{base}/api/join/version')
+        got = str((body or {}).get('build') or '')
     if status != 200 or got != build:
         raise SystemExit(f'{base}/api/join/version answered {status} with build {got or "none"}, not {build}.')
     print(f'  joining paused: JOIN_ENABLED \'\', /api/join/plans 404, /api/join/version {build}')
@@ -967,11 +977,12 @@ def release():
         keep_release(cfg, ctx, 'release')
     failed = upload(cfg, ctx)
     read_settings = lambda: dp.api('GET', f'{cfg["api"]}/workers/scripts/{SCRIPT}/settings')
-    run_checks([('check_new_worker', lambda: dp.check_new_worker(f'https://{DOMAIN}', ctx['build'])),
-                ('check_lead_from', lambda: check_lead_from(ctx['binds'], read_settings))]
+    # Paused: the sign-ups-off proof goes FIRST (CTO, 2026-12-27), so another check failing can never skip it.
+    run_checks(([('check_paused', lambda: check_paused(f'https://{DOMAIN}', ctx['build'], read_settings))] if paused else [])
+               + [('check_new_worker', lambda: dp.check_new_worker(f'https://{DOMAIN}', ctx['build'])),
+                  ('check_lead_from', lambda: check_lead_from(ctx['binds'], read_settings))]
                + ([('check_terms_version', lambda: check_terms_version(f'https://{DOMAIN}', ctx['stamp']['termsVersion']))]
-                  if joining or paused else [])
-               + ([('check_paused', lambda: check_paused(f'https://{DOMAIN}', ctx['build'], read_settings))] if paused else []),
+                  if joining or paused else []),
                failed, joining=joining)   # paused: sign-ups are off, so no "ON without the follow-up" warning
     finish(failed, f'Live: https://{DOMAIN}/ (build {ctx["build"]}). Kept releases: {cfg["releases"]}.\n' + release_rollback_steps(cfg),
            joining=joining)
