@@ -935,7 +935,11 @@ async function route(request, env, action, ctx) {
     let handed = false;
     try { if (ctx && typeof ctx.waitUntil === 'function') { ctx.waitUntil(work); handed = true; } } catch { handed = false; }
     if (!handed) await work;
-    return json(200, deskPassReply({ pass_code: code, club, plan_name: planName, due_today: dueToday, first_name: v.member.firstName }));
+    // ads: whether the page's desk_pass event may carry user_data, decided here as for a sale's report (no minor by
+    // the date of birth given, no insurance plan); the page's helper still refuses on GPC and the opt-out. Never the
+    // reasons. Only on the first answer: a repeat (double click) sends no event.
+    const ads = !isInsurancePlan(club, listed) && age !== null && age >= 18;   // no date of birth: unknown, so no
+    return json(200, { ...deskPassReply({ pass_code: code, club, plan_name: planName, due_today: dueToday, first_name: v.member.firstName }), ads });
   }
 
   return json(404, { error: 'not_found' });

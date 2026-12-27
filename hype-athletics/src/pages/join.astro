@@ -220,7 +220,7 @@ const clubs = clubIds.map((id) => {
                      terms say $40 and was empty for 20 plans, so the panel could show conflicting terms or block a sale. -->
                 <!-- Word for word from General Counsel (sign the agreement in store, 2026-12-19: AGREE_LINE and the line
                      under it, SIGN_IN_STORE_LINE, in server/join-flow.mjs). Never pre-ticked. -->
-                <label class="check"><input type="checkbox" data-agree aria-describedby="j-sign-in-store" /> <span data-agree-text>{AGREE_LINE}</span></label>
+                <label class="check" data-agree-row><input type="checkbox" data-agree aria-describedby="j-sign-in-store" /> <span data-agree-text>{AGREE_LINE}</span></label>
                 <p class="small sign-in-store" id="j-sign-in-store" data-sign-in-store>{SIGN_IN_STORE_LINE}</p>
               </div>
 
@@ -398,7 +398,10 @@ const clubs = clubIds.map((id) => {
       const j = ORDER.indexOf(d.dataset.dot!); d.classList.toggle('on', j === i); d.classList.toggle('past', j < i);
       if (j === i) d.setAttribute('aria-current', 'step'); else d.removeAttribute('aria-current');
     });
-    const label = STEPS[step] ? `Step ${STEPS[step][0]} of 3 · ${STEPS[step][1]}` : '';
+    // Front desk pass mode (2026-12-27): step 3 is "Front desk pass", in the label and the desktop step list.
+    const payName = deskMode() ? 'Front desk pass' : 'Payment';
+    $('[data-dot="pay"] span').textContent = payName;
+    const label = STEPS[step] ? `Step ${STEPS[step][0]} of 3 · ${step === 'pay' ? payName : STEPS[step][1]}` : '';
     $('[data-step-label]').textContent = label;
     $('[data-step-label]').hidden = !label;
     $('[data-progress]').hidden = step === 'done';
@@ -700,7 +703,17 @@ const clubs = clubIds.map((id) => {
     const p = st.plan; const box = $('[data-keyterms]'); if (!p) { box.innerHTML = ''; return; }
     // The consent label: counsel's One Month wording for a pass, the standard label (as written in the HTML) otherwise.
     $('[data-agree-text]').textContent = agreeLabel(p);
-    box.innerHTML = keyTermsHtml(termsOf(p, st.addons, st.groupPlans));
+    box.innerHTML = deskMode() ? keyTermsHtml(deskTerms(termsOf(p, st.addons, st.groupPlans)), DESK_TERMS_LEAD) : keyTermsHtml(termsOf(p, st.addons, st.groupPlans));
+  }
+  // Front desk pass mode (legal reviewer, 2026-12-27): the same box with two rows changed and one first line; every
+  // other word as keyTerms gives it. "Today" becomes "At sign-up"; the dated first monthly row ("Jan 15 / $45 / then
+  // every month") becomes "Then / $45 / every month after that". keyTerms itself is untouched (it also feeds the
+  // member email and the key-terms version).
+  const DESK_TERMS_LEAD = 'You\'ll review and sign these at the front desk.';
+  function deskTerms(kt: Json) {
+    if (!kt || !Array.isArray(kt.rows)) return kt;
+    return { ...kt, rows: kt.rows.map(([a, b, c]: string[], i: number) => (i === 0 && a === 'Today' ? ['At sign-up', b, c]
+      : c === 'then every month' ? ['Then', b, 'every month after that'] : [a, b, c])) };
   }
   // The consent label for a plan (renderKeyTerms, and the done screen's copy of what was ticked).
   const agreeLabel = (p: Json) => { const om = oneMonthTerms(p); return om ? om.label : AGREE_DEFAULT; };
@@ -713,8 +726,8 @@ const clubs = clubIds.map((id) => {
   }
   // The box's markup, everything escaped. No agreement link (JOIN_AGREEMENT_URL is gone, technical reviewer
   // 2026-12-19): the agreement is signed in store.
-  function keyTermsHtml(kt: Json) {
-    return kt && kt.items.length ? `<p class="label">Key terms</p>
+  function keyTermsHtml(kt: Json, lead = '') {
+    return kt && kt.items.length ? `<p class="label">Key terms</p>${lead ? `<p class="small kt-lead">${esc(lead)}</p>` : ''}
       <dl class="kt">${kt.rows.map(([a, b, c]: string[]) => `<div><dt>${esc(a)}</dt><dd class="amt">${esc(b)}</dd><dd class="what">${esc(c)}</dd></div>`).join('')}</dl>
       <ul>${kt.items.map((t: string) => `<li>${ktItem(t)}</li>`).join('')}</ul>` : '';
   }
@@ -845,7 +858,7 @@ const clubs = clubIds.map((id) => {
     // terms and the checkbox, so there is one clear thing to tap.
     bar.hidden = !p || st.step !== 'plan';
     root.dataset.bar = bar.hidden ? '' : '1';
-    $('[data-mbar-go]').textContent = st.step === 'details' ? 'Continue to payment' : 'Next: your info';
+    $('[data-mbar-go]').textContent = st.step === 'details' ? (deskMode() ? 'Continue' : 'Continue to payment') : 'Next: your info';
     if (st.step === 'details') renderKeyTerms();   // add-ons or plan changed: the key terms follow
     if (!p) return;
     const line = (a: string, b: string, cls = '') => `<div class="ln ${cls}"><dt>${a}</dt><dd>${b}</dd></div>`;
@@ -910,13 +923,20 @@ const clubs = clubIds.map((id) => {
   const detailsGo = $('[data-primary="details"]') as HTMLButtonElement;
   const CARD_GO_HTML = detailsGo.innerHTML;
   function noCardCopy(noCard: boolean) {
-    detailsGo.innerHTML = noCard ? 'Continue' : CARD_GO_HTML;
-    $('[data-pay-trust]').hidden = noCard;
+    // Front desk pass mode (2026-12-27) never talks about paying online either: "Continue", no "Next you'll pay" line.
+    const quiet = noCard || deskMode();
+    detailsGo.innerHTML = quiet ? 'Continue' : CARD_GO_HTML;
+    $('[data-pay-trust]').hidden = quiet;
     $('#h-pay').hidden = noCard;
     $('[data-pay-note]').hidden = noCard;
   }
+  // Front desk pass mode (legal reviewer, 2026-12-27): no "I agree" tick, nothing is bought online. The key terms box
+  // stays (renderKeyTerms, deskTerms). The server's prospect action never asks for `agreed` or termsVersion; the online
+  // sale's rule is unchanged.
+  const agreeNeeded = () => !deskMode();
   function prepareDetails() {
     noCardCopy(Boolean(st.plan.noCard));
+    $('[data-agree-row]').hidden = !agreeNeeded();
     const req = new Set(st.plan.fields.required);
     $$('[data-f]').forEach((f) => {
       const on = req.has(f.dataset.f!) && !('never' in f.dataset);   // data-never: the server fills it (home phone)
@@ -1061,14 +1081,14 @@ const clubs = clubIds.map((id) => {
         err('details', `This plan is for members ${st.plan.minAge} and over. Please go back and choose another plan, or call the front desk.`); return;
       }
     }
-    if (!($('[data-agree]') as HTMLInputElement).checked) { err('details', AGREE_MISSING_LINE); ($('[data-agree]') as HTMLInputElement).focus(); return; }
+    if (agreeNeeded() && !($('[data-agree]') as HTMLInputElement).checked) { err('details', AGREE_MISSING_LINE); ($('[data-agree]') as HTMLInputElement).focus(); return; }
     st.secondaries = people;
     st.member = m;
     track('details_submit', { plan_id: st.plan.planId });
     // The button shows it is working while the payment step gets ready (prep/64 item 14).
     const go = $('[data-primary="details"]') as HTMLButtonElement;
     const label = go.innerHTML;
-    go.classList.add('is-busy'); go.setAttribute('aria-busy', 'true'); go.disabled = true; go.textContent = 'Getting payment ready…';
+    go.classList.add('is-busy'); go.setAttribute('aria-busy', 'true'); go.disabled = true; go.textContent = deskMode() ? 'Getting your pass ready…' : 'Getting payment ready…';
     Promise.resolve(st.plan.noCard ? prepareNoCard() : deskMode() ? prepareDesk() : preparePay()).finally(() => { go.classList.remove('is-busy'); go.removeAttribute('aria-busy'); go.disabled = false; go.innerHTML = label; });
   });
 
@@ -1203,7 +1223,7 @@ const clubs = clubIds.map((id) => {
       res = await r.json();
     } catch {}
     st.submitting = false; b.disabled = false;
-    if (r && r.ok && res.state === 'pass' && res.pass) { showPass(res.pass); return; }
+    if (r && r.ok && res.state === 'pass' && res.pass) { showPass(res.pass); passEvent(res); return; }
     if (r && r.status === 403) { resetTurnstile(); err('pay', 'Please finish the check above first.'); return; }
     if (r && r.status === 409) { show('plan'); pickClub(st.club); err('plan', `That plan is no longer open online. Please choose again. ${stopEnding(false)}`); return; }
     result('error');
@@ -1215,7 +1235,23 @@ const clubs = clubIds.map((id) => {
     $('[data-pass-gym]').textContent = `HYPE ${p.clubName}`;
     $('[data-pass-plan]').textContent = p.plan;
     $('[data-pass-due]').textContent = money(p.dueToday);
-    track('desk_pass', { location: clubInfo().id, plan_id: st.plan ? st.plan.planId : '' });   // no code, no name
+  }
+  // One analytics event per pass (2026-12-27): desk_pass, never "purchase", with location, plan_id and value (the
+  // amount due at sign-up, dollars) only: no code, no personal detail in its parameters. Through the one helper, as the
+  // lead forms: user_data around it only when the server says ads (no minor, no insurance plan) and the helper's own
+  // checks pass (GPC, opt-out, page, ad answer). Once per pass code in this browser tab.
+  function passEvent(res: Json) {
+    const p = res.pass || {};
+    if (!st.plan || sandboxPage || st.club === '9003') return;
+    const key = `hype_desk_pass_${p.code}`;
+    try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* storage blocked: send once anyway */ }
+    const no = res.ads !== true || (st.secondaries || []).length > 0;   // others on the plan: their ages aren't checked here
+    sendWithUserData(window, {
+      moment: 'lead',
+      facts: { minor: no, insurance: no, senior: planTab(st.plan) === 'senior' },
+      person: { email: st.member && st.member.email, phone: st.member && st.member.cellPhone },
+      events: [{ event: 'desk_pass', location: clubInfo().id, plan_id: st.plan.planId, value: (Number(p.dueToday) || 0) / 100 }],
+    });
   }
   $('[data-pass-print]').addEventListener('click', () => window.print());
 

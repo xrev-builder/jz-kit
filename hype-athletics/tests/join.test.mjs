@@ -2789,7 +2789,8 @@ test('front desk pass: a double click (same request id) gets the same pass with 
   const first = await deskRun(env);
   const again = await deskRun(env);
   assert.equal(again.status, 200);
-  assert.deepEqual(again.d, first.d);
+  assert.deepEqual(again.d.pass, first.d.pass);
+  assert.equal(first.d.ads, true); assert.equal(again.d.ads, undefined, 'a repeat carries no ads flag, so the page sends no second event');
   assert.equal(again.abc.length, 0); assert.equal(again.mail.length, 0);
   assert.equal(calls.filter((c) => c.url.includes('challenges.cloudflare.com')).length, 0);
   // A new request id is a new pass.
@@ -3627,7 +3628,7 @@ test('the checkbox gates payment: main button and sticky bar both go through the
   const src = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   const start = src.indexOf("form.addEventListener('submit'");
   const handler = src.slice(start, src.indexOf('// ------------------------------------------------------------ 3 · pay', start));
-  const agree = handler.indexOf("if (!($('[data-agree]') as HTMLInputElement).checked)");
+  const agree = handler.indexOf("if (agreeNeeded() && !($('[data-agree]') as HTMLInputElement).checked)");
   assert.ok(agree > 0, 'the submit handler checks the box');
   assert.ok(agree < handler.indexOf('preparePay()'), 'and refuses before the payment step is prepared');
   assert.ok(/<button class="btn btn-primary btn-lg" type="submit" data-primary="details">/.test(src), 'the main button submits the form');

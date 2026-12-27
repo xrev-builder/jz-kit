@@ -18,8 +18,11 @@ test('no-card copy: one switch sets all four, from the plan\'s noCard, on every 
   const at = PAGE.indexOf('function noCardCopy(');
   assert.ok(at > 0, 'no noCardCopy()');
   const body = PAGE.slice(at, PAGE.indexOf('\n  }', at));
-  assert.match(body, /detailsGo\.innerHTML = noCard \? 'Continue' : CARD_GO_HTML;/);
-  for (const sel of ["\\$\\('\\[data-pay-trust\\]'\\)", "\\$\\('#h-pay'\\)", "\\$\\('\\[data-pay-note\\]'\\)"]) {
+  // Front desk pass mode (2026-12-27) is quiet too: "Continue" and no "Next you'll pay" line; its step 3 is its own.
+  assert.match(body, /const quiet = noCard \|\| deskMode\(\);/);
+  assert.match(body, /detailsGo\.innerHTML = quiet \? 'Continue' : CARD_GO_HTML;/);
+  assert.match(body, /\$\('\[data-pay-trust\]'\)\.hidden = quiet;/);
+  for (const sel of ["\\$\\('#h-pay'\\)", "\\$\\('\\[data-pay-note\\]'\\)"]) {
     assert.match(body, new RegExp(`${sel}\\.hidden = noCard;`), sel);
   }
   // The card words are put back for any plan that takes a card (the saved markup, not retyped).
@@ -31,9 +34,31 @@ test('no-card copy: one switch sets all four, from the plan\'s noCard, on every 
   const pick = PAGE.slice(PAGE.indexOf('function pickPlan('), PAGE.indexOf('function pickPlan(') + 800);
   assert.match(pick, /prepareDetails\(\);/);
   // The no-card pay step adds no card words of its own.
-  const nc = PAGE.slice(PAGE.indexOf('function prepareNoCard('), PAGE.indexOf('async function payAlt('));
-  assert.ok(nc.length > 0);
+  const nc = PAGE.slice(PAGE.indexOf('function prepareNoCard('), PAGE.indexOf('function payAlt('));
+  assert.ok(PAGE.indexOf('function payAlt(') > PAGE.indexOf('function prepareNoCard(') && nc.length > 0);
   assert.equal(/card goes|secure payment|pay on HYPE/i.test(nc), false);
+});
+
+test('front desk pass mode (2026-12-27): its labels, no tick, the key-terms rows, and its one analytics event; other modes keep theirs', () => {
+  assert.ok(PAGE.includes("st.step === 'details' ? (deskMode() ? 'Continue' : 'Continue to payment') : 'Next: your info'"));
+  assert.ok(PAGE.includes("go.textContent = deskMode() ? 'Getting your pass ready…' : 'Getting payment ready…';"));
+  assert.ok(PAGE.includes("const payName = deskMode() ? 'Front desk pass' : 'Payment';"));
+  assert.ok(PAGE.includes('$(\'[data-dot="pay"] span\').textContent = payName;'));
+  assert.match(PAGE, /<li data-dot="pay"><span>Payment<\/span><\/li>/, 'the built page still says Payment');
+  // Legal reviewer: no tick; the box keeps every word but two rows and one first line.
+  assert.match(PAGE, /<label class="check" data-agree-row><input type="checkbox" data-agree /);
+  assert.ok(PAGE.includes("const DESK_TERMS_LEAD = 'You\\'ll review and sign these at the front desk.';"));
+  const dt = PAGE.slice(PAGE.indexOf('function deskTerms('), PAGE.indexOf('\n  }', PAGE.indexOf('function deskTerms(')));
+  assert.ok(dt.includes("i === 0 && a === 'Today' ? ['At sign-up', b, c]"));
+  assert.ok(dt.includes("c === 'then every month' ? ['Then', b, 'every month after that'] : [a, b, c]"));
+  assert.ok(PAGE.includes("box.innerHTML = deskMode() ? keyTermsHtml(deskTerms(termsOf(p, st.addons, st.groupPlans)), DESK_TERMS_LEAD) : keyTermsHtml(termsOf(p, st.addons, st.groupPlans));"));
+  // keyTermsHtml with no lead is the same markup as before.
+  assert.ok(PAGE.includes('`<p class="label">Key terms</p>${lead ? `<p class="small kt-lead">${esc(lead)}</p>` : \'\'}\n      <dl class="kt">'));
+  // The event: desk_pass through the helper; location, plan_id and value only; never purchase, never the code.
+  const ev = PAGE.slice(PAGE.indexOf('function passEvent('), PAGE.indexOf('\n  }\n', PAGE.indexOf('function passEvent(')));
+  assert.ok(ev.includes("events: [{ event: 'desk_pass', location: clubInfo().id, plan_id: st.plan.planId, value: (Number(p.dueToday) || 0) / 100 }]"));
+  assert.ok(ev.includes('sendWithUserData(window, {'));
+  assert.equal(/purchase|p\.code[^}]*events|firstName/.test(ev.slice(ev.indexOf('events:'))), false);
 });
 
 test('no-card copy: with the step heading hidden, opening a step focuses the step itself, never nowhere', () => {

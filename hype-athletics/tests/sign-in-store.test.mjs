@@ -44,7 +44,10 @@ test('each string is the legal reviewer\'s text, byte for byte', () => {
 
 test('7: the unticked-box error on /join/ is counsel\'s line; the old wording is gone', () => {
   const page = read('src/pages/join.astro');
-  assert.ok(page.includes("if (!($('[data-agree]') as HTMLInputElement).checked) { err('details', AGREE_MISSING_LINE);"));
+  assert.ok(page.includes("if (agreeNeeded() && !($('[data-agree]') as HTMLInputElement).checked) { err('details', AGREE_MISSING_LINE);"));
+  // The tick is needed everywhere except the front desk pass mode (legal reviewer, 2026-12-27: no tick there).
+  assert.ok(page.includes('const agreeNeeded = () => !deskMode();'));
+  assert.ok(page.includes("$('[data-agree-row]').hidden = !agreeNeeded();"));
   assert.equal(page.includes('Please read and agree to the membership agreement.'), false);
 });
 
