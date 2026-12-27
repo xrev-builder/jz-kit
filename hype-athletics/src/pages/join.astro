@@ -99,7 +99,7 @@ const clubs = clubIds.map((id) => {
                 <p class="h4" id="ny-title" data-ny-title></p>
                 <p class="ny-line" data-ny-line></p>
                 <div class="ny-plans" role="radiogroup" aria-labelledby="ny-title" data-ny-plans hidden></div>
-                <p class="small" data-ny-start hidden></p>
+                <p class="small" data-ny-pay hidden></p>
                 <details class="ny-terms" data-ny-terms-box hidden><summary>Offer terms</summary><ul data-ny-terms></ul></details>
                 <button type="button" class="linkish small ny-others" data-ny-others hidden>Other plans</button>
               </section>}
@@ -272,7 +272,6 @@ const clubs = clubIds.map((id) => {
                 <p class="small" data-pass-emailed hidden>We also emailed this to you.</p>
                 <p>Nothing has been charged. You are not a member yet. <span data-pass-pay>{PAY_LINE}</span></p>
                 <p data-pass-people hidden><span class="muted">Also on this membership:</span> <span data-pass-people-names></span></p>
-                <p data-pass-start hidden></p>
                 <p data-pass-id>Bring a photo ID.</p>
                 <p data-pass-bring hidden>{FAMILY_BRING_LINE}</p>
                 <div class="actions start"><button type="button" class="btn btn-primary" data-pass-print data-track="pass_print">Save or print this pass</button><a class="btn btn-secondary" data-call href="#">Call the front desk</a></div>
@@ -782,16 +781,15 @@ const clubs = clubIds.map((id) => {
     return w && (w.state === 'open' || w.state === 'full' || (w.state === 'ended' && offerFirst)) ? w : null;
   };
   function renderOffer(w: Json | null) {
-    st.offerStart = ''; st.offerPay = '';
+    st.offerPay = '';
     if (!nyBox) return;
     nyBox.hidden = !w; if (!w) return;
     const open = w.state === 'open';
-    // The pass says both too (showPass). The two lines always go together, so they can't disagree (legal, 2026-12-27).
-    if (open) { st.offerStart = w.startLine; st.offerPay = w.payLine; }
+    if (open) st.offerPay = w.payLine;   // the pass says the same sentence (showPass; legal, 2026-12-27)
     $('[data-ny-title]').textContent = w.title;
     $('[data-ny-tag]').textContent = w.tag || ''; $('[data-ny-tag]').hidden = !open;
     $('[data-ny-line]').textContent = open ? w.line : w.message;
-    $('[data-ny-start]').textContent = open ? `${w.startLine} ${w.payLine}` : ''; $('[data-ny-start]').hidden = !open;
+    $('[data-ny-pay]').textContent = open ? w.payLine : ''; $('[data-ny-pay]').hidden = !open;
     $('[data-ny-terms]').innerHTML = (w.finePrint || []).map((l: string) => `<li>${esc(l)}</li>`).join('');
     $('[data-ny-terms-box]').hidden = !open; $('[data-ny-plans]').hidden = !open; $('[data-ny-others]').hidden = true;
     // One radio card per plan the server says can be picked; one it can't sell online keeps its price and the desk line.
@@ -1307,9 +1305,8 @@ const clubs = clubIds.map((id) => {
     const others: string[] = p.people || (st.secondaries || []).map(fullName);
     const family = Boolean(st.plan) && isFamilyPlan(st.plan);
     $('[data-pass-people-names]').textContent = others.join(', '); $('[data-pass-people]').hidden = !others.length;
-    const start = st.plan && st.plan.offerKey ? st.offerStart || '' : '';   // when an offer's membership can start
-    $('[data-pass-pay]').textContent = (start && st.offerPay) || PAY_LINE;
-    $('[data-pass-start]').textContent = start; $('[data-pass-start]').hidden = !start;
+    // A limited offer's pass has the offer's own sentence for when the membership starts; every other pass PAY_LINE.
+    $('[data-pass-pay]').textContent = (st.plan && st.plan.offerKey && st.offerPay) || PAY_LINE;
     $('[data-pass-id]').hidden = family; $('[data-pass-bring]').hidden = !family;
     $('[data-pass-gym]').textContent = `HYPE ${p.clubName}`;
     $('[data-pass-plan]').textContent = p.plan;

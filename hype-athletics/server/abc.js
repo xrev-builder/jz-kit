@@ -418,14 +418,13 @@ export const NEW_YEAR_2027 = {
 };
 
 // The offer's words. tag: Jamal's ad words (2026-12-27), the same on the site; the others are the legal reviewer's of the
-// same day, except `duplicate` and the start line, which they have not passed yet.
+// same day.
 export const offerWords = (promo = NEW_YEAR_2027) => ({
   tag: `Only ${promo.limit} memberships at this price`,
   line: `First ${promo.limit} to sign up online. 12-month plan`,
-  // When it can start, all from the one switch: the start line, the pay line that must agree with it wherever it shows
-  // (legal's condition, 2026-12-27: the page, the pass, the customer email), and the staff email's words.
+  // When it can start, from the one switch. pay: legal's one sentence (2026-12-27), the same on the offer, the pass and
+  // the customer email. startsOn: the staff email's words. Any other start than these goes to legal first.
   startsOn: promo.startWhen === 'today' ? 'today' : 'on or after January 1, 2027',
-  start: `Your membership can start ${promo.startWhen === 'today' ? 'today' : 'on or after January 1, 2027'}.`,
   pay: promo.startWhen === 'today' ? PAY_LINE : 'Your membership starts when you pay at the front desk, on or after January 1, 2027.',
   full: promo.releaseDays > 0 ? `All ${promo.limit} spots are taken right now.` : `The first ${promo.limit} spots are gone.`,
   ended: 'This offer ended January 10.',

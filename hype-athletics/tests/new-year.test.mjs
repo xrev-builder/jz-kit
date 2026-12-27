@@ -33,8 +33,9 @@ test('the words follow the one limit; the full line depends on whether slots can
   const w = offerWords(NEW_YEAR_2027);
   assert.deepEqual([w.tag, w.line, w.ended, w.full], ['Only 100 memberships at this price', 'First 100 to sign up online. 12-month plan', 'This offer ended January 10.', 'The first 100 spots are gone.']);
   assert.equal(offerWords({ ...NEW_YEAR_2027, releaseDays: 7 }).full, 'All 100 spots are taken right now.');
-  assert.equal(offerWords({ ...NEW_YEAR_2027, startWhen: 'today' }).start, 'Your membership can start today.');
-  assert.equal(offerWords({ ...NEW_YEAR_2027, startWhen: 'january1' }).start, 'Your membership can start on or after January 1, 2027.');
+  assert.equal(offerWords({ ...NEW_YEAR_2027, startWhen: 'today' }).pay, 'Your membership starts when you pay at the front desk.');
+  assert.equal(offerWords({ ...NEW_YEAR_2027, startWhen: 'january1' }).pay, 'Your membership starts when you pay at the front desk, on or after January 1, 2027.');
+  assert.equal(w.duplicate, 'This email or phone number already has one of the 100 spots. Please call the front desk to change it.');   // legal PASS
   assert.ok(['today', 'january1'].includes(NEW_YEAR_2027.startWhen));
   const now = new Date('2027-01-08T12:00:00Z');
   assert.equal(slotCutoff(NEW_YEAR_2027, now), '');

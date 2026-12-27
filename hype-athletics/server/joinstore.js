@@ -857,14 +857,14 @@ export const CLUB_MAPS = Object.freeze({
   '9553': 'https://www.google.com/maps/search/?api=1&query=4635+Howe+Rd+Wayne+MI+48184',
 });
 // others: everyone else on the pass, by name only. family: what to bring for a Family plan (FAMILY_BRING_LINE).
-const deskPassParts = ({ club, firstName, lastName, planName, due, others = [], family = false, startLine = '', payLine = PAY_LINE }) => {
+const deskPassParts = ({ club, firstName, lastName, planName, due, others = [], family = false, payLine = PAY_LINE }) => {
   const c = EMAIL_CLUBS[String(club || '')];
   return {
     c, maps: CLUB_MAPS[String(club || '')], hi: `Hi ${firstName},`,
     lead: `You're almost in. Show this at the ${c.name} front desk and we'll finish your membership.`,
     rows: [['Name', `${firstName} ${lastName}`], ...(others.length ? [['Also on this membership', others.map(fullName).join(', ')]] : []), ['Gym', c.name], ['Plan', planName], ['Due at sign-up', due]],
-    // startLine, payLine: a limited offer's own (server/abc.js offerWords); every other pass has PAY_LINE alone.
-    notes: [`Nothing has been charged. ${payLine}`, ...(startLine ? [startLine] : []), family ? FAMILY_BRING_LINE : 'Bring a photo ID.'],
+    // payLine: a limited offer has its own (server/abc.js offerWords); every other pass has PAY_LINE.
+    notes: [`Nothing has been charged. ${payLine}`, family ? FAMILY_BRING_LINE : 'Bring a photo ID.'],
     address: `${c.street}, ${c.city}, ${c.region} ${c.zip}`,
   };
 };
