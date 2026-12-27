@@ -4561,18 +4561,18 @@ test('wording: Family, counsel\'s line only when ABC allows 6 people in all (5 m
 
 test('wording: Family step 2 people note, counsel\'s line only when ABC allows exactly 5 more; otherwise the old line', async () => {
   const { peopleNote, whoOf } = await import('../src/lib/join-flow.mjs');
-  const NEW = 'Add the people who live with you: 1 more adult and up to 4 kids under 18. Names must match their photo ID.';
+  const NEW = 'Add the people who live with you: 1 more adult and up to 4 kids under 18. Adults’ names must match their photo ID.';
   const dh = plans1939('9554'); const wy = plans1939('9553');
   const famDh = dh.find((p) => whoOf(p) === 'family' && payOf(p) === 'term');
   const famWy = wy.find((p) => whoOf(p) === 'family' && payOf(p) === 'term');
   assert.equal(famDh.additionalMembers, 5);
   assert.equal(peopleNote(famDh), NEW);
   assert.equal(famWy.additionalMembers, 6);
-  assert.equal(peopleNote(famWy), 'Up to 6 more people on this plan. Names must match their photo ID.');
+  assert.equal(peopleNote(famWy), 'Up to 6 more people on this plan. Adults’ names must match their photo ID.');
   // A non-family plan with 5 more keeps the old line.
   const couple = dh.find((p) => whoOf(p) === 'couple' && payOf(p) === 'term');
-  assert.equal(peopleNote({ ...couple, additionalMembers: 5 }), 'Up to 5 more people on this plan. Names must match their photo ID.');
-  assert.equal(peopleNote({ ...couple, additionalMembers: 1 }), 'Up to 1 more person on this plan. Names must match their photo ID.');
+  assert.equal(peopleNote({ ...couple, additionalMembers: 5 }), 'Up to 5 more people on this plan. Adults’ names must match their photo ID.');
+  assert.equal(peopleNote({ ...couple, additionalMembers: 1 }), 'Up to 1 more person on this plan. Adults’ names must match their photo ID.');
 });
 
 // ---------------------------------------------------------------- The online agreement read is gone (2026-12-19)

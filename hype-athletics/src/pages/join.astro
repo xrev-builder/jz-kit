@@ -164,8 +164,8 @@ const clubs = clubIds.map((id) => {
             <p class="muted small">Your name as it appears on your photo ID.</p>
             <form class="form" data-details data-user-data="helper" method="post" novalidate>
               <div class="row2">
-                <div class="field"><label for="j-first">First name</label><input class="input" id="j-first" name="firstName" autocomplete="given-name" maxlength="15" required /><p class="ferr" hidden></p></div>
-                <div class="field"><label for="j-last">Last name</label><input class="input" id="j-last" name="lastName" autocomplete="family-name" maxlength="19" required /><p class="ferr" hidden></p></div>
+                <div class="field"><label for="j-first">First name</label><input class="input" id="j-first" name="firstName" autocomplete="given-name" maxlength="60" required /><p class="ferr" hidden></p></div>
+                <div class="field"><label for="j-last">Last name</label><input class="input" id="j-last" name="lastName" autocomplete="family-name" maxlength="60" required /><p class="ferr" hidden></p></div>
               </div>
               <div class="field"><label for="j-email">Email</label><input class="input" id="j-email" name="email" type="email" autocomplete="email" inputmode="email" required /><p class="hint">For your agreement and receipt.</p><p class="ferr" hidden></p></div>
               <div class="field"><label for="j-cell">Mobile phone</label><input class="input" id="j-cell" name="cellPhone" type="tel" inputmode="tel" autocomplete="tel-national" required /><p class="ferr" hidden></p></div>
@@ -340,7 +340,7 @@ const clubs = clubIds.map((id) => {
 <script>
   import { WHO, PAY_ORDER, whoOf, payOf, whoChoices, groupKey, offerFor, joinable, payCompare,
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
-    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
+    THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, passName, nameLine, NAME_MAX, PARTNER_NOTE, stopEnding, oneMonthTerms, whoFromQuery,
     firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, AGREE_MISSING_LINE, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown,
     keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE, planTab, deskFeeLine, needsPeople, peopleCheck, isFamilyPlan, fullName, ageOn } from '../lib/join-flow.mjs';
   import { sendWithUserData } from '../lib/user-data.mjs';
@@ -1003,7 +1003,7 @@ const clubs = clubIds.map((id) => {
     const f = (name: string, label: string, attrs = '') => `<div class="field"><label for="p${i}-${name}">${label}</label><input class="input" id="p${i}-${name}" name="${name}" ${attrs} /><p class="ferr" hidden></p></div>`;
     return `<div class="person" data-person="${i}">
       ${(st.plan.additionalMembers || 0) > 1 ? `<p class="label">Person ${i + 2}</p>` : ''}
-      <div class="row2">${f('firstName', 'First name', `maxlength="15" ${i === 0 && needsPeople(st.plan) ? 'required' : ''}`)}${f('lastName', 'Last name', `maxlength="19" ${i === 0 && needsPeople(st.plan) ? 'required' : ''}`)}</div>
+      <div class="row2">${f('firstName', 'First name', `maxlength="60" ${i === 0 && needsPeople(st.plan) ? 'required' : ''}`)}${f('lastName', 'Last name', `maxlength="60" ${i === 0 && needsPeople(st.plan) ? 'required' : ''}`)}</div>
       ${f('birthday', 'Date of birth', `type="date" ${i === 0 && needsPeople(st.plan) ? 'required' : ''}`)}
       ${req.has('email') ? f('email', 'Email', 'type="email" required') : ''}
       ${req.has('cellPhone') ? f('cellPhone', 'Mobile phone', 'type="tel" inputmode="tel" required') : ''}
@@ -1023,7 +1023,7 @@ const clubs = clubIds.map((id) => {
     // Couple and Senior with partner: one partner row. Family: up to N rows.
     const partner = ['couple', 'senior2'].includes(whoOf(st.plan)) && max === 1;
     $('[data-people-title]').textContent = partner ? 'Your partner' : 'Other people on this membership';
-    $('[data-people-note]').textContent = partner ? 'Your partner’s name and date of birth, as on their photo ID.' : peopleNote(st.plan);
+    $('[data-people-note]').textContent = partner ? PARTNER_NOTE : peopleNote(st.plan);
     list.insertAdjacentHTML('beforeend', personBlock(0));
     ($('[data-add-person]') as HTMLButtonElement).hidden = max < 2;
   }
@@ -1057,6 +1057,14 @@ const clubs = clubIds.map((id) => {
   function fieldProblem(i: HTMLInputElement) {
     if (i.closest('[hidden]') || i.type === 'checkbox') return '';
     const v = String(i.value || '').trim();
+    // Names. A pass takes any real name (passName, the server's own check) and a too long one says so; the card checkout
+    // takes ABC's letters and lengths. The boxes let a long name be typed whole, so it is never cut without a word.
+    const name = i.name === 'firstName' || i.name === 'lastName';
+    if (name && deskMode()) {
+      if (!v) return i.required ? FIELD_MSG[i.name].replace(/ \(.*\)/, '') : '';
+      const { problem } = passName(i.name, v); return problem ? nameLine(problem) : '';
+    }
+    if (name && abcField(i.name, v).value.length > NAME_MAX[i.name as 'firstName' | 'lastName']) return FIELD_MSG[i.name];
     let bad = i.required && !v;
     if (!bad && v && (i.name === 'cellPhone' || i.name === 'homePhone' || i.name === 'ecPhone')) bad = v.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '').length !== 10;
     if (!bad && v && i.name === 'email') bad = !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);

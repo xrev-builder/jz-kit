@@ -213,6 +213,52 @@ test('the ad ids are on the pass row as on a card sign-up; a child, an opt-out, 
   assert.deepEqual([unknown.has_minor, unknown.ads_upload_ok], [0, 0]);
 });
 
+test('real names: kept as typed on the row, the pass and the staff email, for both people; plain letters only in what goes to ABC', async () => {
+  const cases = [
+    ['José', 'O’Neil', 'Jose', "O'Neil"], ["D'Angelo", 'Al-Hassan', "D'Angelo", 'Al-Hassan'], ['Søren', 'Łukasik', 'Soren', 'Lukasik'],
+    ['Mary Ann', 'El-Sayed Jr.', 'Mary Ann', 'El-Sayed Jr'], ['Zoë', 'Muñoz García', 'Zoe', 'Munoz Garcia'], ["‘Ali", 'Weiß', 'Ali', 'Weiss'],
+  ];
+  for (const [first, last, abcFirst, abcLast] of cases) {
+    assert.deepEqual([F.passName('firstName', first), F.passName('lastName', last)], [{ value: first, problem: '' }, { value: last, problem: '' }]);
+    const env = ENV();
+    const { body } = await pageRequest(env, COUPLE, { first: { ...MARY, firstName: first, lastName: last }, people: [{ ...ANN, firstName: first, lastName: last }] });
+    const o = await post(env, body);
+    assert.equal(o.status, 200, `${first} ${last}: ${JSON.stringify(o.d)}`);
+    assert.deepEqual([o.row.first_name, o.row.last_name, o.d.pass.firstName, o.d.pass.lastName], [first, last, first, last]);
+    assert.deepEqual(JSON.parse(o.row.people).people[0], { first, last, age: 35 });
+    const staff = o.mail.find((m) => m.to[0] === 'staff@example.com');
+    assert.ok(staff.text.includes(`Name: ${first} ${last}\n`) && staff.text.includes(`Also on it: ${first} ${last}, adult`), staff.text);
+    const sent = JSON.parse(o.abc.find((c) => /\/prospects$/.test(c.url)).body).prospects[0].prospect.personal;
+    assert.deepEqual([sent.firstName, sent.lastName], [abcFirst, abcLast]);
+    assert.ok(o.note.includes(`Also on it: ${abcFirst} ${abcLast}. `), o.note);
+  }
+});
+
+test('a name in another alphabet gets its pass; ABC is not sent a guess, and staff are told to add them by hand', async () => {
+  const env = ENV();
+  const o = await post(env, (await pageRequest(env, COUPLE, { first: { ...MARY, firstName: 'محمد', lastName: 'علي' }, people: [ANN] })).body);
+  assert.deepEqual([o.status, o.row.first_name, o.d.pass.lastName, o.abc.length, o.row.prospect_state], [200, 'محمد', 'علي', 0, 'failed']);
+  assert.ok(o.mail[0].text.includes('Name: محمد علي\n') && o.mail[0].text.includes('add them by hand'));
+});
+
+test('a name that is too long says so and points to the front desk; not a name asks to check it; the same for both people, and on the page', async () => {
+  const long = 'Christopher-Alexander';
+  for (const [who, name, code] of [['first', long, 'long_name'], ['other', long, 'long_name'], ['first', 'Ann!', 'format'], ['other', '3rd', 'format'], ['first', '<b>Ann</b>', 'format'], ['other', "'-", 'format']]) {
+    const env = ENV();
+    const { body } = await pageRequest(env, COUPLE, { first: who === 'first' ? { ...MARY, firstName: name } : MARY, people: [who === 'other' ? { ...ANN, firstName: name } : ANN] });
+    const o = await post(env, body);
+    assert.deepEqual([o.status, o.d.error, o.d.code, o.d.message, o.row, o.mail.length], [400, 'people', code, F.PEOPLE_LINES[code], undefined, 0], `${who} ${name}`);
+  }
+  assert.match(F.PEOPLE_LINES.long_name, /too long .* front desk/);
+  assert.equal(/check|letters/i.test(F.PEOPLE_LINES.long_name), false, 'never says it is misspelled');
+  assert.equal(F.PEOPLE_LINES.format, 'Please check each person’s name. Enter it as it appears on their ID.');
+  assert.equal(F.PARTNER_NOTE, 'The second person on this membership. Their name and date of birth, as on their ID.');
+  // The boxes don't cut a long name short, so the person sees why; the page runs the server's own check.
+  assert.equal((PAGE.match(/name="(firstName|lastName)" autocomplete="(given|family)-name" maxlength="60"/g) || []).length >= 2, true);
+  assert.equal(/f\('(firstName|lastName)', '[^']*', `maxlength="(15|19)"/.test(PAGE), false);
+  assert.ok(PAGE.includes("const { problem } = passName(i.name, v); return problem ? nameLine(problem) : '';"));
+});
+
 test('kept a year, then cleared with the other contact fields; the column is in the schema and the migration', async () => {
   const db = new Db(); db.rows.set('old', { tx: 'old', created_at: '2020-01-01T00:00:00.000Z', first_name: 'A', people: '{}' });
   await purgeOldContacts(db);

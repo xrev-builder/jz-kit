@@ -529,11 +529,13 @@ export function familyAdultTip(plan, birthdays, day) {
 
 // Step 2, above the extra-person fields (not the one-partner row). Family with ABC's exactly 5 more: counsel's line
 // (2026-12-17); any other plan or count: the old line from ABC's count.
-export const FAMILY_PEOPLE_NOTE = 'Add the people who live with you: 1 more adult and up to 4 kids under 18. Names must match their photo ID.';
+export const FAMILY_PEOPLE_NOTE = 'Add the people who live with you: 1 more adult and up to 4 kids under 18. Adults’ names must match their photo ID.';
+// Couple and Senior with partner, above the one partner row (the legal reviewer, 2026-12-27).
+export const PARTNER_NOTE = 'The second person on this membership. Their name and date of birth, as on their ID.';
 export function peopleNote(p) {
   const max = (p && p.additionalMembers) || 0;
   if (familyRuleLine(p)) return FAMILY_PEOPLE_NOTE;
-  return `Up to ${max} more ${max === 1 ? 'person' : 'people'} on this plan. Names must match their photo ID.`;
+  return `Up to ${max} more ${max === 1 ? 'person' : 'people'} on this plan. Adults’ names must match their photo ID.`;
 }
 
 // ---------------------------------------------------------------- everyone on the pass (Jamal, 2026-12-27)
@@ -561,7 +563,8 @@ export const ABSENT_PEOPLE_LINE = '';
 export const PEOPLE_LINES = Object.freeze({
   none: 'This plan is for more than one person. Add at least one more person.',
   names: 'Enter a first and last name for each extra person, or leave the whole row blank.',
-  format: 'Please check each person’s name. Use letters only, as on their photo ID.',
+  format: 'Please check each person’s name. Enter it as it appears on their ID.',
+  long_name: 'That name is too long for our online form. Please call or visit the front desk and we’ll sign you up.',
   age: 'Enter a date of birth for each person on the membership.',
   extra_adult: FAMILY_ADULT_STOP_LINE,
   kids: 'Online, this plan covers up to 4 kids under 18. Please call or visit the front desk to add more.',
@@ -572,9 +575,29 @@ export const isFamilyPlan = (p) => whoOf(p) === 'family';
 // Couple, Senior Couple and Family plans, by the server's tab, ABC's names or the offer card.
 export const needsPeople = (p) => Boolean(p) && (p.additionalMembers || 0) > 0 && (['couple', 'family'].includes(p.tab)
   || /couple|family|\+\s*1/i.test(`${p.membershipType || ''} ${p.name || ''}`) || ['couple', 'family'].includes(p.offerKey));
-const NAME_MAX = { firstName: 15, lastName: 19 };   // ABC's lengths (server/abc.js LIMITS)
+export const NAME_MAX = Object.freeze({ firstName: 15, lastName: 19 });   // ABC's lengths (server/abc.js LIMITS)
+
+// REAL NAMES ON A PASS (Chief of Staff, 2026-12-27: "Nobody should be refused for a real name"). A name is kept as the
+// person typed it (José, O’Neil, Al-Hassan, Søren, محمد) on the row, the pass and the emails; only what goes to ABC is
+// turned into ABC's plain letters (nameForAbc). Any alphabet's letters, spaces, hyphens, apostrophes and periods pass;
+// digits, symbols and markup don't. The card checkout keeps ABC's own format (abcField).
+const PLAIN = { ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', þ: 'th', Þ: 'Th', ß: 'ss', æ: 'ae', Æ: 'Ae', œ: 'oe', Œ: 'Oe', ı: 'i', ħ: 'h', Ħ: 'H' };
+// '' when it can't be written in ABC's letters (another alphabet): the caller doesn't send it, never a guess.
+export function nameForAbc(name) {
+  const s = String(name ?? '').replace(/[øØłŁđĐðÐþÞßæÆœŒıħĦ]/g, (c) => PLAIN[c]).replace(/[‐‑‒–—]/g, '-').replace(/[ʻ`´′]/g, "'").replace(/^[\s'’‘ʼ-]+/, '');
+  const f = abcField('lastName', s);   // accents dropped, curly apostrophes straightened, periods and commas out
+  return f.ok ? f.value : '';
+}
+// -> { value: the real spelling, problem: '' | 'format' | 'long' }.
+export function passName(field, raw) {
+  const value = String(raw ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  if (!/\p{L}/u.test(value) || !/^[\p{L}\p{M} .,'’‘ʼʻ`´′‐‑‒–—-]+$/u.test(value)) return { value, problem: 'format' };
+  return { value, problem: (nameForAbc(value) || value).length > NAME_MAX[field] ? 'long' : '' };
+}
+export const nameLine = (problem) => PEOPLE_LINES[problem === 'long' ? 'long_name' : 'format'];
+
 // list: [{ firstName, lastName, age }], age a whole number of years on the sign-up day (null: not given).
-// -> { ok: true, people: the same, names in ABC's format } or { ok: false, code, message }.
+// -> { ok: true, people: the same, names as typed } or { ok: false, code, message }.
 export function peopleCheck(plan, list, { household = false } = {}) {
   const no = (code) => ({ ok: false, code, message: PEOPLE_LINES[code] });
   const given = (r, k) => String(r[k] ?? '').trim();
@@ -587,8 +610,9 @@ export function peopleCheck(plan, list, { household = false } = {}) {
   if (rows.some((r) => !given(r, 'firstName') || !given(r, 'lastName'))) return no('names');
   const people = [];
   for (const r of rows) {
-    const f = abcField('firstName', given(r, 'firstName')); const l = abcField('lastName', given(r, 'lastName'));
-    if (!f.ok || !l.ok || f.value.length > NAME_MAX.firstName || l.value.length > NAME_MAX.lastName) return no('format');
+    const f = passName('firstName', r.firstName); const l = passName('lastName', r.lastName);
+    if (f.problem === 'format' || l.problem === 'format') return no('format');
+    if (f.problem || l.problem) return no('long_name');
     if (!Number.isInteger(r.age) || r.age < 0 || r.age > 120) return no('age');
     people.push({ firstName: f.value, lastName: l.value, age: r.age });
   }

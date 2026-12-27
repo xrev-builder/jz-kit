@@ -37,7 +37,7 @@ import {
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
 } from './abc.js';
-import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue, keyTerms, memberEmailText, termsVersion, TERMS_LABEL, money, planTitle, peopleCheck, isFamilyPlan, fullName } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
+import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue, keyTerms, memberEmailText, termsVersion, TERMS_LABEL, money, planTitle, peopleCheck, isFamilyPlan, fullName, passName, nameLine, nameForAbc } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveReplyRecord, claimProspect, saveProspectResult,saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk, unsentConfirms, CONFIRM_TRIES,
@@ -349,7 +349,7 @@ async function deskProspect(env, club, tx, member, campaignId, { planName, due }
   if (res.state === 'added' && /^[0-9a-f]{32}$/i.test(res.id)) {
     try {
       await abcBudget(env);
-      const n = await abcPost(env, club, `/prospects/${res.id}/notes`, { note: { text: `Signed up online. Plan: ${planName}. ${(member.others || []).length ? `Also on it: ${member.others.map(fullName).join(', ')}. ` : ''}Due at sign-up, as shown online: ${due}. Nothing was charged online.` } }, NOTE_TIMEOUT_MS);
+      const n = await abcPost(env, club, `/prospects/${res.id}/notes`, { note: { text: `Signed up online. Plan: ${planName}. ${(member.others || []).length ? `Also on it: ${member.others.map((p) => nameForAbc(fullName(p)) || fullName(p)).join(', ')}. ` : ''}Due at sign-up, as shown online: ${due}. Nothing was charged online.` } }, NOTE_TIMEOUT_MS);
       note = n && n.ok ? 'added' : n && n.timedOut ? 'timeout' : 'failed';
     } catch (e) { note = e instanceof CapReached ? 'cap' : 'failed'; }
     if (note === 'added') res = { ...res, state: 'noted' };
@@ -934,8 +934,18 @@ async function route(request, env, action, ctx) {
     const listed = sellablePlan(list.plans, planId, club, todayFor(env), undefined, deskSwitches(env, request));
     if (!listed) return json(409, { error: 'plan_unavailable' });
     if (String(body.shownSummary || '') !== String(listed.summary || '')) return json(409, { error: 'plan_changed' });
-    const v = validateMember(body.member || {}, ['firstName', 'lastName', 'email', 'cellPhone']);
+    // The person's own name: any real name, kept as typed (passName); too long says so and points to the front desk. The
+    // other fields through validateMember, which reads names in ABC's letters only, so it gets those or a stand-in.
+    const typed = body.member || {};
+    const names = { firstName: passName('firstName', typed.firstName), lastName: passName('lastName', typed.lastName) };
+    const wrong = Object.values(names).filter((n) => n.value && n.problem);
+    if (wrong.length) {
+      const problem = wrong.some((n) => n.problem === 'format') ? 'format' : 'long';
+      return json(400, { error: 'people', code: problem === 'long' ? 'long_name' : 'format', message: nameLine(problem) });
+    }
+    const v = validateMember({ ...typed, firstName: names.firstName.value && 'Name', lastName: names.lastName.value && 'Name' }, ['firstName', 'lastName', 'email', 'cellPhone']);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
+    v.member.firstName = names.firstName.value; v.member.lastName = names.lastName.value;
     const minAge = minAgeOf(env);
     // The person's own age: the page sends it worked out (CTO, 2026-12-27); an older open page still sends the date.
     const sentAge = body.member && body.member.age;
