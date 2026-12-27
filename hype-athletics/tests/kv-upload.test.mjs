@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const py = existsSync('/usr/bin/python3') || existsSync('/usr/local/bin/python3');
@@ -86,6 +86,7 @@ async function loadWorker(siteText, assets) {
     'const reconcileStale = async () => null, refreshPlanLists = async () => null, purgeOldContacts = async () => null;',
     'const serveEvents = () => null, runEvents = async () => null; const PLANS_REFRESH_CRON = "x", EVENTS_CRON = "y";',
     `const SITE_TEXT = ${JSON.stringify(siteText)}; const ASSETS = ${JSON.stringify(assets)};`,
+    `import { DATED_FILE, detroitDay, visibleOn, fold, foldSitemap, foldLines, changeDays } from ${JSON.stringify(pathToFileURL(join(ROOT, 'server', 'dated.mjs')).href)};`,
   ].join('\n');
   const mod = await import(`data:text/javascript;base64,${Buffer.from(`${stubs}\n${src}`).toString('base64')}`);
   return mod.default;

@@ -1,7 +1,8 @@
 // Order follows the revenue model: memberships first, then programs, facilities (which sell both), rentals.
 import { dayPassEnabled } from './site';
-import { isEmptySportLink } from './open-sports';
-import { currentPrograms, bucketsFor, ageRange } from './programs';
+import { isEmptySportLinkOn } from './open-sports';
+import { currentPrograms, currentOn, bucketsFor, ageRange } from './programs';
+import { BUILD_DAY } from '../lib/build-date.mjs';
 export type NavLink ={ label: string; href: string; desc?: string };
 export type NavGroup = { title: string; links: NavLink[] };
 export type NavItem = { label: string; href: string; groups?: NavGroup[] };
@@ -27,7 +28,7 @@ export function adultLinks(programs = currentPrograms, rule: typeof ADULTS_GROUP
   ];
 }
 
-const navAll: NavItem[] = [
+const navAllOn = (day: string): NavItem[] => [
   {
     label: 'Membership',
     href: '/membership/',
@@ -72,7 +73,7 @@ const navAll: NavItem[] = [
       // Its own group (Jamal, 2026-12-18: "there should be an adult section under programs for any adult leagues etc.").
       // Only what the site's own program list holds: each link shows only while it has something behind it (see
       // adultLinks below), and the group drops out when none does.
-      { title: 'Adults', links: adultLinks() },
+      { title: 'Adults', links: adultLinks(currentOn(day)) },
       {
         title: 'Training',
         links: [
@@ -132,6 +133,8 @@ const navAll: NavItem[] = [
 ];
 
 // A sport with nothing open is left out of the menus (src/data/open-sports.ts; General Counsel, 2026-12-17).
-export const nav: NavItem[] = navAll.map((item) => (item.groups
-  ? { ...item, groups: item.groups.map((g) => ({ ...g, links: g.links.filter((l) => !isEmptySportLink(l.href)) })).filter((g) => g.links.length) }
+// navOn(day): the menus as a build on that day has them (the header's dated parts, src/components/Header.astro).
+export const navOn = (day: string): NavItem[] => navAllOn(day).map((item) => (item.groups
+  ? { ...item, groups: item.groups.map((g) => ({ ...g, links: g.links.filter((l) => !isEmptySportLinkOn(l.href, day)) })).filter((g) => g.links.length) }
   : item));
+export const nav: NavItem[] = navOn(BUILD_DAY);

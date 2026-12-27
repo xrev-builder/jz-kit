@@ -4,20 +4,29 @@ import Photo from '../components/Photo.astro';
 import ProgramCard from '../components/ProgramCard.astro';
 import Icon from '../components/Icon.astro';
 import { sports, locations, gymnastics, type Sport, type LocationId } from '../data/site';
-import { currentPrograms } from '../data/programs';
-import { openSportIds } from '../data/open-sports';
+import Dated from '../components/Dated.astro';
+import { currentOn, isCurrentOn } from '../data/programs';
+import { openSportIdsOn } from '../data/open-sports';
+import { BUILD_DAY } from '../lib/build-date.mjs';
+import { segs, when } from '../data/change-days';
 
 export function getStaticPaths() {
   return sports.map((s) => ({ params: { sport: s.id }, props: { s } }));
 }
 const { s } = Astro.props as { s: Sport };
-const list = currentPrograms.filter((p) => p.sport === s.id).sort((a, b) => (a.start ?? '0').localeCompare(b.start ?? '0'));
+// Everything below on a given day (the build day, and each later day the page reads differently: src/data/change-days.ts).
+const listOn = (d: string) => currentOn(d).filter((p) => p.sport === s.id).sort((a, b) => (a.start ?? '0').localeCompare(b.start ?? '0'));
+const list = listOn(BUILD_DAY);   // the most there will ever be: lists only lose programs as days pass
 const locs = (['dearborn-heights', 'wayne'] as LocationId[]).map((id) => ({ id, items: list.filter((p) => p.location === id) })).filter((l) => l.items.length);
-const where = [...new Set(list.map((p) => locations[p.location].name))].join(' & ');
+const whereOn = (d: string) => [...new Set(listOn(d).map((p) => locations[p.location].name))].join(' & ');
+const titleOn = (d: string) => { const where = whereOn(d); return `${s.name}${where ? ` in ${where}` : ''}`; };
+const descriptionOn = (d: string) => { const where = whereOn(d); return `${s.name} programs at HYPE Athletics${where ? ` in ${where}, MI` : ''}. ${s.intro}`.slice(0, 160); };
 // A sport with nothing open is left out of "More at HYPE" (src/data/open-sports.ts; General Counsel, 2026-12-17).
-const others = sports.filter((x) => x.id !== s.id && x.group !== 'training' && openSportIds.has(x.id)).slice(0, 8);
+const othersOn = (d: string) => sports.filter((x) => x.id !== s.id && x.group !== 'training' && openSportIdsOn(d).has(x.id)).slice(0, 8).map((x) => x.id);
+const otherCands = sports.filter((x) => x.id !== s.id && x.group !== 'training');
+const seeN = segs((d) => listOn(d).length);
 ---
-<Base title={`${s.name}${where ? ` in ${where}` : ''}`} description={`${s.name} programs at HYPE Athletics${where ? ` in ${where}, MI` : ''}. ${s.intro}`.slice(0, 160)} ogPhoto={s.photo}
+<Base title={titleOn(BUILD_DAY)} description={descriptionOn(BUILD_DAY)} titleOn={titleOn} descriptionOn={descriptionOn} ogPhoto={s.photo}
   crumbs={[{ name: 'Programs', href: '/programs/' }, { name: s.name, href: `/${s.id}/` }]}>
   <section class="hero">
     <Photo src={s.photo} alt="" eager sizes="100vw" widths={[640, 1200, 1800]} class="bg" />
@@ -25,23 +34,26 @@ const others = sports.filter((x) => x.id !== s.id && x.group !== 'training' && o
       <p class="eyebrow red">{s.group === 'adults' ? 'Adults' : s.group === 'training' ? 'Training' : s.group === 'community' ? 'Community' : 'Youth sports'}</p>
       <h1 class="display h1">{s.name}</h1>
       <p class="lede">{s.intro}</p>
-      {list.length > 0 && <a href="#programs" class="btn btn-primary btn-lg">See {list.length} program{list.length === 1 ? '' : 's'}<Icon name="ArrowDown" size={18} /></a>}
+      {seeN.map(({ spec, value: n }) => <Dated spec={spec}>{n > 0 && <a href="#programs" class="btn btn-primary btn-lg">See {n} program{n === 1 ? '' : 's'}<Icon name="ArrowDown" size={18} /></a>}</Dated>)}
     </div>
   </section>
 
   <section class="section" id="programs">
     <div class="wrap stack-32">
-      {locs.length ? locs.map(({ id, items }) => (
+      {locs.map(({ id, items }) => (
+        <Dated spec={when((d) => listOn(d).some((p) => p.location === id))}>
         <div>
           <div class="loc-head"><h2 class="display h3">{locations[id].name}</h2><a href={`/${id}/`} class="small muted">{locations[id].street}</a></div>
-          <div class="grid grid-3">{items.map((p) => <ProgramCard p={p} showSport={false} showLoc={false} />)}</div>
+          <div class="grid grid-3">{items.map((p) => <Dated spec={when((d) => isCurrentOn(p, d))}><ProgramCard p={p} showSport={false} showLoc={false} /></Dated>)}</div>
         </div>
-      )) : (
+        </Dated>
+      ))}
+      <Dated spec={when((d) => listOn(d).length === 0)}>
         <div class="zero">
           <p class="display h3">Nothing open right now</p>
           <p class="muted">No {s.name.toLowerCase()} sessions are open right now. Follow <a href="https://www.instagram.com/hypeathletics/" rel="noopener" target="_blank">@hypeathletics</a> or call <a href="tel:+13134360043">(313) 436-0043</a> to hear first.</p>
         </div>
-      )}
+      </Dated>
     </div>
   </section>
 
@@ -68,7 +80,7 @@ const others = sports.filter((x) => x.id !== s.id && x.group !== 'training' && o
   <section class="section tight">
     <div class="wrap">
       <p class="eyebrow">More at HYPE</p>
-      <ul class="others">{others.map((o) => <li><a href={`/${o.id}/`}>{o.name}</a></li>)}<li><a href="/programs/">All programs →</a></li></ul>
+      <ul class="others">{otherCands.map((o) => <Dated spec={when((d) => othersOn(d).includes(o.id))}><li><a href={`/${o.id}/`}>{o.name}</a></li></Dated>)}<li><a href="/programs/">All programs →</a></li></ul>
     </div>
   </section>
 </Base>

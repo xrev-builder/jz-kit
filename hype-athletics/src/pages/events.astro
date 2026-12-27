@@ -4,9 +4,15 @@ import Icon from '../components/Icon.astro';
 import Photo from '../components/Photo.astro';
 import { events, locations, COMING_SOON_LABEL } from '../data/site';
 import { ON_SITE_APPROVED } from '../data/share-photos';
+import Dated from '../components/Dated.astro';
+import { BUILD_DAY } from '../lib/build-date.mjs';
+import { when } from '../data/change-days';
+// An event shows through its own date and drops off the next day by itself (Chief of Staff, 2026-12-27: the same rule
+// as programs and holiday hours; src/data/change-days.ts).
+const eventsOn = (d: string) => events.filter((e) => e.date >= d);
 // JSON-LD only for an event with a confirmed place (counsel, 2026-12-18: an event that cannot be described without a
 // location or an offer is left out).
-const ld = events.filter((e) => e.location).map((e) => ({
+const ldOn = (day: string) => eventsOn(day).filter((e) => e.location).map((e) => ({
   '@context': 'https://schema.org', '@type': 'Event', name: e.title, startDate: e.date,
   eventStatus: 'https://schema.org/EventScheduled', eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
   location: { '@type': 'Place', name: locations[e.location!].fullName, address: `${locations[e.location!].street}, ${locations[e.location!].city}, MI ${locations[e.location!].zip}` },
@@ -14,13 +20,14 @@ const ld = events.filter((e) => e.location).map((e) => ({
 }));
 ---
 <Page title="Events" seoTitle="Events at HYPE Athletics" description="Upcoming HYPE Athletics events: the 26th Anniversary Gala, tournaments and community events in Dearborn Heights and Wayne."
-  eyebrow="Events" lede="The HYPE gala and other upcoming dates. Holiday closures are on Facility Updates. Court closures for tournaments are posted on Instagram and at the front desk." jsonLd={ld as any}>
+  eyebrow="Events" lede="The HYPE gala and other upcoming dates. Holiday closures are on Facility Updates. Court closures for tournaments are posted on Instagram and at the front desk." jsonLd={ldOn(BUILD_DAY) as any} jsonLdOn={ldOn as any}>
   <section class="section">
     <div class="wrap stack-16">
-      {events.map((e) => {
+      {eventsOn(BUILD_DAY).map((e) => {
         const d = new Date(e.date + 'T12:00:00');
         const pic = e.photo && e.photoAlt && ON_SITE_APPROVED.has(e.photo) ? e.photo : null;
         return (
+          <Dated spec={when((day) => e.date >= day)}>
           <article class:list={['ev card', pic && 'has-pic']} data-event={e.date}>
             <div class="date mono" aria-hidden="true"><span>{d.toLocaleString('en-US', { month: 'short' })}</span><b class="display">{d.getDate()}</b><span>{d.getFullYear()}</span></div>
             <div class="stack-8">
@@ -34,6 +41,7 @@ const ld = events.filter((e) => e.location).map((e) => ({
             </div>
             {pic && <div class="ev-pic"><Photo src={pic} alt={e.photoAlt!} widths={[240, 480]} sizes="160px" /></div>}
           </article>
+          </Dated>
         );
       })}
       <div class="card card-pad more">

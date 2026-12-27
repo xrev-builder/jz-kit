@@ -3,25 +3,31 @@ import Base from '../../layouts/Base.astro';
 import ProgramCard from '../../components/ProgramCard.astro';
 import Icon from '../../components/Icon.astro';
 import { sports } from '../../data/site';
-import { currentPrograms, ageBuckets, bucketsFor } from '../../data/programs';
+import Dated from '../../components/Dated.astro';
+import { currentOn, isCurrentOn, ageBuckets, bucketsFor } from '../../data/programs';
+import { BUILD_DAY } from '../../lib/build-date.mjs';
+import { segs, when } from '../../data/change-days';
 const order = sports.map((s) => s.id);
-const list = [...currentPrograms].sort((a, b) => order.indexOf(a.sport) - order.indexOf(b.sport) || (a.start ?? '9').localeCompare(b.start ?? '9'));
+// On a given day (the build day, and each later day the page reads differently: src/data/change-days.ts).
+const listOn = (d: string) => [...currentOn(d)].sort((a, b) => order.indexOf(a.sport) - order.indexOf(b.sport) || (a.start ?? '9').localeCompare(b.start ?? '9'));
+const list = listOn(BUILD_DAY);   // the most there will ever be: the list only loses programs as days pass
 const usedSports = sports.filter((s) => list.some((p) => p.sport === s.id));
 // The adults shortcut (Jamal, 2026-12-18: "there should be an adult section under programs"): it sets the Adults age
 // filter, so it shows only while some current program is open to adults (from the program list, nothing typed in).
-const adultsOpen = list.some((p) => bucketsFor(p).includes('adults'));
-const ld = {
+const adultsSpec = when((d) => listOn(d).some((p) => bucketsFor(p).includes('adults')));
+const ldOn = (d: string) => ({
   '@context': 'https://schema.org', '@type': 'ItemList', name: 'HYPE Athletics programs',
-  itemListElement: list.map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: `https://hypeathletics.org/programs/${p.slug}/`, name: p.title })),
-};
+  itemListElement: listOn(d).map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: `https://hypeathletics.org/programs/${p.slug}/`, name: p.title })),
+});
+const countN = segs((d) => listOn(d).length);
 ---
-<Base title="Youth & Adult Programs" description="Find HYPE Athletics leagues, camps, clinics and classes by age, sport and location in Dearborn Heights and Wayne. Dates, times and fees for every program." crumbs={[{ name: 'Programs', href: '/programs/' }]} jsonLd={ld}>
+<Base title="Youth & Adult Programs" description="Find HYPE Athletics leagues, camps, clinics and classes by age, sport and location in Dearborn Heights and Wayne. Dates, times and fees for every program." crumbs={[{ name: 'Programs', href: '/programs/' }]} jsonLd={ldOn(BUILD_DAY)} jsonLdOn={ldOn}>
   <section class="head">
     <div class="wrap">
       <p class="eyebrow red">Programs</p>
       <h1 class="display h1">Find their<br />next season</h1>
 
-      {adultsOpen && <p class="for-adults">For adults: <a href="/programs/?age=adults" data-adults-shortcut>See adult programs</a></p>}
+      <Dated spec={adultsSpec}><p class="for-adults">For adults: <a href="/programs/?age=adults" data-adults-shortcut>See adult programs</a></p></Dated>
       <form class="filters" data-filters onsubmit="return false">
         <fieldset class="ages">
           <legend class="label">Age</legend>
@@ -35,7 +41,7 @@ const ld = {
             <label for="sport">Sport</label>
             <select class="select" id="sport" name="sport">
               <option value="">All sports</option>
-              {usedSports.map((s) => <option value={s.id}>{s.name}</option>)}
+              {usedSports.map((s) => <Dated spec={when((d) => listOn(d).some((p) => p.sport === s.id))}><option value={s.id}>{s.name}</option></Dated>)}
             </select>
           </div>
           <div class="field">
@@ -57,8 +63,8 @@ const ld = {
 
   <section class="results">
     <div class="wrap">
-      <p class="count mono small" aria-live="polite" data-count>{list.length} programs</p>
-      <div class="grid grid-3" data-list>{list.map((p) => <ProgramCard p={p} />)}</div>
+      <p class="count mono small" aria-live="polite" data-count>{countN.map(({ spec, value: n }) => <Dated spec={spec}>{n} programs</Dated>)}</p>
+      <div class="grid grid-3" data-list>{list.map((p) => <Dated spec={when((d) => isCurrentOn(p, d))}><ProgramCard p={p} /></Dated>)}</div>
       <div class="empty" data-empty hidden>
         <p class="display h3">Nothing matches yet</p>
         <p class="muted">New sessions open every season. Try another age or location, or call us and we’ll find the right fit.</p>

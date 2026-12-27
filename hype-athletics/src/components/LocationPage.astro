@@ -5,6 +5,9 @@ import Photo from './Photo.astro';
 import Icon from './Icon.astro';
 import CtaBand from './CtaBand.astro';
 import { locations, currentPrograms, sports, rentals, membership, type LocationId } from '../data/site';
+import { currentOn } from '../data/programs';
+import Dated from './Dated.astro';
+import { segs, when } from '../data/change-days';
 import { joinCheckoutShown, joinHref } from '../data/site';
 import AbcPriceFill from './AbcPriceFill.astro';
 // Plan rows the checkout can quote (server/join-flow.mjs PRICE_KEYS), named as the checkout names them.
@@ -13,8 +16,11 @@ const ABC_ROWS: [string, string][] = [['me', 'Just me'], ['couple', 'Couple'], [
 interface Props { id: LocationId; hero: string; heroAlt: string; gallery: { src: string; alt: string }[] }
 const { id, hero, heroAlt, gallery } = Astro.props;
 const l = locations[id];
-const here = currentPrograms.filter((p) => p.location === id);   // current list only, same as the programs page
+// Current list only, same as the programs page; on a given day for the parts that change (src/data/change-days.ts).
+const hereOn = (d: string) => currentOn(d).filter((p) => p.location === id);
+const here = currentPrograms.filter((p) => p.location === id);   // the build day: the most there will ever be
 const sportList = sports.filter((s) => here.some((p) => p.sport === s.id));
+const hereN = segs((d) => hereOn(d).length);
 const plans = membership.locations.find((m) => m.id === id);
 const rent = rentals[id];
 
@@ -60,20 +66,22 @@ const jsonLd = {
   </section>
 
   {sportList.length > 0 && (
+    <Dated spec={when((d) => hereOn(d).length > 0)}>
     <section class="section tint">
       <div class="wrap">
         <div class="sec-head">
-          <div><p class="eyebrow">Programs at {l.name}</p><h2 class="display h2">{here.length} program{here.length === 1 ? '' : 's'} listed</h2></div>
+          <div><p class="eyebrow">Programs at {l.name}</p><h2 class="display h2">{hereN.map(({ spec, value: n }) => <Dated spec={spec}>{n} program{n === 1 ? '' : 's'} listed</Dated>)}</h2></div>
           <a href={`/programs/?loc=${id}`} class="btn btn-secondary">See them all<Icon name="ArrowRight" size={16} /></a>
         </div>
         <ul class="sport-links">
           {sportList.map((s) => {
-            const n = here.filter((p) => p.sport === s.id).length;
-            return <li><a href={`/${s.id}/`} class="card"><span class="h4">{s.name}</span><span class="mono small muted">{n}</span><Icon name="ArrowRight" size={16} /></a></li>;
+            const nOn = (d: string) => hereOn(d).filter((p) => p.sport === s.id).length;
+            return <Dated spec={when((d) => nOn(d) > 0)}><li><a href={`/${s.id}/`} class="card"><span class="h4">{s.name}</span><span class="mono small muted">{segs(nOn).map(({ spec, value: n }) => <Dated spec={spec}>{n}</Dated>)}</span><Icon name="ArrowRight" size={16} /></a></li></Dated>;
           })}
         </ul>
       </div>
     </section>
+    </Dated>
   )}
 
   {plans && (

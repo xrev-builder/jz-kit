@@ -1,0 +1,126 @@
+// Programs that end themselves (Jamal, 2026-12-27: "when a program is done and finished and the date passed ... it
+// should immediately know to shut off said program"). One build; the Worker shows each page as a fresh build made
+// on today's Detroit date would. Used by the build (integrations/strip-comments.mjs, after the comments are out) and
+// by the Worker (deploy/worker.js), so the two can't drift.
+//
+// The build marks every part of a page whose words depend on the date (src/components/Dated.astro). Each part has a
+// SPEC: the days it shows, as inclusive ranges "A~B" joined by ",", where an empty A or B is open ("~2026-12-30":
+// up to and including Dec 30; "2026-12-31~": from Dec 31). A part is in one of two forms:
+//   shown:  <!--hd:SPEC-->...html...<!--/hd-->
+//   folded: <!--hd:SPEC|ESCAPED-->          (the html with every "%" as %25 and every "-" as %2D, so it holds no "-"
+//                                            and can't end the comment early; plain text, so gzip shrinks it)
+// fold(html, day) puts every part in the form for that day (nested parts too). Comments are not visible, so the page
+// reads exactly as the build for that day reads. The folded html went through the build's comment strip first.
+//
+// Pages that exist only for some days (a program's own page) are listed in DATED_FILE (written by the build):
+// { pages: { "programs/x/index.html": SPEC }, llms: { "<line number>": SPEC } }. Outside its days a page answers as
+// an unknown address does (404, or the redirect if there is one); the sitemap drops it; llms.txt drops its lines.
+
+export const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const DATED_FILE = '_dated.json';
+// The build's own notes, taken off before anything ships (integrations/strip-comments.mjs): a page's days
+// (<!--hd-page:SPEC--> on a program's page) and llms.txt's line days (its last line: <!--hd-lines:{"12":"~2026-12-30"}).
+export const PAGE_MARK = /<!--hd-page:([0-9~,-]*)-->/;
+export const LINES_MARK = '<!--hd-lines:';
+const SPEC_RE = /^(?:\d{4}-\d{2}-\d{2})?~(?:\d{4}-\d{2}-\d{2})?(?:,(?:\d{4}-\d{2}-\d{2})?~(?:\d{4}-\d{2}-\d{2})?)*$/;
+// One token: an opening marker (shown, or folded with its escaped html) or a closing marker.
+const TOKEN = /<!--hd:([0-9~,-]*?)(?:\|([^-]*))?-->|<!--\/hd-->/g;
+export const MARKER = /^<!--(?:hd:[0-9~,-]*?(?:\|[^-]*)?|\/hd)-->$/;
+// Every marker in a page, for the tests (no other comment ships).
+export const MARKERS = /<!--(?:hd:[0-9~,-]*?(?:\|[^-]*)?|\/hd)-->/g;
+
+// Today in Detroit, as YYYY-MM-DD (the site's day; src/lib/build-date.mjs uses the same).
+export function detroitDay(now = new Date()) {
+  return now.toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
+}
+
+export function validSpec(spec) {
+  return typeof spec === 'string' && SPEC_RE.test(spec);
+}
+
+// True when `day` is inside one of the spec's ranges.
+export function visibleOn(spec, day) {
+  if (!validSpec(spec)) throw new Error(`dated: bad spec "${spec}"`);
+  return spec.split(',').some((r) => {
+    const [a, b] = r.split('~');
+    return (!a || a <= day) && (!b || day <= b);
+  });
+}
+
+// Every day on which some spec in this html (shown parts, nested shown parts and folded markers at the top) could
+// change: each range's start, and the day after its end. A page whose earliest such day is after today reads as built.
+export function changeDays(html) {
+  const out = new Set();
+  for (const m of html.matchAll(TOKEN)) {
+    if (m[0] === '<!--/hd-->') continue;
+    for (const r of m[1].split(',')) {
+      const [a, b] = r.split('~');
+      if (a) out.add(a);
+      if (b) out.add(nextDay(b));
+    }
+  }
+  return [...out].sort();
+}
+
+export function nextDay(day) {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+export function prevDay(day) {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+// The folded form's escape: "%" and "-" only, so the text holds no "-" (a comment can't end inside it) and reads back
+// exactly (decodeURIComponent: the only % sequences in it are %25 and %2D).
+export const esc = (s) => s.replace(/%/g, '%25').replace(/-/g, '%2D');
+export const unesc = (s) => decodeURIComponent(s);
+
+// Every part of the page in its form for `day`. Throws on a marker out of place (the build stops; the Worker serves
+// the page as built).
+export function fold(html, day) {
+  if (!DAY_RE.test(day)) throw new Error(`dated: bad day "${day}"`);
+  let out = '';
+  let at = 0;
+  const open = [];   // { spec, from: where its html starts in `out`, mark: where its opening marker starts }
+  TOKEN.lastIndex = 0;
+  for (let m = TOKEN.exec(html); m; m = TOKEN.exec(html)) {
+    out += html.slice(at, m.index);
+    at = TOKEN.lastIndex;
+    if (m[0] === '<!--/hd-->') {
+      const f = open.pop();
+      if (!f) throw new Error('dated: a closing marker with no opening one');
+      const inner = out.slice(f.from);
+      out = out.slice(0, f.mark) + (visibleOn(f.spec, day) ? `<!--hd:${f.spec}-->${inner}<!--/hd-->` : `<!--hd:${f.spec}|${esc(inner)}-->`);
+    } else if (m[2] !== undefined) {
+      if (!validSpec(m[1])) throw new Error(`dated: bad spec "${m[1]}"`);
+      out += visibleOn(m[1], day) ? `<!--hd:${m[1]}-->${fold(unesc(m[2]), day)}<!--/hd-->` : m[0];
+    } else {
+      if (!validSpec(m[1])) throw new Error(`dated: bad spec "${m[1]}"`);
+      open.push({ spec: m[1], mark: out.length, from: out.length + `<!--hd:${m[1]}-->`.length });
+      out += `<!--hd:${m[1]}-->`;
+    }
+  }
+  if (open.length) throw new Error('dated: an opening marker with no closing one');
+  return out + html.slice(at);
+}
+
+// The sitemap for `day`: every <url> whose page is outside its days is left out.
+export function foldSitemap(xml, pages, day, origin = '') {
+  return xml.replace(/<url>[\s\S]*?<\/url>/g, (u) => {
+    const loc = /<loc>([^<]*)<\/loc>/.exec(u);
+    if (!loc) return u;
+    let path;
+    try { path = new URL(loc[1]).pathname; } catch { return u; }
+    const key = `${path.replace(/^\/+/, '')}${path.endsWith('/') ? 'index.html' : ''}`;
+    return pages[key] && !visibleOn(pages[key], day) ? '' : u;
+  });
+}
+
+// llms.txt for `day`: lines outside their days are left out (line numbers count from 0 in the built file).
+export function foldLines(text, lines, day) {
+  const all = text.split('\n');
+  return all.filter((_, i) => !(lines[i] && !visibleOn(lines[i], day))).join('\n');
+}

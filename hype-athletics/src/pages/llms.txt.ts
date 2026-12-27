@@ -2,12 +2,17 @@
 // Generated from the same data as the site, so it never drifts.
 import type { APIRoute } from 'astro';
 import { org, locations, hours, membership, sports, rentals, events, COMING_SOON_LABEL, dayPassEnabled, joinCheckoutShown } from '../data/site';
-import { currentPrograms } from '../data/programs';
+import { currentPrograms, isCurrentOn } from '../data/programs';
+import { BUILD_DAY } from '../lib/build-date.mjs';
+import { when } from '../data/change-days';
+import { LINES_MARK } from '../../server/dated.mjs';
 import { feeLine } from '../lib/fee-text.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
 
 export const GET: APIRoute = () => {
   const L: string[] = [];
+  const days: Record<string, string> = {};
+  const lineDays = (i: number, spec: string | null) => { if (spec && spec !== '~') days[String(i)] = spec; };
   L.push(`# ${org.name}`, '');
   L.push(`> ${org.name} (${org.expansion}) is a nonprofit recreation and youth-development organization in Wayne County, Michigan, founded in ${org.founded} by ${org.founder}. It runs recreation centers in Dearborn Heights and Wayne and manages the Belle Isle Athletic Complex in Detroit.`, '');
   L.push('## Locations');
@@ -26,6 +31,7 @@ export const GET: APIRoute = () => {
   for (const p of currentPrograms) {
     const bits = [p.ages, p.days, p.time, p.dates ?? (p.ongoing ? 'ongoing' : ''), feeLine(p.fee, p.feeNote, p.txFee, p.frontDesk)].filter(Boolean).join('; ');
     L.push(`- ${p.title} (${sports.find((s) => s.id === p.sport)!.name}, ${locations[p.location].name}): ${bits || `details not published, call ${locations[p.location].phone}`}. https://hypeathletics.org/programs/${p.slug}/`);
+    lineDays(L.length - 1, when((d) => isCurrentOn(p, d)));
   }
   L.push('', '## Rentals', `- Dearborn Heights courts and gym: contact ${rentals['dearborn-heights'].contact.name}, ${rentals['dearborn-heights'].contact.email}, ${rentals['dearborn-heights'].contact.phone}.`);
   L.push(`- Wayne event hall (50-400 guests) and Belle Isle fields: contact ${rentals.wayne.contact.name}, ${rentals.wayne.contact.email}, ${rentals.wayne.contact.phone}.`);
@@ -33,8 +39,15 @@ export const GET: APIRoute = () => {
   L.push('', '## Upcoming events');
   // Only what the event carries (a coming-soon event has its label and note, no blurb): nothing printed in place of a
   // missing field.
-  for (const e of events) L.push(`- ${[`${e.title}: ${e.dateLabel}.`, e.comingSoon ? `${COMING_SOON_LABEL}.` : '', e.note ?? '', e.blurb ?? ''].filter(Boolean).join(' ')}`);
+  // An event drops off the day after its date (src/pages/events.astro, the same rule).
+  for (const e of events.filter((x) => x.date >= BUILD_DAY)) {
+    L.push(`- ${[`${e.title}: ${e.dateLabel}.`, e.comingSoon ? `${COMING_SOON_LABEL}.` : '', e.note ?? '', e.blurb ?? ''].filter(Boolean).join(' ')}`);
+    lineDays(L.length - 1, when((d) => e.date >= d));
+  }
   L.push('', '## Community services', '- Discover Works, a free summer program (2027 dates and sites not yet announced): https://hypeathletics.org/discover-works/', '- S.A.F.E. substance abuse prevention and support, academic assistance, vocational training, annual scholarship: https://hypeathletics.org/social-services/');
   L.push('', '## Contact', `- ${org.phone} · ${org.email} · https://hypeathletics.org/contact-us/`, '- Privacy Policy: https://hypeathletics.org/privacy/', '');
-  return new Response(L.join('\n'), { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  // The lines that drop off later, and the days each shows, for the build to list (integrations/strip-comments.mjs
+  // takes this last line off and keeps it in _dated.json; the Worker drops the lines on their days, server/dated.mjs).
+  if (L.some((l) => l.includes('\n'))) throw new Error('llms.txt: a line holds a line break, so line numbers would shift');
+  return new Response(`${L.join('\n')}\n${LINES_MARK}${JSON.stringify(days)}`, { headers: { 'content-type': 'text/plain; charset=utf-8' } });
 };

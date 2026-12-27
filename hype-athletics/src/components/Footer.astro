@@ -2,16 +2,19 @@
 import Logo from './Logo.astro';
 import Icon from './Icon.astro';
 import { org, locations, hours, portals, dayPassEnabled } from '../data/site';
-import { BUILD_YEAR } from '../lib/build-date.mjs';
-import { isEmptySportLink } from '../data/open-sports';
-const year = BUILD_YEAR;   // the build's day (HYPE_BUILD_DATE if set), so a fixed-date build is repeatable
+import Dated from './Dated.astro';
+import { isEmptySportLinkOn } from '../data/open-sports';
+import { segs, when } from '../data/change-days';
+// The year on each day from the build's (HYPE_BUILD_DATE if set), so a fixed-date build is repeatable and the year
+// turns on January 1 by itself (src/data/change-days.ts).
+const years = segs((d) => Number(d.slice(0, 4)));
 const colsAll = [
   { title: 'Join', links: [['Membership & prices', '/membership/'], ...(dayPassEnabled ? [['Free day pass', '/day-pass/']] : []), ['Facility tour', '/facilities/'], ['Insurance memberships', '/insurance/'], ['Personal training', '/personal-group-fitness/']] },
   { title: 'Play', links: [['All programs', '/programs/'], ['Basketball', '/basketball/'], ['Soccer', '/soccer/'], ['Adult leagues', '/adult-leagues/'], ['Discover Works', '/discover-works/']] },
   { title: 'HYPE', links: [['Rentals', '/rentals/'], ['Events', '/events/'], ['Our story', '/about-us/'], ['Community services', '/social-services/'], ['Donate', '/donate/'], ['Careers', '/careers/']] },
 ];
-// A sport with nothing open is left out (src/data/open-sports.ts; General Counsel, 2026-12-17).
-const cols = colsAll.map((c) => ({ ...c, links: c.links.filter(([, href]) => !isEmptySportLink(href)) }));
+// A sport with nothing open is left out (src/data/open-sports.ts; General Counsel, 2026-12-17), on each day.
+const cols = colsAll.map((c) => ({ ...c, links: c.links.map(([l, h]) => ({ l, h, spec: when((d) => !isEmptySportLinkOn(h, d)) })).filter((x) => x.spec !== null) }));
 ---
 <footer class="site-footer">
   <div class="wrap">
@@ -24,7 +27,7 @@ const cols = colsAll.map((c) => ({ ...c, links: c.links.filter(([, href]) => !is
       {cols.map((c) => (
         <nav aria-label={c.title}>
           <p class="eyebrow plain">{c.title}</p>
-          <ul>{c.links.map(([l, h]) => <li><a href={h}>{l}</a></li>)}</ul>
+          <ul>{c.links.map(({ l, h, spec }) => <Dated spec={spec}><li><a href={h}>{l}</a></li></Dated>)}</ul>
         </nav>
       ))}
     </div>
@@ -46,7 +49,7 @@ const cols = colsAll.map((c) => ({ ...c, links: c.links.filter(([, href]) => !is
     </div>
 
     <div class="bottom small">
-      <p class="muted">© {org.founded}–{year} HYPE Athletics · Nonprofit organization · <a href="/policies-2/">Policies</a> · <a href="/privacy/">Privacy</a> · <a href="/incident-report/">Report an incident</a> · <button type="button" class="linkish" data-privacy-open>Your privacy choices</button></p>
+      <p class="muted">© {org.founded}–{years.map(({ spec, value: y }) => <Dated spec={spec}>{y}</Dated>)} HYPE Athletics · Nonprofit organization · <a href="/policies-2/">Policies</a> · <a href="/privacy/">Privacy</a> · <a href="/incident-report/">Report an incident</a> · <button type="button" class="linkish" data-privacy-open>Your privacy choices</button></p>
       <div class="tools">
         <a href={portals.membershipLogin} rel="noopener" target="_blank" class="tool" data-track="portal_click" data-portal="iclub">Member login</a>
         <button type="button" class="tool" data-theme-toggle><Icon name="SunMoon" size={16} /><span data-theme-label>Light mode</span></button>

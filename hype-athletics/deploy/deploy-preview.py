@@ -343,6 +343,8 @@ def put_worker(script, src, meta, build, api_base=None):
             '-F', f'membership-tiers.mjs=@{os.path.join(ROOT, "server", "membership-tiers.mjs")};filename=membership-tiers.mjs;type=application/javascript+module',
             '-F', f'events.js=@{os.path.join(ROOT, "server", "events.js")};filename=events.js;type=application/javascript+module',
             '-F', f'events-shape.mjs=@{os.path.join(ROOT, "server", "events-shape.mjs")};filename=events-shape.mjs;type=application/javascript+module',
+            # Programs that end themselves: the day rules and the fold, shared with the build (integrations/strip-comments.mjs).
+            '-F', f'dated.mjs=@{os.path.join(ROOT, "server", "dated.mjs")};filename=dated.mjs;type=application/javascript+module',
             '-F', f'site.js=@{spath};filename=site.js;type=application/javascript+module',
             '-F', f'assets.js=@{apath2};filename=assets.js;type=application/javascript+module')
 

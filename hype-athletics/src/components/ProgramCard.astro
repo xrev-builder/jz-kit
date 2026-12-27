@@ -1,13 +1,16 @@
 ---
 import Icon from './Icon.astro';
+import Dated from './Dated.astro';
 import { locations, sportById } from '../data/site';
-import { status, bucketsFor, type Program } from '../data/programs';
+import { statusOn, bucketsFor, type Program } from '../data/programs';
+import { segs } from '../data/change-days';
 import { feeParts } from '../lib/fee-text.mjs';
 interface Props { p: Program; showSport?: boolean; showLoc?: boolean }
 const { p, showSport = true, showLoc = true } = Astro.props;
 const loc = locations[p.location];
 const sport = sportById[p.sport];
-const st = status(p);
+// The label on each day ("Starts Dec 21" turns "In progress" on the start day by itself; server/dated.mjs).
+const stSegs = segs((d) => statusOn(p, d));
 const when = [p.days, p.time].filter(Boolean).join(' · ');
 // The price: amount (with a "/month" unit), the transaction-fee words beside it when flagged (never hidden, on any
 // screen), then the rest of the note (hidden on phones, as before). src/lib/fee-text.mjs.
@@ -17,7 +20,7 @@ const text = `${p.title} ${sport.name} ${loc.name} ${p.ages ?? ''} ${p.days ?? '
 <article class="pc" data-sport={p.sport} data-loc={p.location} data-ages={bucketsFor(p).join(' ')} data-text={text}>
   <a href={`/programs/${p.slug}/`} class="cover" aria-label={`${p.title}${p.ages ? `, ${p.ages}` : ''}: details`}></a>
   <div class="top">
-    <span class:list={['st', st.tone]}>{st.label}</span>
+    {stSegs.map((s) => <Dated spec={s.spec}><span class:list={['st', s.value.tone]}>{s.value.label}</span></Dated>)}
   </div>
   <div class="tags small">
     {showSport && <span>{sport.name}</span>}

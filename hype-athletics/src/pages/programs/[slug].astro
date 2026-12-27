@@ -4,9 +4,12 @@ import Photo from '../../components/Photo.astro';
 import Icon from '../../components/Icon.astro';
 import ProgramCard from '../../components/ProgramCard.astro';
 import { locations, sportById, joinHref } from '../../data/site';
-import { currentPrograms, status, programReadOn, type Program } from '../../data/programs';
+import Dated from '../../components/Dated.astro';
+import { currentPrograms, currentOn, statusOn, programReadOn, type Program } from '../../data/programs';
 import { feeLine } from '../../lib/fee-text.mjs';
 import { metaDescription } from '../../lib/program-meta.mjs';
+import { BUILD_DAY } from '../../lib/build-date.mjs';
+import { segs, when } from '../../data/change-days';
 
 export function getStaticPaths() {
   return currentPrograms.map((p) => ({ params: { slug: p.slug }, props: { p } }));
@@ -14,13 +17,22 @@ export function getStaticPaths() {
 const { p } = Astro.props as { p: Program };
 const sport = sportById[p.sport];
 const loc = locations[p.location];
-const st = status(p);
-const related = currentPrograms.filter((x) => x.slug !== p.slug && (x.sport === p.sport || x.location === p.location)).sort((a, b) => Number(b.sport === p.sport) - Number(a.sport === p.sport)).slice(0, 3);
+// On a given day (src/data/change-days.ts). This page itself exists only while the program is current: the build
+// lists its days (pageDays below, integrations/strip-comments.mjs); after them it answers as an unknown address.
+const stSegs = segs((d) => statusOn(p, d));
+const relatedOn = (d: string) => currentOn(d).filter((x) => x.slug !== p.slug && (x.sport === p.sport || x.location === p.location)).sort((a, b) => Number(b.sport === p.sport) - Number(a.sport === p.sport)).slice(0, 3);
+// Every program that is ever among the three from the build day on, in the same order (the sort is stable).
+const relatedCands = currentPrograms.filter((x) => x.slug !== p.slug && (x.sport === p.sport || x.location === p.location)).sort((a, b) => Number(b.sport === p.sport) - Number(a.sport === p.sport));
 // Programs that share a name (two Friday Futsal groups, three Tae Kwon Do classes) get their age group
 // and days in the search title, so no two pages have the same title.
-const sharesName = currentPrograms.some((x) => x.slug !== p.slug && x.title === p.title && x.location === p.location);
-const tag = sharesName ? [p.ages, p.days].filter(Boolean).join(', ') : '';
-const seoTitle = `${p.title}${tag ? ` (${tag})` : ''} · ${loc.name}`;
+const seoTitleOn = (d: string) => {
+  const sharesName = currentOn(d).some((x) => x.slug !== p.slug && x.title === p.title && x.location === p.location);
+  const tag = sharesName ? [p.ages, p.days].filter(Boolean).join(', ') : '';
+  return `${p.title}${tag ? ` (${tag})` : ''} · ${loc.name}`;
+};
+const seoTitle = seoTitleOn(BUILD_DAY);
+// The page's own days, for the build to list (a marker the build removes; integrations/strip-comments.mjs).
+const pageDays = when((d) => currentOn(d).some((x) => x.slug === p.slug)) ?? '~';
 const tbd = 'Call for details';
 // src/lib/fee-text.mjs: with the transaction-fee words if flagged (online-checkout wording for front-desk programs).
 const fee = feeLine(p.fee, p.feeNote, p.txFee, p.frontDesk);
@@ -59,13 +71,14 @@ const ld = p.start ? {
   provider: { '@id': 'https://hypeathletics.org/#org' }, areaServed: place, ...(offer ? { offers: offer } : {}),
 };
 ---
-<Base title={seoTitle} description={desc} ogPhoto={pagePhoto} ogGym={p.location} jsonLd={ld}
+<Base title={seoTitle} titleOn={seoTitleOn} description={desc} ogPhoto={pagePhoto} ogGym={p.location} jsonLd={ld}
   crumbs={[{ name: 'Programs', href: '/programs/' }, { name: sport.name, href: `/${sport.id}/` }, { name: p.title, href: `/programs/${p.slug}/` }]}>
   <section class="hero">
     <div class="wrap grid2">
       <div class="copy">
         <nav class="crumbs small" aria-label="Breadcrumb"><a href="/programs/">Programs</a><span>/</span><a href={`/${sport.id}/`}>{sport.name}</a></nav>
-        <p class:list={['st', st.tone]}>{st.label}</p>
+        <Fragment set:html={`<!--hd-page:${pageDays}-->`} />
+        {stSegs.map((s) => <Dated spec={s.spec}><p class:list={['st', s.value.tone]}>{s.value.label}</p></Dated>)}
         <h1 class="display h1">{p.title}</h1>
         {p.blurb && <p class="lede">{p.blurb}</p>}
         <div class="btn-row cta">
@@ -115,14 +128,14 @@ const ld = p.start ? {
     </div>
   </section>
 
-  {related.length > 0 && (
+  <Dated spec={when((d) => relatedOn(d).length > 0)}>
     <section class="section tint">
       <div class="wrap">
         <div class="sec-head"><div><p class="eyebrow">You might also like</p></div><a href={`/programs/?sport=${p.sport}`} class="link-arrow">All {sport.name.toLowerCase()} programs<Icon name="ArrowRight" size={14} /></a></div>
-        <div class="grid grid-3">{related.map((r) => <ProgramCard p={r} />)}</div>
+        <div class="grid grid-3">{relatedCands.map((r) => <Dated spec={when((d) => relatedOn(d).some((x) => x.slug === r.slug))}><ProgramCard p={r} /></Dated>)}</div>
       </div>
     </section>
-  )}
+  </Dated>
 </Base>
 <style>
   .hero { padding-block: 40px 24px; }

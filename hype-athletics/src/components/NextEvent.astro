@@ -15,7 +15,9 @@
 import Icon from './Icon.astro';
 import Photo from './Photo.astro';
 import { locations, sportById, events, COMING_SOON_LABEL } from '../data/site';
-import { currentPrograms, ageBuckets, bucketsFor, ageRange } from '../data/programs';
+import { currentPrograms, currentOn, ageBuckets, bucketsFor, ageRange } from '../data/programs';
+import Dated from './Dated.astro';
+import { segs, when } from '../data/change-days';
 import { adultLinks } from '../data/nav';
 import { ON_SITE_APPROVED } from '../data/share-photos';
 import { candidates, bigCandidates, assign, photoByKey } from '../lib/program-photos.mjs';
@@ -34,11 +36,11 @@ const meta = (k: string): { key: string; alt: string; position?: string } => (ex
 const SHOW = 5, KEEP = 24;
 const approved = ON_SITE_APPROVED;
 const buildDay = BUILD_DAY;   // src/lib/build-date.mjs: HYPE_BUILD_DATE if set, else today in Detroit
+// Every dated program from the build day on. On a later day d only those starting on or after d are in play (each is
+// still current then: it ends on or after its start), so a build made on d would see exactly dated.filter(start >= d).
 const dated = currentPrograms
   .filter((p) => p.start && p.url && p.start >= buildDay)
   .sort((a, b) => a.start!.localeCompare(b.start!) || a.title.localeCompare(b.title));
-// The next 24, plus any featured program further out (programs.ts `featured`: HYPE asked for it to be seen).
-const kept = dated.filter((p, i) => i < KEEP || p.featured);
 // Which to show: the first five by date, except that up to two featured ones not among them take the last places
 // (still in date order). The browser script below makes the same pick on the visitor's date and age filter.
 function pick<T extends { start: string; featured: boolean }>(list: T[]): T[] {
@@ -46,7 +48,7 @@ function pick<T extends { start: string; featured: boolean }>(list: T[]): T[] {
   const extra = list.filter((x) => x.featured && !first.includes(x)).slice(0, 2);
   return [...list.slice(0, SHOW - extra.length), ...extra];
 }
-const items = kept.map((p) => {
+const items = dated.map((p) => {
   const sport = sportById[p.sport];
   const range = ageRange(p);
   const prog = { slug: p.slug, sport: p.sport, location: p.location, range };
@@ -73,17 +75,30 @@ const soon = events.filter((e) => e.comingSoon && e.date >= buildDay).map((e) =>
   };
 });
 type Entry = { slug: string; start: string; title: string; featured: boolean; pics: string[]; bigPics: string[] };
-const entries: Entry[] = [
+// Every entry that is ever in the list from the build day on, in list order (the order never changes by day).
+const allEntries: Entry[] = [
   ...items.map((x) => ({ slug: x.p.slug, start: x.p.start!, title: x.p.title, featured: !!x.p.featured, pics: x.pics, bigPics: x.bigPics })),
   ...soon.map((s) => ({ slug: s.slug, start: s.e.date, title: s.e.title, featured: true, pics: s.pics, bigPics: s.pics })),
 ].sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
 const soonBySlug = new Map(soon.map((s) => [s.slug, s]));
 const itemBySlug = new Map(items.map((x) => [x.p.slug, x]));
-const shownList = pick(entries);
-// The big card (the first shown) uses its big-card list; the rows their full lists.
-const buildPicks = assign(shownList.map((s, i) => (i === 0 ? s.bigPics : s.pics)));
-const buildPic = new Map(shownList.map((x, i) => [x.slug, buildPicks[i]]));
-const bigSlug = shownList[0]?.slug;
+// The section as a build on day d would make it (src/data/change-days.ts; the Worker shows each day's, server/dated.mjs):
+// the list (the next 24 programs from d, plus any featured one further out, plus coming-soon events until their date),
+// which are shown, the big card, each shown item's photo, and the photos the browser may need.
+type DayState = { entries: Entry[]; pic: Map<string, string | null>; big: string | undefined; keys: string[] };
+const states = new Map<string, DayState>();
+function stateOn(d: string): DayState {
+  const had = states.get(d); if (had) return had;
+  const keptSlugs = new Set(dated.filter((p) => p.start! >= d).filter((p, i) => i < KEEP || p.featured).map((p) => p.slug));
+  const entries = allEntries.filter((e) => (itemBySlug.has(e.slug) ? keptSlugs.has(e.slug) : e.start >= d));
+  const shownList = pick(entries);
+  // The big card (the first shown) uses its big-card list; the rows their full lists.
+  const picks = assign(shownList.map((s, i) => (i === 0 ? s.bigPics : s.pics)));
+  const keys = [...new Set([...entries.flatMap((e) => e.pics), ...autoKeys])];
+  const st = { entries, pic: new Map(shownList.map((x, i) => [x.slug, picks[i] ?? null])), big: shownList[0]?.slug, keys };
+  states.set(d, st);
+  return st;
+}
 // Test site only: the LeagueApps reader (server/events.js) may replace a gym's hand-kept programs in the browser.
 // Its items have no sport or ages, so they can use only their gym's general facility photos: those get templates
 // too. On a live build none of this is in the page (no attribute, no extra templates), so the block is as before.
@@ -92,7 +107,6 @@ const autoGyms = ['dearborn-heights', 'wayne'] as const;
 const autoKeys = autoEvents
   ? autoGyms.flatMap((g) => candidates({ slug: '', sport: '', location: g, range: null }, approved))
   : [];
-const usedKeys = [...new Set([...items.flatMap((x) => x.pics), ...soon.flatMap((s) => s.pics), ...autoKeys])];
 const locShort = autoEvents ? JSON.stringify(Object.fromEntries(autoGyms.map((g) => [g, locations[g].short]))) : undefined;
 // Every hand-kept program's LeagueApps id per gym, so the reader's list is merged, not swapped in (CTO, 2026-12-17).
 // Registration-off programs are in it by their explicit laId (no link), so the reader never adds them back as bare
@@ -105,13 +119,32 @@ const laKnown = autoEvents
 // rule): it filters in place when a kept program is open to adults, else it is a plain link to the programs page's
 // adult filter (link: true, no data-age, so the script leaves it alone and no empty state shows). Its label is
 // "Adults", never "18+" (counsel: the Tae Kwon Do 17+ class is never called "18+" or "adults-only").
-const inBlock = (id: string) => items.some((x) => x.ages.split(' ').includes(id));
-const adultsOpen = adultLinks().some((l) => l.href === '/programs/?age=adults');
-const chips = ageBuckets
-  .filter((b) => (b.id === 'adults' ? adultsOpen : inBlock(b.id)))
-  .map((b) => ({ id: b.id, label: b.label, link: b.id === 'adults' && !inBlock('adults') }));
+// On day d (stateOn): the kept programs of that day.
+const chipsOn = (d: string) => {
+  const kept = stateOn(d).entries.filter((e) => itemBySlug.has(e.slug)).map((e) => itemBySlug.get(e.slug)!);
+  const inBlock = (id: string) => kept.some((x) => x.ages.split(' ').includes(id));
+  const adultsOpen = adultLinks(currentOn(d)).some((l) => l.href === '/programs/?age=adults');
+  return ageBuckets
+    .filter((b) => (b.id === 'adults' ? adultsOpen : inBlock(b.id)))
+    .map((b) => ({ id: b.id, label: b.label, link: b.id === 'adults' && !inBlock('adults') }));
+};
+const chipParts = segs(chipsOn);
+// Each entry's li on each day: in the list or not, shown or hidden, big or a row, and its photo. Usually one or two
+// parts per entry; a part that is never in the list is left out.
+const lis = allEntries.map((entry) => ({
+  entry,
+  parts: segs((d) => {
+    const s = stateOn(d);
+    if (!s.entries.includes(entry)) return null;
+    return { shown: s.pic.has(entry.slug), key: s.pic.get(entry.slug) ?? null, big: entry.slug === s.big };
+  }).filter((x) => x.value !== null) as { spec: string; value: { shown: boolean; key: string | null; big: boolean } }[],
+}));
+// The photo templates the browser may copy in (each key on the days some kept entry or the reader may use it).
+const tplKeys = [...new Set([...allEntries.flatMap((e) => e.pics), ...autoKeys])];
+const sectionDays = when((d) => stateOn(d).entries.length > 0);
+const countParts = segs((d) => currentOn(d).length);
 ---
-{entries.length > 0 && (
+<Dated spec={sectionDays}>
   <section class="section next-event" data-next-event aria-labelledby="next-event-h" data-auto-events={autoEvents ? '1' : undefined} data-loc-short={locShort} data-la-known={laKnown}>
     <div class="wrap">
       <div class="sec-head reveal">
@@ -120,22 +153,22 @@ const chips = ageBuckets
           <h2 class="display h2" id="next-event-h">Next at HYPE</h2>
         </div>
       </div>
-      {chips.length > 1 && (
+      {chipParts.map(({ spec, value: chips }) => <Dated spec={spec}>{chips.length > 1 && (
         <div class="ne-ages" aria-label="Find programs by age">
           <span class="small muted">Find by age</span>
           {chips.map((b) => <a href={`/programs/?age=${b.id}`} data-age={b.link ? undefined : b.id} data-age-link={b.link ? b.id : undefined} data-track="age_shortcut" data-placement={b.id}>{b.label}</a>)}
         </div>
-      )}
+      )}</Dated>)}
       <ol class="ne-list" aria-live="polite">
-        {entries.map((entry) => {
+        {lis.map(({ entry, parts }) => parts.map(({ spec, value: v }) => <Dated spec={spec}>{(() => {
           const s = soonBySlug.get(entry.slug);
           if (s) {
-            const key = buildPic.get(s.slug) ?? null;
+            const key = v.key;
             const ph = key ? meta(key) : null;
             return (
-              <li class:list={['ne', 'ne-soon', s.slug === bigSlug ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
+              <li class:list={['ne', 'ne-soon', v.big ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
                 data-start={s.e.date} data-featured="1" data-ages="" data-slug={s.slug} data-sport="" data-loc="" data-range=""
-                data-pics={s.pics.join(' ')} data-pics-big={s.pics.join(' ')} data-pic={key ?? ''} hidden={!buildPic.has(s.slug)}>
+                data-pics={s.pics.join(' ')} data-pics-big={s.pics.join(' ')} data-pic={key ?? ''} hidden={!v.shown}>
                 <div class="ne-media" data-ne-media>
                   {ph ? (
                     <>
@@ -161,14 +194,14 @@ const chips = ageBuckets
             );
           }
           const { p, loc, sport, range, pics, bigPics, ages, sportWord, short, when } = itemBySlug.get(entry.slug)!;
-          const key = buildPic.get(p.slug) ?? null;
+          const key = v.key;
           const ph = key ? meta(key) : null;
           const fee = feeParts(p.fee, p.feeNote, p.txFee, p.frontDesk);   // src/lib/fee-text.mjs
           return (
-            <li class:list={['ne', p.slug === bigSlug ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
+            <li class:list={['ne', v.big ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
               data-start={p.start} data-featured={p.featured ? '1' : undefined} data-ages={ages}
               data-slug={p.slug} data-sport={p.sport} data-loc={p.location} data-range={range ? range.join('-') : ''}
-              data-pics={pics.join(' ')} data-pics-big={bigPics.join(' ')} data-pic={key ?? ''} hidden={!buildPic.has(p.slug)}
+              data-pics={pics.join(' ')} data-pics-big={bigPics.join(' ')} data-pic={key ?? ''} hidden={!v.shown}
               data-la-id={autoEvents ? (laIdFor(p, p.location) ?? undefined) : undefined} data-fee={autoEvents ? (p.fee ?? '') : undefined}
               data-tx={autoEvents ? (p.txFee ? '1' : '') : undefined} data-desk={autoEvents && p.frontDesk ? '1' : undefined}
               data-note={autoEvents && p.feeNote ? p.feeNote : undefined}>
@@ -202,22 +235,24 @@ const chips = ageBuckets
               </div>
             </li>
           );
-        })}
+        })()}</Dated>))}
       </ol>
-      {usedKeys.map((k) => (
+      {tplKeys.map((k) => (
+        <Dated spec={when((d) => stateOn(d).keys.includes(k))}>
         <template data-ne-tpl={k}>
           <div class="ne-pic"><Photo src={k} alt={meta(k).alt} widths={[480, 800, 1200]} sizes="(min-width: 720px) 460px, calc(100vw - 40px)" position={meta(k).position} /></div>
           <div class="ne-thumb"><Photo src={k} alt={meta(k).alt} widths={[200]} sizes="96px" position={meta(k).position} /></div>
         </template>
+        </Dated>
       ))}
       <template data-ne-tpl="">
         <div class="ne-thumb ne-ph" aria-hidden="true"><Icon name="CalendarDays" size={20} /></div>
       </template>
       <p class="ne-empty" data-ne-empty hidden>Nothing coming up for this age. <a href="/programs/" data-ne-empty-link>All programs</a></p>
-      <a href="/programs/" class="btn btn-secondary ne-all">All {currentPrograms.length} programs<Icon name="ArrowRight" size={16} /></a>
+      <a href="/programs/" class="btn btn-secondary ne-all">All {countParts.map(({ spec, value: n }) => <Dated spec={spec}>{n}</Dated>)} programs<Icon name="ArrowRight" size={16} /></a>
     </div>
   </section>
-)}
+</Dated>
 
 <script>
   // Re-pick on the visitor's Detroit date (and the chosen age, if any): drop anything already started; the first five

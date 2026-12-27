@@ -8,6 +8,7 @@ import { purgeOldContacts } from './joinstore.js';
 import { serveEvents, runEvents, EVENTS_CRON } from './events.js';
 import SITE_TEXT from './site.js';   // pages, CSS, JS (bundled at deploy time)
 import ASSETS from './assets.js';    // this build's KV files, key -> sha256 (deploy-preview.py asset_manifest)
+import { DATED_FILE, detroitDay, visibleOn, fold, foldSitemap, foldLines, changeDays } from './dated.mjs';
 
 const REDIRECTS = __REDIRECTS__;
 const PREVIEW = __PREVIEW__;
@@ -67,6 +68,51 @@ async function kvFile(request, env, ctx, url, key) {
   return body;
 }
 
+// Programs that end themselves (Jamal, 2026-12-27; server/dated.mjs). One build; each page is shown as a fresh build
+// made on today's Detroit date would show it: a program's own page after its last day answers as an unknown address
+// does, the sitemap and llms.txt drop it, and every marked part of a page (cards, counts, labels, menus, the footer
+// year) takes its form for today. No KV write, no outside call. Nothing is kept past the Detroit day it was made for.
+// Any error: the file exactly as built, and one log line (the file's key only, never a visitor's data).
+const DATED = (() => {
+  try {
+    const d = JSON.parse(SITE_TEXT[DATED_FILE] || '{}');
+    return { day: typeof d.day === 'string' ? d.day : '', pages: d.pages || {}, llms: d.llms || {} };
+  } catch { return { day: '', pages: {}, llms: {} }; }
+})();
+const firstChange = new Map();   // key -> the first day after the build its text can change ('' never)
+let foldedDay = '';
+const folded = new Map();        // key -> today's text; emptied when the Detroit day changes
+function datedLog(key, e) {
+  try { console.log('dated-error', JSON.stringify({ key, error: String((e && e.message) || e).slice(0, 120) })); } catch { /* logging only */ }
+}
+function pageOff(key, day) {
+  const spec = DATED.pages[key];
+  if (!spec || !DATED.day || day <= DATED.day) return false;
+  try { return !visibleOn(spec, day); } catch (e) { datedLog(key, e); return false; }
+}
+function datedText(key, body, day) {
+  if (typeof body !== 'string' || !DATED.day || day <= DATED.day) return body;
+  try {
+    let first = firstChange.get(key);
+    if (first === undefined) {
+      first = key.endsWith('.html') ? (changeDays(body).find((d) => d > DATED.day) || '') : '';
+      if (!key.endsWith('.html')) {
+        const specs = Object.values(/^sitemap.*\.xml$/.test(key) ? DATED.pages : key === 'llms.txt' ? DATED.llms : {});
+        first = specs.length ? DATED.day : '';   // checked each day (small files)
+      }
+      firstChange.set(key, first);
+    }
+    if (!first || day < first) return body;
+    if (foldedDay !== day) { folded.clear(); foldedDay = day; }
+    let out = folded.get(key);
+    if (out === undefined) {
+      out = key.endsWith('.html') ? fold(body, day) : key === 'llms.txt' ? foldLines(body, DATED.llms, day) : foldSitemap(body, DATED.pages, day);
+      folded.set(key, out);
+    }
+    return out;
+  } catch (e) { datedLog(key, e); return body; }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -120,13 +166,18 @@ export default {
     // KV only for files in this build (2026-12-19): a key left in KV from an older build (a photo since held or ruled
     // out) is not served; it answers 404 like any unknown address.
     const inBuild = Object.prototype.hasOwnProperty.call(ASSETS, key);
-    let body = SITE_TEXT[key] ?? (inBuild ? await kvFile(request, env, ctx, url, key) : null);
+    // Today in Detroit; the build's day list is never served; a page past its days is an unknown address.
+    let day = '';
+    try { day = detroitDay(); } catch (e) { datedLog(key, e); }
+    const gone = key === DATED_FILE || (day && pageOff(key, day));
+    let body = gone ? null : SITE_TEXT[key] ?? (inBuild ? await kvFile(request, env, ctx, url, key) : null);
     if (body === null || body === undefined) {
       key = '404.html';
       status = 404;
       body = SITE_TEXT[key];
       if (body === undefined) return new Response('Not found', { status: 404 });
     }
+    if (day && (key.endsWith('.html') || key === 'llms.txt' || /^sitemap.*\.xml$/.test(key))) body = datedText(key, body, day);
 
     const ext = key.split('.').pop().toLowerCase();
     const headers = new Headers(SECURITY);

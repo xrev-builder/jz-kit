@@ -1,0 +1,11 @@
+---
+// A page part that shows only on some days (server/dated.mjs). spec: from src/data/change-days.ts `when` or `segs`.
+// '~' (every day): the part as is, no marker. null (no day from the build on): nothing. Otherwise the part between
+// markers; the build folds it away if the build day is not one of its days, and the Worker shows it on its days.
+interface Props { spec: string | null }
+const { spec } = Astro.props;
+const marked = spec !== null && spec !== '~';
+---
+{spec !== null && (marked
+  ? <><Fragment set:html={`<!--hd:${spec}-->`} /><slot /><Fragment set:html="<!--/hd-->" /></>
+  : <slot />)}

@@ -4,14 +4,18 @@ import Icon from '../components/Icon.astro';
 import { closures2026, holidayHours, dhHolidayHoursConfirmed, locations } from '../data/site';
 import { BUILD_DAY } from '../lib/build-date.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
+import Dated from '../components/Dated.astro';
+import { when } from '../data/change-days';
 
-// Holiday hours per gym (src/data/site.ts holidayHours, from HYPE's flyers, 2026-12-18). A line whose date has passed
-// is left out at build and hidden in the browser, like the closures. Dearborn Heights' lines are shown only on the test
-// site until HYPE confirms that flyer is theirs (dhHolidayHoursConfirmed; counsel, 2026-12-18).
-const gyms = (['dearborn-heights', 'wayne'] as const)
+// Holiday hours per gym (src/data/site.ts holidayHours, from HYPE's flyers, 2026-12-18). A line shows through its own
+// date and drops off the next day by itself (src/data/change-days.ts), like the closures in the browser. Dearborn
+// Heights' lines are shown only on the test site until HYPE confirms that flyer is theirs (dhHolidayHoursConfirmed;
+// counsel, 2026-12-18).
+const gymsOn = (d: string) => (['dearborn-heights', 'wayne'] as const)
   .filter((g) => g !== 'dearborn-heights' || dhHolidayHoursConfirmed || isTestSiteBuild())
-  .map((g) => ({ g, name: locations[g].name, rows: holidayHours[g].filter((r) => r.date >= BUILD_DAY) }))
+  .map((g) => ({ g, name: locations[g].name, rows: holidayHours[g].filter((r) => r.date >= d) }))
   .filter((x) => x.rows.length > 0);
+const gyms = gymsOn(BUILD_DAY);   // the most there will ever be: lines only drop off
 const day = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 ---
 <Page title="Facility updates" seoTitle="Facility Updates & Closures" description="HYPE Athletics holiday closures and facility updates for Dearborn Heights and Wayne."
@@ -35,23 +39,29 @@ const day = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-
         <p class="small muted none" data-none hidden>No closures scheduled right now.</p>
       </div>
       {gyms.length > 0 && (
+        <Dated spec={when((d) => gymsOn(d).length > 0)}>
         <div data-holiday>
           <p class="eyebrow">Holiday hours</p>
           {gyms.map(({ g, name, rows }) => (
+            <Dated spec={when((d) => gymsOn(d).some((x) => x.g === g))}>
             <div class="gym" data-gym={g}>
               <h2 class="h4 gym-name">{name}</h2>
               <ul class="list">
                 {rows.map((r) => (
+                  <Dated spec={when((d) => r.date >= d)}>
                   <li class="card" data-date={r.date}>
                     <span class="mono when">{day(r.date)}</span>
                     <span class="h4">{r.label}</span>
                     <span class="chip">{r.hours}</span>
                   </li>
+                  </Dated>
                 ))}
               </ul>
             </div>
+            </Dated>
           ))}
         </div>
+        </Dated>
       )}
       <div class="card card-pad note">
         <Icon name="Info" size={20} />

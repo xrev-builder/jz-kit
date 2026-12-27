@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { MARKERS, DATED_FILE, validSpec, unesc } from '../server/dated.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -44,7 +45,30 @@ test('built site: no file carries a name, a reviewer role or (in HTML) a comment
     for (const [name, re] of NOTES) {
       if (re.test(text) && !ALLOW.some(([af, an]) => af === f && an === name)) found.push(`${f}: "${name}" near "${text.slice(Math.max(0, text.search(re) - 40), text.search(re) + 40).replace(/\s+/g, ' ')}"`);
     }
-    if (f.endsWith('.html') && text.includes('<!--')) found.push(`${f}: an HTML comment near "${text.slice(text.indexOf('<!--'), text.indexOf('<!--') + 60).replace(/\s+/g, ' ')}"`);
+    if (f.endsWith('.html')) for (const part of htmlParts(text)) {
+      // The only comments kept are the markers of the parts that show on some days (server/dated.mjs); a folded part's
+      // html is read back and checked the same way, and for the notes above.
+      const rest = part.replace(MARKERS, '');
+      if (rest.includes('<!--')) found.push(`${f}: an HTML comment near "${rest.slice(rest.indexOf('<!--'), rest.indexOf('<!--') + 60).replace(/\s+/g, ' ')}"`);
+      for (const [name, re] of NOTES) if (part !== text && re.test(part) && !ALLOW.some(([af, an]) => af === f && an === name)) found.push(`${f}: "${name}" in a folded part`);
+    }
   }
   assert.deepEqual(found, []);
+});
+
+// The page, then every folded part's html (nested ones too), read back.
+function htmlParts(html) {
+  const out = [html];
+  for (let i = 0; i < out.length; i++) {
+    for (const m of out[i].matchAll(/<!--hd:[0-9~,-]*?\|([^-]*)-->/g)) out.push(unesc(m[1]));
+  }
+  return out;
+}
+
+test('built site: _dated.json lists only program pages and llms.txt lines, with valid day ranges; it holds no words', { skip }, () => {
+  const d = JSON.parse(readFileSync(join(DIST, DATED_FILE), 'utf8'));
+  assert.match(d.day, /^\d{4}-\d{2}-\d{2}$/);
+  for (const [k, spec] of Object.entries(d.pages)) { assert.match(k, /^programs\/[a-z0-9-]+\/index\.html$/, k); assert.ok(validSpec(spec), spec); }
+  for (const [k, spec] of Object.entries(d.llms)) { assert.match(k, /^\d+$/); assert.ok(validSpec(spec), spec); }
+  assert.equal(readFileSync(join(DIST, 'llms.txt'), 'utf8').includes('<!--'), false, 'the line list is taken off llms.txt');
 });

@@ -228,22 +228,35 @@ export const programs: Program[] = [
 // repeatable (CTO, 2026-12-17). Was the UTC date, which could be a day ahead of Detroit late in the evening.
 const today = BUILD_DAY;
 
+// THE RULE (Jamal, 2026-12-27, "when a program is done ... it should immediately know to shut off"): a program is
+// current through its last day (untilOf) in Detroit and gone from the next day. Ongoing programs and programs with no
+// end date never end (untilOf null). Every "on a day" function below and the Worker's pages (server/dated.mjs, from
+// the build's markers) use this one rule; tests/dated.test.mjs pins it.
+export const untilOf = (p: Program): string | null => (p.ongoing || !p.end ? null : p.end);
+export function isCurrentOn(p: Program, day: string) {
+  const u = untilOf(p);
+  return u === null || day <= u;
+}
 export function isCurrent(p: Program) {
-  return p.ongoing || !p.end || p.end >= today;
+  return isCurrentOn(p, today);
 }
 
 export type Status = { label: string; tone: 'open' | 'soon' | 'live' | 'info' };
-export function status(p: Program): Status {
+export function statusOn(p: Program, day: string): Status {
   if (p.ongoing) return { label: p.frontDesk ? 'Monthly · front desk' : 'Join anytime', tone: 'open' };
   if (!p.start) return { label: 'Ask the front desk', tone: 'info' };
-  if (p.start > today) {
+  if (p.start > day) {
     const d = new Date(p.start + 'T12:00:00');
     return { label: `Starts ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`, tone: 'soon' };
   }
   return { label: 'In progress', tone: 'live' };
 }
+export function status(p: Program): Status {
+  return statusOn(p, today);
+}
 
-export const currentPrograms = programs.filter(isCurrent);
+export const currentOn = (day: string) => programs.filter((p) => isCurrentOn(p, day));
+export const currentPrograms = currentOn(today);
 
 /* Age buckets for the "find by age" filter. Grades are mapped to approximate ages (grade + 5). */
 export const ageBuckets = [

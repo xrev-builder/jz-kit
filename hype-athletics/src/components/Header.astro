@@ -1,9 +1,14 @@
 ---
-import { nav } from '../data/nav';
+import { nav, navOn } from '../data/nav';
 import { portals, dayPassEnabled, joinHref } from '../data/site';
 import Logo from './Logo.astro';
 import Icon from './Icon.astro';
+import Dated from './Dated.astro';
+import { segs } from '../data/change-days';
 const path = Astro.url.pathname;
+// Each top item as a build on each later day would have it (a sport whose programs have all ended leaves the menu by
+// itself; src/data/change-days.ts). Almost always one part with no marker.
+const navDays = nav.map((_, i) => segs((d) => navOn(d)[i]));
 // A dropdown with this many groups or more (Programs has four since 2026-12-18) is too wide to hang from its button: at
 // 1180 px it ran past the right edge. It is centred under the header bar instead (li.wide, CSS below).
 const WIDE_COLS = 3;
@@ -21,7 +26,7 @@ const logins = [
 
     <nav class="primary" aria-label="Main">
       <ul>
-        {nav.map((item, i) => (
+        {navDays.map((list, i) => list.map(({ spec, value: item }) => <Dated spec={spec}>
           <li class={(item.groups?.length ?? 0) >= WIDE_COLS ? 'wide' : undefined}>
             {item.groups ? (
               <>
@@ -47,7 +52,7 @@ const logins = [
               <a href={item.href} class:list={['nav-link', { active: isActive(item) }]} aria-current={path === item.href ? 'page' : undefined}>{item.label}</a>
             )}
           </li>
-        ))}
+        </Dated>))}
       </ul>
     </nav>
 
@@ -78,7 +83,7 @@ const logins = [
   <div class="mobile-nav" id="mobile-nav" data-mobile hidden>
     <div class="wrap">
       <ul class="m-list">
-        {nav.map((item) => (
+        {navDays.map((list) => list.map(({ spec, value: item }) => <Dated spec={spec}>
           <li>
             {item.groups ? (
               <details>
@@ -94,7 +99,7 @@ const logins = [
               <a href={item.href} class="m-top">{item.label}</a>
             )}
           </li>
-        ))}
+        </Dated>))}
       </ul>
       <div class="m-cta">
         {dayPassEnabled && <a href="/day-pass/" class="btn btn-secondary btn-lg" data-track="daypass_click" data-placement="mobile_menu">Free day pass</a>}

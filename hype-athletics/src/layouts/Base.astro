@@ -9,6 +9,8 @@ import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import MobileBar from '../components/MobileBar.astro';
 import Analytics from '../components/Analytics.astro';
+import Dated from '../components/Dated.astro';
+import { segs } from '../data/change-days';
 import { photo } from '../lib/photos';
 import { sharePhoto } from '../data/share-photos';
 import { shareImageKey, LOGO_SHARE } from '../lib/share-logo.mjs';
@@ -26,9 +28,13 @@ interface Props {
   bar?: 'join' | 'rental' | 'none';           // which sticky CTA phones see
   noindex?: boolean;         // keep this page out of search (e.g. checkout steps)
   ogTitle?: string;          // the words on this page's share image (default: title)
+  // Pages whose title, description or JSON-LD follow the program list (src/data/change-days.ts): the same, on a day.
+  // Each defaults to the fixed value above. The share image and its alt stay as built (an image can't change by day).
+  titleOn?: (day: string) => string;
+  descriptionOn?: (day: string) => string;
+  jsonLdOn?: (day: string) => object | object[] | undefined;
 }
-const { title, description, ogPhoto = 'dh-courts', ogGym, jsonLd, bare = false, crumbs, bar = 'join', noindex = false, ogTitle } = Astro.props;
-const fullTitle = bare ? title : `${title} | HYPE Athletics`;
+const { title, description, ogPhoto = 'dh-courts', ogGym, jsonLd, bare = false, crumbs, bar = 'join', noindex = false, ogTitle, titleOn, descriptionOn, jsonLdOn } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
 const preview = isTestSiteBuild();
 // Share image: integrations/og-images.mjs turns the page photo below into /og/<slug>.jpg after the build (photo, dark
@@ -60,15 +66,19 @@ const crumbLd = crumbs?.length ? {
   '@context': 'https://schema.org', '@type': 'BreadcrumbList',
   itemListElement: [{ name: 'Home', href: '/' }, ...crumbs].map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: c.name, item: new URL(c.href, Astro.site).href })),
 } : null;
-const ld = [orgLd, ...(crumbLd ? [crumbLd] : []), ...(jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : [])];
+const ldOf = (j: object | object[] | undefined) => [orgLd, ...(crumbLd ? [crumbLd] : []), ...(j ? (Array.isArray(j) ? j : [j]) : [])];
+// The head's words on each day (one part, no marker, unless a page passes titleOn, descriptionOn or jsonLdOn).
+const head = segs((d) => {
+  const t = titleOn ? titleOn(d) : title;
+  return { full: bare ? t : `${t} | HYPE Athletics`, desc: descriptionOn ? descriptionOn(d) : description, ld: ldOf(jsonLdOn ? jsonLdOn(d) : jsonLd) };
+});
 ---
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>{fullTitle}</title>
-    <meta name="description" content={description} />
+    {head.map((h) => <Dated spec={h.spec}><title>{h.value.full}</title><meta name="description" content={h.value.desc} /></Dated>)}
     <link rel="canonical" href={canonical} />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -79,8 +89,7 @@ const ld = [orgLd, ...(crumbLd ? [crumbLd] : []), ...(jsonLd ? (Array.isArray(js
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="HYPE Athletics" />
     <meta property="og:locale" content="en_US" />
-    <meta property="og:title" content={fullTitle} />
-    <meta property="og:description" content={description} />
+    {head.map((h) => <Dated spec={h.spec}><meta property="og:title" content={h.value.full} /><meta property="og:description" content={h.value.desc} /></Dated>)}
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={ogUrl} />
     <meta property="og:image:type" content="image/jpeg" />
@@ -88,8 +97,7 @@ const ld = [orgLd, ...(crumbLd ? [crumbLd] : []), ...(jsonLd ? (Array.isArray(js
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content={ogAlt} />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content={fullTitle} />
-    <meta name="twitter:description" content={description} />
+    {head.map((h) => <Dated spec={h.spec}><meta name="twitter:title" content={h.value.full} /><meta name="twitter:description" content={h.value.desc} /></Dated>)}
     <meta name="twitter:image" content={ogUrl} />
     <meta name="twitter:image:alt" content={ogAlt} />
     <meta name="hype-og" content={ogSlug} data-src={og ? og.src : ''} data-title={shareTitle} />
@@ -99,7 +107,7 @@ const ld = [orgLd, ...(crumbLd ? [crumbLd] : []), ...(jsonLd ? (Array.isArray(js
     <script is:inline>
       try { if (localStorage.getItem('hype-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) {}
     </script>
-    {ld.map((d) => <script type="application/ld+json" set:html={JSON.stringify(d)} />)}
+    {head.map((h) => <Dated spec={h.spec}>{h.value.ld.map((d) => <script type="application/ld+json" set:html={JSON.stringify(d)} />)}</Dated>)}
     <Analytics />
   </head>
   <body>

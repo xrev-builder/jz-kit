@@ -7,7 +7,7 @@ import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync } from 
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { namesSandbox, handleJoin } from '../server/join.js';
 import { commitOf, fileRecord, sourceHash, hashLines } from '../integrations/build-stamp.mjs';
 import { createHash } from 'node:crypto';
@@ -1364,6 +1364,7 @@ async function loadWorker({ preview, noindex = '', canonical = '', pages = {} })
     'const reconcileStale = async () => null, refreshPlanLists = async () => null, purgeOldContacts = async () => null;',
     'const serveEvents = () => null, runEvents = async () => null; const PLANS_REFRESH_CRON = "x", EVENTS_CRON = "y";',
     `const SITE_TEXT = ${JSON.stringify({ 'index.html': '<h1>home</h1>', '404.html': 'not here', ...pages })}; const ASSETS = {};`,
+    `import { DATED_FILE, detroitDay, visibleOn, fold, foldSitemap, foldLines, changeDays } from ${JSON.stringify(pathToFileURL(join(ROOT, 'server', 'dated.mjs')).href)};`,
   ].join('\n');
   return (await import(`data:text/javascript;base64,${Buffer.from(`${stubs}\n${src}`).toString('base64')}`)).default;
 }

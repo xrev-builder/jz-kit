@@ -19,8 +19,9 @@ export function buildDayOf(dist) {
 }
 
 // The same rule as src/data/programs.ts isCurrent (a test keeps the two equal), on a given day.
-export const CURRENT_RULE = 'return p.ongoing || !p.end || p.end >= today;';
-export const currentOn = (p, day) => Boolean(p.ongoing || !p.end || p.end >= day);
+// (2026-12-27: the rule is written once, as untilOf and isCurrentOn; isCurrent is isCurrentOn on the build day.)
+export const CURRENT_RULE = "export const untilOf = (p: Program): string | null => (p.ongoing || !p.end ? null : p.end);\nexport function isCurrentOn(p: Program, day: string) {\n  const u = untilOf(p);\n  return u === null || day <= u;\n}";
+export const currentOn = (p, day) => Boolean(p.ongoing || !p.end || day <= p.end);
 
 export async function loadPrograms() {
   const { createServer } = await import('vite');

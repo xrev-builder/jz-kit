@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const BUILD = 'a'.repeat(40);
@@ -22,6 +22,8 @@ async function loadWorker({ siteText, assets, preview = true }) {
     'const reconcileStale = async () => null, retryMemberConfirms = async () => null, refreshPlanLists = async () => null, purgeOldContacts = async () => null;',
     'const serveEvents = () => null, runEvents = async () => null; const PLANS_REFRESH_CRON = "x", EVENTS_CRON = "y";',
     `const SITE_TEXT = ${JSON.stringify(siteText)}; const ASSETS = ${JSON.stringify(assets)};`,
+    // The real day rules (server/dated.mjs), as the upload sends them beside the Worker.
+    `import { DATED_FILE, detroitDay, visibleOn, fold, foldSitemap, foldLines, changeDays } from ${JSON.stringify(pathToFileURL(join(ROOT, 'server', 'dated.mjs')).href)};`,
   ].join('\n');
   const mod = await import(`data:text/javascript;base64,${Buffer.from(`${stubs}\n${src}\n// ${Math.random()}`).toString('base64')}`);
   return mod.default;
