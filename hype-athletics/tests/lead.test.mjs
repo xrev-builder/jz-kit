@@ -178,7 +178,7 @@ test('waitlist: needs a good email and one of Individual, Couple, Family; else 4
   const [mail] = resends().map((c) => JSON.parse(c.body));
   assert.match(mail.subject, /^\[TEST\] New Year waitlist: Test Person · Dearborn Heights$/);
   assert.match(mail.text, /New Year option: Couple/);
-  assert.match(mail.html, /joined the New Year special waitlist at Dearborn Heights\. Email them when the New Year special opens\./);
+  assert.match(mail.html, /They joined the New Year special waitlist at HYPE Dearborn Heights\. Please email them when the New Year special opens\./);
   // Another kind never carries an option.
   calls = [];
   assert.equal((await handleLead(lead({ email: 'visitor@example.com', option: 'Couple' }), ENV())).status, 200);
