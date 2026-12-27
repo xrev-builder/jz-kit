@@ -642,6 +642,15 @@ export function staffAlertLines({ state, club, clubName, planName, member, code,
   ].filter((l) => l !== '');
 }
 
+// reply_to on site emails (CTO, 2026-12-27, when live LEAD_FROM became the interim hype@xrev.co sender): never empty.
+// The visitor's or member's email when it reads as one, else HYPE's own address, so no reply lands on the sender.
+export const REPLY_FALLBACK = 'info@hypeathletics.org';
+const REPLY_EMAIL = /^[^\s@<>,"]+@[^\s@<>,"]+\.[^\s@<>,"]+$/;
+export const replyToFor = (email) => {
+  const e = String(email ?? '').trim();
+  return e.length <= 254 && REPLY_EMAIL.test(e) ? e : REPLY_FALLBACK;
+};
+
 export async function alertStaff(env, args) {
   const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
   const key = env.LEAD_RESEND_API_KEY;
@@ -649,7 +658,7 @@ export async function alertStaff(env, args) {
   const lines = staffAlertLines(args);
   const test = env.JOIN_PREVIEW === 'true' ? '[TEST] ' : '';
   try {
-    const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, subject: `${test}Online sign-up: ${args.state}`, text: lines.join('\n'), html: staffAlertHtml(lines, env) });
+    const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyToFor(args.member && args.member.email), subject: `${test}Online sign-up: ${args.state}`, text: lines.join('\n'), html: staffAlertHtml(lines, env) });
     const status = Number(res.status) || 0;
     return { sent: res.ok ? 1 : 0, status };
   } catch { return { sent: 0, status: 0 }; }

@@ -214,3 +214,17 @@ test('waitlist: no confirmation email to the person, even with LEAD_AUTOREPLY on
   assert.equal((await handleLead(lead(WAIT), env)).status, 429);
   assert.equal(calls.length, 0);
 });
+
+test('lead reply_to is never empty (CTO, 2026-12-27): the visitor\'s valid email on the staff alert, else info@hypeathletics.org', async () => {
+  const alertOf = () => resends().map((c) => JSON.parse(c.body)).find((b) => JSON.stringify(b.to).includes('ops@example.com'));
+  calls = [];
+  assert.equal((await handleLead(lead({ email: 'visitor@example.com' }), ENV())).status, 200);
+  assert.equal(alertOf().reply_to, 'visitor@example.com');
+  // The visitor's own confirmation (when one goes) replies to HYPE, never to the sender.
+  for (const b of resends().map((c) => JSON.parse(c.body))) assert.ok(b.reply_to, 'every email has a reply_to');
+  for (const [label, extra] of [['none', {}], ['invalid', { email: 'not-an-email' }], ['spaced', { email: 'a b@example.com' }]]) {
+    calls = [];
+    assert.equal((await handleLead(lead(extra), ENV())).status, 200, label);
+    assert.equal(alertOf().reply_to, 'info@hypeathletics.org', label);
+  }
+});

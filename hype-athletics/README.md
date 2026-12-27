@@ -118,6 +118,15 @@ To send real codes, set these in Cloudflare (encrypted):
 | `DAYPASS_NOTIFY_TO` | Front-desk inbox for issued passes. Required, no default: unset, the day pass answers "not available" |
 | `LEAD_TEST` | `true` on the preview: every day pass email goes only to `LEAD_ALERT_TO`, marked `[TEST]` |
 
+**Live sender for now (2026-12-27):** the live site's `LEAD_FROM` is `HYPE Athletics Website <hype@xrev.co>`, because Resend
+refuses `info@hypeathletics.org` until hypeathletics.org is verified in Resend; every site email failed until the switch.
+Jamal chose it and the CTO approved it. `deploy/deploy-live.py` allows that one exact value (`INTERIM_SENDER`) besides
+@hypeathletics.org senders, and a release reads `LEAD_FROM` back from the Worker. Every site email sets `reply_to`: the
+visitor's or member's email when valid, else `info@hypeathletics.org`, so replies never go to the xrev address. The
+member confirmation email stays off with this sender (`server/join.js` `HYPE_SENDER_RE` is unchanged). Once the domain is
+verified in Resend: set `HYPE_LIVE_LEAD_FROM` (and the Worker's `LEAD_FROM`) back to the info@ sender and remove
+`INTERIM_SENDER` from `deploy/deploy-live.py`.
+
 The preview at hypeathletics.xrev.co runs in demo mode (`DAYPASS_DEMO=true`): codes are shown on screen
 instead of being sent, so the flow can be tried without SMS/email accounts. Never set it in production.
 

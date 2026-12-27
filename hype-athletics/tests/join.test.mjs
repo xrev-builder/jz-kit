@@ -3042,6 +3042,26 @@ test('email timeout (technical reviewer): a hanging member email is cut off and 
   assert.match(src, /signal: ctl\.signal,/);
 });
 
+test('staff alert reply_to (CTO, 2026-12-27): the member\'s valid email, else info@hypeathletics.org; never empty', async () => {
+  const { alertStaff, replyToFor, REPLY_FALLBACK } = await import('../server/joinstore.js');
+  assert.equal(REPLY_FALLBACK, 'info@hypeathletics.org');
+  const send = async (member) => {
+    calls = [];
+    mockAbc([[/api\.resend\.com/, () => ({ id: 'ok' })]]);
+    await alertStaff({ LEAD_RESEND_API_KEY: 'r', JOIN_ALERT_TO: 'staff@example.com', LEAD_FROM: 'HYPE Athletics Website <hype@xrev.co>' },
+      { state: 'created', club: '9554', clubName: 'Dearborn Heights', planName: 'P', member, tx: TX32 });
+    const b = JSON.parse(calls.find((c) => c.url.includes('api.resend.com')).body);
+    assert.equal(b.from, 'HYPE Athletics Website <hype@xrev.co>');
+    return b.reply_to;
+  };
+  assert.equal(await send({ ...MEMBER, email: 'member@example.com' }), 'member@example.com');
+  for (const email of [undefined, '', '   ', 'nope', 'a b@example.com', 'x@y', 'a@b.com, c@d.com', `${'a'.repeat(250)}@b.com`]) {
+    assert.equal(await send({ ...MEMBER, email }), 'info@hypeathletics.org', String(email));
+  }
+  assert.equal(replyToFor(undefined), 'info@hypeathletics.org');
+  assert.equal(replyToFor(' member@example.com '), 'member@example.com');
+});
+
 test('member email retry (technical reviewer): when the result cannot be saved, the run stops; nothing is sent twice in one run', async () => {
   const { retryMemberConfirms } = await import('../server/join.js');
   const env = READY();

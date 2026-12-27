@@ -188,6 +188,59 @@ test('deploy-live lead forms: none set binds none with the not_configured line; 
   assert.match(o.onlyWait[1].join(' '), /partly set: also set HYPE_LIVE_LEAD_FROM, HYPE_LIVE_LEAD_TO_TOUR, HYPE_LIVE_LEAD_TO_RENTAL_DH, HYPE_LIVE_LEAD_TO_RENTAL_WAYNE/);
 });
 
+// Interim sender (Jamal chose it 2026-12-27, CTO approved): Resend refuses info@hypeathletics.org until that domain is
+// verified, so exactly 'HYPE Athletics Website <hype@xrev.co>' is allowed too, and no other @xrev.co address.
+const XREV_FROM = 'HYPE Athletics Website <hype@xrev.co>';
+test('deploy-live sender: info@hypeathletics.org and the exact xrev value pass; any other @xrev.co, another domain or a quoted value is refused; bound text is exact', { skip: noPy }, () => {
+  const o = runPy([
+    `OK = ${JSON.stringify(LEAD_OK)}`,
+    `JOK = ${JSON.stringify(JOIN_ENV_OK)}`,
+    `X = ${JSON.stringify(XREV_FROM)}`,
+    'cases = {"info": "HYPE Athletics <info@hypeathletics.org>", "bareInfo": "info@hypeathletics.org", "xrev": X,',
+    '  "otherXrev": "HYPE Athletics Website <jamal@xrev.co>", "xrevBare": "hype@xrev.co", "xrevName": "HYPE <hype@xrev.co>",',
+    '  "otherDomain": "HYPE Athletics Website <hype@example.com>", "quoted1": "\'" + X + "\'", "quoted2": \'"\' + X + \'"\'}',
+    'lead = {k: dl.lead_env({**OK, "HYPE_LIVE_LEAD_FROM": v})[1] for k, v in cases.items()}',
+    'join = {k: dl.joining_env({**JOK, "HYPE_LIVE_LEAD_FROM": v})[1] for k, v in cases.items()}',
+    'leads, _, _n = dl.lead_env({**OK, "HYPE_LIVE_LEAD_FROM": X})',
+    'jv, _ = dl.joining_env({**JOK, "HYPE_LIVE_LEAD_FROM": X})',
+    'bound = lambda b: [x["text"] for x in b if x["name"] == "LEAD_FROM"]',
+    'print(json.dumps({"lead": lead, "join": join, "off": bound(dl.bindings("a" * 40, "ns1", "ns2", "d1", leads=leads)),',
+    '  "on": bound(dl.bindings("a" * 40, "ns1", "ns2", "d1", joining=jv, leads=leads))}))',
+  ].join('\n'));
+  for (const which of ['lead', 'join']) {
+    for (const k of ['info', 'bareInfo', 'xrev']) assert.deepEqual(o[which][k], [], `${which} ${k}`);
+    for (const k of ['otherXrev', 'xrevBare', 'xrevName', 'otherDomain', 'quoted1', 'quoted2']) {
+      assert.match(o[which][k].join(' '), /HYPE_LIVE_LEAD_FROM must be an @hypeathletics\.org sender, or exactly 'HYPE Athletics Website <hype@xrev\.co>'/, `${which} ${k}`);
+    }
+  }
+  // The bound LEAD_FROM is exactly the value, no quote characters, once, joining off and on.
+  assert.deepEqual(o.off, [XREV_FROM]);
+  assert.deepEqual(o.on, [XREV_FROM]);
+  assert.equal(/['"]/.test(o.on[0]), false);
+  // The allowance is one exact value and says when it goes.
+  assert.match(SRC, /INTERIM_SENDER = 'HYPE Athletics Website <hype@xrev\.co>'/);
+  assert.match(SRC, /REMOVE this allowance once\n# hypeathletics\.org is verified in Resend/);
+});
+
+test('deploy-live release read-back: the Worker\'s LEAD_FROM must equal the bound value (absent both ways is fine)', { skip: noPy }, () => {
+  const o = runPy([
+    `X = ${JSON.stringify(XREV_FROM)}`,
+    'b = [{"type": "plain_text", "name": "LEAD_FROM", "text": X}]',
+    'def run(binds, worker):',
+    '  try: dl.check_lead_from(binds, lambda: {"bindings": worker}); return "PASSED"',
+    '  except SystemExit as e: return str(e)',
+    'print(json.dumps({"same": run(b, b), "other": run(b, [{"type": "plain_text", "name": "LEAD_FROM", "text": "x@hypeathletics.org"}]),',
+    '  "missing": run(b, []), "secret": run(b, [{"type": "secret_text", "name": "LEAD_FROM"}]),',
+    '  "quoted": run(b, [{"type": "plain_text", "name": "LEAD_FROM", "text": "\'" + X + "\'"}]),',
+    '  "bothAbsent": run([], []), "extra": run([], b)}))',
+  ].join('\n'));
+  assert.equal(o.same, 'PASSED');
+  assert.equal(o.bothAbsent, 'PASSED');
+  for (const k of ['other', 'missing', 'secret', 'quoted', 'extra']) assert.match(o[k], /the Worker's LEAD_FROM reads back as .*, not the bound/, k);
+  const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def rollback_steps('));
+  assert.match(rel, /\('check_lead_from', lambda: check_lead_from\(ctx\['binds'\], lambda: dp\.api\('GET', f'\{cfg\["api"\]\}\/workers\/scripts\/\{SCRIPT\}\/settings'\)\)\)/);
+});
+
 test('deploy-live lead forms: bound as plain text joining off and on, LEAD_FROM once; secrets with those names refused; LEAD_TEST never', { skip: noPy }, () => {
   const o = runPy([
     `leads, _, _n = dl.lead_env({**${JSON.stringify(LEAD_OK)}, "HYPE_LIVE_LEAD_TO_INSURANCE": "ins@hypeathletics.org"})`,

@@ -29,7 +29,7 @@
 //
 // With no key and no webhook the endpoint answers 503 and the form shows call/email buttons instead.
 
-import { bump, visitorKey } from './joinstore.js';
+import { bump, visitorKey, replyToFor } from './joinstore.js';
 
 // Leads per visitor (CTO, 2026-12-18): at most this many an hour, and this many in any 24 hours. Over either: 429,
 // before the spam check and before any email or webhook.
@@ -256,7 +256,9 @@ async function sendEmail(env, { to, subject, html, text, replyTo }) {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyTo || undefined, subject, html, text }),
+    // reply_to is never empty (CTO, 2026-12-27): the visitor's email on the staff alert, else info@hypeathletics.org
+    // (the visitor's own confirmation always gets that one).
+    body: JSON.stringify({ from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyToFor(replyTo), subject, html, text }),
   });
   return res.ok;
 }

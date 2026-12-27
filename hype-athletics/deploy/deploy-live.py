@@ -78,7 +78,9 @@ Settings (environment; no defaults, because each is HYPE's account and the perso
   HYPE_LIVE_RELEASES     optional: the releases folder (default /home/jamal/work/xrev/clients/hype-athletics/releases)
 Lead forms (tour, rental, insurance; technical reviewer, 2026-12-19 17:34). Bound as plain values in every stage and
 release, joining on or off, when set; never secrets (a Worker secret with any of these names is refused):
-  HYPE_LIVE_LEAD_FROM            LEAD_FROM, an @hypeathletics.org sender (--joining-on requires it and binds it once)
+  HYPE_LIVE_LEAD_FROM            LEAD_FROM, an @hypeathletics.org sender, or exactly 'HYPE Athletics Website
+                                 <hype@xrev.co>' until hypeathletics.org is verified in Resend (INTERIM_SENDER)
+                                 (--joining-on requires it and binds it once)
   HYPE_LIVE_LEAD_TO_TOUR         LEAD_TO_TOUR          each LEAD_TO_ / ALERT_TO value is a comma list of addresses
   HYPE_LIVE_LEAD_TO_INSURANCE    LEAD_TO_INSURANCE     optional: insurance falls back to the tour list
   HYPE_LIVE_LEAD_TO_RENTAL_DH    LEAD_TO_RENTAL_DH
@@ -147,6 +149,20 @@ LEAD_OFF_NOTE = ('No lead-form settings (HYPE_LIVE_LEAD_*) are set: the tour, re
                  '503 not_configured and show their call and email buttons.')
 # server/join.js HYPE_SENDER_RE, the same rule: the member email goes from HYPE's own domain.
 HYPE_SENDER = re.compile(r'^(?:[^<>@]*<)?[A-Za-z0-9._%+-]+@hypeathletics\.org>?$')
+# Interim sender (Jamal chose it 2026-12-27; CTO approved): Resend refuses info@hypeathletics.org because the domain is
+# not verified there, so live LEAD_FROM is this exact value, and no other @xrev.co address. REMOVE this allowance once
+# hypeathletics.org is verified in Resend, and set HYPE_LIVE_LEAD_FROM back to the info@ sender. The member email stays
+# off with it (server/join.js HYPE_SENDER_RE is unchanged, so memberEmailReady is false).
+INTERIM_SENDER = 'HYPE Athletics Website <hype@xrev.co>'
+
+
+def sender_ok(v):
+    """An @hypeathletics.org sender, or exactly INTERIM_SENDER."""
+    return bool(HYPE_SENDER.match(v)) or v == INTERIM_SENDER
+
+
+SENDER_RULE = ('HYPE_LIVE_LEAD_FROM must be an @hypeathletics.org sender, or exactly '
+               f'{INTERIM_SENDER!r} until that domain is verified in Resend (no onboarding@resend.dev in production)')
 EMAIL = re.compile(r'^[^\s@<>,]+@[^\s@<>,]+\.[A-Za-z]{2,}$')
 TERMS_COLUMNS = ('terms_version', 'terms_label', 'terms_agreed_at', 'confirm_text', 'confirm_tries', 'confirm_sent', 'confirm_status')
 OPEN_GYMS = ('9554', '9553')
@@ -244,8 +260,8 @@ def lead_env(env):
     if miss:
         out.append(f'lead-form settings are partly set: also set {", ".join(miss)} (HYPE_LIVE_LEAD_FROM, _TO_TOUR, '
                    f'_TO_RENTAL_DH and _TO_RENTAL_WAYNE go together), or unset them all')
-    if 'LEAD_FROM' in given and not HYPE_SENDER.match(given['LEAD_FROM']):
-        out.append('HYPE_LIVE_LEAD_FROM must be an @hypeathletics.org sender (no onboarding@resend.dev in production)')
+    if 'LEAD_FROM' in given and not sender_ok(given['LEAD_FROM']):
+        out.append(SENDER_RULE)
     for k, v in given.items():
         if k == 'LEAD_FROM':
             continue
@@ -326,8 +342,9 @@ def joining_env(env):
     # Strict, like the lead lists (reviewer, 2026-12-19): an empty entry (stray or doubled comma) is refused.
     if vals['JOIN_ALERT_TO'] and not all(EMAIL.match(t.strip()) for t in vals['JOIN_ALERT_TO'].split(',')):
         out.append('HYPE_LIVE_JOIN_ALERT_TO must be a comma list of email addresses (no empty entries)')
-    if vals['LEAD_FROM'] and not HYPE_SENDER.match(vals['LEAD_FROM']):
-        out.append('HYPE_LIVE_LEAD_FROM must be an @hypeathletics.org sender (no onboarding@resend.dev in production)')
+    # --joining-on binds whatever HYPE_LIVE_LEAD_FROM holds, so the same rule (INTERIM_SENDER allowed) applies here.
+    if vals['LEAD_FROM'] and not sender_ok(vals['LEAD_FROM']):
+        out.append(SENDER_RULE)
     cap, res = vals['ABC_DAILY_CAP'], vals['ABC_SALE_RESERVE']
     if cap and not re.fullmatch(r'[1-9]\d{0,5}', cap):
         out.append('HYPE_LIVE_ABC_DAILY_CAP must be a whole number above 0')
@@ -786,6 +803,17 @@ def check_terms_version(base, want, read=None):
                          f'Run release again WITHOUT --joining-on (Jamal\'s go) to turn the checkout off.')
 
 
+def check_lead_from(binds, read):
+    """After a release upload (CTO, 2026-12-27): the Worker's LEAD_FROM, read back from its settings, equals what this
+    release bound (both absent when the lead forms are off and joining is off). read() returns the settings result."""
+    want = next((b.get('text') for b in binds if b.get('name') == 'LEAD_FROM'), None)
+    got_b = next((b for b in ((read() or {}).get('bindings') or []) if b.get('name') == 'LEAD_FROM'), None)
+    got = None if got_b is None else (got_b.get('text') if got_b.get('type') == 'plain_text' else f'<{got_b.get("type")}>')
+    if got != want:
+        raise SystemExit(f'the Worker\'s LEAD_FROM reads back as {got!r}, not the bound {want!r}. Fix it by hand and read it back.')
+    print(f'  LEAD_FROM reads back as bound: {got!r}')
+
+
 def keep_release(cfg, ctx, step):
     """dist/ as a tarball, the stamp and the record, in the durable releases folder; the newest 3 are kept."""
     folder = os.path.join(cfg['releases'], ctx['build'])
@@ -892,7 +920,8 @@ def release():
     if not restored:
         keep_release(cfg, ctx, 'release')
     failed = upload(cfg, ctx)
-    run_checks([('check_new_worker', lambda: dp.check_new_worker(f'https://{DOMAIN}', ctx['build']))]
+    run_checks([('check_new_worker', lambda: dp.check_new_worker(f'https://{DOMAIN}', ctx['build'])),
+                ('check_lead_from', lambda: check_lead_from(ctx['binds'], lambda: dp.api('GET', f'{cfg["api"]}/workers/scripts/{SCRIPT}/settings')))]
                + ([('check_terms_version', lambda: check_terms_version(f'https://{DOMAIN}', ctx['stamp']['termsVersion']))]
                   if joining else []), failed, joining=joining)
     finish(failed, f'Live: https://{DOMAIN}/ (build {ctx["build"]}). Kept releases: {cfg["releases"]}.\n' + release_rollback_steps(cfg),
