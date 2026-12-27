@@ -6,14 +6,6 @@ import Page from '../components/Page.astro';
 import { effectiveDate } from '../lib/privacy-date.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
 const date = effectiveDate(isTestSiteBuild());
-// The New Year waitlist bullet: the legal reviewer's words (2026-12-19), shipped on the same build as the waitlist and
-// not before, behind the same switch as the /join/ block (join.astro waitlistBuilt). Written on the Insurance line, so
-// a build without it has this page byte for byte as before.
-// NEW_YEAR_ON mirrors NEW_YEAR_2027.enabled (server/abc.js). It is a copy, not an import, because importing server/abc.js
-// here reorders the page's two inline stylesheets in the built HTML. tests/privacy-rules.test.mjs fails whenever the
-// two differ, so flipping one without the other cannot pass the tests.
-const NEW_YEAR_ON = true;
-const waitlistBuilt = isTestSiteBuild() || NEW_YEAR_ON === true;
 ---
 <Page title="Privacy Policy" description="This page explains what our website, hypeathletics.org, collects and how we use it.">
   <section class="section">
@@ -26,8 +18,7 @@ const waitlistBuilt = isTestSiteBuild() || NEW_YEAR_ON === true;
       <ul>
         <li><b>Rental request:</b> your name, phone number and (optional) email; the gym, event type, date, time and number of guests; and any message you add.</li>
         <li><b>Tour request:</b> your name, phone number and (optional) email; the gym; and the best time for you to come.</li>
-        <li><b>Insurance membership request:</b> your first name, mobile number, and the insurance plan you picked.</li>{waitlistBuilt && <li><b>New Year waitlist:</b> your name, email address, mobile number if you give it, and the plan you're interested in.</li>}
-        <li><b>Online membership sign-up</b> (when it's offered): the details the sign-up asks for, such as your name, contact details, plan and payment details.</li>
+        <li><b>Insurance membership request:</b> your first name, mobile number, and the insurance plan you picked.</li>        <li><b>Online membership sign-up</b> (when it's offered): the details the sign-up asks for, such as your name, contact details, plan and payment details.</li>
       </ul>
       <p>Please don't put health details or card or bank numbers in a form message.</p>
       <p><b>What we collect automatically.</b> Our website, and the companies listed below, use cookies, pixels and similar tools. They collect:</p>

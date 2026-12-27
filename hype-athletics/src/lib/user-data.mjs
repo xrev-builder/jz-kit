@@ -45,7 +45,7 @@ export function userData(p = {}) {
 }
 
 // The moments that may carry user_data, and the page ad answer each needs (Analytics.astro's window.hypeAdAnswer).
-// join_lead (Chief of Staff, 2026-12-27): a lead made on /join/ (the front desk pass, the New Year waitlist). /join/ is
+// join_lead (Chief of Staff, 2026-12-27): a lead made on /join/ (the front desk pass). /join/ is
 // not an ad page, so its ads_ok is always false by design; it answers ads_conv_ok, as the sale does. Only on /join/.
 export const MOMENTS = Object.freeze({ sale: 'ads_conv_ok', lead: 'ads_ok', join_lead: 'ads_conv_ok' });
 export const MOMENT_PAGES = Object.freeze({ join_lead: '/join/' });

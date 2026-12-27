@@ -1,5 +1,5 @@
 // Every staff email about a person on one HYPE design (Jamal, 2026-12-27: "to all of us staff is professional and branded
-// properly"): the front desk pass alert, and the tour, rental, insurance and New Year waitlist alerts. Recipients and
+// properly"): the front desk pass alert, and the tour, rental and insurance alerts. Recipients and
 // reply_to are tested in tests/join.test.mjs and tests/lead.test.mjs; they did not change.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,7 +17,6 @@ const LEADS = {
   tour: { kind: 'tour', ...P, location: 'dearborn-heights', when: 'Evening' },
   rental: { kind: 'rental', ...P, location: 'wayne', eventType: 'Birthday party', date: '2027-01-16', guests: '40', time: '2 PM to 5 PM', message: 'Two lines\nof text' },
   insurance: { kind: 'insurance', name: 'Mary', phone: P.phone, insurer: 'SilverSneakers' },
-  waitlist: { kind: 'newyear-waitlist', name: P.name, email: P.email, option: 'Couple', location: 'dearborn-heights' },
 };
 const SRC = { utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'winter', landing_page: '/' };
 
@@ -55,7 +54,6 @@ test('form alerts: each says what happened, where, and what to do next; the deta
     tour: 'Tour request Mary Jones They asked for a tour at HYPE Dearborn Heights. Please call them to set a time.',
     rental: 'Rental inquiry Mary Jones They asked about renting space at HYPE Wayne. Please reply with availability and pricing.',
     insurance: 'Insurance check Mary They asked if their insurance or fitness program covers a membership. Please call them to confirm their coverage.',
-    waitlist: 'New Year waitlist Mary Jones They joined the New Year special waitlist at HYPE Dearborn Heights. Please email them when the New Year special opens.',
   };
   for (const [k, lead] of Object.entries(LEADS)) {
     const { html, text } = alertEmail(lead, SRC, ENV);
@@ -68,7 +66,7 @@ test('form alerts: each says what happened, where, and what to do next; the deta
   const rental = alertEmail(LEADS.rental, {}, ENV).html;
   assert.ok(visible(rental).includes('Gym HYPE Wayne Event type Birthday party Preferred date 2027-01-16 Guests or players 40 Start and end time 2 PM to 5 PM'));
   // No phone: no call or text button. No email: no email button, and the note says to call.
-  assert.deepEqual(hrefs(alertEmail(LEADS.waitlist, {}, ENV).html), ['mailto:mary@example.com', 'mailto:mary@example.com']);
+  assert.deepEqual(hrefs(alertEmail({ ...LEADS.tour, phone: undefined }, {}, ENV).html), ['mailto:mary@example.com', 'mailto:mary@example.com']);
   const ins = alertEmail(LEADS.insurance, {}, ENV);
   assert.deepEqual(hrefs(ins.html), ['tel:+13135550100', 'sms:+13135550100', 'tel:+13135550100']);
   assert.ok(visible(ins.html).endsWith('They left no email address, so please call.'));
@@ -96,7 +94,7 @@ test('scripts/render-join-emails.mjs writes every email to files and sends nothi
     const r = spawnSync(process.execPath, [script, out], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const files = readdirSync(out);
-    for (const n of ['customer-front-desk-pass-dearborn-heights', 'customer-front-desk-pass-wayne', 'staff-front-desk-pass-dearborn-heights', 'staff-front-desk-pass-wayne', 'staff-tour', 'staff-rental', 'staff-insurance', 'staff-waitlist', 'member-real-wayne', 'staff-created']) {
+    for (const n of ['customer-front-desk-pass-dearborn-heights', 'customer-front-desk-pass-wayne', 'staff-front-desk-pass-dearborn-heights', 'staff-front-desk-pass-wayne', 'staff-tour', 'staff-rental', 'staff-insurance', 'member-real-wayne', 'staff-created']) {
       assert.ok(files.includes(`${n}.html`) && files.includes(`${n}.txt`), n);
       assert.match(readFileSync(join(out, `${n}.html`), 'utf8'), /^<!doctype html>[\s\S]*\/email\/logo\.png[\s\S]*<\/html>$/, n);
     }

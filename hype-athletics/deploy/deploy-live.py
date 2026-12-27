@@ -104,7 +104,6 @@ release, joining on or off, when set; never secrets (a Worker secret with any of
   HYPE_LIVE_LEAD_TO_INSURANCE    LEAD_TO_INSURANCE     optional: insurance falls back to the tour list
   HYPE_LIVE_LEAD_TO_RENTAL_DH    LEAD_TO_RENTAL_DH
   HYPE_LIVE_LEAD_TO_RENTAL_WAYNE LEAD_TO_RENTAL_WAYNE  (Belle Isle rentals go here too)
-  HYPE_LIVE_LEAD_TO_WAITLIST     LEAD_TO_WAITLIST      optional: the New Year waitlist falls back to the tour list
   HYPE_LIVE_LEAD_ALERT_TO        LEAD_ALERT_TO         optional: when set, EVERY lead alert goes to this list only
 None set: nothing is bound and the forms answer 503 not_configured (one line says so); --joining-on refuses this. Some
 set (LEAD_FROM alone included): LEAD_FROM, _TO_TOUR, _TO_RENTAL_DH and _TO_RENTAL_WAYNE are required together, else
@@ -158,7 +157,7 @@ JOIN_MIN_AGE = '18'
 # LEAD_ALERT_TO, when set, sends EVERY lead alert to that list only (server/lead.js recipients), test mode or not.
 LEAD_ENV = {'LEAD_FROM': 'HYPE_LIVE_LEAD_FROM', 'LEAD_TO_TOUR': 'HYPE_LIVE_LEAD_TO_TOUR',
             'LEAD_TO_INSURANCE': 'HYPE_LIVE_LEAD_TO_INSURANCE', 'LEAD_TO_RENTAL_DH': 'HYPE_LIVE_LEAD_TO_RENTAL_DH',
-            'LEAD_TO_RENTAL_WAYNE': 'HYPE_LIVE_LEAD_TO_RENTAL_WAYNE', 'LEAD_TO_WAITLIST': 'HYPE_LIVE_LEAD_TO_WAITLIST',
+            'LEAD_TO_RENTAL_WAYNE': 'HYPE_LIVE_LEAD_TO_RENTAL_WAYNE',
             'LEAD_ALERT_TO': 'HYPE_LIVE_LEAD_ALERT_TO'}
 # Plain on/off switches every stage and release binds (technical reviewer, 2026-12-21), read from this environment:
 # empty (off, the default) or exactly "true". Anything else is refused; a secret with one of these names is refused.

@@ -128,7 +128,7 @@ export default {
 
     // Online sign-up (server/join.js). Sample plans until ABC keys are set; every write switch is off.
     // version: which build answers (the deploy's check); never reads ABC or the database (server/join.js versionReply).
-    const jn = url.pathname.match(/^\/api\/join\/(version|plans|prices|paypage|agreement|prospect)\/?$/);
+    const jn = url.pathname.match(/^\/api\/join\/(version|plans|prices|offer|paypage|agreement|prospect)\/?$/);
     if (jn) {
       // Production never serves ABC's sandbox club (CTO lock, as functions/api/join did): refused before handleJoin.
       if (!PREVIEW && await namesSandbox(request)) {

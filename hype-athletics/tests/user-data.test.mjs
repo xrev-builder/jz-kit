@@ -91,9 +91,9 @@ test('join_lead (2026-12-27): leads on /join/ (the front desk pass, the waitlist
     assert.deepEqual(w.dataLayer, [pass], why);
   }
   assert.equal(refusal(page({ path: '/membership/' }), 'join_lead', NO), 'moment_page');
-  // The page: both /join/ leads use it; the sale keeps 'sale'; LeadForm keeps 'lead'.
+  // The page: the pass uses it; the sale keeps 'sale'; LeadForm keeps 'lead'.
   const join = read('src/pages/join.astro');
-  assert.equal((join.match(/moment: 'join_lead'/g) || []).length, 2);
+  assert.equal((join.match(/moment: 'join_lead'/g) || []).length, 1);
   assert.equal((join.match(/moment: 'lead'/g) || []).length, 0);
   assert.equal((join.match(/moment: 'sale'/g) || []).length, 1);
   assert.equal(/purchase/.test(join.slice(join.indexOf('function passEvent('), join.indexOf('\n  }\n', join.indexOf('function passEvent(')))), false);

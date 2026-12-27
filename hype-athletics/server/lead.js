@@ -1,4 +1,4 @@
-// Website leads: tour requests, insurance checks, rental inquiries and the New Year waitlist (/join/).
+// Website leads: tour requests, insurance checks and rental inquiries.
 // Shared by the production Pages Function (functions/api/lead.js) and the preview Worker (deploy/worker.js).
 //
 // What it does with each lead
@@ -14,7 +14,6 @@
 //                        Use it for testing and for the standing alert list.
 //   LEAD_TO_TOUR, LEAD_TO_INSURANCE, LEAD_TO_RENTAL_DH, LEAD_TO_RENTAL_WAYNE
 //                        per-kind recipients, used only when LEAD_ALERT_TO is not set
-//   LEAD_TO_WAITLIST     optional: the New Year waitlist's recipients; unset, the waitlist goes to LEAD_TO_TOUR
 //   LEAD_WEBHOOK_URL     optional JSON webhook
 //   LEAD_AUTOREPLY       "true" sends the confirmation email to the person. Leave unset until the copy is approved.
 //   LEAD_TEST            "true" marks every email "TEST" (preview), and sends every email only to LEAD_ALERT_TO. With
@@ -63,12 +62,10 @@ const DEFAULT_TO = {
   'rental:dearborn-heights': (env) => env.LEAD_TO_RENTAL_DH,
   'rental:wayne': (env) => env.LEAD_TO_RENTAL_WAYNE,
   'rental:belle-isle': (env) => env.LEAD_TO_RENTAL_WAYNE,
-  // New Year waitlist (/join/): its own list when set, else the tour list.
-  'newyear-waitlist': (env) => env.LEAD_TO_WAITLIST || env.LEAD_TO_TOUR,
 };
 const FIELDS = ['kind', 'name', 'phone', 'email', 'location', 'insurer', 'when', 'eventType', 'date', 'guests', 'time', 'message', 'option', 'page'];
-// The waitlist's options, as the New Year offer names them (server/abc.js NEW_YEAR_2027.offers). Anything else: 422.
-export const WAITLIST_OPTIONS = Object.freeze(['Individual', 'Couple', 'Family']);
+// option: no form sends it any more (the New Year waitlist, removed 2026-12-27 before it was ever live). It is dropped from
+// every post; its column (waitlist_option) stays in the table, always NULL.
 // Where the person came from. Filled in by the site (src/components/Analytics.astro), never typed by the visitor.
 // utm_id, ad_network, ad_device, ad_match (2026-12-19): kept in the webhook's source object like the other tags; the
 // staff email shows the same lines as before.
@@ -81,8 +78,6 @@ const KIND = {
   tour: { tag: 'Tour request', happened: 'They asked for a tour', next: 'Please call them to set a time.' },
   insurance: { tag: 'Insurance check', happened: 'They asked if their insurance or fitness program covers a membership', next: 'Please call them to confirm their coverage.' },
   rental: { tag: 'Rental inquiry', happened: 'They asked about renting space', next: 'Please reply with availability and pricing.' },
-  // No confirmation email to the person (no approved words for one), whatever LEAD_AUTOREPLY says.
-  'newyear-waitlist': { tag: 'New Year waitlist', subject: 'New Year waitlist', happened: 'They joined the New Year special waitlist', next: 'Please email them when the New Year special opens.', noConfirm: true },
 };
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -112,7 +107,6 @@ function detailRows(lead) {
   const rows = [];
   const add = (label, value) => { if (value) rows.push([label, value]); };
   add('Gym', gymName(lead.location) || lead.location);
-  add('New Year option', lead.option);
   add('Insurance or program', lead.insurer);
   add('Best time to visit', lead.when);
   add('Event type', lead.eventType);
@@ -154,7 +148,7 @@ export function alertEmail(lead, src, env = {}) {
   const test = env.LEAD_TEST === 'true';
   const k = KIND[lead.kind];
   const where = LOCATION_NAMES[lead.location] || '';
-  const subject = `${test ? '[TEST] ' : ''}${k.subject || `New ${k.tag.toLowerCase()}`}: ${lead.name}${where ? ' · ' + where : ''}`;
+  const subject = `${test ? '[TEST] ' : ''}New ${k.tag.toLowerCase()}: ${lead.name}${where ? ' · ' + where : ''}`;
   const rows = detailRows(lead);
   const source = sourceLabel(src);
   const srcBits = [];
@@ -293,13 +287,9 @@ export async function handleLead(request, env) {
   const lead = {};
   for (const k of FIELDS) if (data[k] != null && data[k] !== '') lead[k] = String(data[k]).slice(0, k === 'message' ? 2000 : 200).trim();
   if (!KIND[lead.kind]) return json(400, { error: 'bad_kind' });
-  // The waitlist's mobile number is optional (the legal reviewer, 2026-12-19); one that is given is checked as always.
-  const phoneOptional = lead.kind === 'newyear-waitlist' && !lead.phone;
-  if (!lead.name || (!phoneOptional && digits(lead.phone).length < 10)) return json(422, { error: 'missing_fields' });
+  delete lead.option;
+  if (!lead.name || digits(lead.phone).length < 10) return json(422, { error: 'missing_fields' });
   if (lead.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.email)) delete lead.email;
-  // The waitlist is for emailing people when the offer opens: a good email and one of the three options are required.
-  if (lead.kind === 'newyear-waitlist' && (!lead.email || !WAITLIST_OPTIONS.includes(lead.option))) return json(422, { error: 'missing_fields' });
-  if (lead.kind !== 'newyear-waitlist') delete lead.option;
 
   const src = {};
   const rawSrc = data.source && typeof data.source === 'object' ? data.source : {};
@@ -347,7 +337,7 @@ export async function handleLead(request, env) {
   if (!delivered) return json(502, { error: 'delivery_failed' });
 
   // Confirmation to the person: only when switched on, and never allowed to fail the request.
-  if (key && env.LEAD_AUTOREPLY === 'true' && lead.email && !KIND[lead.kind].noConfirm) {
+  if (key && env.LEAD_AUTOREPLY === 'true' && lead.email) {
     const c = confirmEmail(lead, env);
     const confirmTo = env.LEAD_TEST === 'true' && list(env.LEAD_ALERT_TO).length ? list(env.LEAD_ALERT_TO) : [lead.email];
     await sendEmail(env, { to: confirmTo, subject: c.subject, html: c.html, text: c.text }).catch(() => false);

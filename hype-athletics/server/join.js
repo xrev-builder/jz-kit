@@ -32,7 +32,7 @@
 
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, validateMember, normalizeTransactionId,
-  payPageUrl, buildAgreementBody, validateSecondaries, promoState, promoSellable, waitlistState, promoOn, detroitDate, agreementOutcome, buildProspectBody, definiteRefusal,
+  payPageUrl, buildAgreementBody, validateSecondaries, promoState, promoSellable, offerWords, slotCutoff, promoOn, detroitDate, agreementOutcome, buildProspectBody, definiteRefusal,
   AgreementInputError, PAY_TYPE_CARD, PAY_TYPE_BANK, hasRecurring, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
@@ -41,7 +41,7 @@ import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADU
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveReplyRecord, claimProspect, saveProspectResult,saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk, unsentConfirms, CONFIRM_TRIES,
-  newPassCode, startDeskPass, readDeskPass, alertDeskPass, sendDeskPassEmail, sendMetaRegistration } from './joinstore.js';
+  newPassCode, startDeskPass, startOfferPass, offerTaken, readDeskPass, alertDeskPass, sendDeskPassEmail, sendMetaRegistration } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -140,7 +140,9 @@ async function cached(key, fn) {
 // The test Worker only (JOIN_PREVIEW): a New Year plan id is read with ignorePlanAvailabilityWindow=true, so the test
 // site sees HYPE's plans before they start on 2027-01-01 (ABC spec: "return all active plans - including those from the
 // past and future"). Never on the real site, where those plans are read only inside their own dates.
-const windowFlag = (env, club, planId) => (env.JOIN_PREVIEW === 'true' && promoIdsFor(club, env).includes(planId) ? '?ignorePlanAvailabilityWindow=true' : '');
+// The real site too while the offer is on (2026-12-27): ABC starts those plans on 2027-01-01 and leaves them out before
+// that day without this flag. A read only; no agreement is ever made with one (sellablePlan).
+const windowFlag = (env, club, planId) => (promoIdsFor(club, env).includes(planId) ? '?ignorePlanAvailabilityWindow=true' : '');
 async function planDetail(env, club, planId) {
   if (!live(env)) return SAMPLE.detail[planId] || null;
   const r = await get(env, club, `/clubs/plans/${encodeURIComponent(planId)}${windowFlag(env, club, planId)}`);
@@ -165,11 +167,10 @@ async function loadPlans(env, club) {
 
 // The plan ids one ABC read of a gym asks for: its listed plans plus the New Year plan ids, at most 24. The New Year
 // ids only while the offer is switched on for this Worker (the real site: `enabled`; the test Worker: JOIN_PREVIEW and
-// `previewEnabled`), so the real site spends no ABC call on them while it is off. On the real site also only inside the
-// offer's dates: ABC doesn't return them outside, and every read is billed. A list saved just before midnight on
-// December 31 has none of them, so /join/ keeps the waitlist until that copy is an hour old.
+// `previewEnabled`), so the real site spends no ABC call on them while it is off. On the real site also not after the
+// offer's last day: every read is billed.
 // One read costs 1 + this many ABC calls (/clubs and each plan).
-const inPromoDates = (env) => { const t = todayFor(env || {}); return t >= NEW_YEAR_2027.start && t <= NEW_YEAR_2027.end; };
+const inPromoDates = (env) => { const t = todayFor(env || {}); return (!NEW_YEAR_2027.start || t >= NEW_YEAR_2027.start) && t <= NEW_YEAR_2027.end; };
 const promoIdsFor = (club, env) => (promoOn(NEW_YEAR_2027, { preview: Boolean(env && env.JOIN_PREVIEW === 'true') })
   && (Boolean(env && env.JOIN_PREVIEW === 'true') || inPromoDates(env))
   ? Object.values(NEW_YEAR_2027.planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id))) : []);
@@ -552,8 +553,50 @@ async function pricesFor(env, club, now = new Date(), request = null) {
   return { club, prices: priceRows(plans, { pif: pifEnabled(env) }) };
 }
 
+// The New Year offer as the page and the home banner show it (Jamal, 2026-12-27: online only, the first 100).
+//   open   its plans can be picked: { title, tag, line, startLine, finePrint, offers: [{ key, name, priceLine, planId }] }
+//   full   every slot is taken: title and the closed line. Checked again by the claim itself (startOfferPass).
+//   ended  after its last day.
+//   off    not switched on, another gym, not pass mode, no plan in ABC matches, or the count can't be read (closed).
+// open: planId -> the plan as sold. Never calls ABC: `plans` is the list the caller already has.
+async function limitedOffer(env, club, request, plans) {
+  const none = (offer) => ({ offer, open: new Map() });
+  const promo = NEW_YEAR_2027; const g = deskSwitches(env, request); const today = todayFor(env); const w = offerWords(promo);
+  if (!g.deskPass || !promoOn(promo, g) || !promo.clubs.includes(club)) return none({ state: 'off' });
+  if (today > promo.end) return none({ state: 'ended', title: promo.title, message: w.ended });
+  const open = new Map(promoSellable(plans, club, today, promo, g)
+    .map((o) => [o.planId, sellablePlan(plans, o.planId, club, today, promo, g)]).filter(([, p]) => p));
+  if (!open.size) return none({ state: 'off' });
+  let taken;
+  try { taken = await offerTaken(env.JOIN_DB, promo.id, slotCutoff(promo)); } catch { return none({ state: 'off' }); }
+  if (taken >= promo.limit) return none({ state: 'full', title: promo.title, message: w.full });
+  const planOf = (key) => ([...open.values()].find((p) => p.offerKey === key) || {}).planId || null;
+  return { open, offer: { state: 'open', title: promo.title, tag: w.tag, line: w.line, startLine: w.start, finePrint: promo.finePrint,
+    offers: promo.offers[club].map((o) => ({ key: o.key, name: o.name, priceLine: o.priceLine, planId: planOf(o.key) })) } };
+}
+const OFFER_CACHE_SECONDS = 30;
+
 async function route(request, env, action, ctx) {
   const url = new URL(request.url);
+
+  // GET /api/join/offer: for the home banner. The state and, when full, its line; no plans, no count. Reads the saved plan
+  // list and one count, never ABC; one edge copy per site for 30 seconds, so a busy home page costs the database little.
+  if (action === 'offer') {
+    if (request.method !== 'GET') return json(405, { error: 'method' });
+    const club = NEW_YEAR_2027.clubs[0];
+    const cache = typeof caches !== 'undefined' ? caches.default : null;
+    const host = /^[a-z0-9.-]{1,100}(:\d{1,5})?$/.test(url.host.toLowerCase()) ? url.host.toLowerCase() : 'unknown-host';
+    const key = new Request(`https://join-cache.internal/offer/${host}`);
+    if (cache) { const hit = await cache.match(key); if (hit) return hit; }
+    let saved = null;
+    try { saved = env.JOIN_DB ? await readPlanCache(env.JOIN_DB, club, new Date(), { anyAge: true }) : null; } catch { saved = null; }
+    const plans = saved && Array.isArray(saved.plans) ? saved.plans.map((p) => withServerFields(p, env, club)) : [];
+    const { offer } = await limitedOffer(env, club, request, plans);
+    const res = new Response(JSON.stringify({ state: offer.state, ...(offer.state === 'full' ? { message: offer.message } : {}) }), {
+      status: 200, headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${OFFER_CACHE_SECONDS}` } });
+    if (cache) await cache.put(key, res.clone());
+    return res;
+  }
 
   if (action === 'prices') {
     if (request.method !== 'GET') return json(405, { error: 'method' });
@@ -586,20 +629,11 @@ async function route(request, env, action, ctx) {
     if (!info.online) return json(200, { club, clubName: info.name, blocked: info.blockedReason || 'closed', plans: [] });
     const data = await loadPlans(env, club);
     if (data.error) return json(502, { error: data.error });
-    // New Year (Jamal, 2026-12-19: "New years special not available yet. They can join the waitlist for this for now"):
-    // a waitlist, not a sale: the reply carries `waitlist` (server/abc.js waitlistState) and no New Year plan.
-    // From January 1 to 10, in front desk pass mode, the plans that pass every rule can be picked: they are listed (with
-    // offerKey, so the page keeps them out of the regular cards), and `waitlist` says open and names each one's plan.
-    // None passes (not in ABC yet, or an amount changed): still the waitlist.
+    // The limited offer (limitedOffer): while it is open its plans are listed too, each with offerKey, so the page keeps them
+    // out of the regular cards; full, ended or off, none is.
     const g = deskSwitches(env, request);   // pass mode: no-yearly-fee plans listed (deskSwitches)
-    const today = todayFor(env);
-    const open = new Map(promoSellable(data.plans, club, today, undefined, g)
-      .map((o) => [o.planId, sellablePlan(data.plans, o.planId, club, today, undefined, g)]).filter(([, p]) => p));
+    const { offer, open } = await limitedOffer(env, club, request, data.plans);
     const offered = new Set(open.keys());
-    let waitlist = waitlistState(club, today, undefined, { preview: previewSite(env, request) });
-    if (waitlist.active && open.size) {
-      waitlist = { ...waitlist, open: true, offers: waitlist.offers.map((o) => ({ ...o, planId: ([...open.values()].find((p) => p.offerKey === o.key) || {}).planId || null })) };
-    }
     // A plan whose ABC fee isn't on counsel's exact list is left out, and named in feeOff and the Worker log so a
     // renamed fee in ABC can't empty the page silently (General Counsel, 2026-12-16).
     const off = data.plans.map((p) => ({ planId: p.planId, name: p.name, fees: feeOff(p) })).filter((x) => x.fees.length);
@@ -620,7 +654,7 @@ async function route(request, env, action, ctx) {
     // noCard: a sandbox plan that bills nothing goes from details straight to the sale, with no card step.
     const plans = listedPlans(env, data.plans, { off, offFreq, offKind, offPrice, offered }).map((p) => open.get(p.planId) || p).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
-    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), pifEnabled: pifEnabled(env), cardDraftSecondPass: cardDraftSecondPass(env), deskPass: deskPassOn(env) && !info.sandbox }, plans, waitlist, feeOff: off, freqOff: offFreq, kindOff: offKind, priceOff: priceAll.map((x) => ({ planId: x.planId, reasons: x.reasons, ...(x.report ? { report: x.report } : {}) })) });
+    return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), pifEnabled: pifEnabled(env), cardDraftSecondPass: cardDraftSecondPass(env), deskPass: deskPassOn(env) && !info.sandbox }, plans, offer, feeOff: off, freqOff: offFreq, kindOff: offKind, priceOff: priceAll.map((x) => ({ planId: x.planId, reasons: x.reasons, ...(x.report ? { report: x.report } : {}) })) });
   }
 
   // (GET /api/join/terms, ABC's online agreement text, was removed 2026-12-19: the agreement is signed in store.)
@@ -986,8 +1020,17 @@ async function route(request, env, action, ctx) {
     // An internal id for the row and the page's once-per-tab event; never shown, emailed or sent to ABC (Jamal, 2026-12-27).
     let code = newPassCode();
     let saved = 'failed';
-    try { saved = await startDeskPass(env.JOIN_DB, { tx, club, planId, planName, dueToday, code, member: v.member, source, tracking, now }); }
+    // A limited offer's plan: its slot and its row are one transaction, and no slot means no pass (startOfferPass). Any
+    // database error is "closed": nothing was taken, saved or sent.
+    const promo = NEW_YEAR_2027;
+    const passArgs = { tx, club, planId, planName, dueToday, code, member: v.member, source, tracking, now };
+    try { saved = listed.offerKey ? await startOfferPass(env.JOIN_DB, passArgs, { offer: promo.id, limit: promo.limit, cutoff: slotCutoff(promo, now) }) : await startDeskPass(env.JOIN_DB, passArgs); }
     catch (e) { try { console.log('join-desk-store-error', JSON.stringify({ club, error: errReason(e) })); } catch { /* logging only */ } }
+    if (listed.offerKey && saved !== 'saved' && saved !== 'exists') {
+      const why = saved === 'failed' ? 'closed' : saved;   // full, duplicate or closed
+      try { console.log('join-offer-refused', JSON.stringify({ club, why })); } catch { /* logging only */ }
+      return json(409, { error: 'offer', code: why, message: offerWords(promo)[why] });
+    }
     if (saved === 'exists') {   // the same request id won a race: its pass
       const had = await readDeskPass(env.JOIN_DB, tx);
       return had ? json(200, deskPassReply(had)) : json(409, { error: 'input' });

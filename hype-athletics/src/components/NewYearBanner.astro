@@ -8,11 +8,12 @@
 // Built only on the test site, or on the real site once realSiteEnabled is true (Jamal's go; never a timer). While it
 // isn't built, NOTHING of it reaches the page: the markup, the script and the styles all sit inside the one condition
 // below (inline, so no bundled file or shared stylesheet carries them; the real-site build test checks for any trace).
-// Built hidden: the script shows it, and its button, on Detroit's date through January 10. Without the script it never
-// shows.
-// The button goes to the waitlist block on /join/ for Dearborn Heights (joinHref, the site's one rule for join buttons,
-// plus #join-waitlist); it is left out when the checkout isn't shown on this build.
-// The test site only: ?banner-date=YYYY-MM-DD shows the banner as it would look that day (the button state).
+// Built hidden: the script asks the server (/api/join/offer, never ABC, one copy for 30 seconds) and shows it while the
+// offer is open; once every spot is taken it shows the server's closed line in place of the plans and the button. No
+// answer, or after January 10 (Detroit's date): it stays hidden.
+// The button goes to the ads' address on /join/ (joinHref for Dearborn Heights plus &offer=new-year, join.astro
+// data-offer); it is left out when the checkout isn't shown on this build.
+// The test site only: ?banner-date=YYYY-MM-DD stands in for today.
 import Icon from './Icon.astro';
 import { NEW_YEAR_BANNER as B } from '../data/new-year-banner.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
@@ -20,15 +21,6 @@ import { joinHref, joinCheckoutShown } from '../data/site';
 
 const testSite = isTestSiteBuild();
 const show = testSite || B.realSiteEnabled === true;
-// Waitlist for now (Jamal, 2026-12-19: "New years special not available yet. They can join the waitlist for this for
-// now"). The banner shows the special as coming (its dates, plans and terms, the reviewer's words above) and its button
-// goes to the waitlist block on /join/. Its two lines are the /join/ block's own, already passed by the legal reviewer,
-// copied word for word (tests/new-year-banner.test.mjs checks they match join.astro). Copies, not an import, so the home
-// page's module graph is unchanged. From January 1 (B.buttonFrom, Detroit's date) the plans can be picked on /join/
-// through the front desk pass, so the script puts the reviewer's own line and button words in their place (data-open:
-// B.line, B.button.label) and the click counts as join_click.
-const SOON = 'Not open yet. Join the waitlist and we’ll email you when it opens.';
-const WAITLIST_LABEL = 'Join the waitlist';
 const [before, after] = B.footer.split(B.phone);
 // "Individual plan, $27 enrollment, $27/month" -> name, enrollment, "$27" + "/month". The tile's text reads the same.
 const tiles = B.items.map((item) => {
@@ -85,31 +77,30 @@ const js = `(() => {
     const d = new URLSearchParams(location.search).get('banner-date');
     if (d && /^\\d{4}-\\d{2}-\\d{2}$/.test(d)) today = d;
   }
-  const { showUntil = '', buttonFrom = '', buttonUntil = '' } = el.dataset;
-  if (/^\\d{4}-\\d{2}-\\d{2}$/.test(today) && today <= showUntil) {
-    el.hidden = false;
-    const btn = el.querySelector('[data-ny-button]');
-    if (btn) btn.hidden = !(today <= buttonUntil);
-    if (today >= buttonFrom) {
-      el.querySelectorAll('[data-open]').forEach((x) => { x.textContent = x.dataset.open; });
-      if (btn) btn.dataset.track = 'join_click';
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(today) || today > el.dataset.showUntil) return;
+  fetch('/api/join/offer').then((r) => (r.ok ? r.json() : null)).then((o) => {
+    if (!o || (o.state !== 'open' && o.state !== 'full')) return;
+    if (o.state === 'full') {
+      el.querySelector('[data-ny-line]').textContent = o.message;
+      el.querySelectorAll('[data-ny-while-open]').forEach((x) => { x.hidden = true; });
     }
-  }
+    el.hidden = false;
+  }).catch(() => {});
 })();`;
 ---
 {show && (
   <>
     <style is:inline set:html={css} />
-    <section class="ny-banner" data-ny-banner data-show-until={B.showUntil} data-button-from={B.buttonFrom} data-button-until={B.buttonUntil}
+    <section class="ny-banner" data-ny-banner data-show-until={B.showUntil}
       data-test-site={testSite ? '1' : undefined} aria-labelledby="ny-banner-h" hidden>
       <div class="wrap">
         <div class="ny-card">
           <div class="ny-head">
-            <p class="eyebrow red">{B.eyebrow}</p>
+            <p class="eyebrow red" data-ny-while-open>{B.eyebrow}</p>
             <h2 class="display ny-title" id="ny-banner-h">{B.heading}</h2>
-            <p class="ny-line" data-open={B.line}>{SOON}</p>
+            <p class="ny-line" data-ny-line>{B.line}</p>
           </div>
-          <ul class="ny-items ny-plans">
+          <ul class="ny-items ny-plans" data-ny-while-open>
             {tiles.map((t) => (
               <li class="ny-plan">
                 <span class="sr-only">{t.item}</span>
@@ -120,10 +111,10 @@ const js = `(() => {
             ))}
           </ul>
           <div class="ny-fine">
-            <p class="ny-small small">{B.small}</p>
+            <p class="ny-small small" data-ny-while-open>{B.small} {B.terms}</p>
             <div class="ny-act">
               {joinCheckoutShown && (
-                <a href={`${joinHref('dearborn-heights')}#join-waitlist`} class="btn btn-primary btn-lg ny-btn" data-ny-button data-track="waitlist_click" data-placement="ny_banner" hidden><span data-open={B.button.label}>{WAITLIST_LABEL}</span><Icon name="ArrowRight" size={16} /></a>
+                <a href={`${joinHref('dearborn-heights')}&offer=new-year`} class="btn btn-primary btn-lg ny-btn" data-ny-button data-ny-while-open data-track="join_click" data-placement="ny_banner">{B.button.label}<Icon name="ArrowRight" size={16} /></a>
               )}
               <p class="ny-foot small">{before}<a href={`tel:+1${B.phone.replace(/\D/g, '')}`}>{B.phone}</a>{after}</p>
             </div>

@@ -1,30 +1,28 @@
-// New Year 2027 home banner (commit B, 2026-12-19). The words are the legal reviewer's file, byte for byte:
-// prep/new-year-2027-home-banner-wording-2026-12-19-from-the-legal-reviewer.txt (tests/new-year-banner.test.mjs pins
-// each line), with the yearly fee sentence as the reviewer corrected it on 2026-12-27. Facts: HYPE's Instagram post of 2026-12-19 and ABC's three Dearborn Heights plans (read 15:20).
+// New Year 2027 home banner (2026-12-19; an online offer for the first 100 since 2026-12-27, Jamal: "there's no list to get
+// on ... I want to advertise like the first 100 to sign up"). The words are the legal reviewer's, pinned line by line in
+// tests/fixtures/new-year-2027-home-banner-wording.txt (tests/new-year-banner.test.mjs). Facts: HYPE's Instagram post of
+// 2026-12-19 and ABC's three Dearborn Heights plans (read 15:20).
 //
-// REAL SITE ON, HELD for Jamal's go (server/abc.js NEW_YEAR_2027.go). The build only includes the banner when
-// realSiteEnabled is true, or on the test-site build.
-// Dates, in the browser on Detroit's date: shown through January 10, with the waitlist line and button before
-// January 1 and the line and button below from January 1 to January 10 (src/components/NewYearBanner.astro).
-// After January 10 it hides itself (and is built hidden, so without the script it never shows).
+// REAL SITE OFF: the build only includes the banner when realSiteEnabled is true (always together with server/abc.js
+// NEW_YEAR_2027.enabled, with Jamal's go), or on the test-site build.
+// It is built hidden. The script asks the server (/api/join/offer) and shows it only while the offer is open, or with
+// the closed line once every spot is taken; never after January 10 (Detroit), and never if the server doesn't answer.
 export const NEW_YEAR_BANNER = Object.freeze({
-  realSiteEnabled: true,
+  realSiteEnabled: false,
   showUntil: '2027-01-10',     // last day shown, Detroit time
-  buttonFrom: '2027-01-01',    // the special's first day: the button appears
-  buttonUntil: '2027-01-10',
-  eyebrow: 'January 1 – January 10',
+  eyebrow: 'First 100 only',
   heading: 'New Year\'s Membership Special',
-  line: 'Join in 2027 from $27 a month.',
+  line: 'First 100 to sign up online. 12-month plan',
   items: Object.freeze([
     'Individual plan, $27 enrollment, $27/month',
     'Couple plan, $27 enrollment, $60/month',
     'Family plan, $27 enrollment, $99/month',
   ]),
   small: '12-month membership, first month due at sign-up. Then month to month at $40 / $69 / $109. $40 yearly fee, first charged June 1, 2027.',
+  terms: 'First 100 online sign-ups or through January 10, 2027, whichever comes first.',
   footer: 'HYPE Dearborn Hts. 23302 W. Warren Ave., 313-436-0043',
   phone: '313-436-0043',
-  // The button's address is the site's own join rule for Dearborn Heights (src/components/NewYearBanner.astro joinHref),
-  // /join/?club=dearborn-heights while the checkout is shown; /join/ accepts only the gym names, not ABC's club number.
+  // The button goes to the ads' own address on /join/ (src/components/NewYearBanner.astro).
   button: Object.freeze({ label: 'Join Dearborn Heights' }),
   // The typed amounts in the words above, in cents, with the ABC plan each comes from (NEW_YEAR_2027.planIds['9554']).
   // tests/new-year-banner.test.mjs checks every one against ABC's read; a change in ABC fails the test before a deploy.
