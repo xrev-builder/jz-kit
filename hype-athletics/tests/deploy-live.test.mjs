@@ -207,15 +207,17 @@ test('deploy-live lead forms: none set binds none with the not_configured line; 
   assert.match(o.onlyWait[1].join(' '), /partly set: also set HYPE_LIVE_LEAD_FROM, HYPE_LIVE_LEAD_TO_TOUR, HYPE_LIVE_LEAD_TO_RENTAL_DH, HYPE_LIVE_LEAD_TO_RENTAL_WAYNE/);
 });
 
-// Interim sender (Jamal chose it 2026-12-27, CTO approved): Resend refuses info@hypeathletics.org until that domain is
-// verified, so exactly 'HYPE Athletics Website <hype@xrev.co>' is allowed too, and no other @xrev.co address.
+// hypeathletics.org is verified in Resend (2026-12-27): only @hypeathletics.org senders. The interim value
+// 'HYPE Athletics Website <hype@xrev.co>' (INTERIM_SENDER) is refused like any other @xrev.co address.
 const XREV_FROM = 'HYPE Athletics Website <hype@xrev.co>';
-test('deploy-live sender: info@hypeathletics.org and the exact xrev value pass; any other @xrev.co, another domain or a quoted value is refused; bound text is exact', { skip: noPy }, () => {
+const INFO_FROM = 'HYPE Athletics <info@hypeathletics.org>';
+test('deploy-live sender: only @hypeathletics.org passes; the old interim xrev value, any other @xrev.co, another domain or a quoted value is refused; bound text is exact', { skip: noPy }, () => {
   const o = runPy([
     `OK = ${JSON.stringify(LEAD_OK)}`,
     `JOK = ${JSON.stringify(JOIN_ENV_OK)}`,
-    `X = ${JSON.stringify(XREV_FROM)}`,
-    'cases = {"info": "HYPE Athletics <info@hypeathletics.org>", "bareInfo": "info@hypeathletics.org", "xrev": X,',
+    `X = ${JSON.stringify(INFO_FROM)}`,
+    `XREV = ${JSON.stringify(XREV_FROM)}`,
+    'cases = {"info": X, "bareInfo": "info@hypeathletics.org", "named": "HYPE Athletics Website <info@hypeathletics.org>", "xrev": XREV,',
     '  "otherXrev": "HYPE Athletics Website <jamal@xrev.co>", "xrevBare": "hype@xrev.co", "xrevName": "HYPE <hype@xrev.co>",',
     '  "otherDomain": "HYPE Athletics Website <hype@example.com>", "quoted1": "\'" + X + "\'", "quoted2": \'"\' + X + \'"\'}',
     'lead = {k: dl.lead_env({**OK, "HYPE_LIVE_LEAD_FROM": v})[1] for k, v in cases.items()}',
@@ -227,18 +229,18 @@ test('deploy-live sender: info@hypeathletics.org and the exact xrev value pass; 
     '  "on": bound(dl.bindings("a" * 40, "ns1", "ns2", "d1", joining=jv, leads=leads))}))',
   ].join('\n'));
   for (const which of ['lead', 'join']) {
-    for (const k of ['info', 'bareInfo', 'xrev']) assert.deepEqual(o[which][k], [], `${which} ${k}`);
-    for (const k of ['otherXrev', 'xrevBare', 'xrevName', 'otherDomain', 'quoted1', 'quoted2']) {
-      assert.match(o[which][k].join(' '), /HYPE_LIVE_LEAD_FROM must be an @hypeathletics\.org sender, or exactly 'HYPE Athletics Website <hype@xrev\.co>'/, `${which} ${k}`);
+    for (const k of ['info', 'bareInfo', 'named']) assert.deepEqual(o[which][k], [], `${which} ${k}`);
+    for (const k of ['xrev', 'otherXrev', 'xrevBare', 'xrevName', 'otherDomain', 'quoted1', 'quoted2']) {
+      assert.match(o[which][k].join(' '), /HYPE_LIVE_LEAD_FROM must be an @hypeathletics\.org sender \(no xrev\.co or onboarding@resend\.dev in production\)/, `${which} ${k}`);
     }
   }
   // The bound LEAD_FROM is exactly the value, no quote characters, once, joining off and on.
-  assert.deepEqual(o.off, [XREV_FROM]);
-  assert.deepEqual(o.on, [XREV_FROM]);
+  assert.deepEqual(o.off, [INFO_FROM]);
+  assert.deepEqual(o.on, [INFO_FROM]);
   assert.equal(/['"]/.test(o.on[0]), false);
-  // The allowance is one exact value and says when it goes.
-  assert.match(SRC, /INTERIM_SENDER = 'HYPE Athletics Website <hype@xrev\.co>'/);
-  assert.match(SRC, /REMOVE this allowance once\n# hypeathletics\.org is verified in Resend/);
+  // The interim allowance is gone.
+  assert.equal(SRC.includes('INTERIM_SENDER'), false);
+  assert.equal(SRC.includes('xrev.co>'), false);
 });
 
 test('deploy-live release read-back: the Worker\'s LEAD_FROM must equal the bound value (absent both ways is fine)', { skip: noPy }, () => {

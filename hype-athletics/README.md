@@ -135,14 +135,12 @@ sign-up rows (`purgeOldContacts`). Live D1 needs `deploy/join-migrate.sh <db> --
 this (the release refuses until the table exists). Forms still `pending` or `failed` are the ones to follow up by hand:
 `SELECT created_at, kind, location, name, phone, email, send_status, send_http FROM lead_submissions WHERE send_status != 'sent' ORDER BY created_at DESC`.
 
-**Live sender for now (2026-12-27):** the live site's `LEAD_FROM` is `HYPE Athletics Website <hype@xrev.co>`, because Resend
-refuses `info@hypeathletics.org` until hypeathletics.org is verified in Resend; every site email failed until the switch.
-Jamal chose it and the CTO approved it. `deploy/deploy-live.py` allows that one exact value (`INTERIM_SENDER`) besides
-@hypeathletics.org senders, and a release reads `LEAD_FROM` back from the Worker. Every site email sets `reply_to`: the
-visitor's or member's email when valid, else `info@hypeathletics.org`, so replies never go to the xrev address. The
-member confirmation email stays off with this sender (`server/join.js` `HYPE_SENDER_RE` is unchanged). Once the domain is
-verified in Resend: set `HYPE_LIVE_LEAD_FROM` (and the Worker's `LEAD_FROM`) back to the info@ sender and remove
-`INTERIM_SENDER` from `deploy/deploy-live.py`.
+**Live sender (2026-12-27):** hypeathletics.org is verified in Resend, so the live site's `LEAD_FROM` is an
+@hypeathletics.org sender again. `deploy/deploy-live.py` allows only @hypeathletics.org senders (the interim
+`HYPE Athletics Website <hype@xrev.co>` allowance, `INTERIM_SENDER`, is removed), and a release reads `LEAD_FROM` back
+from the Worker. Every site email sets `reply_to`: the visitor's or member's email when valid, else
+`info@hypeathletics.org`. Set `HYPE_LIVE_LEAD_FROM` to the info@ sender before the next release: a release with the
+old xrev.co value is refused.
 
 The preview at hypeathletics.xrev.co runs in demo mode (`DAYPASS_DEMO=true`): codes are shown on screen
 instead of being sent, so the flow can be tried without SMS/email accounts. Never set it in production.
