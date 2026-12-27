@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { FAMILY_BRING_LINE } from '../server/join-flow.mjs';
 import { deskPassEmailText, deskPassEmailHtml, sendDeskPassEmail, DESK_PASS_SUBJECT, CLUB_MAPS, EMAIL_CLUBS, REPLY_FALLBACK } from '../server/joinstore.js';
 
 const ARGS = { email: 'mary@example.com', club: '9554', firstName: 'Mary', lastName: 'Jones', planName: 'Individual · Month to month', due: '$139' };
@@ -42,6 +43,18 @@ test('pass email HTML: the same words in the same order; the logo is the only pi
     assert.match(html, /@media \(prefers-color-scheme: dark\)/);
     assert.match(html, /width="600"[^>]*style="width:100%;max-width:600px;/);
     assert.ok(!/<script|<form|<iframe|<link\b|url\(/i.test(html));
+  }
+});
+
+test('pass email, Couple and Family: the others by name, never an age; a Family pass says what to bring (one place: FAMILY_BRING_LINE)', () => {
+  const others = [{ firstName: 'Ann', lastName: 'Smith', age: 35 }, { firstName: 'Sam', lastName: 'Jones', age: 9 }];
+  const couple = deskPassEmailText({ ...ARGS, others: others.slice(0, 1) });
+  assert.ok(couple.includes('Name: Mary Jones\nAlso on this membership: Ann Smith\nGym: ') && couple.includes('\nBring a photo ID.\n'));
+  const fam = { ...ARGS, others, family: true };
+  for (const s of [deskPassEmailText(fam), visible(deskPassEmailHtml(fam, {}))]) {
+    assert.ok(s.includes('Ann Smith, Sam Jones') && s.includes(FAMILY_BRING_LINE), s);
+    assert.equal(/age 9|child|adult,/.test(s), false);
+    assert.equal(s.includes('Bring a photo ID.'), false);
   }
 });
 
