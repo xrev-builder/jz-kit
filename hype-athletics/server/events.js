@@ -162,7 +162,11 @@ export async function readSite(env, site, { fetchImpl = fetch, now = new Date() 
     let it = null;
     try { it = parseProgram(raw); } catch { it = null; }   // a parse failure skips that item, never the page
     if (!it) { skipped++; continue; }
-    if (!shown(it)) continue;                            // a hidden listing (HIDDEN_LA_IDS): not a parse failure
+    if (!shown(it)) {                                    // a hidden listing (HIDDEN_LA_IDS, or its name): not a parse failure
+      // One hidden for its name leaves a trace (CTO, 2026-12-27): the gym's site and the listing's id, never the name.
+      if (CHECKOUT_FEE.test(it.title)) console.warn(JSON.stringify({ event: 'events-hidden-fee-words', site: site.id, id: it.id }));
+      continue;
+    }
     if (it.start < today) continue;                      // past items are dropped (CTO)
     items.push(it);
   }

@@ -393,8 +393,12 @@ test('reader: LeagueApps\' fee flag is never read; a list saved with the old fla
   assert.deepEqual(checkItem({ ...good, txFee: true }), good, 'saved before 2026-12-27');
   // Read: a new listing whose own name says it is left out, and it is not a parse failure.
   const named = raw({ programId: 8, name: 'Camp (+ Transaction Fee)', startTime: '2027-01-05' });
-  const r = await readSite({ LEAGUEAPPS_KEY_55429: 'k' }, SITES[0], { fetchImpl: ok([named, raw({ programId: 7, startTime: '2027-01-05', hasTransactionFee: true })]), now: NOW });
+  const warned = []; const warn = console.warn; console.warn = (...a) => warned.push(a.join(' '));
+  let r;
+  try { r = await readSite({ LEAGUEAPPS_KEY_55429: 'k' }, SITES[0], { fetchImpl: ok([named, raw({ programId: 5259743, startTime: '2027-01-05' }), raw({ programId: 7, startTime: '2027-01-05', hasTransactionFee: true })]), now: NOW }); } finally { console.warn = warn; }
   assert.deepEqual([r.items.map((x) => x.id), r.skipped], [['7'], 0]);
+  // It leaves one trace, by id only; a listing hidden by its id leaves none.
+  assert.deepEqual(warned, [JSON.stringify({ event: 'events-hidden-fee-words', site: '55429', id: '8' })]);
   // Serve: the same for a list saved earlier; nothing in the reply says it.
   const e = env({ LEAGUEAPPS_KEY_55429: 'k', EVENTS: kv({ 'site:55429': { readAt: new Date(+NOW - 3600e3).toISOString(), items: [
     { ...good, id: '8', title: 'Camp plus processing fee' }, { ...good, txFee: true }] } }) });
