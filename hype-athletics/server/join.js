@@ -347,9 +347,13 @@ export function setPassEmailWaitForTests(ms) { passEmailWaitMs = Number.isIntege
 // retried. Returns noted, added, failed, cap or timeout; saved on the row when the row exists. Never throws.
 async function deskProspect(env, club, tx, member, campaignId, { planName, due }, rowSaved) {
   let res = { state: 'failed', http: null, id: '' };
+  // ABC takes plain letters only: the name converted here, for ABC alone. A name that can't be (another alphabet) is not
+  // sent: 'failed', so the staff email says to add them by hand.
+  const plain = { ...member, firstName: nameForAbc(member.firstName), lastName: nameForAbc(member.lastName) };
   try {
+    if (!plain.firstName || !plain.lastName) throw new Error('name');
     await abcBudget(env);
-    const r = await abcPost(env, club, '/prospects', buildProspectBody({ member, campaignId }), NOTE_TIMEOUT_MS);
+    const r = await abcPost(env, club, '/prospects', buildProspectBody({ member: plain, campaignId }), NOTE_TIMEOUT_MS);
     const out = (r && r.body && r.body.result) || {};
     const id = out.prospectId || out.memberId || (Array.isArray(out.prospects) && out.prospects[0] && (out.prospects[0].prospectId || out.prospects[0].memberId)) || '';
     res = { state: r && r.ok ? 'added' : r && r.timedOut ? 'timeout' : 'failed', http: r && Number.isInteger(r.http) ? r.http : null, id: String(id || '') };
