@@ -347,6 +347,10 @@ const clubs = clubIds.map((id) => {
   const CLUBS: Json[] = JSON.parse(root.dataset.clubs || '[]');
   // The standard consent label, as written in the HTML above (General Counsel); a One Month pass swaps in its own.
   const AGREE_DEFAULT = root.querySelector('[data-agree-text]')?.textContent || '';
+  // The line under the key terms as built (SIGN_IN_STORE_LINE, General Counsel), and the legal reviewer's words for front
+  // desk pass mode (2026-12-27), word for word: the same line without its last sentence.
+  const SIGN_DEFAULT = root.querySelector('[data-sign-in-store]')?.textContent || '';
+  const DESK_SIGN_LINE = "You'll sign HYPE's membership agreement at the front desk when you pick up your membership card. It has no charges beyond those shown above. It also includes HYPE's club rules, an injury waiver, and an agreement to settle disputes by arbitration instead of in court.";
   // ABC's sandbox club, test site only: a preview build reached by the unlinked /join/?club=9003. Never listed. The
   // server answers for it only with JOIN_SANDBOX on (server/abc.js sandboxOn); otherwise plans don't load.
   const qsClub = new URLSearchParams(location.search).get('club');
@@ -968,6 +972,9 @@ const clubs = clubIds.map((id) => {
   function prepareDetails() {
     noCardCopy(Boolean(st.plan.noCard));
     $('[data-agree-row]').hidden = !agreeNeeded();
+    // The line under the key terms: front desk pass mode drops the refund sentence (legal reviewer, 2026-12-27: nothing
+    // is paid online); every other mode keeps SIGN_IN_STORE_LINE as built.
+    $('[data-sign-in-store]').textContent = deskMode() ? DESK_SIGN_LINE : SIGN_DEFAULT;
     const req = new Set(st.plan.fields.required);
     $$('[data-f]').forEach((f) => {
       const on = req.has(f.dataset.f!) && !('never' in f.dataset);   // data-never: the server fills it (home phone)

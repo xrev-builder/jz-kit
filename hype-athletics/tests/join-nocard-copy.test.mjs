@@ -161,6 +161,21 @@ test('front desk pass: "First Last" and the email on the pass, wrapping inside t
   assert.equal(/track\([^)]*(email|lastName)/.test(PAGE), false);
 });
 
+test('front desk pass: the line under the key terms drops its refund sentence in pass mode only; SIGN_IN_STORE_LINE unchanged', async () => {
+  const { SIGN_IN_STORE_LINE } = await import('../server/join-flow.mjs');
+  const LEGAL = "You'll sign HYPE's membership agreement at the front desk when you pick up your membership card. It has no charges beyond those shown above. It also includes HYPE's club rules, an injury waiver, and an agreement to settle disputes by arbitration instead of in court.";
+  // Legal's words, word for word, are the built line's first three sentences; the built line keeps all four.
+  assert.ok(PAGE.includes(`const DESK_SIGN_LINE = ${JSON.stringify(LEGAL)};`));
+  assert.ok(SIGN_IN_STORE_LINE.startsWith(`${LEGAL} If you choose not to sign it, we'll cancel your membership and refund`));
+  assert.match(PAGE, /<p class="small sign-in-store" id="j-sign-in-store" data-sign-in-store>\{SIGN_IN_STORE_LINE\}<\/p>/, 'the built HTML is as before');
+  assert.ok(PAGE.includes("const SIGN_DEFAULT = root.querySelector('[data-sign-in-store]')?.textContent || '';"));
+  const prep = PAGE.slice(PAGE.indexOf('function prepareDetails() {'), PAGE.indexOf('\n  }\n', PAGE.indexOf('function prepareDetails() {')));
+  assert.ok(prep.includes("$('[data-sign-in-store]').textContent = deskMode() ? DESK_SIGN_LINE : SIGN_DEFAULT;"));
+  // Nothing else writes the line, and the pass screen has no copy of it.
+  assert.equal(PAGE.split('[data-sign-in-store]').length - 1, 2);
+  assert.equal(/refund/i.test(PAGE.slice(PAGE.indexOf('data-pass hidden'), PAGE.indexOf('data-done-terms'))), false);
+});
+
 test('no-card copy: with the step heading hidden, opening a step focuses the step itself, never nowhere', () => {
   const from = PAGE.indexOf('const h = $(`[data-step="${step}"] h2`);');
   assert.ok(from > 0, 'no step heading focus');
