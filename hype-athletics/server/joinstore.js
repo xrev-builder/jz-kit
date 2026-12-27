@@ -8,7 +8,7 @@
 // No card or bank details, no birthday or address. Extra people: only on a front desk pass, names and ages (people).
 
 import { STAFF_SIGN_LINE, MEMBER_EMAIL_SUBJECT } from './join-flow.mjs';
-import { fullName, personWord, FAMILY_CHECK_LINE, FAMILY_BRING_LINE, ABSENT_PEOPLE_LINE } from './join-flow.mjs';   // everyone on a front desk pass
+import { PAY_LINE, fullName, personWord, FAMILY_CHECK_LINE, FAMILY_BRING_LINE, ABSENT_PEOPLE_LINE } from './join-flow.mjs';   // everyone on a front desk pass
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LIVE_STATES = ['pending', 'created', 'queued', 'check'];   // an "error" (confirmed before any charge) may retry
@@ -401,13 +401,15 @@ export function whoElseLines(member) {
     ...(member.family ? ['Same address: they ticked that everyone is family and lives at the same address'] : []),
     ...(member.family && ABSENT_PEOPLE_LINE ? [`If someone is absent: ${ABSENT_PEOPLE_LINE}`] : [])];
 }
-export function deskPassAlertLines({ clubName, planName, due, member, submitted, abc }) {
+// startsOn: a limited offer's pass only, when its membership can start (server/abc.js offerWords).
+export function deskPassAlertLines({ clubName, planName, due, member, submitted, abc, startsOn = '' }) {
   return [
     'Someone asked to join online and will pay at the front desk. Nobody has been charged. Please call them.',
     `Name: ${member.firstName} ${member.lastName}`, `Email: ${member.email || ''}`, `Mobile: ${member.cellPhone || ''}`,
     `Gym: HYPE ${clubName}`, `Plan: ${planName}`,
     `Due at sign-up, as shown to them: ${due}`,
     `Submitted: ${submitted}`,
+    ...(startsOn ? [`Membership can start: ${startsOn}`] : []),
     ...whoElseLines(member),
     `In ABC as a prospect: ${DESK_ABC_LINE[abc] || DESK_ABC_LINE.failed}`,
     'Reply to this email to write to them.',
@@ -855,13 +857,14 @@ export const CLUB_MAPS = Object.freeze({
   '9553': 'https://www.google.com/maps/search/?api=1&query=4635+Howe+Rd+Wayne+MI+48184',
 });
 // others: everyone else on the pass, by name only. family: what to bring for a Family plan (FAMILY_BRING_LINE).
-const deskPassParts = ({ club, firstName, lastName, planName, due, others = [], family = false }) => {
+const deskPassParts = ({ club, firstName, lastName, planName, due, others = [], family = false, startLine = '', payLine = PAY_LINE }) => {
   const c = EMAIL_CLUBS[String(club || '')];
   return {
     c, maps: CLUB_MAPS[String(club || '')], hi: `Hi ${firstName},`,
     lead: `You're almost in. Show this at the ${c.name} front desk and we'll finish your membership.`,
     rows: [['Name', `${firstName} ${lastName}`], ...(others.length ? [['Also on this membership', others.map(fullName).join(', ')]] : []), ['Gym', c.name], ['Plan', planName], ['Due at sign-up', due]],
-    notes: ['Nothing has been charged. Your membership starts when you pay at the front desk.', family ? FAMILY_BRING_LINE : 'Bring a photo ID.'],
+    // startLine, payLine: a limited offer's own (server/abc.js offerWords); every other pass has PAY_LINE alone.
+    notes: [`Nothing has been charged. ${payLine}`, ...(startLine ? [startLine] : []), family ? FAMILY_BRING_LINE : 'Bring a photo ID.'],
     address: `${c.street}, ${c.city}, ${c.region} ${c.zip}`,
   };
 };

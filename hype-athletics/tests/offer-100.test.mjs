@@ -8,7 +8,8 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startOfferPass, offerTaken } from '../server/joinstore.js';
+import { startOfferPass, offerTaken, deskPassEmailText, deskPassAlertLines } from '../server/joinstore.js';
+import { PAY_LINE } from '../server/join-flow.mjs';
 import { handleJoin } from '../server/join.js';
 import { NEW_YEAR_2027, offerWords } from '../server/abc.js';
 
@@ -196,6 +197,34 @@ test('open right away, before January 1: the three plans are listed with the wor
   assert.deepEqual([(await pass(env, 'couple', 3)).d.code, db.slots.length], ['none', 2]);
   // The same request again: its pass, no second slot.
   assert.deepEqual([(await pass(env, 'individual', 1)).status, db.slots.length], [200, 2]);
+});
+
+test('when it can start: the page, the customer email and the staff email say the same, with a pay line that agrees; a regular pass says none of it', async () => {
+  const w = offerWords();
+  const dated = NEW_YEAR_2027.startWhen === 'january1';
+  assert.deepEqual([w.startsOn, w.start, w.pay], dated
+    ? ['on or after January 1, 2027', 'Your membership can start on or after January 1, 2027.', 'Your membership starts when you pay at the front desk, on or after January 1, 2027.']
+    : ['today', 'Your membership can start today.', PAY_LINE]);
+  assert.equal(offerWords({ ...NEW_YEAR_2027, startWhen: 'today' }).pay, PAY_LINE);
+  const env = ENV(new Db(), '2026-12-28', { DESK_PASS_EMAIL: 'true' });
+  const d = await get(env, 'plans', '?club=9554');
+  assert.deepEqual([d.offer.startLine, d.offer.payLine], [w.start, w.pay]);
+  await pass(env, 'individual', 1);
+  const mails = calls.filter((c) => c.url.includes('api.resend.com')).map((c) => JSON.parse(c.body));
+  const staff = mails.find((m) => m.to[0] === 'staff@example.com'); const mine = mails.find((m) => m.to[0] === 'm1@example.com');
+  assert.ok(staff.text.includes(`\nMembership can start: ${w.startsOn}\n`) && staff.html.includes(w.startsOn), staff.text);
+  assert.ok(mine.text.includes(`Nothing has been charged. ${w.pay}\n\n${w.start}\n`), mine.text);
+  assert.ok(mine.html.includes(w.pay) && mine.html.includes(w.start));
+  // Every other pass: the usual pay line, no start line.
+  const args = { club: '9554', clubName: 'Dearborn Heights', firstName: 'M', lastName: 'J', planName: 'Individual · 12 months', due: '$89', member: { firstName: 'M', lastName: 'J' }, submitted: 'x', abc: 'off' };
+  assert.ok(deskPassEmailText(args).includes(`Nothing has been charged. ${PAY_LINE}\n`));
+  assert.equal(/can start|January 1/.test(deskPassEmailText(args) + deskPassAlertLines(args).join('\n')), false);
+  // The pass on the page: its own line back unless the plan is the offer's.
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.ok(page.includes('You are not a member yet. <span data-pass-pay>{PAY_LINE}</span></p>'));
+  assert.ok(page.includes("$('[data-pass-pay]').textContent = (start && st.offerPay) || PAY_LINE;"));
+  assert.ok(page.includes("$('[data-ny-start]').textContent = open ? `${w.startLine} ${w.payLine}` : '';"));
+  assert.equal(page.includes('membership starts when you pay'), false, 'the words have one place');
 });
 
 test('full: the page, the banner and the pass all say so; nothing is saved or sent; the regular plans stay', async () => {

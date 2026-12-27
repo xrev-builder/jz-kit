@@ -7,7 +7,7 @@
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import { joinOnlineEnabled, locations } from '../data/site';
-import { HEARD_OPTIONS, AGREE_LINE, SIGN_IN_STORE_LINE, FAMILY_RULES, HOUSEHOLD_LINE, FAMILY_BRING_LINE, termsVersion } from '../../server/join-flow.mjs';
+import { HEARD_OPTIONS, AGREE_LINE, SIGN_IN_STORE_LINE, FAMILY_RULES, HOUSEHOLD_LINE, FAMILY_BRING_LINE, PAY_LINE, termsVersion } from '../../server/join-flow.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
 import { NEW_YEAR_2027 } from '../../server/abc.js';
 const preview = isTestSiteBuild();
@@ -266,7 +266,7 @@ const clubs = clubIds.map((id) => {
                 <p><span class="muted">Due at sign-up:</span> <b data-pass-due></b></p>
                 <p class="small" data-pass-shot>Take a screenshot so you have it at the desk.</p>
                 <p class="small" data-pass-emailed hidden>We also emailed this to you.</p>
-                <p>Nothing has been charged. You are not a member yet. Your membership starts when you pay at the front desk.</p>
+                <p>Nothing has been charged. You are not a member yet. <span data-pass-pay>{PAY_LINE}</span></p>
                 <p data-pass-people hidden><span class="muted">Also on this membership:</span> <span data-pass-people-names></span></p>
                 <p data-pass-start hidden></p>
                 <p data-pass-id>Bring a photo ID.</p>
@@ -320,7 +320,7 @@ const clubs = clubIds.map((id) => {
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, passName, nameLine, NAME_MAX, PARTNER_NOTE, stopEnding, oneMonthTerms, whoFromQuery,
     firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, AGREE_MISSING_LINE, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown,
-    keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE, planTab, deskFeeLine, needsPeople, peopleCheck, isFamilyPlan, fullName, ageOn } from '../lib/join-flow.mjs';
+    keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE, planTab, deskFeeLine, needsPeople, peopleCheck, isFamilyPlan, fullName, ageOn, PAY_LINE } from '../lib/join-flow.mjs';
   import { sendWithUserData } from '../lib/user-data.mjs';
   import { FRONT_DESK_LINE, frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
   import { pricesFor, type GymId } from '../lib/join-prices';
@@ -778,15 +778,16 @@ const clubs = clubIds.map((id) => {
     return w && (w.state === 'open' || w.state === 'full' || (w.state === 'ended' && offerFirst)) ? w : null;
   };
   function renderOffer(w: Json | null) {
-    st.offerStart = '';
+    st.offerStart = ''; st.offerPay = '';
     if (!nyBox) return;
     nyBox.hidden = !w; if (!w) return;
     const open = w.state === 'open';
-    st.offerStart = open ? w.startLine : '';   // the pass says it too (showPass)
+    // The pass says both too (showPass). The two lines always go together, so they can't disagree (legal, 2026-12-27).
+    if (open) { st.offerStart = w.startLine; st.offerPay = w.payLine; }
     $('[data-ny-title]').textContent = w.title;
     $('[data-ny-tag]').textContent = w.tag || ''; $('[data-ny-tag]').hidden = !open;
     $('[data-ny-line]').textContent = open ? w.line : w.message;
-    $('[data-ny-start]').textContent = w.startLine || ''; $('[data-ny-start]').hidden = !open;
+    $('[data-ny-start]').textContent = open ? `${w.startLine} ${w.payLine}` : ''; $('[data-ny-start]').hidden = !open;
     $('[data-ny-terms]').innerHTML = (w.finePrint || []).map((l: string) => `<li>${esc(l)}</li>`).join('');
     $('[data-ny-terms-box]').hidden = !open; $('[data-ny-plans]').hidden = !open; $('[data-ny-others]').hidden = true;
     // One radio card per plan the server says can be picked; one it can't sell online keeps its price and the desk line.
@@ -1303,6 +1304,7 @@ const clubs = clubIds.map((id) => {
     const family = Boolean(st.plan) && isFamilyPlan(st.plan);
     $('[data-pass-people-names]').textContent = others.join(', '); $('[data-pass-people]').hidden = !others.length;
     const start = st.plan && st.plan.offerKey ? st.offerStart || '' : '';   // when an offer's membership can start
+    $('[data-pass-pay]').textContent = (start && st.offerPay) || PAY_LINE;
     $('[data-pass-start]').textContent = start; $('[data-pass-start]').hidden = !start;
     $('[data-pass-id]').hidden = family; $('[data-pass-bring]').hidden = !family;
     $('[data-pass-gym]').textContent = `HYPE ${p.clubName}`;
