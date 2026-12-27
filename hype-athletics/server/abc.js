@@ -984,6 +984,21 @@ export const OPEN_PLANS = frozenLists(withoutWithdrawn({
     c39dee8a27a3438abee810b7b06bf67a: 'Wayne Only Senior - 12 Months Term: one person 59 or over, 12-month term.',
   }),
 }));
+// Front desk pass mode only (Jamal, 2026-12-27: "Whatever's in ABC is in ABC"): the six Dearborn Heights plans left
+// out of OPEN_PLANS ONLY because ABC has no yearly fee on them are open too; the page shows legal's line "$40 yearly
+// fee each June 1." on them (server/join-flow.mjs deskFeeLine). Card mode never reads this list. Every other left-out
+// plan stays out (One Month, Pay in full, Veteran, New Year, Wayne Only Family until its rule is settled).
+export const DESK_OPEN_PLANS = frozenLists({
+  '9554': Object.freeze({
+    '52148a47fd584eebb15e7406b05cacd5': 'individual - 12 Month Term: one person, 12-month term.',
+    '29174b883efe4ceb8a7e1c5a10f37c18': 'Couple - 12 Months Term: two people, 12-month term.',
+    d8351cb661544f1d828c695b55cc5ab9: 'Couple MTM: two people, month to month.',
+    '5be264942bb1471c8dbb35f548b82790': 'Family - 12 Months Term: a family under the site\'s Family rule, 12-month term.',
+    '29181d62d3da4e20bd8c3ca1b9f12dc6': 'Senior MTM: one person 59 or over, month to month.',
+    '67b9788f0dc844bc92d2ec3aba3feea4': 'Senior Couple MTM: two people 59 or over, month to month.',
+  }),
+});
+const isDeskOpen = (club, planId) => Object.prototype.hasOwnProperty.call(DESK_OPEN_PLANS[String(club)] || {}, String(planId || '')) && !isWithdrawn(club, planId);
 export const openNote = (club, planId) => ((OPEN_PLANS[String(club)] || {})[String(planId || '')]) || '';
 export const isOpenPlan = (club, planId) => typeof openNote(club, planId) === 'string' && openNote(club, planId).trim() !== '';
 // Test seam only (tests/join.test.mjs): the older tests exercise the other guards and the sale with every plan open;
@@ -999,7 +1014,7 @@ function priceChecks(p, club, promo = NEW_YEAR_2027, opts = {}) {
   if (!p) return [{ reason: 'no_plan' }];
   if (CLUBS[club] && CLUBS[club].sandbox) return [];
   // not_open (OPEN_PLANS): off whenever the request is not the preview; on the preview only reported, like fee_missing.
-  const agr = isOpen(club, p.planId) ? []
+  const agr = isOpen(club, p.planId) || (opts && opts.deskPass === true && isDeskOpen(club, p.planId)) ? []
     : [opts && opts.preview === true ? { reason: 'not_open', report: true } : { reason: 'not_open' }];
   const today = (opts && opts.today) || detroitDate(new Date());
   const range = feeDateRangeOff(p, today) ? [{ reason: 'fee_date_range' }] : [];
@@ -1016,11 +1031,13 @@ function priceChecks(p, club, promo = NEW_YEAR_2027, opts = {}) {
   if (first.some((l) => l.total !== want)) out.push({ reason: 'first_month' });
   // fee_missing (CTO and counsel, 2026-12-17): a plan expected to carry the yearly fee shows none under a known name.
   // On live it is off (never shown fee-free); on the preview it is only reported, so the test site keeps working
-  // while HYPE finishes its ABC edits.
+  // while HYPE finishes its ABC edits. Front desk pass mode (opts.deskPass; Jamal, 2026-12-27: "Whatever's in ABC is in
+  // ABC"): only reported too, and the page shows legal's line "$40 yearly fee each June 1." on such a plan
+  // (server/join-flow.mjs deskFeeLine). Card mode keeps the rule.
   if (e && e.yearly) {
     const known = (f) => YEARLY_FEE_RULES.includes(f.rule) || YEARLY_FEE_RULES.includes((FEE_RULES[f.name] || {}).rule);
     if (!((p.fees || []).some((f) => f && known(f) && Number.isInteger(f.amount) && f.amount > 0))) {
-      out.push(opts && opts.preview === true ? { reason: 'fee_missing', report: true } : { reason: 'fee_missing' });
+      out.push(opts && (opts.preview === true || opts.deskPass === true) ? { reason: 'fee_missing', report: true } : { reason: 'fee_missing' });
     }
   }
   return [...out, ...floor, ...range, ...agr];
@@ -1144,7 +1161,7 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, 
   if (kindOff(p).length) return null;  // the name's kind disagrees with ABC's open-or-fixed term
   // ABC's dues differ from the site's typed price, under $5, no yearly fee (off outside the preview), or a stale fee date.
   // And not on OPEN_PLANS (not_open, off outside the preview).
-  if (priceOff(p, club, promo, { preview: opts && opts.preview === true, today: opts && opts.feeToday }).length) return null;
+  if (priceOff(p, club, promo, { preview: opts && opts.preview === true, deskPass: opts && opts.deskPass === true, today: opts && opts.feeToday }).length) return null;
   // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
   // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
   // New Year plans: never sold, on any site (Jamal, 2026-12-19: "New years special not available yet. They can join the

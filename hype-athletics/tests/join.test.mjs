@@ -4768,3 +4768,72 @@ test('New Year reads: the test Worker reads the three plans with ignorePlanAvail
   for (const id of ids) assert.equal(mixed.plans.some((p) => p.planId === id), false, id);
 });
 
+
+// ---- Plans as ABC has them, front desk pass mode only (Jamal, 2026-12-27: "Whatever's in ABC is in ABC").
+test('front desk pass mode: a plan with no yearly fee in ABC is listed and accepted (fee_missing only reported); card mode on the same data keeps it off', async () => {
+  const noFee = { ...SAMPLE.detail[MTM_ID], planValidation: 5 };   // the built-in sample: no clubFees
+  const rts = () => [[/\/clubs\/plans\/d088/, { paymentPlan: noFee }], ...routes(OK)];
+  // Pass mode, the live host: listed, reported.
+  mockAbc(rts());
+  const d = await (await handleJoin(req('/api/join/plans?club=9554'), DESK(), 'plans')).json();
+  assert.equal(d.settings.deskPass, true);
+  assert.deepEqual(d.plans.map((p) => p.planId), [MTM_ID]);
+  assert.deepEqual(d.priceOff, [{ planId: MTM_ID, reasons: [], report: ['fee_missing'] }]);
+  // ...and the pass for it is given.
+  const o = await deskRun(DESK(), deskBody({ shownSummary: planSummary(normalizePlan(noFee)) }), [[/\/clubs\/plans\/d088/, { paymentPlan: noFee }], ...deskRoutes()]);
+  assert.deepEqual([o.status, o.d.state], [200, 'pass']);
+  // Card mode, the same ABC data: off, as before.
+  mockAbc(rts());
+  const card = await (await handleJoin(req('/api/join/plans?club=9554'), READY(), 'plans')).json();
+  assert.deepEqual([card.settings.deskPass, card.plans.map((p) => p.planId)], [false, []]);
+  assert.deepEqual(card.priceOff, [{ planId: MTM_ID, reasons: ['fee_missing'] }]);
+});
+
+test('front desk pass mode: which plans each gym shows, on the ABC read of 2026-12-17 19:39 with the real open list; card mode unchanged', async () => {
+  const { DESK_OPEN_PLANS } = await import('../server/abc.js');
+  REAL_OPEN();
+  try {
+    const read = JSON.parse(readFileSync(new URL('./fixtures/abc-allowed-plans-2026-12-17T1939.json', import.meta.url), 'utf8'));
+    const byClub = {};
+    for (const [key, v] of Object.entries(read.results)) { const [club] = key.split('/'); (byClub[club] ||= []).push(normalizePlan(v.body.paymentPlan)); }
+    const shown = (club, deskPass) => byClub[club].filter((p) => sellablePlan(byClub[club], p.planId, club, '2026-12-17', undefined, { deskPass, feeToday: '2026-12-17' })).map((p) => p.planId).sort();
+    // Card mode: as live today (OPEN_PLANS, the yearly fee required).
+    assert.deepEqual(shown('9554', false), [
+      '4b6afc41172043bba62f3908097a35ca',   // Senior - 12 Months Term
+      '92aa717568f0424cb62070335daf0a14',   // Family MTM
+      'd088fd4dbd01421ab41bedb627535d01',   // Individual MTM
+      'f3cbe1005c3c405eb6b2f0794b501e29',   // Senior Couple - 12 Months Term
+    ]);
+    // Pass mode: those plus the six with no yearly fee in ABC. Never One Month, Pay in full or Veteran.
+    assert.deepEqual(shown('9554', true), [
+      '29174b883efe4ceb8a7e1c5a10f37c18',   // Couple - 12 Months Term
+      '29181d62d3da4e20bd8c3ca1b9f12dc6',   // Senior MTM
+      '4b6afc41172043bba62f3908097a35ca',   // Senior - 12 Months Term
+      '52148a47fd584eebb15e7406b05cacd5',   // individual - 12 Month Term
+      '5be264942bb1471c8dbb35f548b82790',   // Family - 12 Months Term
+      '67b9788f0dc844bc92d2ec3aba3feea4',   // Senior Couple MTM
+      '92aa717568f0424cb62070335daf0a14',   // Family MTM
+      'd088fd4dbd01421ab41bedb627535d01',   // Individual MTM
+      'd8351cb661544f1d828c695b55cc5ab9',   // Couple MTM
+      'f3cbe1005c3c405eb6b2f0794b501e29',   // Senior Couple - 12 Months Term
+    ]);
+    // Wayne: the same in both modes (none of its open plans lacks the fee); Wayne Only Family stays out until its rule is settled.
+    const wayne = [
+      '93e8f8d6052c42bc9c45f8cd637407df',   // Wayne Only Individual - 12 Month Term
+      'af7ef0b9a58e4b748e3ca99a5c948207',   // Wayne Only Couple - 12 Months Term
+      'c39dee8a27a3438abee810b7b06bf67a',   // Wayne Only Senior - 12 Months Term
+      'dbfe1592a94946ac9d1409cc9528ee27',   // Wayne Only Individual - MTM
+    ];
+    assert.deepEqual(shown('9553', false), wayne);
+    assert.deepEqual(shown('9553', true), wayne);
+    // The pass-mode list is exactly the six left out only for the missing fee, all on ALLOWED_PLANS, none on OPEN_PLANS.
+    assert.deepEqual(Object.keys(DESK_OPEN_PLANS), ['9554']);
+    for (const id of Object.keys(DESK_OPEN_PLANS['9554'])) {
+      assert.ok(allowedEntry('9554', id), id); assert.equal(isOpenPlan('9554', id), false, id);
+      assert.ok(EXPECTED['9554'][id].yearly, id);
+    }
+    // The card step and the agreement never read it (deskSwitches only on /plans and /prospect).
+    const src = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
+    assert.equal((src.match(/deskSwitches\(env, request\)/g) || []).length, 2);
+  } finally { setOpenForTests(ALL_OPEN); }
+});

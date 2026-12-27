@@ -368,6 +368,10 @@ export const oneMonthEnabled = (env) => Boolean(env && env.JOIN_ONE_MONTH_ENABLE
 // Passed to sellablePlan and kindSwitchedOff. preview: the test site (previewSite: flag AND host), where a missing
 // yearly fee only reports (CTO, 2026-12-17); it needs the request, so callers without one get the live rule.
 const kindSwitches = (env, request) => ({ oneMonth: oneMonthEnabled(env), preview: previewSite(env, request) });
+// Front desk pass mode's plan list and its submit (Jamal, 2026-12-27: "Whatever's in ABC is in ABC"): a plan with no
+// yearly fee in ABC is listed and accepted (fee_missing only reported). Never the card step or the agreement, which
+// keep kindSwitches; never /prices.
+const deskSwitches = (env, request) => ({ ...kindSwitches(env, request), deskPass: deskPassOn(env) });
 
 // What is missing before real agreements may run. Empty: ready.
 export function agreementBlockers(env) {
@@ -591,7 +595,7 @@ async function route(request, env, action, ctx) {
     // under $5 a month. Left out, named in priceOff (ids and reasons), and logged with the numbers (cents, no person).
     // A missing yearly fee (fee_missing) takes a plan off outside the preview; on the preview it stays listed and is only
     // reported (report: ['fee_missing']), in the reply and the log (CTO, 2026-12-17). The same for not_open (OPEN_PLANS).
-    const g = kindSwitches(env, request);
+    const g = deskSwitches(env, request);   // pass mode: no-yearly-fee plans listed (deskSwitches)
     const priceAll = data.plans.map((p) => priceOffLog(p, club, g)).filter((x) => x.reasons.length || x.report);
     if (priceAll.length) { try { console.log('join-price-off', JSON.stringify({ club, off: priceAll })); } catch { /* logging only */ } }
     const offPrice = priceAll.filter((x) => x.reasons.length);
@@ -925,7 +929,7 @@ async function route(request, env, action, ctx) {
     if (!/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'plan' });
     const list = await loadPlans(env, club);
     if (list.error) return json(502, { error: list.error });
-    const listed = sellablePlan(list.plans, planId, club, todayFor(env), undefined, kindSwitches(env, request));
+    const listed = sellablePlan(list.plans, planId, club, todayFor(env), undefined, deskSwitches(env, request));
     if (!listed) return json(409, { error: 'plan_unavailable' });
     if (String(body.shownSummary || '') !== String(listed.summary || '')) return json(409, { error: 'plan_changed' });
     const v = validateMember(body.member || {}, ['firstName', 'lastName', 'email', 'cellPhone']);

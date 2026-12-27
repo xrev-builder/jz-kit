@@ -336,7 +336,7 @@ const clubs = clubIds.map((id) => {
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
     firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, AGREE_MISSING_LINE, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown,
-    keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE, planTab } from '../lib/join-flow.mjs';
+    keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE, planTab, deskFeeLine } from '../lib/join-flow.mjs';
   import { sendWithUserData } from '../lib/user-data.mjs';
   import { postLead } from '../lib/lead-post';
   import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
@@ -611,6 +611,8 @@ const clubs = clubIds.map((id) => {
     else if (Number(p.termMonths) > 1) rows.push(['Covers', months(Number(p.termMonths)), '']);
     const plus = plusRow(p) as [string, string] | null; if (plus) rows.push([plus[0], plus[1], '']);   // not when the Jan 1 row already shows it
     if (feeIncluded(p)) rows.push(['', feeIncluded(p), '']);
+    // Pass mode, a plan with no yearly fee in ABC: legal's line, the same words as the key terms (deskFeeLine).
+    if (deskMode() && deskFeeLine(p)) rows.push(['', deskFeeLine(p), '']);
     return rows;
   }
   function timeline(p: Json) {
@@ -752,7 +754,7 @@ const clubs = clubIds.map((id) => {
   // hasn't given only on the test site; left out on the real site). The details step and the done screen both call it.
   function termsOf(p: Json, addons: Set<string>, groupPlans: Json[] | undefined) {
     const chosen = p.addons.filter((a: Json) => addons.has(a.name) && !a.held);
-    return keyTerms(p, { groupPlans: groupPlans || [], chosen, testSite: preview });
+    return keyTerms(p, { groupPlans: groupPlans || [], chosen, testSite: preview, deskPass: deskMode() });
   }
   // The box's markup, everything escaped. No agreement link (JOIN_AGREEMENT_URL is gone, technical reviewer
   // 2026-12-19): the agreement is signed in store.
@@ -915,6 +917,8 @@ const clubs = clubIds.map((id) => {
       // A One Month pass shows the fee only as counsel's dated row inside the pass, never as a yearly "Due January 1".
       ...(oneMonthTerms(p) ? oneMonthTerms(p)!.rows.slice(1).map(([a, b, c]) => line(esc(a), `${esc(b)} ${esc(c)}`))
         : n && n.fee ? [] : shownFees(p).map((f: Json) => line(esc(f.name), `${money(f.amount)}${f.due ? `<span class="muted small">${esc(f.due)}</span>` : ''}`))),
+      // Pass mode, a plan with no yearly fee in ABC: legal's line, the same words as the key terms; never in the due lines.
+      deskMode() && deskFeeLine(p) ? line(esc(deskFeeLine(p)), '') : '',
       pm ? line('Works out to', `${money(pm)}/mo<span class="muted small">over ${months(Number(p.termMonths))}, fees included</span>`) : '',
     ].filter(Boolean).join('');
     $('[data-summary]').innerHTML = `

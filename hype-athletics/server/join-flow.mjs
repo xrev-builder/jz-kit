@@ -107,6 +107,13 @@ export const todayFeeLine = (p) => ((p && p.dueToday && p.dueToday.lines) || [])
 export const feeInToday = (p) => Boolean(todayFeeLine(p));
 export const shownFees = (p) => (feeInToday(p) ? [] : ((p && p.fees) || []).filter((f) => !f.off));
 
+// Front desk pass mode only (legal, 2026-12-27; Jamal 12-18: "all plans have a maintenance fee in June"): a plan with
+// NO yearly fee in ABC shows exactly this line in the key terms, the plan step and the order summary, because the line
+// under the key terms says there are no charges beyond those shown. Never with ABC's own fee line, never in "Due at
+// sign-up".
+export const DESK_NO_FEE_LINE = '$40 yearly fee each June 1.';
+export const deskFeeLine = (p) => (p && !feeInToday(p) && !shownFees(p).some((f) => (f.amount || 0) > 0) ? DESK_NO_FEE_LINE : '');
+
 // The June 1 fee's own words after "yearly fee," (counsel): the first charge with ABC's year, then once a year.
 export const firstChargeWords = (f) => `first charged ${f.dateLabel}, then once a year while you’re a member`;
 // The fee in plain words, for the card and the key terms: "$40 yearly fee each January 1, while you’re a member"
@@ -598,7 +605,9 @@ export function plainLine(name, p) {
 }
 // Every add-on says how often, from ABC's schedule: monthly when ABC marks it recurring or gives more than one payment.
 export const addonWhen = (a) => (a.recurring || Number(a.payments) > 1 ? 'a month' : 'one time');
-export function keyTerms(p, { groupPlans = [], chosen = [], testSite = false, now = new Date() } = {}) {
+// deskPass: front desk pass mode, where a plan with no yearly fee in ABC gets DESK_NO_FEE_LINE in the fee's place. Off
+// by default, so the member email and termsVersion (termsCanonical) are unchanged.
+export function keyTerms(p, { groupPlans = [], chosen = [], testSite = false, now = new Date(), deskPass = false } = {}) {
   if (!p) return null;
   const om = oneMonthTerms(p, now);
   if (om) return { rows: om.rows, items: [...om.bullets, ...otherFeesItems(testSite)] };
@@ -618,6 +627,7 @@ export function keyTerms(p, { groupPlans = [], chosen = [], testSite = false, no
     key === 'mtm' && d ? `Month to month at ${money(d.amount)} a month until you cancel.` : '',
     !d && Number(p.termMonths) > 1 ? `Covers ${monthsWord(Number(p.termMonths))}.` : '',
     fee && !(n && n.fee) ? `${fee.replace(/^./, (x) => x.toUpperCase())}.` : '',   // the dated row above already says it
+    deskPass ? deskFeeLine(p) : '',   // '' whenever ABC has a fee (it is shown above)
     key === 'pif' ? pifEndLine(groupPlans, p) : '',
     ...(chosen || []).map((a) => `${a.description || a.name}: ${money(a.amount)} ${addonWhen(a)}${addonWhen(a) === 'a month' ? ' until you cancel' : ''}, billed separately.`),
     earlyEndLine(p),   // counsel round 3, 12-month plans
