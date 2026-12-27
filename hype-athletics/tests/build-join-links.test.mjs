@@ -166,7 +166,8 @@ test('live build: no page references the ABC price tools when the checkout is of
 // format with no date, so this test fails until it is rewritten from a live build (README, release steps).
 // "/_astro/index.Ce-d6Jwn.css" -> "/_astro/index.css"; "/_astro/join.astro_astro_type_script_index_0_lang.dIownYf4.js"
 // -> "/_astro/join.astro_astro_type_script_index_0_lang.js": the last dotted segment before the extension is the hash.
-const normalize = (html) => html.replace(/(\/_astro\/[^"'\s)<>]*?)\.[A-Za-z0-9_-]+\.(css|js|mjs|jpe?g|png|webp|avif|svg|woff2?)\b/g, '$1.$2');
+// % too: in a later day's folded part a "-" in the hash is written %2D (server/dated.mjs esc).
+const normalize = (html) => html.replace(/(\/_astro\/[^"'\s)<>]*?)\.[A-Za-z0-9_%-]+\.(css|js|mjs|jpe?g|png|webp|avif|svg|woff2?)\b/g, '$1.$2');
 // The hashes are of the files as they are (later days' parts and markers included), so any change to them shows here.
 const pageHashes = () => Object.fromEntries(pages().map(({ f }) => [f.slice(DIST.length + 1), createHash('sha256').update(normalize(readFileSync(f, 'utf8'))).digest('hex')]).sort(([a], [b]) => (a < b ? -1 : 1)));
 // Unskippable on a live check (CTO): no stored manifest is a failure, not a skip. The deploy check also refuses to run
