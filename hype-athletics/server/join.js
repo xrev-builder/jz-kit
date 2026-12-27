@@ -1017,7 +1017,7 @@ async function route(request, env, action, ctx) {
     const emailPass = async () => {
       if (saved !== 'saved' || !on(env, 'DESK_PASS_EMAIL')) return false;
       let r = { sent: 0, status: 0 };
-      try { r = await sendDeskPassEmail(env, { email: v.member.email, club, firstName: v.member.firstName, lastName: v.member.lastName, planName, due: money(dueToday) }); } catch { r = { sent: 0, status: 0 }; }
+      try { r = await sendDeskPassEmail(env, { email: v.member.email, club, firstName: v.member.firstName, lastName: v.member.lastName, others: v.member.others, family: v.member.family, planName, due: money(dueToday) }); } catch { r = { sent: 0, status: 0 }; }
       if (r.sent !== 1) { try { console.log('join-desk-email-failed', JSON.stringify({ club, status: r.status || 0 })); } catch { /* logging only */ } }
       try { await saveEmailResult(env.JOIN_DB, tx, 'confirm', r); } catch { /* the log line stands */ }
       return r.sent === 1;

@@ -8,7 +8,7 @@
 // No card or bank details, no birthday or address. Extra people: only on a front desk pass, names and ages (people).
 
 import { STAFF_SIGN_LINE, MEMBER_EMAIL_SUBJECT } from './join-flow.mjs';
-import { fullName, personWord, FAMILY_CHECK_LINE, ABSENT_PEOPLE_LINE } from './join-flow.mjs';   // everyone on a front desk pass
+import { fullName, personWord, FAMILY_CHECK_LINE, FAMILY_BRING_LINE, ABSENT_PEOPLE_LINE } from './join-flow.mjs';   // everyone on a front desk pass
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LIVE_STATES = ['pending', 'created', 'queued', 'check'];   // an "error" (confirmed before any charge) may retry
@@ -811,13 +811,14 @@ export const CLUB_MAPS = Object.freeze({
   '9554': 'https://www.google.com/maps/search/?api=1&query=23302+W+Warren+Ave+Dearborn+Heights+MI+48127',
   '9553': 'https://www.google.com/maps/search/?api=1&query=4635+Howe+Rd+Wayne+MI+48184',
 });
-const deskPassParts = ({ club, firstName, lastName, planName, due }) => {
+// others: everyone else on the pass, by name only. family: what to bring for a Family plan (FAMILY_BRING_LINE).
+const deskPassParts = ({ club, firstName, lastName, planName, due, others = [], family = false }) => {
   const c = EMAIL_CLUBS[String(club || '')];
   return {
     c, maps: CLUB_MAPS[String(club || '')], hi: `Hi ${firstName},`,
     lead: `You're almost in. Show this at the ${c.name} front desk and we'll finish your membership.`,
-    rows: [['Name', `${firstName} ${lastName}`], ['Gym', c.name], ['Plan', planName], ['Due at sign-up', due]],
-    notes: ['Nothing has been charged. Your membership starts when you pay at the front desk.', 'Bring a photo ID.'],
+    rows: [['Name', `${firstName} ${lastName}`], ...(others.length ? [['Also on this membership', others.map(fullName).join(', ')]] : []), ['Gym', c.name], ['Plan', planName], ['Due at sign-up', due]],
+    notes: ['Nothing has been charged. Your membership starts when you pay at the front desk.', family ? FAMILY_BRING_LINE : 'Bring a photo ID.'],
     address: `${c.street}, ${c.city}, ${c.region} ${c.zip}`,
   };
 };
