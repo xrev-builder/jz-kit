@@ -9,10 +9,20 @@ import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { joinOnlineOf, liveFixture } from './build-stamp-of.mjs';
 import { readShown, readShipped } from './built-page.mjs';
+import { NEW_YEAR_2027 } from '../server/abc.js';
 
 const MODE = process.env.HYPE_BUILD;               // 'preview' | 'live' | undefined
 const DIST = process.env.HYPE_DIST || 'dist';
 const skip = !MODE ? 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' : false;
+
+// THE STOP: the New Year offer's real-site switches are on in the code but Jamal has not said go. It is in this file
+// because the release runs it on every real-site build (deploy-preview.py BUILD_TESTS), so nothing can be released
+// until the Chief of Staff writes his go into server/abc.js, as "Jamal, YYYY-MM-DD: ...".
+test('real-site build: the New Year offer is not released before Jamal\'s go is written down', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
+  if (!NEW_YEAR_2027.enabled) return;
+  assert.equal(/GO PENDING/i.test(NEW_YEAR_2027.go), false, 'waiting for Jamal\'s go: do not release');
+  assert.match(NEW_YEAR_2027.go, /Jamal, 20\d\d-\d\d-\d\d/, 'his go, with its date');
+});
 
 function htmlFiles(dir) {
   const out = [];
