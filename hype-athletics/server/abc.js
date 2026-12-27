@@ -5,7 +5,7 @@
 // Sources: hype-athletics/prep/54 (how to use the API), prep/56 (the 3 plans open online), ABC's spec in
 // research/abc-api-spec-2026-12-15/. "INFERRED" marks a reading ABC has not confirmed.
 
-import { abcField, payOf, ageOn, familyAdultsOff, termKnown, CHANNELS, sourceChannel, HEARD_OPTIONS } from './join-flow.mjs';   // ABC's text formats and the plan kind, shared with the page
+import { PAY_LINE, abcField, payOf, ageOn, familyAdultsOff, termKnown, CHANNELS, sourceChannel, HEARD_OPTIONS } from './join-flow.mjs';   // ABC's text formats and the plan kind, shared with the page
 import { MEMBERSHIP_TIERS } from './membership-tiers.mjs';   // the site's typed prices, for the price guard
 
 export const BASE = 'https://api.abcfinancial.com/rest';
@@ -420,7 +420,11 @@ export const NEW_YEAR_2027 = {
 export const offerWords = (promo = NEW_YEAR_2027) => ({
   tag: `Only ${promo.limit} memberships at this price`,
   line: `First ${promo.limit} to sign up online. 12-month plan`,
+  // When it can start, all from the one switch: the start line, the pay line that must agree with it wherever it shows
+  // (legal's condition, 2026-12-27: the page, the pass, the customer email), and the staff email's words.
+  startsOn: promo.startWhen === 'today' ? 'today' : 'on or after January 1, 2027',
   start: `Your membership can start ${promo.startWhen === 'today' ? 'today' : 'on or after January 1, 2027'}.`,
+  pay: promo.startWhen === 'today' ? PAY_LINE : 'Your membership starts when you pay at the front desk, on or after January 1, 2027.',
   full: promo.releaseDays > 0 ? `All ${promo.limit} spots are taken right now.` : `The first ${promo.limit} spots are gone.`,
   ended: 'This offer ended January 10.',
   duplicate: `This email or phone number already has one of the ${promo.limit} spots. Please call the front desk to change it.`,

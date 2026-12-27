@@ -558,7 +558,7 @@ async function pricesFor(env, club, now = new Date(), request = null) {
 }
 
 // The New Year offer as the page and the home banner show it (Jamal, 2026-12-27: online only, the first 100).
-//   open   its plans can be picked: { title, tag, line, startLine, finePrint, offers: [{ key, name, priceLine, planId }] }
+//   open   its plans can be picked: { title, tag, line, startLine, payLine, finePrint, offers: [{ key, name, priceLine, planId }] }
 //   full   every slot is taken: title and the closed line. Checked again by the claim itself (startOfferPass).
 //   ended  after its last day.
 //   off    not switched on, another gym, not pass mode, no plan in ABC matches, or the count can't be read (closed).
@@ -575,7 +575,7 @@ async function limitedOffer(env, club, request, plans) {
   try { taken = await offerTaken(env.JOIN_DB, promo.id, slotCutoff(promo)); } catch { return none({ state: 'off' }); }
   if (taken >= promo.limit) return none({ state: 'full', title: promo.title, message: w.full });
   const planOf = (key) => ([...open.values()].find((p) => p.offerKey === key) || {}).planId || null;
-  return { open, offer: { state: 'open', title: promo.title, tag: w.tag, line: w.line, startLine: w.start, finePrint: promo.finePrint,
+  return { open, offer: { state: 'open', title: promo.title, tag: w.tag, line: w.line, startLine: w.start, payLine: w.pay, finePrint: promo.finePrint,
     offers: promo.offers[club].map((o) => ({ key: o.key, name: o.name, priceLine: o.priceLine, planId: planOf(o.key) })) } };
 }
 const OFFER_CACHE_SECONDS = 30;
@@ -1060,7 +1060,7 @@ async function route(request, env, action, ctx) {
     const emailPass = async () => {
       if (saved !== 'saved' || !on(env, 'DESK_PASS_EMAIL')) return false;
       let r = { sent: 0, status: 0 };
-      try { r = await sendDeskPassEmail(env, { email: v.member.email, club, firstName: v.member.firstName, lastName: v.member.lastName, others: v.member.others, family: v.member.family, planName, due: money(dueToday) }); } catch { r = { sent: 0, status: 0 }; }
+      try { r = await sendDeskPassEmail(env, { email: v.member.email, club, firstName: v.member.firstName, lastName: v.member.lastName, others: v.member.others, family: v.member.family, planName, due: money(dueToday), ...(listed.offerKey ? { startLine: offerWords(promo).start, payLine: offerWords(promo).pay } : {}) }); } catch { r = { sent: 0, status: 0 }; }
       if (r.sent !== 1) { try { console.log('join-desk-email-failed', JSON.stringify({ club, status: r.status || 0 })); } catch { /* logging only */ } }
       try { await saveEmailResult(env.JOIN_DB, tx, 'confirm', r); } catch { /* the log line stands */ }
       return r.sent === 1;
@@ -1093,7 +1093,7 @@ async function route(request, env, action, ctx) {
       const abc = abcProspectWrites(env) ? await deskProspect(env, club, tx, v.member, source.campaignId, { planName, due: money(dueToday) }, saved === 'saved') : 'off';
       let mail = { sent: 0, status: 0 };
       try {
-        mail = await alertDeskPass(env, { clubName, planName, due: money(dueToday), member: v.member, abc,
+        mail = await alertDeskPass(env, { clubName, planName, due: money(dueToday), member: v.member, abc, startsOn: listed.offerKey ? offerWords(promo).startsOn : '',
           submitted: now.toLocaleString('en-US', { timeZone: 'America/Detroit', dateStyle: 'medium', timeStyle: 'short' }) });
       } catch { mail = { sent: 0, status: 0 }; }
       if (saved === 'saved') { try { await saveEmailResult(env.JOIN_DB, tx, 'alert', mail); } catch { /* the log line stands */ } }

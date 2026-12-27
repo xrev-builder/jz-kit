@@ -556,6 +556,8 @@ export const FAMILY_RULES = Object.freeze([
   'Each extra adult in the household is $10 a month more. Add them at the front desk.',
 ]);
 export const HOUSEHOLD_LINE = 'Everyone on this membership is family and lives at the same address.';   // legal PASS, 2026-12-27
+// On every pass and its email. A limited offer can have its own (server/abc.js offerWords().pay).
+export const PAY_LINE = 'Your membership starts when you pay at the front desk.';
 // WHAT TO BRING, the one place (the form, the pass and the customer email all read it). DRAFT, pending HYPE and legal.
 export const FAMILY_BRING_LINE = 'Bring a photo ID for each adult showing the same address, and proof of age for each child.';
 // The staff email, beside each person on a Family pass.
