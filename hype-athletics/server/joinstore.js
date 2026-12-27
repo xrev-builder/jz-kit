@@ -315,9 +315,10 @@ export async function startDeskPass(db, { tx, club, planId, planName, dueToday, 
     .bind(...cols.map((c) => row[c])).run();
   return r && r.meta && r.meta.changes === 1 ? 'saved' : 'exists';
 }
-// The pass a request id already has (a double click): only a desk_pass row, only the fields the pass shows.
+// The pass a request id already has (a double click): only a desk_pass row, only the fields the pass shows (the name
+// and email on the pass: Jamal, 2026-12-27).
 export async function readDeskPass(db, tx) {
-  return db.prepare(`SELECT pass_code, club, plan_name, due_today, first_name FROM join_attempts WHERE tx = ?1 AND state = '${DESK_PASS_STATE}'`).bind(tx).first();
+  return db.prepare(`SELECT pass_code, club, plan_name, due_today, first_name, last_name, email FROM join_attempts WHERE tx = ?1 AND state = '${DESK_PASS_STATE}'`).bind(tx).first();
 }
 
 // The staff alert for a pass (legal reviewer, 2026-12-27: "Due at sign-up", the same words as the pass). abc: what

@@ -428,10 +428,10 @@ class FakeD1 {
         if (/^SELECT SUM\(n\) AS n FROM join_counters WHERE k >= \?1 AND k <= \?2$/.test(sql)) {   // a visitor's last 24 hours
           let n = 0; for (const [k, v] of db.counters) if (k >= a[0] && k <= a[1]) n += v; return { n };
         }
-        if (/^SELECT pass_code, club, plan_name, due_today, first_name FROM join_attempts WHERE tx = \?1 AND state = 'desk_pass'$/.test(sql)) {   // readDeskPass
+        if (/^SELECT pass_code, club, plan_name, due_today, first_name, last_name, email FROM join_attempts WHERE tx = \?1 AND state = 'desk_pass'$/.test(sql)) {   // readDeskPass
           db.log.push('desk-read');
           const r = db.attempts.get(a[0]);
-          return r && r.state === 'desk_pass' ? { pass_code: r.pass_code, club: r.club, plan_name: r.plan_name, due_today: r.due_today, first_name: r.first_name } : null;
+          return r && r.state === 'desk_pass' ? { pass_code: r.pass_code, club: r.club, plan_name: r.plan_name, due_today: r.due_today, first_name: r.first_name, last_name: r.last_name, email: r.email } : null;
         }
         if (/SELECT COUNT\(\*\) AS n FROM join_attempts/.test(sql)) {   // recentSimilar
           const [tx, since, phone, fn, ln] = a;
@@ -2759,8 +2759,10 @@ test('front desk pass: the pass, the row, one ABC prospect plus one note with th
   assert.equal(o.d.state, 'pass');
   const p = o.d.pass;
   assert.match(p.code, PASS_CODE_RE);
-  assert.deepEqual(p, { code: p.code, firstName: 'Test', club: '9554', clubName: 'Dearborn Heights', plan: planTitle(listed), dueToday: listed.dueToday.total });
-  assert.equal(JSON.stringify(o.d).includes(MEMBER.email), false, 'no email or phone in the reply');
+  // The name and email are on the pass (Jamal, 2026-12-27); the phone never is.
+  assert.deepEqual(p, { code: p.code, firstName: 'Test', lastName: 'Person', email: MEMBER.email, club: '9554', clubName: 'Dearborn Heights', plan: planTitle(listed), dueToday: listed.dueToday.total });
+  assert.equal(JSON.stringify(o.d).includes(MEMBER.cellPhone), false, 'no phone in the reply');
+  assert.equal(JSON.stringify({ ...o.d, pass: { ...p, email: '' } }).includes(MEMBER.email), false, 'the email only in pass.email');
   // The row: plain, frozen plan and amount, the code.
   assert.deepEqual([o.row.state, o.row.pass_code, o.row.plan_id, o.row.plan_name, o.row.due_today, o.row.email, o.row.phone],
     ['desk_pass', p.code, MTM_ID, planTitle(listed), listed.dueToday.total, MEMBER.email, MEMBER.cellPhone]);
@@ -2792,7 +2794,8 @@ test('front desk pass: a double click (same request id) gets the same pass with 
   const first = await deskRun(env);
   const again = await deskRun(env);
   assert.equal(again.status, 200);
-  assert.deepEqual(again.d.pass, first.d.pass);
+  assert.deepEqual(again.d.pass, first.d.pass);   // the replay's name and email come from the saved row
+  assert.deepEqual([again.d.pass.lastName, again.d.pass.email], ['Person', MEMBER.email]);
   assert.equal(first.d.ads, false, 'no date of birth: age unknown, so no user_data'); assert.equal(again.d.ads, undefined, 'a repeat carries no ads flag, so the page sends no second event');
   assert.equal(again.abc.length, 0); assert.equal(again.mail.length, 0);
   assert.equal(calls.filter((c) => c.url.includes('challenges.cloudflare.com')).length, 0, 'the replay made no Turnstile call');   // calls: the replay's own
@@ -2964,6 +2967,8 @@ test('front desk pass: the request id never appears in a URL, an outside call, a
   try { o = await deskRun(DESK()); } finally { console.log = orig; }
   assert.equal(o.status, 200);
   assert.equal(logged.some((l) => l.includes(DESK_ID)), false, logged.join('\n'));
+  // Nor the name or email the pass now shows (2026-12-27).
+  assert.equal(logged.some((l) => l.includes(MEMBER.email) || l.includes('Person')), false, logged.join('\n'));
   for (const c of calls) {
     assert.equal(c.url.includes(DESK_ID), false, c.url);
     assert.equal(String(c.body || '').includes(DESK_ID), false, c.url);
@@ -2971,7 +2976,7 @@ test('front desk pass: the request id never appears in a URL, an outside call, a
   assert.equal(JSON.stringify(o.d).includes(DESK_ID), false, 'not in the reply either');
   // The page: the id goes only in the POST body to /api/join/prospect; never in a URL, a track() call or the event.
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
-  assert.equal(page.split('st.deskRequest').length - 1, 3, 'made once, sent once (the check and the set in prepareDesk, the body)');
+  assert.equal(page.split('st.deskRequest').length - 1, 3, 'made once, sent once (the check and the set in submitDesk, the body)');
   assert.ok(page.includes("r = await fetch('/api/join/prospect', { method: 'POST',"));
   const ev = page.slice(page.indexOf('function passEvent('), page.indexOf('\n  }\n', page.indexOf('function passEvent(')));
   assert.equal(/deskRequest|requestId/.test(ev), false);

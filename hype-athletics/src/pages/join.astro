@@ -226,6 +226,10 @@ const clubs = clubIds.map((id) => {
 
               <p class="err" data-err role="alert" hidden></p>
               <p class="trust small" data-pay-trust><Icon name="Lock" size={14} /><span>Next you’ll pay on HYPE’s payment page, run by ABC Financial. You’ll review and confirm your payment there before you’re charged.</span></p>
+              <!-- Front desk pass mode (settings.deskPass; Jamal, 2026-12-27: no middle page): the spam check and the line
+                   the legal reviewer passed sit right above the button, which gets the pass. Hidden in every other mode. -->
+              <div class="ts ts-desk" data-ts-desk hidden></div>
+              <p class="small desk-line" data-desk-line hidden>Get a front desk pass now and pay when you visit. Nothing is charged online.</p>
               <div class="actions actions-end">
                 <button type="button" class="btn btn-ghost back" data-back="plan"><Icon name="ArrowLeft" size={16} /> Back</button>
                 <button class="btn btn-primary btn-lg" type="submit" data-primary="details"><Icon name="Lock" size={16} />Continue to secure payment</button>
@@ -252,11 +256,6 @@ const clubs = clubIds.map((id) => {
                 <p class="mono small" data-pay-loading>Loading the secure payment form…</p>
               </div>
             </div>
-            <!-- Front desk pass mode (settings.deskPass, 2026-12-27): no card form; legal reviewer passed this text. -->
-            <div class="desk" data-desk hidden>
-              <p>Get a front desk pass now and pay when you visit. Nothing is charged online.</p>
-              <div class="actions"><button type="button" class="btn btn-primary" data-desk-go>Get my front desk pass</button></div>
-            </div>
             <div class="pay-alt" data-pay-alt hidden>
               <p data-pay-alt-text></p>
               <div class="actions">
@@ -282,6 +281,7 @@ const clubs = clubIds.map((id) => {
                 <p class="pass-code mono" data-pass-code></p>
                 <p class="small" data-pass-shot>Take a screenshot so you have it at the desk.</p>
                 <p class="h3 pass-name" data-pass-name></p>
+                <p class="pass-email" data-pass-email></p>
                 <p data-pass-gym></p>
                 <p><span class="muted">Plan:</span> <span data-pass-plan></span></p>
                 <p><span class="muted">Due at sign-up:</span> <b data-pass-due></b></p>
@@ -384,12 +384,19 @@ const clubs = clubIds.map((id) => {
   // ------------------------------------------------------------ steps
   const STEPS: Json = { plan: [1, 'Membership'], details: [2, 'Your info'], pay: [3, 'Payment'] };
   const ORDER = ['plan', 'details', 'pay', 'done'];
-  // Step 3's name in the step list, set on every step change and as soon as the plans reply arrives (loadClubPlans),
-  // so step 1 already says "Front desk pass" in pass mode. Off: "Payment", as in the markup.
-  function payStepName() {
-    const name = deskMode() ? 'Front desk pass' : 'Payment';
-    $('[data-dot="pay"] span').textContent = name;
-    return name;
+  // How many steps, set on every step change and as soon as the plans reply arrives (loadClubPlans). Front desk pass
+  // mode (Jamal, 2026-12-27: no middle page): two, "Membership" and "Your info"; the details step gets the pass. Every
+  // other mode: three, the markup as built.
+  const H_PLAN = document.getElementById('h-plan')?.textContent || '';
+  function stepCount() {
+    const desk = deskMode();
+    const bar = $('[data-progress]');
+    $('[data-dot="pay"]', bar).hidden = desk;
+    if (desk) bar.setAttribute('data-steps', '2'); else bar.removeAttribute('data-steps');
+    $('#h-plan').textContent = desk ? H_PLAN.replace(' of 3:', ' of 2:') : H_PLAN;
+    const n = desk ? 2 : 3;
+    const l = $('[data-step-label]'); l.textContent = (l.textContent || '').replace(/ of [23] /, ` of ${n} `);   // before show() sets it again
+    return n;
   }
   function show(step: string, opts: { focus?: boolean } = {}) {
     if (step !== st.step && ORDER.indexOf(step) < ORDER.indexOf(st.step)) track('join_back', { from_step: st.step });
@@ -406,9 +413,9 @@ const clubs = clubIds.map((id) => {
       const j = ORDER.indexOf(d.dataset.dot!); d.classList.toggle('on', j === i); d.classList.toggle('past', j < i);
       if (j === i) d.setAttribute('aria-current', 'step'); else d.removeAttribute('aria-current');
     });
-    // Front desk pass mode (2026-12-27): step 3 is "Front desk pass", in the label and the step list (phone and desktop).
-    const payName = payStepName();
-    const label = STEPS[step] ? `Step ${STEPS[step][0]} of 3 · ${step === 'pay' ? payName : STEPS[step][1]}` : '';
+    // Front desk pass mode (2026-12-27): "of 2", and the step list has two steps (phone and desktop).
+    const total = stepCount();
+    const label = STEPS[step] ? `Step ${STEPS[step][0]} of ${total} · ${STEPS[step][1]}` : '';
     $('[data-step-label]').textContent = label;
     $('[data-step-label]').hidden = !label;
     $('[data-progress]').hidden = step === 'done';
@@ -427,6 +434,10 @@ const clubs = clubIds.map((id) => {
       $('[data-live]').textContent = label || h?.textContent || '';
     }
     if (step !== 'done') history.replaceState(null, '', `${location.search}#${step}`);
+    // Front desk pass mode: the spam check is on the details step, above its button.
+    if (step === 'details' && deskMode()) turnstile();
+    // A pass refused because the plan closed or changed (submitDesk): step 1 reads the plans again.
+    if (step === 'plan' && st.replan) { st.replan = false; pickClub(st.club); }
   }
   function err(step: string, msg: string) {
     const e = $(`[data-step="${step}"] [data-err]`);
@@ -523,7 +534,7 @@ const clubs = clubIds.map((id) => {
       return;
     }
     st.data = data;
-    payStepName();   // the plans reply says deskPass: step 3's name changes now, on step 1
+    stepCount();   // the plans reply says deskPass: the step list has two steps now, on step 1
     $('[data-sample]').hidden = !data.sample;
     if (data.blocked) { frontDeskHere('join_front_desk_blocked'); return; }
     // New Year: a waitlist only (Jamal, 2026-12-19), when the server says so. No New Year plan is in data.plans.
@@ -873,7 +884,7 @@ const clubs = clubIds.map((id) => {
     // terms and the checkbox, so there is one clear thing to tap.
     bar.hidden = !p || st.step !== 'plan';
     root.dataset.bar = bar.hidden ? '' : '1';
-    $('[data-mbar-go]').textContent = st.step === 'details' ? (deskMode() ? 'Continue' : 'Continue to payment') : 'Next: your info';
+    $('[data-mbar-go]').textContent = st.step === 'details' ? (deskMode() ? 'Get my front desk pass' : 'Continue to payment') : 'Next: your info';
     if (st.step === 'details') renderKeyTerms();   // add-ons or plan changed: the key terms follow
     if (!p) return;
     const line = (a: string, b: string, cls = '') => `<div class="ln ${cls}"><dt>${a}</dt><dd>${b}</dd></div>`;
@@ -939,10 +950,14 @@ const clubs = clubIds.map((id) => {
   const detailsGo = $('[data-primary="details"]') as HTMLButtonElement;
   const CARD_GO_HTML = detailsGo.innerHTML;
   function noCardCopy(noCard: boolean) {
-    // Front desk pass mode (2026-12-27) never talks about paying online either: "Continue", no "Next you'll pay" line.
-    const quiet = noCard || deskMode();
-    detailsGo.innerHTML = quiet ? 'Continue' : CARD_GO_HTML;
+    // Front desk pass mode (2026-12-27) never talks about paying online either: no "Next you'll pay" line. Its button
+    // gets the pass from this step (Jamal, 2026-12-27: no middle page), with the spam check and the passed line above it.
+    const desk = deskMode();
+    const quiet = noCard || desk;
+    detailsGo.innerHTML = desk ? 'Get my front desk pass' : quiet ? 'Continue' : CARD_GO_HTML;
     $('[data-pay-trust]').hidden = quiet;
+    $('[data-ts-desk]').hidden = !desk;
+    $('[data-desk-line]').hidden = !desk;
     $('#h-pay').hidden = noCard;
     $('[data-pay-note]').hidden = noCard;
   }
@@ -1066,6 +1081,7 @@ const clubs = clubIds.map((id) => {
   $('[data-agree]').addEventListener('change', (e) => { if ((e.target as HTMLInputElement).checked) track('terms_accept', { plan_id: st.plan?.planId }); });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (deskMode() && (st.submitting || st.done)) return;   // a double tap (button or phone bar) makes one pass
     err('details', '');
     const m: Json = {};
     form.querySelectorAll<HTMLInputElement>('input, select').forEach((i) => { if (!i.closest('[data-person]') && i.name && i.type !== 'checkbox' && i.name !== 'heard' && i.name !== 'heardOther') m[i.name] = i.value; });
@@ -1098,20 +1114,23 @@ const clubs = clubIds.map((id) => {
       }
     }
     if (agreeNeeded() && !($('[data-agree]') as HTMLInputElement).checked) { err('details', AGREE_MISSING_LINE); ($('[data-agree]') as HTMLInputElement).focus(); return; }
+    if (deskMode() && root.dataset.turnstile && !tsToken) { err('details', 'Please finish the check above first.'); return; }   // the spam check above the button
     st.secondaries = people;
     st.member = m;
     track('details_submit', { plan_id: st.plan.planId });
-    // The button shows it is working while the payment step gets ready (prep/64 item 14).
+    // The button shows it is working while the payment step gets ready (prep/64 item 14), or while the pass is made.
     const go = $('[data-primary="details"]') as HTMLButtonElement;
     const label = go.innerHTML;
     go.classList.add('is-busy'); go.setAttribute('aria-busy', 'true'); go.disabled = true; go.textContent = deskMode() ? 'Getting your pass ready…' : 'Getting payment ready…';
-    Promise.resolve(st.plan.noCard ? prepareNoCard() : deskMode() ? prepareDesk() : preparePay()).finally(() => { go.classList.remove('is-busy'); go.removeAttribute('aria-busy'); go.disabled = false; go.innerHTML = label; });
+    Promise.resolve(st.plan.noCard ? prepareNoCard() : deskMode() ? submitDesk() : preparePay()).finally(() => { go.classList.remove('is-busy'); go.removeAttribute('aria-busy'); go.disabled = false; go.innerHTML = label; });
   });
 
   // No agreement panel, no lock and no ABC agreement read on this page (General Counsel, 2026-12-19): the box is
   // tickable from the start and agrees to the key terms shown above it; the agreement is signed at the front desk.
 
   // ------------------------------------------------------------ 3 · pay
+  // Where the spam check sits: on the details step in front desk pass mode (above its button), else on the pay step.
+  const tsBox = () => $(deskMode() ? '[data-ts-desk]' : '[data-ts]');
   function turnstile() {
     const key = root.dataset.turnstile;
     if (!key || (window as any).turnstile) return render();
@@ -1119,12 +1138,13 @@ const clubs = clubIds.map((id) => {
     const had = document.querySelector<HTMLScriptElement>('script[src^="https://challenges.cloudflare.com/turnstile/"]');
     if (had) { had.addEventListener('load', render, { once: true }); return; }
     const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.onload = render; document.head.appendChild(s);
-    function render() { const t = (window as any).turnstile; if (key && t && !$('[data-ts]').childElementCount) t.render($('[data-ts]'), { sitekey: key, theme: 'dark', callback: (v: string) => (tsToken = v) }); }
+    function render() { const t = (window as any).turnstile; const box = tsBox(); if (key && t && !box.childElementCount) t.render(box, { sitekey: key, theme: 'dark', callback: (v: string) => (tsToken = v) }); }
   }
   function resetTurnstile() {
     tsToken = '';   // a token works once: every attempt gets a fresh one
     const t = (window as any).turnstile;
-    if (t && $('[data-ts]').childElementCount) { try { t.reset($('[data-ts]')); } catch {} }
+    const box = tsBox();
+    if (t && box.childElementCount) { try { t.reset(box); } catch {} }
   }
   let payTimer = 0;
   // Monthly dues by bank account while today's amount goes on a card (ABC's own page offers this): two Pay Page
@@ -1144,7 +1164,6 @@ const clubs = clubIds.map((id) => {
   async function preparePay(phase: 'today' | 'draft' = 'today', keepToken = false) {
     if (phase === 'today') { st.firstPay = null; if (!canSplit()) st.draftChoice = 'card'; }
     show('pay'); err('pay', ''); if (!keepToken && phase === 'today') resetTurnstile();
-    $('[data-desk]').hidden = true; $('[data-pay-note]').hidden = false; $('[data-paybox]').hidden = false; $('#h-pay').textContent = 'Secure payment';
     $('[data-busy-note]').hidden = true;
     $('[data-paychoice]').hidden = !canSplit() || phase === 'draft';
     const split = twoPasses();
@@ -1214,23 +1233,19 @@ const clubs = clubIds.map((id) => {
   }
 
   // ------------------------------------------------------------ front desk pass (2026-12-27)
-  // settings.deskPass (server/join.js deskPassOn): no card form at all. Details go straight to this step: one button,
-  // the spam check, then the pass. One request id per pass, made once, so a double click or a resend gets the same pass.
+  // settings.deskPass (server/join.js deskPassOn): no card form and no step 3 (Jamal, 2026-12-27: "it looks like an
+  // unfinished form"). The details step's own button checks the form, then sends it here: the spam check sits above
+  // that button, and the pass shows straight after. One request id per pass, made once, so a double tap or a resend
+  // gets the same pass. Every error stays on the details step with what they typed kept.
   const deskMode = () => Boolean(st.data && st.data.settings && st.data.settings.deskPass === true) && !(st.plan && st.plan.noCard);
   const newRequestId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  function prepareDesk() {
-    show('pay'); err('pay', ''); resetTurnstile();
-    $('#h-pay').textContent = 'Finish at the front desk';
-    for (const sel of ['[data-pay-note]', '[data-paychoice]', '[data-pay-phase]', '[data-busy-note]', '[data-pay-alt]', '[data-paybox]']) $(sel).hidden = true;
-    $('[data-desk]').hidden = false;
-    turnstile();
-    if (!st.deskRequest) st.deskRequest = newRequestId();
-  }
-  $('[data-desk-go]').addEventListener('click', async () => {
+  // The words of the error screen this path used before (call the front desk), now on the details step: too many
+  // passes from here (429), not saved and staff not reached (503), anything else.
+  const DESK_FAILED_LINE = 'We couldn’t finish online. Please call the front desk and we’ll sign you up.';
+  async function submitDesk() {
     if (st.submitting || st.done) return;
-    if (root.dataset.turnstile && !tsToken) { err('pay', 'Please finish the check above first.'); return; }
-    st.submitting = true; err('pay', '');
-    const b = $('[data-desk-go]') as HTMLButtonElement; b.disabled = true;
+    st.submitting = true;
+    if (!st.deskRequest) st.deskRequest = newRequestId();
     let r: Response | null = null; let res: Json = {};
     try {
       r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
@@ -1238,16 +1253,22 @@ const clubs = clubIds.map((id) => {
         turnstile: tsToken, source: (window as any).hypeSource?.() || {}, heard: st.heard || undefined }) });
       res = await r.json();
     } catch {}
-    st.submitting = false; b.disabled = false;
+    st.submitting = false;
     if (r && r.ok && res.state === 'pass' && res.pass) { showPass(res.pass); passEvent(res); return; }
-    if (r && r.status === 403) { resetTurnstile(); err('pay', 'Please finish the check above first.'); return; }
-    if (r && r.status === 409) { show('plan'); pickClub(st.club); err('plan', `That plan is no longer open online. Please choose again. ${stopEnding(false)}`); return; }
-    result('error');   // 429 (too many passes from here), 503 (not saved and staff not reached), anything else: call the desk
-  });
+    resetTurnstile();   // the token was used up: a fresh check for the next try
+    if (r && r.status === 403) { err('details', 'Please finish the check above first.'); return; }
+    // The plan closed or changed: the plan list is read again when they go back to step 1 (show).
+    if (r && r.status === 409) { st.replan = true; err('details', `That plan is no longer open online. Please choose again. ${stopEnding(false)}`); return; }
+    err('details', DESK_FAILED_LINE);
+  }
   function showPass(p: Json) {
     result('pass');
+    // "First Last" and the email under it (Jamal, 2026-12-27): from the server's reply (the saved row on a replay), else
+    // from the form just filled in. Text only; never in a URL, an event or a log line.
+    const m = st.member || {};
     $('[data-pass-code]').textContent = p.code;
-    $('[data-pass-name]').textContent = p.firstName;
+    $('[data-pass-name]').textContent = [p.firstName || m.firstName, p.lastName || m.lastName].filter(Boolean).join(' ');
+    $('[data-pass-email]').textContent = p.email || m.email || '';
     $('[data-pass-gym]').textContent = `HYPE ${p.clubName}`;
     $('[data-pass-plan]').textContent = p.plan;
     $('[data-pass-due]').textContent = money(p.dueToday);
@@ -1544,6 +1565,7 @@ const clubs = clubIds.map((id) => {
   .join-page .small { font-size: var(--t-13); }
   .join-page .progress { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; list-style: none; padding: 0; margin: 2px 0 0; max-width: 320px; }
   .join-page .progress[hidden] { display: none; }
+  .join-page .progress[data-steps="2"] { grid-template-columns: repeat(2, 1fr); }   /* front desk pass mode */
   .join-page .progress li { height: 4px; border-radius: 2px; background: var(--line); }
   .join-page .progress li.past, .join-page .progress li.on { background: var(--accent); }
 
@@ -1715,6 +1737,13 @@ const clubs = clubIds.map((id) => {
   .join-page .pass p { margin: 0; }
   .join-page .pass-code { font-size: clamp(2.2rem, 11vw, 3.4rem); font-weight: 700; letter-spacing: 0.08em; line-height: 1.1; word-break: keep-all; white-space: nowrap; }
   .join-page .pass-name { margin: 0; }
+  /* The name and email (2026-12-27): a long email or name wraps anywhere inside the card, never wider than a 375 px phone. */
+  .join-page .pass { max-width: 100%; min-width: 0; }
+  .join-page .pass > * { min-width: 0; }
+  .join-page .pass-name, .join-page .pass-email { overflow-wrap: anywhere; word-break: break-word; }
+  .join-page .pass-email { color: var(--fg-2); }
+  /* Front desk pass mode: the spam check and the passed line just above the details step's button. */
+  .join-page .desk-line { margin: 0; }
   .join-page .visit { display: grid; gap: 8px; width: 100%; }
   .join-page .visit[hidden] { display: none; }
   .join-page .visit > * { margin: 0; }

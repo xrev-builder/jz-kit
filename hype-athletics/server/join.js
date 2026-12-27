@@ -326,8 +326,10 @@ async function passBudget(env, request, now = new Date()) {
 // ABC is written only on the real site with live keys: never on the test site.
 export const abcProspectWrites = (env) => on(env, 'ABC_PROSPECTS_ENABLED') && live(env) && env.JOIN_PREVIEW !== 'true';
 // What the page shows: the code, first name, gym, plan and amount due (cents). Nothing else from the row.
+// The pass shows "First Last" and the email under it (Jamal, 2026-12-27). Only in this reply to the person who typed
+// them: never in a URL, an event or a log line.
 export const deskPassReply = (row) => ({ state: 'pass', pass: { code: String(row.pass_code || ''), firstName: String(row.first_name || ''),
-  club: String(row.club || ''), clubName: (CLUBS[row.club] || {}).name || '', plan: String(row.plan_name || ''), dueToday: Number(row.due_today) || 0 } });
+  lastName: String(row.last_name || ''), email: String(row.email || ''), club: String(row.club || ''), clubName: (CLUBS[row.club] || {}).name || '', plan: String(row.plan_name || ''), dueToday: Number(row.due_today) || 0 } });
 // The ABC prospect for a pass, then one note with the pass code (POST /prospects/{id}/notes, body { note: { text } },
 // ABC's "Add Prospect Notes"). Each call on the cap, at most 8 seconds, never retried. Returns noted, added, failed,
 // cap or timeout; saved on the row when the row exists. Never throws.
@@ -976,7 +978,7 @@ async function route(request, env, action, ctx) {
     // the date of birth given, no insurance plan); the page's helper still refuses on GPC and the opt-out. Never the
     // reasons. Only on the first answer: a repeat (double click) sends no event.
     const ads = !isInsurancePlan(club, listed) && age !== null && age >= 18;   // no date of birth: unknown, so no
-    return json(200, { ...deskPassReply({ pass_code: code, club, plan_name: planName, due_today: dueToday, first_name: v.member.firstName }), ads });
+    return json(200, { ...deskPassReply({ pass_code: code, club, plan_name: planName, due_today: dueToday, first_name: v.member.firstName, last_name: v.member.lastName, email: v.member.email }), ads });
   }
 
   return json(404, { error: 'not_found' });

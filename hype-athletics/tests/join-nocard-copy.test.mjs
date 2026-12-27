@@ -18,9 +18,9 @@ test('no-card copy: one switch sets all four, from the plan\'s noCard, on every 
   const at = PAGE.indexOf('function noCardCopy(');
   assert.ok(at > 0, 'no noCardCopy()');
   const body = PAGE.slice(at, PAGE.indexOf('\n  }', at));
-  // Front desk pass mode (2026-12-27) is quiet too: "Continue" and no "Next you'll pay" line; its step 3 is its own.
-  assert.match(body, /const quiet = noCard \|\| deskMode\(\);/);
-  assert.match(body, /detailsGo\.innerHTML = quiet \? 'Continue' : CARD_GO_HTML;/);
+  // Front desk pass mode (2026-12-27) is quiet too: no "Next you'll pay" line; its button gets the pass.
+  assert.match(body, /const desk = deskMode\(\);\n\s+const quiet = noCard \|\| desk;/);
+  assert.match(body, /detailsGo\.innerHTML = desk \? 'Get my front desk pass' : quiet \? 'Continue' : CARD_GO_HTML;/);
   assert.match(body, /\$\('\[data-pay-trust\]'\)\.hidden = quiet;/);
   for (const sel of ["\\$\\('#h-pay'\\)", "\\$\\('\\[data-pay-note\\]'\\)"]) {
     assert.match(body, new RegExp(`${sel}\\.hidden = noCard;`), sel);
@@ -40,11 +40,10 @@ test('no-card copy: one switch sets all four, from the plan\'s noCard, on every 
 });
 
 test('front desk pass mode (2026-12-27): its labels, no tick, the key-terms rows, and its one analytics event; other modes keep theirs', () => {
-  assert.ok(PAGE.includes("st.step === 'details' ? (deskMode() ? 'Continue' : 'Continue to payment') : 'Next: your info'"));
+  assert.ok(PAGE.includes("st.step === 'details' ? (deskMode() ? 'Get my front desk pass' : 'Continue to payment') : 'Next: your info'"));
   assert.ok(PAGE.includes("go.textContent = deskMode() ? 'Getting your pass ready…' : 'Getting payment ready…';"));
-  assert.ok(PAGE.includes("const name = deskMode() ? 'Front desk pass' : 'Payment';"));
-  assert.ok(PAGE.includes('$(\'[data-dot="pay"] span\').textContent = name;'));
-  assert.ok(PAGE.includes('const payName = payStepName();'));
+  assert.ok(PAGE.includes('const total = stepCount();'));
+  assert.ok(PAGE.includes('const label = STEPS[step] ? `Step ${STEPS[step][0]} of ${total} · ${STEPS[step][1]}` : \'\';'));
   assert.match(PAGE, /<li data-dot="pay"><span>Payment<\/span><\/li>/, 'the built page still says Payment');
   // Legal reviewer: no tick; the box keeps every word but two rows and one first line.
   assert.match(PAGE, /<label class="check" data-agree-row><input type="checkbox" data-agree /);
@@ -75,8 +74,8 @@ test('front desk pass mode: no "today" amount text remains; every "today" on the
   assert.ok(PAGE.includes("$('[data-mbar-due-label]').textContent = dueWord;"));
   // Every other line with the word "today" (comments aside), and why it never shows in pass mode.
   const ALLOWED = [
-    ['One card for today and every month', 'card step choice; the card step is hidden in pass mode (prepareDesk)'],
-    ['Card for today, checking or savings', 'card step choice; hidden in pass mode'],
+    ['One card for today and every month', 'card step choice; pass mode never opens the card step (submitDesk from details)'],
+    ['Card for today, checking or savings', 'card step choice; never shown in pass mode'],
     ['data-mbar-due-label>Due today<', 'the markup default; renderSummary sets dueWord before the bar shows'],
     ["const nowWord = ", 'the switch'], ["const nowRow = ", 'the switch'], ["const nowLine = ", 'the switch'],
     ["deskMode() ? 'At sign-up' : 'Today'", 'the switch'], ["i === 0 && a === 'Today' ? ['At sign-up'", 'deskTerms'],
@@ -90,10 +89,10 @@ test('front desk pass mode: no "today" amount text remains; every "today" on the
   assert.ok(PAGE.includes("deskMode() ? 'at sign-up' : 'today'") && PAGE.includes("deskMode() ? 'At sign-up' : 'Today'"));
 });
 
-test('front desk pass walkthrough fixes (2026-12-27): step 3 named on step 1, one call button on the pass, no dated next charge', () => {
-  // 1. The step list (one list, phone and desktop) is renamed as soon as the plans reply is stored, not only on a step change.
+test('front desk pass walkthrough fixes (2026-12-27): the step count set on step 1, one call button on the pass, no dated next charge', () => {
+  // 1. The step list (one list, phone and desktop) is set as soon as the plans reply is stored, not only on a step change.
   const load = PAGE.slice(PAGE.indexOf('    st.data = data;\n'), PAGE.indexOf('    st.data = data;\n') + 200);
-  assert.match(load, /^    st\.data = data;\n    payStepName\(\);/);
+  assert.match(load, /^    st\.data = data;\n    stepCount\(\);/);
   assert.equal((PAGE.match(/<ol class="progress" data-progress>/g) || []).length, 1, 'one step list for every width');
   // 2. The lower call button hides on the pass only; "Back to home" stays; the pass card keeps its own call button.
   assert.ok(PAGE.includes('<a class="btn btn-secondary" data-call data-done-call href="#">Call the front desk</a><a class="btn btn-ghost" href="/">Back to home</a>'));
@@ -108,6 +107,58 @@ test('front desk pass walkthrough fixes (2026-12-27): step 3 named on step 1, on
   const uses = PAGE.split('\n').filter((l) => l.includes('n.firstDue') && !/^\s*\/\//.test(l));
   assert.equal(uses.length, 3, uses.join('\n'));
   assert.ok(uses.some((l) => l.includes("<dt>Next charge</dt>")));
+});
+
+test('front desk pass, no middle page (Jamal, 2026-12-27): details goes straight to the pass; two steps; errors stay on details', () => {
+  const fn = (name) => { const a = PAGE.indexOf(`function ${name}(`); assert.ok(a > 0, name); return PAGE.slice(a, PAGE.indexOf('\n  }\n', a)); };
+  // The middle page is gone: no desk block, no button of its own, no "Finish at the front desk" heading, no prepareDesk.
+  for (const gone of ['data-desk-go', 'data-desk ', 'Finish at the front desk', 'prepareDesk', 'payStepName']) assert.equal(PAGE.includes(gone), false, gone);
+  // On the details step, hidden unless pass mode: the spam check, then the passed line, right above the button.
+  const det = PAGE.slice(PAGE.indexOf('<section class="step" data-step="details"'), PAGE.indexOf('<section class="step" data-step="pay"'));
+  assert.match(det, /<div class="ts ts-desk" data-ts-desk hidden><\/div>\n\s+<p class="small desk-line" data-desk-line hidden>Get a front desk pass now and pay when you visit\. Nothing is charged online\.<\/p>\n\s+<div class="actions actions-end">/);
+  const nc = fn('noCardCopy');
+  assert.ok(nc.includes("$('[data-ts-desk]').hidden = !desk;") && nc.includes("$('[data-desk-line]').hidden = !desk;"));
+  assert.ok(PAGE.includes("const tsBox = () => $(deskMode() ? '[data-ts-desk]' : '[data-ts]');"));
+  assert.ok(PAGE.includes("if (step === 'details' && deskMode()) turnstile();"));
+  // The submit: a double tap is one pass; the form is checked first (field_error), the spam check before details_submit.
+  const sub = PAGE.slice(PAGE.indexOf("form.addEventListener('submit'"), PAGE.indexOf('// No agreement panel, no lock'));
+  assert.match(sub, /^form\.addEventListener\('submit', \(e\) => \{\n\s+e\.preventDefault\(\);\n\s+if \(deskMode\(\) && \(st\.submitting \|\| st\.done\)\) return;/);
+  const order = ["track('field_error'", "if (deskMode() && root.dataset.turnstile && !tsToken) { err('details', 'Please finish the check above first.'); return; }", "track('details_submit'", 'go.disabled = true;', 'deskMode() ? submitDesk() : preparePay()'];
+  let at = -1; for (const s of order) { const i = sub.indexOf(s); assert.ok(i > at, s); at = i; }
+  // submitDesk: once, errors on details (nothing typed is lost: the form is never reset, the step never changes).
+  const sd = PAGE.slice(PAGE.indexOf('async function submitDesk('), PAGE.indexOf('function showPass('));
+  assert.ok(sd.includes('if (st.submitting || st.done) return;\n    st.submitting = true;'));
+  assert.equal(/show\(|result\(|\.reset\(\)|err\('pay'|err\('plan'/.test(sd), false, 'no step change and no reset on an error');
+  for (const s of ["if (r && r.status === 403) { err('details', 'Please finish the check above first.'); return; }",
+    "if (r && r.status === 409) { st.replan = true; err('details', `That plan is no longer open online. Please choose again. ${stopEnding(false)}`); return; }",
+    "err('details', DESK_FAILED_LINE);", 'resetTurnstile();']) assert.ok(sd.includes(s), s);
+  assert.ok(PAGE.includes("const DESK_FAILED_LINE = 'We couldn’t finish online. Please call the front desk and we’ll sign you up.';"));
+  assert.ok(PAGE.includes("error: ['We couldn’t finish online', 'Please call the front desk and we’ll sign you up.'],"), 'the same words as the error screen');
+  assert.ok(PAGE.includes("if (step === 'plan' && st.replan) { st.replan = false; pickClub(st.club); }"));
+  // Two steps in pass mode: the pay dot hidden, "of 2" in the label and the plan heading; three otherwise, as built.
+  const sc = fn('stepCount');
+  for (const s of ["$('[data-dot=\"pay\"]', bar).hidden = desk;", "if (desk) bar.setAttribute('data-steps', '2'); else bar.removeAttribute('data-steps');",
+    "$('#h-plan').textContent = desk ? H_PLAN.replace(' of 3:', ' of 2:') : H_PLAN;", 'const n = desk ? 2 : 3;']) assert.ok(sc.includes(s), s);
+  assert.ok(PAGE.includes('.join-page .progress[data-steps="2"] { grid-template-columns: repeat(2, 1fr); }'));
+  // The pass screen hides the step list, so no step looks unfinished; Back never resubmits (the pass is a fetch, and
+  // the done step writes no history entry).
+  assert.ok(PAGE.includes("$('[data-progress]').hidden = step === 'done';"));
+  assert.ok(PAGE.includes("if (step !== 'done') history.replaceState(null, '', `${location.search}#${step}`);"));
+  assert.equal(/pushState|addEventListener\('(popstate|hashchange)'/.test(PAGE), false);
+});
+
+test('front desk pass: "First Last" and the email on the pass, wrapping inside the card, never in an event', () => {
+  assert.match(PAGE, /<p class="h3 pass-name" data-pass-name><\/p>\n\s+<p class="pass-email" data-pass-email><\/p>/);
+  const sp = PAGE.slice(PAGE.indexOf('function showPass('), PAGE.indexOf('\n  }\n', PAGE.indexOf('function showPass(')));
+  assert.ok(sp.includes("$('[data-pass-name]').textContent = [p.firstName || m.firstName, p.lastName || m.lastName].filter(Boolean).join(' ');"));
+  assert.ok(sp.includes("$('[data-pass-email]').textContent = p.email || m.email || '';"));
+  assert.equal(sp.includes('innerHTML'), false, 'text only');
+  assert.ok(PAGE.includes('.join-page .pass-name, .join-page .pass-email { overflow-wrap: anywhere; word-break: break-word; }'));
+  assert.ok(PAGE.includes('.join-page .pass > * { min-width: 0; }'));
+  // The event: the same three parameters; the name and email reach only the helper's own person field (hashed there).
+  const ev = PAGE.slice(PAGE.indexOf('function passEvent('), PAGE.indexOf('\n  }\n', PAGE.indexOf('function passEvent(')));
+  assert.equal(/lastName|firstName|p\.email/.test(ev), false);
+  assert.equal(/track\([^)]*(email|lastName)/.test(PAGE), false);
 });
 
 test('no-card copy: with the step heading hidden, opening a step focuses the step itself, never nowhere', () => {

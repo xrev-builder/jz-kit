@@ -69,8 +69,9 @@ test('every spam-check widget is pinned to the dark theme; none says "auto"', ()
   const lt = SRC.find(({ f }) => f === 'src/components/LeadTurnstile.astro');
   assert.match(lt.s, /class="cf-turnstile"[^>]*data-theme="dark"/);
   const jn = SRC.find(({ f }) => f === 'src/pages/join.astro');
-  // join.astro: t.render($('[data-ts]'), { sitekey, theme, callback }), where t is window.turnstile.
-  const renders = [...jn.s.matchAll(/\.render\(\s*\$\('\[data-ts\]'\)\s*,\s*(\{[^}]*\})/g)].map((m) => m[1]);
+  // join.astro: t.render(box, { sitekey, theme, callback }), where t is window.turnstile and box is tsBox() (the pay
+  // step's [data-ts], or the details step's [data-ts-desk] in front desk pass mode, 2026-12-27).
+  const renders = [...jn.s.matchAll(/\.render\(\s*box\s*,\s*(\{[^}]*\})/g)].map((m) => m[1]);
   assert.equal(renders.length, 1, 'join.astro renders the widget once');
   for (const r of renders) assert.match(r, /theme:\s*'dark'/, r);
   for (const { f, s } of SRC) {
