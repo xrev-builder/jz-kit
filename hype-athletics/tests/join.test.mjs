@@ -2816,6 +2816,74 @@ test('front desk pass: a double click (same request id) gets the same pass with 
   assert.equal(bad.status, 400); assert.equal(bad.abc.length, 0);
 });
 
+test('front desk pass, Meta: one CompleteRegistration per new pass, hashed, no value, never Purchase; off with the switch; every opt-out and any doubt about age skips it; a failure never touches the pass', async () => {
+  const { META_PASS_FIELDS } = await import('../server/joinstore.js');
+  const M = (extra = {}) => DESK({ ...META_ENV, ...extra });
+  const PAGE_DATA = { fbc: GRANTED.fbc, fbp: GRANTED.fbp, consent_ad_user_data: 'granted', page_path: '/join/', gpc: false };
+  const adult = (extra = {}) => deskBody({ member: { ...MEMBER, birthday: '1990-04-02' }, others: 0, page: PAGE_DATA, ...extra });
+  const graph = () => calls.filter((c) => c.url.includes('graph.facebook.com'));
+  const withMeta = (reply = { events_received: 1 }) => [[/graph\.facebook\.com/, reply], ...deskRoutes()];
+
+  const env = M();
+  const o = await deskRun(env, adult(), withMeta());
+  assert.equal(o.d.state, 'pass');
+  assert.equal(graph().length, 1);
+  const sent = JSON.parse(graph()[0].body);
+  const ev = sent.data[0];
+  assert.equal(sent.data.length, 1);
+  assert.equal(ev.event_name, 'CompleteRegistration');
+  assert.deepEqual(Object.keys(ev).sort(), ['action_source', 'event_id', 'event_name', 'event_source_url', 'event_time', 'user_data'], 'no custom_data: no value');
+  for (const k of Object.keys(ev.user_data)) assert.ok(META_PASS_FIELDS.includes(k), k);
+  assert.deepEqual([ev.user_data.em, ev.user_data.ph, ev.user_data.fn, ev.user_data.ln], [[await sha(MEMBER.email)], [await sha('13135550100')], [await sha('test')], [await sha('person')]]);
+  assert.deepEqual([ev.user_data.fbc, ev.user_data.fbp], [GRANTED.fbc, GRANTED.fbp]);
+  assert.match(ev.event_id, /^[0-9a-f]{20}$/);
+  assert.match(ev.event_source_url, /^https:\/\/[^?#]+\/join\/$/);
+  const raw = JSON.stringify(ev);
+  for (const no of [MEMBER.email, MEMBER.cellPhone, 'Person', DESK_ID, o.d.pass.code, o.d.pass.plan, 'value', 'Purchase', 'country']) assert.equal(raw.includes(no), false, no);
+  assert.equal(o.row.meta_state, 'sent');
+  // The same request again: the same pass, no second event. A new pass is a new event id.
+  assert.equal((await deskRun(env, adult(), withMeta())).d.state, 'pass');
+  assert.equal(graph().length, 0);
+  await deskRun(env, adult({ requestId: 'cd'.repeat(16) }), withMeta());
+  assert.notEqual(JSON.parse(graph()[0].body).data[0].event_id, ev.event_id);
+
+  // Off (as on the live site), an opt-out, or any doubt about age: nothing is sent, the pass is given, the row says why.
+  const skip = async (label, want, e, b, headers) => {
+    calls = []; mockAbc(withMeta());
+    const r = new Request('https://hype.test/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(b) });
+    const res = await handleJoin(r, e, 'prospect');
+    assert.equal((await res.json()).state, 'pass', label);
+    assert.equal(graph().length, 0, label);
+    assert.equal(e.JOIN_DB.attempts.get(DESK_ID).meta_state, want, label);
+  };
+  await skip('switch off', 'skipped:disabled', M({ META_CAPI_ENABLED: 'false' }), adult());
+  await skip('no keys', 'skipped:not_configured', M({ META_CAPI_TOKEN: '' }), adult());
+  await skip('GPC from the page', 'skipped:gpc', M(), adult({ page: { ...PAGE_DATA, gpc: true } }));
+  await skip('GPC header', 'skipped:gpc', M(), adult(), { 'Sec-GPC': '1' });
+  await skip('the privacy choices cookie', 'skipped:optout', M(), adult(), { Cookie: '_ga=GA1.1.1.2; hype_dns=1' });
+  await skip('said no', 'skipped:denied', M(), adult({ page: { ...PAGE_DATA, consent_ad_user_data: 'denied' } }));
+  await skip('under 18', 'skipped:minor', M(), adult({ member: { ...MEMBER, birthday: `${new Date().getFullYear() - 17}-01-01` } }));
+  await skip('no date of birth', 'skipped:minor', M(), adult({ member: MEMBER }));
+  await skip('someone else on the plan', 'skipped:minor', M(), adult({ others: 1 }));
+  await skip('an older page that does not say', 'skipped:minor', M(), adult({ others: undefined }));
+
+  // Meta refuses or the network fails: the pass, the staff alert and the row stand.
+  for (const [reply, want] of [[{ status: 400, body: {} }, 'rejected:400'], [() => { throw new Error('network'); }, 'failed']]) {
+    const f = await deskRun(M(), adult(), withMeta(reply));
+    assert.deepEqual([f.d.state, f.mail.length, f.row.meta_state], ['pass', 1, want]);
+  }
+  // The row did not save: nothing to claim, nothing sent.
+  const unsaved = M(); unsaved.JOIN_DB.failDesk = true;
+  assert.equal((await deskRun(unsaved, adult(), withMeta())).d.state, 'pass');
+  assert.equal(graph().length, 0);
+  const js = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
+  assert.match(js, /minor: age === null \|\| age < 18 \|\| body\.others !== 0, insurance: isInsurancePlan\(club, listed\),/);
+  // The page sends the answers and a count; /join/ still has no Meta pixel.
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.match(page, /page: pageData\(\), others: \(st\.secondaries \|\| \[\]\)\.length,/);
+  assert.equal(/fbq\(|connect\.facebook\.net/.test(page), false);
+});
+
 test('front desk pass email (DESK_PASS_EMAIL): off unless exactly "true"; on, one per new pass, saved on the row; never on a replay or an unsaved row; a failure never touches the pass', async () => {
   const toPerson = (o) => o.mail.filter((m) => m.subject === 'Your HYPE front desk pass');
   for (const v of [undefined, '', 'false', 'TRUE', '1']) {

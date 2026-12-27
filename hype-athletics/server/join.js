@@ -41,7 +41,7 @@ import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADU
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveReplyRecord, claimProspect, saveProspectResult,saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk, unsentConfirms, CONFIRM_TRIES,
-  newPassCode, startDeskPass, readDeskPass, alertDeskPass, sendDeskPassEmail } from './joinstore.js';
+  newPassCode, startDeskPass, readDeskPass, alertDeskPass, sendDeskPassEmail, sendMetaRegistration } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -970,8 +970,30 @@ async function route(request, env, action, ctx) {
       if (r.sent !== 1) { try { console.log('join-desk-email-failed', JSON.stringify({ club, status: r.status || 0 })); } catch { /* logging only */ } }
       try { await saveEmailResult(env.JOIN_DB, tx, 'confirm', r); } catch { /* the log line stands */ }
     };
+    // Meta Conversions API CompleteRegistration (Jamal, 2026-12-27), only with META_CAPI_ENABLED "true": one per new pass
+    // whose row is saved (claimed on the row, as a sale's Purchase), server only, never retried, no value. The same
+    // opt-outs as a sale, and stricter on age: an adult by the date of birth given, with nobody else on the plan (the
+    // page says how many; unknown counts as someone). The result is the row's meta_state; it never touches the pass.
+    const tellMeta = async () => {
+      if (saved !== 'saved') return;
+      let result = 'failed';
+      try {
+        const clean = cleanTracking(body.source, body.page);
+        result = await sendMetaRegistration(env, {
+          eventId: await opaqueSaleId(tx, env.JOIN_EVENT_SALT || ''), member: v.member, tracking: clean,
+          gpc: request.headers.get('Sec-GPC') === '1' || Boolean(body.page && (body.page.gpc === true || body.page.gpc === '1')),
+          optOut: /(?:^|;\s*)hype_dns=1(?:;|$)/.test(request.headers.get('Cookie') || ''),
+          minor: age === null || age < 18 || body.others !== 0, insurance: isInsurancePlan(club, listed),
+          ip: request.headers.get('CF-Connecting-IP') || '', userAgent: request.headers.get('User-Agent') || '',
+          sourceUrl: `${new URL(request.url).origin}${clean.page_path || '/join/'}`,
+          claim: () => claimMetaSend(env.JOIN_DB, tx),
+        });
+      } catch { result = 'failed'; }
+      if (result === 'skipped:already_handled') return;   // someone else's state stands
+      try { await saveMetaResult(env.JOIN_DB, tx, result); } catch { /* nothing else to do */ }
+    };
     const work = (async () => {
-      const toPerson = emailPass();
+      const toPerson = emailPass(); const toMeta = tellMeta();
       const abc = abcProspectWrites(env) ? await deskProspect(env, club, tx, v.member, source.campaignId, { planName, due: money(dueToday) }, saved === 'saved') : 'off';
       let mail = { sent: 0, status: 0 };
       try {
@@ -980,7 +1002,7 @@ async function route(request, env, action, ctx) {
       } catch { mail = { sent: 0, status: 0 }; }
       if (saved === 'saved') { try { await saveEmailResult(env.JOIN_DB, tx, 'alert', mail); } catch { /* the log line stands */ } }
       try { console.log('join-desk-pass', JSON.stringify({ club, saved, abc, alert: mail.status || 0 })); } catch { /* logging only */ }
-      await toPerson;   // never throws
+      await toPerson; await toMeta;   // neither ever throws
       return { abc, mail };
     })();
     if (saved !== 'saved') {

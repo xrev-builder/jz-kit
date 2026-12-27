@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   opt_out          INTEGER DEFAULT 0,  -- 1 when the "Your privacy choices" cookie hype_dns=1 came with the sign-up
   has_minor        INTEGER DEFAULT 0,  -- 1 when anyone on the agreement is under 18 by date of birth
   ads_upload_ok    INTEGER DEFAULT 0,  -- 1 only when none of: gpc, opt_out, consent denied, a minor. Google upload filters on it.
-  meta_state       TEXT,               -- Meta Conversions API Purchase: sent, rejected:<http>, timeout, failed, skipped:<why>
+  meta_state       TEXT,               -- Meta Conversions API, one event a row (a sale's Purchase, a pass's CompleteRegistration): sent, rejected:<http>, timeout, failed, skipped:<why>
   note_state       TEXT,               -- the ABC source note: added, timeout or failed (empty when none was sent)
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL,
