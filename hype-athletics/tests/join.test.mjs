@@ -1466,7 +1466,7 @@ test('/version: answered before every switch, no ABC, no database, no-store, x-a
   assert.equal(post.status, 405);
   assert.equal(post.headers.get('x-abc-calls'), '0');
   // Routed on the test site's Worker, and answered first in handleJoin.
-  assert.match(readFileSync(new URL('../deploy/worker.js', import.meta.url), 'utf8'), /\\\/api\\\/join\\\/\(version\|plans\|prices\|paypage\|agreement\|prospect\)/);   // no 'terms' since 2026-12-19
+  assert.match(readFileSync(new URL('../deploy/worker.js', import.meta.url), 'utf8'), /\\\/api\\\/join\\\/\(version\|plans\|prices\|offer\|paypage\|agreement\|prospect\)/);   // no 'terms' since 2026-12-19; offer (the home banner) since 2026-12-27
   const src = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
   assert.match(src, /export async function handleJoin\(request, env, action, ctx\) \{\n  if \(action === 'version'\) return versionReply\(request, env\);\n/);
 });
@@ -4940,8 +4940,22 @@ test('front desk pass mode: which plans each gym shows, on the ABC read of 2026-
       assert.ok(allowedEntry('9554', id), id); assert.equal(isOpenPlan('9554', id), false, id);
       assert.ok(EXPECTED['9554'][id].yearly, id);
     }
-    // The card step and the agreement never read it (deskSwitches only on /plans and /prospect).
+    // Who reads the pass-mode list, by name: /plans, /prospect, and limitedOffer (the New Year offer, 2026-12-27), which
+    // only /offer and /plans call. The card step and the agreement read neither, nor anything else of the offer's.
     const src = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
-    assert.equal((src.match(/deskSwitches\(env, request\)/g) || []).length, 2);
+    const part = (from, to) => { const i = src.indexOf(from); const j = src.indexOf(to, i); assert.ok(i > 0 && j > i, `${from} ... ${to}`); return src.slice(i, j); };
+    const count = (s, w) => s.split(w).length - 1;
+    const DESK_CALL = 'deskSwitches(env, request)'; const OFFER_CALL = 'await limitedOffer(';
+    const offerFn = part('async function limitedOffer(', '\n}\n');
+    const offerStep = part("if (action === 'offer') {", "if (action === 'prices') {");
+    const plansStep = part("if (action === 'plans') {", "if (action === 'paypage') {");
+    const cardSteps = part("if (action === 'paypage') {", "if (action === 'prospect') {");
+    const prospectStep = part("if (action === 'prospect') {", "return json(404, { error: 'not_found' });");
+    assert.deepEqual([offerFn, plansStep, prospectStep].map((s) => count(s, DESK_CALL)), [1, 1, 1]);
+    assert.equal(count(src, DESK_CALL), 3, 'and nowhere else');
+    assert.deepEqual([offerStep, plansStep].map((s) => count(s, OFFER_CALL)), [1, 1]);
+    assert.equal(count(src, OFFER_CALL), 2, 'and nowhere else');
+    assert.ok(cardSteps.includes("if (action === 'agreement') {"), 'both card steps are in this part');
+    assert.equal(/deskSwitches|limitedOffer|promoSellable|startOfferPass|deskPass:/.test(cardSteps), false);
   } finally { setOpenForTests(ALL_OPEN); }
 });
