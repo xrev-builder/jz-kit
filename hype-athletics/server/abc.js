@@ -347,9 +347,11 @@ function additionalCount(v) {
 // first payment date, fees or tax, who Family covers, who qualifies, cancellation) comes from the ABC plan itself
 // once HYPE creates it, and is listed as "needs Jamal" in prep/58 until then.
 export const NEW_YEAR_2027 = {
-  // REAL SITE OFF: Jamal, 2026-12-19: "leave the site as is right now". While off, the real site shows no cards, and
-  // New Year plans are neither listed nor sold there, whatever the date. Turn on only on his word, never by a timer.
-  enabled: false,
+  // REAL SITE ON, HELD: do not release this until the Chief of Staff has put Jamal's go in `go`, in place of the
+  // bracketed line (tests/build-new-year-banner.test.mjs fails every real-site build while it is there). With
+  // NEW_YEAR_BANNER.realSiteEnabled and privacy.astro NEW_YEAR_ON, always all three together. Off again: all three false.
+  enabled: true,
+  go: '[GO PENDING: Jamal\'s words and the date, from the Chief of Staff.]',
   // TEST SITE ON (Chief of Staff, 2026-12-19, commit A): the test site only (previewSite: JOIN_PREVIEW and its own
   // host), still only inside the dates below (JOIN_TEST_DATE fakes the date there). Nothing set on live can reach it.
   previewEnabled: true,

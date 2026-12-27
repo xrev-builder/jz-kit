@@ -60,10 +60,9 @@ test('privacy page: the waitlist bullet, word for word, right after Insurance, b
   assert.equal(copy[1] === 'true', NEW_YEAR_2027.enabled === true, 'privacy.astro NEW_YEAR_ON differs from NEW_YEAR_2027.enabled');
   assert.equal(src.includes('server/abc.js\''), false, 'privacy.astro imports server/abc.js (reorders its styles)');
   assert.equal(text(WAITLIST_LI), plain("**New Year waitlist:** your name, email address, mobile number if you give it, and the plan you're interested in."));
-  // Both sides of the gate: the real site keeps the switch off, so a real-site build has no bullet; the test site has it.
-  assert.equal(NEW_YEAR_2027.enabled, false);
+  // Both sides of the gate: a real-site build has the bullet exactly while the switch is on; the test site always.
   const built = (testSite) => (testSite || copy[1] === 'true') ? WAITLIST_LI : '';
-  assert.equal(built(false), '');
+  assert.equal(built(false), NEW_YEAR_2027.enabled ? WAITLIST_LI : '');
   assert.equal(built(true), WAITLIST_LI);
 });
 

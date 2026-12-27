@@ -2,13 +2,13 @@
 // prep/new-year-2027-home-banner-wording-2026-12-19-from-the-legal-reviewer.txt (tests/new-year-banner.test.mjs pins
 // each line), with the yearly fee sentence as the reviewer corrected it on 2026-12-27. Facts: HYPE's Instagram post of 2026-12-19 and ABC's three Dearborn Heights plans (read 15:20).
 //
-// REAL SITE OFF: realSiteEnabled stays false until Jamal's go (he expects December 23). Never a timer: the build only
-// includes the banner when this is true, or on the test-site build.
+// REAL SITE ON, HELD for Jamal's go (server/abc.js NEW_YEAR_2027.go). The build only includes the banner when
+// realSiteEnabled is true, or on the test-site build.
 // Dates, in the browser on Detroit's date: shown through January 10, with the waitlist line and button before
 // January 1 and the line and button below from January 1 to January 10 (src/components/NewYearBanner.astro).
 // After January 10 it hides itself (and is built hidden, so without the script it never shows).
 export const NEW_YEAR_BANNER = Object.freeze({
-  realSiteEnabled: false,
+  realSiteEnabled: true,
   showUntil: '2027-01-10',     // last day shown, Detroit time
   buttonFrom: '2027-01-01',    // the special's first day: the button appears
   buttonUntil: '2027-01-10',
