@@ -186,6 +186,10 @@ export default {
     headers.set('cache-control', key === 'build.txt' ? 'no-store' : key.startsWith('_astro/')
       ? 'public, max-age=31536000, immutable'
       : ext === 'html' ? 'public, max-age=0, must-revalidate' : 'public, max-age=3600');
+    // What changes at Detroit midnight (pages, llms.txt, sitemaps) never carries a validator, so no browser or cache can
+    // revalidate yesterday's copy into a 304 (CTO, 2026-12-27). The headers above start fresh and this Worker never
+    // answers 304; this line keeps it so if SECURITY ever gains one.
+    if (ext === 'html' || key === 'llms.txt' || /^sitemap.*\.xml$/.test(key)) { headers.delete('etag'); headers.delete('last-modified'); }
     if (PREVIEW || (NOINDEX_HOST && url.hostname === NOINDEX_HOST)) headers.set('x-robots-tag', 'noindex, nofollow');
     // /join/: frames only from ABC's Pay Page and Turnstile (same rule as public/_headers for production).
     if (key === 'join/index.html') {

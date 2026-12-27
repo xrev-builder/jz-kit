@@ -50,10 +50,11 @@ export function visibleOn(spec, day) {
 // Every day on which some spec in this html (shown parts, nested shown parts and folded markers at the top) could
 // change: each range's start, and the day after its end. A page whose earliest such day is after today reads as built.
 export function changeDays(html) {
+  const specs = new Set();   // each spec read once (the Worker runs this on a page's first request)
+  for (const m of html.matchAll(TOKEN)) if (m[1] !== undefined) specs.add(m[1]);
   const out = new Set();
-  for (const m of html.matchAll(TOKEN)) {
-    if (m[0] === '<!--/hd-->') continue;
-    for (const r of m[1].split(',')) {
+  for (const spec of specs) {
+    for (const r of spec.split(',')) {
       const [a, b] = r.split('~');
       if (a) out.add(a);
       if (b) out.add(nextDay(b));
@@ -83,37 +84,55 @@ export const unesc = (s) => decodeURIComponent(s);
 export const MAX_PARTS = 5000;
 export const MAX_DEPTH = 8;
 
+const CLOSE = '<!--/hd-->';
+
 // Every part of the page in its form for `day`. Throws on a marker out of place or past a hard stop (the build stops;
-// the Worker serves the page as built). Each call walks its own copy of TOKEN (matchAll), so the call it makes on a
-// folded part that shows again can't move this loop's place: the 5e306e7 version shared the regex's place (its
-// lastIndex) with that call and looped for ever. The parts cap also stops any loop that comes back.
-export function fold(html, day, budget = { parts: 0 }, depth = 0) {
+// the Worker serves the page as built).
+// Linear (CTO, 2026-12-27: 2 ms a page): one pass over the tokens (matchAll, its own place, so the call made on a
+// folded part that shows again can't move this loop: the 5e306e7 endless loop). Pieces go into arrays, one per open
+// part, and are joined once at the end; nothing already written is sliced again. Only a part that flips is escaped
+// or read back: a folded part that stays folded is copied as is, and a shown part that stays shown has its pieces
+// moved up unread. Each spec's answer for the day is worked out once (seen). Output: exactly the 6ed0b24 fold's
+// (tests/dated.test.mjs keeps that one as the reference).
+export function fold(html, day, budget = { parts: 0 }, depth = 0, seen = new Map()) {
   if (!DAY_RE.test(day)) throw new Error(`dated: bad day "${day}"`);
   if (depth > MAX_DEPTH) throw new Error('dated: parts nested too deep');
-  let out = '';
+  const shows = (spec) => {   // throws "bad spec" on the first sight of a bad one, like visibleOn
+    let v = seen.get(spec);
+    if (v === undefined) { v = visibleOn(spec, day); seen.set(spec, v); }
+    return v;
+  };
+  const root = [];
+  const open = [];   // { spec, pieces }
+  let top = root;
   let at = 0;
-  const open = [];   // { spec, from: where its html starts in `out`, mark: where its opening marker starts }
   for (const m of html.matchAll(TOKEN)) {
     if (++budget.parts > MAX_PARTS) throw new Error('dated: too many parts');
     if (open.length + depth > MAX_DEPTH) throw new Error('dated: parts nested too deep');
-    out += html.slice(at, m.index);
+    if (m.index > at) top.push(html.slice(at, m.index));
     at = m.index + m[0].length;
-    if (m[0] === '<!--/hd-->') {
+    if (m[0] === CLOSE) {
       const f = open.pop();
       if (!f) throw new Error('dated: a closing marker with no opening one');
-      const inner = out.slice(f.from);
-      out = out.slice(0, f.mark) + (visibleOn(f.spec, day) ? `<!--hd:${f.spec}-->${inner}<!--/hd-->` : `<!--hd:${f.spec}|${esc(inner)}-->`);
+      top = open.length ? open[open.length - 1].pieces : root;
+      if (shows(f.spec)) {   // stays shown: its pieces move up unread
+        top.push(`<!--hd:${f.spec}-->`);
+        for (const x of f.pieces) top.push(x);
+        top.push(CLOSE);
+      } else top.push(`<!--hd:${f.spec}|${esc(f.pieces.join(''))}-->`);   // flips to folded
     } else if (m[2] !== undefined) {
-      if (!validSpec(m[1])) throw new Error(`dated: bad spec "${m[1]}"`);
-      out += visibleOn(m[1], day) ? `<!--hd:${m[1]}-->${fold(unesc(m[2]), day, budget, depth + open.length + 1)}<!--/hd-->` : m[0];
+      if (shows(m[1])) top.push(`<!--hd:${m[1]}-->`, fold(unesc(m[2]), day, budget, depth + open.length + 1, seen), CLOSE);   // flips to shown
+      else top.push(m[0]);   // stays folded: as is
     } else {
-      if (!validSpec(m[1])) throw new Error(`dated: bad spec "${m[1]}"`);
-      open.push({ spec: m[1], mark: out.length, from: out.length + `<!--hd:${m[1]}-->`.length });
-      out += `<!--hd:${m[1]}-->`;
+      shows(m[1]);   // check the spec now, as before
+      const f = { spec: m[1], pieces: [] };
+      open.push(f);
+      top = f.pieces;
     }
   }
   if (open.length) throw new Error('dated: an opening marker with no closing one');
-  return out + html.slice(at);
+  if (at < html.length) root.push(html.slice(at));
+  return root.join('');
 }
 
 // The sitemap for `day`: every <url> whose page is outside its days is left out.

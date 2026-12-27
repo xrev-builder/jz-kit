@@ -5,7 +5,7 @@
 // next day; ongoing programs and programs with no end never end.
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
@@ -251,6 +251,27 @@ test('Worker: marked parts, the sitemap and llms.txt follow the day; before the 
   assert.equal((await at('2026-12-31T05:00:00Z', '/llms.txt')).text, 'a\n- Open gym\n');
 });
 
+test('Worker: no ETag or Last-Modified on pages, llms.txt or sitemaps; a conditional request after midnight gets today\'s full page, never a 304', async () => {
+  const cond = { 'if-none-match': '"x"', 'if-modified-since': 'Wed, 30 Dec 2026 12:00:00 GMT' };
+  for (const [iso, path] of [['2026-12-30T12:00:00Z', '/'], ['2026-12-31T05:00:00Z', '/'], ['2026-12-31T05:00:00Z', '/programs/winter/'],
+    ['2026-12-31T05:00:00Z', '/llms.txt'], ['2026-12-31T05:00:00Z', '/sitemap-0.xml']]) {
+    mock.timers.enable({ apis: ['Date'], now: new Date(iso) });
+    let r;
+    try { r = await (await loadWorker(SITE)).fetch(new Request(`https://hypeathletics.org${path}`, { headers: cond }), {}, { waitUntil() {} }); } finally { mock.timers.reset(); }
+    assert.notEqual(r.status, 304, `${iso} ${path}`);
+    assert.equal(r.headers.get('etag'), null, `${iso} ${path}`);
+    assert.equal(r.headers.get('last-modified'), null, `${iso} ${path}`);
+    assert.ok((await r.text()).length > 0, `${iso} ${path}`);
+  }
+  // After midnight the body is today's, conditional headers or not.
+  assert.equal(visible((await at('2026-12-31T05:00:00Z', '/')).text), '<h1>Programs</h1><p>2 programs</p><ul><li>Open gym</li></ul>');
+  // The source: the guard line, and no 304 anywhere in the Worker.
+  const w = readFileSync(join(ROOT, 'deploy', 'worker.js'), 'utf8');
+  assert.ok(w.includes("if (ext === 'html' || key === 'llms.txt' || /^sitemap.*\\.xml$/.test(key)) { headers.delete('etag'); headers.delete('last-modified'); }"));
+  assert.equal(/\b304\b/.test(w.replace(/\/\/[^\n]*/g, '')), false);
+  assert.equal(/headers\.set\('(etag|last-modified)'/i.test(w), false);
+});
+
 test('Worker: an error serves the page as built and logs one line with the file key only', async () => {
   const logged = [];
   const orig = console.log;
@@ -262,20 +283,90 @@ test('Worker: an error serves the page as built and logs one line with the file 
   assert.match(logged[0], /^dated-error \{"key":"bad\/index\.html","error":"[^"]*"\}$/);
 });
 
+// The REFERENCE: the 6ed0b24 fold, copied as it was (string building, re-slicing at each closing marker). The linear
+// fold in server/dated.mjs must give exactly its output (CTO, 2026-12-27).
+const REF_TOKEN = /<!--hd:([0-9~,-]*?)(?:\|([^-]*))?-->|<!--\/hd-->/g;
+function foldRef(html, day, budget = { parts: 0 }, depth = 0) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`dated: bad day "${day}"`);
+  if (depth > MAX_DEPTH) throw new Error('dated: parts nested too deep');
+  let out = '';
+  let at = 0;
+  const open = [];
+  for (const m of html.matchAll(REF_TOKEN)) {
+    if (++budget.parts > MAX_PARTS) throw new Error('dated: too many parts');
+    if (open.length + depth > MAX_DEPTH) throw new Error('dated: parts nested too deep');
+    out += html.slice(at, m.index);
+    at = m.index + m[0].length;
+    if (m[0] === '<!--/hd-->') {
+      const f = open.pop();
+      if (!f) throw new Error('dated: a closing marker with no opening one');
+      const inner = out.slice(f.from);
+      out = out.slice(0, f.mark) + (visibleOn(f.spec, day) ? `<!--hd:${f.spec}-->${inner}<!--/hd-->` : `<!--hd:${f.spec}|${esc(inner)}-->`);
+    } else if (m[2] !== undefined) {
+      if (!validSpec(m[1])) throw new Error(`dated: bad spec "${m[1]}"`);
+      out += visibleOn(m[1], day) ? `<!--hd:${m[1]}-->${foldRef(unesc(m[2]), day, budget, depth + open.length + 1)}<!--/hd-->` : m[0];
+    } else {
+      if (!validSpec(m[1])) throw new Error(`dated: bad spec "${m[1]}"`);
+      open.push({ spec: m[1], mark: out.length, from: out.length + `<!--hd:${m[1]}-->`.length });
+      out += `<!--hd:${m[1]}-->`;
+    }
+  }
+  if (open.length) throw new Error('dated: an opening marker with no closing one');
+  return out + html.slice(at);
+}
+const errOf = (fn) => { try { fn(); return null; } catch (e) { return e.message; } };
+// Every day a page could change, the day before each, and one far ahead.
+const daysFor = (html) => [...new Set(changeDays(html).flatMap((d) => [prevDay(d), d]).concat(['2026-12-01', '2027-06-30']))].sort();
+
+test('linear fold = the reference fold, on the test pages at every change day, and from every day\'s output again; same errors', () => {
+  const inner = `<i>x</i><!--hd:2027-01-01~|${esc('<b>new year - 50%</b>')}-->`;
+  const pages = [
+    PAGE, fold(PAGE, BUILD), fold(PAGE, '2027-01-05'),
+    `<ul><!--hd:2026-12-29~|${esc(`<li>${inner}</li>`)}-->tail</ul>`,
+    '<p>a<!--hd:~2026-12-30-->b<!--hd:2026-12-31~-->c<!--hd:~2026-12-29,2027-01-02~-->d<!--/hd--><!--/hd-->e<!--/hd-->f</p>',
+    '<p>no parts - 100%</p>', '',
+  ];
+  for (const page of pages) {
+    for (const d of daysFor(page)) {
+      const a = fold(page, d); const b = foldRef(page, d);
+      assert.equal(a, b, `${d}: ${page.slice(0, 60)}`);
+      for (const d2 of daysFor(page)) assert.equal(fold(a, d2), foldRef(b, d2), `${d} then ${d2}`);
+    }
+  }
+  for (const bad of ['<!--/hd-->', '<!--hd:~2026-12-30-->x', '<!--hd:soon-->x<!--/hd-->', '<!--hd:2026~|x-->']) {
+    assert.equal(errOf(() => fold(bad, BUILD)), errOf(() => foldRef(bad, BUILD)), bad);
+  }
+  assert.equal(errOf(() => fold('x', 'soon')), errOf(() => foldRef('x', 'soon')));
+});
+
 // CPU time of the fold on the biggest built pages (the home page and the programs page), against the free plan's 10 ms
 // per request. Needs a build: HYPE_BUILD=preview|live, like the other built-site tests.
 const DIST = process.env.HYPE_DIST || 'dist';
 const built = process.env.HYPE_BUILD && existsSync(join(DIST, 'index.html')) ? false : 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build';
-test('CPU: the fold of the home and programs pages, logged, well under the 10 ms limit', { skip: built }, () => {
+const distHtml = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? distHtml(join(dir, e.name)) : e.name.endsWith('.html') ? [join(dir, e.name)] : []));
+test('linear fold = the reference fold for every built page at every change day (and the day before each)', { skip: built }, () => {
+  let n = 0;
+  for (const f of distHtml(DIST)) {
+    const html = readFileSync(f, 'utf8');
+    for (const d of daysFor(html)) { assert.equal(fold(html, d), foldRef(html, d), `${f} ${d}`); n++; }
+  }
+  console.log(`dated fold: ${n} page-days compared, all equal`);
+  assert.ok(n > 0);
+});
+test('CPU: the fold of the home and programs pages, logged (first call, warm, and the reference), under the CTO\'s 2 ms', { skip: built }, () => {
   for (const f of ['index.html', 'programs/index.html']) {
     const html = readFileSync(join(DIST, f), 'utf8');
     const day = '2027-03-01';   // far ahead: most parts change
-    fold(html, day);   // warm up
+    const t00 = performance.now(); fold(html, day); const cold = performance.now() - t00;   // first call in this process
     const runs = 20;
     const t0 = performance.now();
-    for (let i = 0; i < runs; i++) { changeDays(html); fold(html, day); }
+    for (let i = 0; i < runs; i++) fold(html, day);
     const ms = (performance.now() - t0) / runs;
-    console.log(`dated fold ${f}: ${(html.length / 1024).toFixed(0)} KB, ${ms.toFixed(2)} ms per request`);
-    assert.ok(ms < 5, `${f}: ${ms.toFixed(2)} ms, over half the 10 ms limit`);
+    const t1 = performance.now();
+    for (let i = 0; i < runs; i++) foldRef(html, day);
+    const ref = (performance.now() - t1) / runs;
+    console.log(`dated fold ${f}: ${(html.length / 1024).toFixed(0)} KB, ${cold.toFixed(2)} ms first, ${ms.toFixed(2)} ms warm (reference ${ref.toFixed(2)} ms)`);
+    // The CTO's limit: 2 ms a page (the free plan cuts a request at 10 ms, and the fail-safe can't catch that).
+    assert.ok(ms < 2, `${f}: ${ms.toFixed(2)} ms warm, over the 2 ms limit`);
   }
 });

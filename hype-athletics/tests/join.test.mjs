@@ -2855,7 +2855,7 @@ test('front desk pass: the test site shows it with no ABC write; a changed plan 
   const t = await deskRun({ ...READY(), JOIN_PREVIEW: 'true', JOIN_DESK_PASS_PREVIEW: 'true' });
   assert.equal(t.d.state, 'pass');
   assert.equal(t.posts.length, 0);
-  assert.match(t.mail[0].subject, /^\[TEST\] Online sign-up: front desk pass /);
+  assert.equal(t.mail[0].subject, '[TEST] Online sign-up: Test Person, HYPE Dearborn Heights');   // no code (Jamal, 2026-12-27)
   assert.match(t.alert, /In ABC as a prospect: not tried \(test site\)/);
   // Even with ABC_PROSPECTS_ENABLED on the test site, no ABC write.
   const t2 = await deskRun({ ...DESK(), JOIN_PREVIEW: 'true' });
@@ -3358,7 +3358,7 @@ test('pay in full (counsel round 2): no fee override, "Includes your $40 yearly 
   assert.match(flow, /return 'yearly fee';/);
   assert.match(flow, /`\$\{money\(l\.total\)\} \$\{plainLine\(l\.name, p\)\}`/);
   assert.match(flow, /parts\.join\(', '\)/);
-  assert.match(src, /return keyTerms\(p, \{ groupPlans: groupPlans \|\| \[\], chosen, testSite: preview \}\);/);
+  assert.match(src, /return keyTerms\(p, \{ groupPlans: groupPlans \|\| \[\], chosen, testSite: preview, deskPass: deskMode\(\) \}\);/);
   assert.ok(!src.includes('First monthly payment on'));
   // Consent label: R5 (pay in full) withdrawn in counsel round 3; every plan uses R6, fixed in the HTML. The one
   // exception (counsel, 2026-12-17): a One Month pass swaps in its own label from server/join-flow.mjs, and back to

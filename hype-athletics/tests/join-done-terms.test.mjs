@@ -63,8 +63,18 @@ test('same plan, same add-ons: the done screen\'s terms are the details step\'s,
     between('  function ktItem(', '\n  }\n') + '\n  }\n',
   ].join('\n');
   const js = (await transform(code, { loader: 'ts' })).code;
-  const ctx = { keyTerms: (p, o) => F.keyTerms(p, { ...o, now: F.REF_NOW }), preview: false, out: null };
-  vm.runInNewContext(`${js}\nthis.run = (p, a, g) => keyTermsHtml(termsOf(p, a, g));`, ctx);
+  // deskMode: the page's pass-mode switch (termsOf passes it to keyTerms). Card mode first; pass mode below.
+  const ctx = { keyTerms: (p, o) => F.keyTerms(p, { ...o, now: F.REF_NOW }), preview: false, out: null, desk: false };
+  vm.runInNewContext(`${js}\nconst deskMode = () => this.desk;\nthis.run = (p, a, g) => keyTermsHtml(termsOf(p, a, g));`, ctx);
+  // Pass mode: the reference plans carry no yearly fee, so legal's line is the one difference, once, escaped as text.
+  for (const base of F.REF_PLANS) {
+    ctx.desk = false; const card = ctx.run(base, new Set(), []);
+    ctx.desk = true; const desk = ctx.run(base, new Set(), []);
+    assert.equal(card.includes(F.DESK_NO_FEE_LINE), false, base.name);
+    assert.equal(desk.split(`<li>${F.DESK_NO_FEE_LINE}</li>`).length, 2, base.name);
+    assert.equal(desk.replace(`<li>${F.DESK_NO_FEE_LINE}</li>`, ''), card, base.name);
+  }
+  ctx.desk = false;
   for (const base of F.REF_PLANS) {
     const p = { ...base, name: `${base.name} <b>&"x"</b>`, addons: [{ name: 'Towel', description: 'Towel <i>service</i>', amount: 500, recurring: true }] };
     const details = ctx.run(p, new Set(['Towel']), []);
