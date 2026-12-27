@@ -4,7 +4,8 @@
 //
 // REAL SITE OFF: realSiteEnabled stays false until Jamal's go (he expects December 23). Never a timer: the build only
 // includes the banner when this is true, or on the test-site build.
-// Dates, in the browser on Detroit's date: shown through January 10; the button only from January 1 to January 10.
+// Dates, in the browser on Detroit's date: shown through January 10, with the waitlist line and button before
+// January 1 and the line and button below from January 1 to January 10 (src/components/NewYearBanner.astro).
 // After January 10 it hides itself (and is built hidden, so without the script it never shows).
 export const NEW_YEAR_BANNER = Object.freeze({
   realSiteEnabled: false,

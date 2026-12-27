@@ -32,7 +32,7 @@
 
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, validateMember, normalizeTransactionId,
-  payPageUrl, buildAgreementBody, validateSecondaries, promoState, waitlistState, promoOn, detroitDate, agreementOutcome, buildProspectBody, definiteRefusal,
+  payPageUrl, buildAgreementBody, validateSecondaries, promoState, promoSellable, waitlistState, promoOn, detroitDate, agreementOutcome, buildProspectBody, definiteRefusal,
   AgreementInputError, PAY_TYPE_CARD, PAY_TYPE_BANK, hasRecurring, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
@@ -165,9 +165,13 @@ async function loadPlans(env, club) {
 
 // The plan ids one ABC read of a gym asks for: its listed plans plus the New Year plan ids, at most 24. The New Year
 // ids only while the offer is switched on for this Worker (the real site: `enabled`; the test Worker: JOIN_PREVIEW and
-// `previewEnabled`), so the real site spends no ABC call on them while it is off.
+// `previewEnabled`), so the real site spends no ABC call on them while it is off. On the real site also only inside the
+// offer's dates: ABC doesn't return them outside, and every read is billed. A list saved just before midnight on
+// December 31 has none of them, so /join/ keeps the waitlist until that copy is an hour old.
 // One read costs 1 + this many ABC calls (/clubs and each plan).
+const inPromoDates = (env) => { const t = todayFor(env || {}); return t >= NEW_YEAR_2027.start && t <= NEW_YEAR_2027.end; };
 const promoIdsFor = (club, env) => (promoOn(NEW_YEAR_2027, { preview: Boolean(env && env.JOIN_PREVIEW === 'true') })
+  && (Boolean(env && env.JOIN_PREVIEW === 'true') || inPromoDates(env))
   ? Object.values(NEW_YEAR_2027.planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id))) : []);
 function planIdsFor(club, env) {
   return [...new Set([...Object.keys(ALLOWED_PLANS[club] || {}), ...promoIdsFor(club, env)])].slice(0, 24);
@@ -581,10 +585,19 @@ async function route(request, env, action, ctx) {
     const data = await loadPlans(env, club);
     if (data.error) return json(502, { error: data.error });
     // New Year (Jamal, 2026-12-19: "New years special not available yet. They can join the waitlist for this for now"):
-    // a waitlist, not a sale. No New Year plan is ever listed (offered stays empty), and the reply carries `waitlist`
-    // (server/abc.js waitlistState: the test site only until Jamal's word) in place of the offer cards.
-    const offered = new Set();
-    const waitlist = waitlistState(club, todayFor(env), undefined, { preview: previewSite(env, request) });
+    // a waitlist, not a sale: the reply carries `waitlist` (server/abc.js waitlistState) and no New Year plan.
+    // From January 1 to 10, in front desk pass mode, the plans that pass every rule can be picked: they are listed (with
+    // offerKey, so the page keeps them out of the regular cards), and `waitlist` says open and names each one's plan.
+    // None passes (not in ABC yet, or an amount changed): still the waitlist.
+    const g = deskSwitches(env, request);   // pass mode: no-yearly-fee plans listed (deskSwitches)
+    const today = todayFor(env);
+    const open = new Map(promoSellable(data.plans, club, today, undefined, g)
+      .map((o) => [o.planId, sellablePlan(data.plans, o.planId, club, today, undefined, g)]).filter(([, p]) => p));
+    const offered = new Set(open.keys());
+    let waitlist = waitlistState(club, today, undefined, { preview: previewSite(env, request) });
+    if (waitlist.active && open.size) {
+      waitlist = { ...waitlist, open: true, offers: waitlist.offers.map((o) => ({ ...o, planId: ([...open.values()].find((p) => p.offerKey === o.key) || {}).planId || null })) };
+    }
     // A plan whose ABC fee isn't on counsel's exact list is left out, and named in feeOff and the Worker log so a
     // renamed fee in ABC can't empty the page silently (General Counsel, 2026-12-16).
     const off = data.plans.map((p) => ({ planId: p.planId, name: p.name, fees: feeOff(p) })).filter((x) => x.fees.length);
@@ -599,12 +612,11 @@ async function route(request, env, action, ctx) {
     // under $5 a month. Left out, named in priceOff (ids and reasons), and logged with the numbers (cents, no person).
     // A missing yearly fee (fee_missing) takes a plan off outside the preview; on the preview it stays listed and is only
     // reported (report: ['fee_missing']), in the reply and the log (CTO, 2026-12-17). The same for not_open (OPEN_PLANS).
-    const g = deskSwitches(env, request);   // pass mode: no-yearly-fee plans listed (deskSwitches)
     const priceAll = data.plans.map((p) => priceOffLog(p, club, g)).filter((x) => x.reasons.length || x.report);
     if (priceAll.length) { try { console.log('join-price-off', JSON.stringify({ club, off: priceAll })); } catch { /* logging only */ } }
     const offPrice = priceAll.filter((x) => x.reasons.length);
     // noCard: a sandbox plan that bills nothing goes from details straight to the sale, with no card step.
-    const plans = listedPlans(env, data.plans, { off, offFreq, offKind, offPrice, offered }).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
+    const plans = listedPlans(env, data.plans, { off, offFreq, offKind, offPrice, offered }).map((p) => open.get(p.planId) || p).map((p) => (noCardPlan(club, p) ? { ...p, noCard: true } : p));
     // minAge: the site's own age rule (JOIN_MIN_AGE), not ABC's ("1 and under" at both gyms).
     return json(200, { club, clubName: info.name, ...data, settings: { ...data.settings, minAge: minAgeOf(env), pifEnabled: pifEnabled(env), cardDraftSecondPass: cardDraftSecondPass(env), deskPass: deskPassOn(env) && !info.sandbox }, plans, waitlist, feeOff: off, freqOff: offFreq, kindOff: offKind, priceOff: priceAll.map((x) => ({ planId: x.planId, reasons: x.reasons, ...(x.report ? { report: x.report } : {}) })) });
   }

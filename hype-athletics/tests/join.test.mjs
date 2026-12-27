@@ -296,7 +296,7 @@ test('buildAgreementBody: the two test-join switches change only what they name'
   assert.deepEqual(agreementSwitches({}), { txDashes: false, sendDues: false });
 });
 
-test('New Year plans are never sold, on any site, inside the dates or not (Jamal, 2026-12-19: waitlist only)', () => {
+test('New Year plans are never sold by card, on any site, inside the dates or not (pass mode: tests/new-year.test.mjs)', () => {
   const ny = NY('a'.repeat(32), 'New Year Individual', '27.00');
   const P = { ...ON, planIds: { '9554': { individual: ny.planId }, '9553': {} } };
   const plans = [MTM, ny];
@@ -310,7 +310,7 @@ test('New Year plans are never sold, on any site, inside the dates or not (Jamal
   const offList = { ...MTM, planId: 'c'.repeat(32), name: 'Couple MTM' };
   assert.equal(sellablePlan([...plans, offList], offList.planId, '9554', '2027-01-05', P), null);
   // Real site switched off (Jamal, 2026-12-19: "leave the site as is right now"): never sold, even inside the dates.
-  const real = { ...NEW_YEAR_2027, planIds: P.planIds };
+  const real = { ...NEW_YEAR_2027, enabled: false, planIds: P.planIds };
   assert.equal(sellablePlan(plans, ny.planId, '9554', '2027-01-05', real), null);
   assert.equal(promoState(plans, '9554', '2027-01-05', real).active, false);
   // The test site (previewSite): previewEnabled shows the waitlist there, and the plan is still never sold.
@@ -602,10 +602,10 @@ test('plans: sample data without keys, Wayne open, no hash in the answer', async
   assert.equal(w.blocked, undefined);       // Wayne open, but it sells only its own "Wayne Only" plans
   assert.equal(w.plans.length, 0);          // the shared $40 plans are never sold at Wayne (Jamal, 2026-12-16)
   const ny = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_PREVIEW: 'true', JOIN_TEST_DATE: '2027-01-03' }, 'plans')).json();
-  assert.equal(ny.waitlist.active, false);   // not the test site's host: no New Year waitlist
+  assert.equal(ny.waitlist.active, NEW_YEAR_2027.enabled);   // not the test site's host: only the real switch counts
   assert.equal('promo' in ny, false);         // no offer cards any more (Jamal, 2026-12-19: waitlist only)
   const prod = await (await handleJoin(req('/api/join/plans?club=9554'), { JOIN_ENABLED: 'true', JOIN_TEST_DATE: '2027-01-03' }, 'plans')).json();
-  assert.equal(prod.waitlist.active, false);
+  assert.equal(prod.waitlist.active, NEW_YEAR_2027.enabled && detroitDate() <= NEW_YEAR_2027.end);   // its test date is ignored
 });
 
 test('plans: live mode sends keys only as headers to ABC', async () => {
@@ -4873,15 +4873,47 @@ test('New Year reads: the test Worker reads the three plans with ignorePlanAvail
   calls = [];
   mockAbc(nyRoutes());
   const live = await (await handleJoin(req('/api/join/plans?club=9554'), { ...READY(), JOIN_TEST_DATE: '2027-01-05' }, 'plans')).json();
-  assert.equal(calls.some((c) => ids.some((id) => c.url.includes(id))), false);
+  // Switched on, the real site reads them only on the offer's own days (every read is billed).
+  const day = detroitDate();
+  const offerDay = NEW_YEAR_2027.enabled && day >= NEW_YEAR_2027.start && day <= NEW_YEAR_2027.end;
+  assert.equal(calls.some((c) => ids.some((id) => c.url.includes(id))), offerDay);
   assert.equal(calls.some((c) => c.url.includes('ignorePlanAvailabilityWindow')), false);
-  assert.deepEqual(live.waitlist, { active: false });
+  assert.equal(live.waitlist.active, NEW_YEAR_2027.enabled && day <= NEW_YEAR_2027.end);
+  for (const id of ids) assert.equal(live.plans.some((p) => p.planId === id), false, 'card mode never lists one');
   // JOIN_PREVIEW on but the live host: the plans may be read (a read only), but no offer shows and none is listed.
   calls = [];
   mockAbc(nyRoutes());
   const mixed = await (await handleJoin(req('/api/join/plans?club=9554'), env, 'plans')).json();
-  assert.deepEqual(mixed.waitlist, { active: false });
+  assert.equal(mixed.waitlist.active, NEW_YEAR_2027.enabled);
   for (const id of ids) assert.equal(mixed.plans.some((p) => p.planId === id), false, id);
+});
+
+test('New Year in front desk pass mode (test site, January 5): the reply opens the offer with each plan\'s id, and the pass for one is given; December 31 and January 11 refuse it; no card step', async () => {
+  const ny = JSON.parse(readFileSync(new URL('./fixtures/abc-new-year-2027-plans-2026-12-19.json', import.meta.url), 'utf8')).details;
+  const IDS = NEW_YEAR_2027.planIds['9554'];
+  const rts = () => [...Object.values(IDS).map((id) => [new RegExp(`/clubs/plans/${id}`), ny[`9554/${id}`].body]), ...deskRoutes()];
+  const E = (day, extra = {}) => DESK({ JOIN_PREVIEW: 'true', JOIN_TEST_DATE: day, ...extra });
+  const plansOn = async (env) => { calls = []; mockAbc(rts()); return (await handleJoin(preq('/api/join/plans?club=9554'), env, 'plans')).json(); };
+  const d = await plansOn(E('2027-01-05'));
+  assert.deepEqual([d.settings.deskPass, d.waitlist.active, d.waitlist.open], [true, true, true]);
+  assert.deepEqual(d.waitlist.offers.map((o) => [o.key, o.planId]), [['individual', IDS.individual], ['couple', IDS.couple], ['family', null]]);
+  const couple = d.plans.find((p) => p.planId === IDS.couple);
+  assert.deepEqual([couple.offerKey, couple.offerName, couple.dueToday.total], ['couple', 'Couple', 8700]);
+  assert.equal(d.plans.some((p) => p.planId === IDS.family), false);
+  assert.ok(d.plans.some((p) => p.planId === MTM_ID && !p.offerKey), 'the regular plans stay');
+  // The day before and the day after: a waitlist, then nothing.
+  const before = await plansOn(E('2026-12-31')); const after = await plansOn(E('2027-01-11'));
+  assert.deepEqual([before.waitlist.active, 'open' in before.waitlist, after.waitlist], [true, false, { active: false }]);
+  for (const x of [before, after]) assert.equal(x.plans.some((p) => p.offerKey || Object.values(IDS).includes(p.planId)), false);
+  // The pass.
+  const post = async (day, action = 'prospect') => {
+    const env = E(day); calls = []; mockAbc(rts());
+    const r = await handleJoin(preq(`/api/join/${action}`, deskBody({ planId: IDS.couple, shownSummary: couple.summary })), env, action);
+    return { status: r.status, d: await r.json() };
+  };
+  const ok = await post('2027-01-05');
+  assert.deepEqual([ok.status, ok.d.pass.plan, ok.d.pass.dueToday], [200, 'Couple, New Year special', 8700]);
+  for (const day of ['2026-12-31', '2027-01-11']) assert.deepEqual([(await post(day)).status, (await post(day)).d.error], [409, 'plan_unavailable'], day);
 });
 
 

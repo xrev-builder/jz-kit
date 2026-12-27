@@ -60,16 +60,20 @@ test('waitlist for now: the line and the button are the /join/ block\'s own word
   const soon = c.match(/\nconst SOON = '([^']+)';\n/)[1];
   const label = c.match(/\nconst WAITLIST_LABEL = '([^']+)';\n/)[1];
   assert.equal(soon, 'Not open yet. Join the waitlist and we’ll email you when it opens.');
-  assert.ok(join.includes(`<p class="ny-soon">${soon}</p>`), 'the /join/ block has the same line');
+  assert.ok(join.includes(`<p class="ny-soon" data-ny-soon>${soon}</p>`), 'the /join/ block has the same line');
   assert.equal(label, 'Join the waitlist');
   assert.ok(join.includes(`aria-controls="ny-form">${label}</button>`), 'the /join/ block has the same button words');
-  assert.match(c, /<p class="ny-line">\{SOON\}<\/p>/);
-  assert.match(c, /data-placement="ny_banner" hidden>\{WAITLIST_LABEL\}<Icon/);
+  assert.match(c, /<p class="ny-line" data-open=\{B\.line\}>\{SOON\}<\/p>/);
+  assert.match(c, /data-placement="ny_banner" hidden><span data-open=\{B\.button\.label\}>\{WAITLIST_LABEL\}<\/span><Icon/);
+  // The reviewer's offer line and join label are only the words the script puts in from January 1.
   const body = c.slice(c.lastIndexOf('---') + 3);
-  for (const gone of ['{B.line}', '{B.button.label}']) assert.equal(body.includes(gone), false, gone);
+  for (const later of ['{B.line}', '{B.button.label}']) assert.deepEqual([body.split(later).length - 1, body.includes(`data-open=${later}`)], [1, true], later);
   // The block it links to, and /join/ scrolling to it once it shows.
   assert.match(join, /<section class="ny" id="join-waitlist" data-ny /);
-  assert.match(join, /if \(!soonScrolled && nyBox\.id && location\.hash === `#\$\{nyBox\.id\}`\) \{ soonScrolled = true; nyBox\.scrollIntoView\(/);
+  // The address is read before show() writes the step's name into it (until 2026-12-27 it was read after, so the page
+  // never scrolled to the block).
+  assert.match(join, /if \(!soonScrolled && nyBox\.id && \(offerFirst \|\| arrivedHash === `#\$\{nyBox\.id\}`\)\) \{ soonScrolled = true; nyBox\.scrollIntoView\(/);
+  assert.ok(join.indexOf('const arrivedHash = location.hash;') > 0 && join.indexOf('const arrivedHash = location.hash;') < join.indexOf('history.replaceState('));
   // The home page imports nothing new for it (its built styles keep their order on the real site).
   assert.equal(/^import .*(server\/|pages\/join)/m.test(c), false);
 });
@@ -89,6 +93,23 @@ test('the dates: shown through January 10 (Detroit), with the waitlist button th
   assert.match(c, /today <= showUntil\) \{\n\s+el\.hidden = false;/);
   assert.match(c, /\/\^\\\\d\{4\}-\\\\d\{2\}-\\\\d\{2\}\$\/\.test\(today\)/);   // the regex survives the template string
   assert.match(c, /btn\.hidden = !\(today <= buttonUntil\);/);
+});
+
+test('the script, run: waitlist words before January 1, the reviewer\'s join words and join_click from January 1 to 10, hidden after', async () => {
+  const vm = await import('node:vm');
+  const c = read('src/components/NewYearBanner.astro');
+  const js = vm.runInNewContext(c.match(/\nconst js = (`[\s\S]*?`);\n/)[1]);
+  const at = (day) => {
+    const line = { textContent: 'SOON', dataset: { open: B.line } }; const label = { textContent: 'WAIT', dataset: { open: B.button.label } };
+    const btn = { hidden: true, dataset: { track: 'waitlist_click' } };
+    const el = { hidden: true, dataset: { showUntil: B.showUntil, buttonFrom: B.buttonFrom, buttonUntil: B.buttonUntil, testSite: '1' },
+      querySelector: () => btn, querySelectorAll: () => [line, label] };
+    vm.runInNewContext(js, { document: { querySelector: () => el }, location: { search: `?banner-date=${day}` }, URLSearchParams, Date });
+    return [el.hidden, btn.hidden, line.textContent, label.textContent, btn.dataset.track];
+  };
+  for (const day of ['2026-12-28', '2026-12-31']) assert.deepEqual(at(day), [false, false, 'SOON', 'WAIT', 'waitlist_click'], day);
+  for (const day of ['2027-01-01', '2027-01-10']) assert.deepEqual(at(day), [false, false, 'Join in 2027 from $27 a month.', 'Join Dearborn Heights', 'join_click'], day);
+  assert.deepEqual(at('2027-01-11').slice(0, 2), [true, true]);
 });
 
 test('every typed amount equals ABC\'s read: enrollment, monthly, the renewal after 12 months, the yearly fee', () => {

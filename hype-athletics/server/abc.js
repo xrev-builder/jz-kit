@@ -461,6 +461,21 @@ export function waitlistState(club, today, promo = NEW_YEAR_2027, opts = {}) {
     offers: (promo.offers[String(club)] || []).map((o) => ({ key: o.key, name: o.name, priceLine: o.priceLine || '' })),
   };
 }
+// The offer's plans that can be picked today, front desk pass mode ONLY (opts.deskPass; relayed by the Chief of Staff,
+// 2026-12-27: "January 1 to 10 the plans can be chosen through the front desk pass"). Each must be matched to its card
+// (promoState: switched on, the gym, the dates, ABC's amounts) by an id typed in planIds, never by name. Never the card
+// step or the agreement: those never pass deskPass. A Family plan counts only when ABC allows exactly the site's Family
+// rule (FAMILY_EXTRA more people): the 2027 one allows 6 more (read 2026-12-19), so it stays at the front desk, like
+// Wayne Only Family, until HYPE changes it in ABC or Jamal settles the rule.
+const FAMILY_EXTRA = 5;
+const deskPromoId = (club, planId, promo) => Object.values((promo.planIds && promo.planIds[String(club)]) || {}).includes(planId);
+export function promoSellable(plans, club, today, promo = NEW_YEAR_2027, opts = {}) {
+  if (!(opts && opts.deskPass === true)) return [];
+  const s = promoState(plans, club, today, promo, opts);
+  if (!s.active) return [];
+  return s.offers.filter((o) => o.planId && deskPromoId(club, o.planId, promo)
+    && (o.key !== 'family' || plans.find((p) => p.planId === o.planId).additionalMembers === FAMILY_EXTRA));
+}
 const NEW_YEAR_NAME = /new\s*year|\bny\b|nye/i;
 const OFFER_NAME = { individual: /individual|single|\bind\b/i, couple: /couple/i, family: /family/i };
 
@@ -1020,7 +1035,8 @@ function priceChecks(p, club, promo = NEW_YEAR_2027, opts = {}) {
   const range = feeDateRangeOff(p, today) ? [{ reason: 'fee_date_range' }] : [];
   const dues = (p.dues || []).map((d) => d.amount);
   const floor = dues.some((a) => !Number.isInteger(a) || a < PRICE_FLOOR_CENTS) ? [{ reason: 'floor' }] : [];
-  if (isPromoPlan(p, promo)) return [...floor, ...range, ...agr];
+  // A New Year plan is on no open list. In pass mode its own gate (promoSellable) decides, for the typed ids only.
+  if (isPromoPlan(p, promo)) return [...floor, ...range, ...(opts && opts.deskPass === true && deskPromoId(club, p.planId, promo) ? [] : agr)];
   const e = (EXPECTED[club] || {})[p.planId];
   const want = expectedCents(club, p.planId);
   if (want === null) return [{ reason: e ? 'no_typed_price' : 'no_expected' }, ...agr];
@@ -1164,9 +1180,13 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, 
   if (priceOff(p, club, promo, { preview: opts && opts.preview === true, deskPass: opts && opts.deskPass === true, today: opts && opts.feeToday }).length) return null;
   // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
   // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
-  // New Year plans: never sold, on any site (Jamal, 2026-12-19: "New years special not available yet. They can join the
-  // waitlist for this for now"). /join/ shows a waitlist instead (waitlistState).
-  return isPromoPlan(p, promo) ? null : clubAllows(club, p) ? p : null;
+  // New Year plans: never by card, on any site. In pass mode, inside the dates, the ones promoSellable names, each with
+  // its offer's name (planTitle: "Individual, New Year special"). Otherwise /join/ shows the waitlist (waitlistState).
+  if (isPromoPlan(p, promo)) {
+    const o = promoSellable(plans, club, today, promo, opts).find((x) => x.planId === planId);
+    return o ? { ...p, offerName: o.name, offerKey: o.key } : null;
+  }
+  return clubAllows(club, p) ? p : null;
 }
 
 // ---------------------------------------------------------------- Prospect ("start your membership", staff finish payment)
