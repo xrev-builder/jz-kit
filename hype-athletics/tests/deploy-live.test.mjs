@@ -849,7 +849,7 @@ test('deploy-live upload: a failed schedules step does not skip the rest; releas
   assert.match(SRC, /counts = account_cron_counts\(cfg\)\n[^\n]*\n\s+print\('Cron triggers in the account now: '/);
   // release and stage go through run_checks and finish, never straight to the checks.
   const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def release_rollback_steps('));
-  assert.match(rel, /failed = upload\(cfg, ctx\)\n\s+run_checks\(\[\('check_new_worker'/);
+  assert.match(rel, /failed = upload\(cfg, ctx\)\n\s+read_settings = lambda: dp\.api\('GET', f'\{cfg\["api"\]\}\/workers\/scripts\/\{SCRIPT\}\/settings'\)\n\s+run_checks\(\[\('check_new_worker'/);
   assert.match(rel, /\('check_terms_version', lambda: check_terms_version\(/);
   assert.match(rel, /finish\(failed, f'Live: /);
   const stg = SRC.slice(SRC.indexOf('def stage():'), SRC.indexOf('def release():'));
