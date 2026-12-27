@@ -63,7 +63,9 @@ delete and the hostnames it would attach and detach, and saves that plan) and, o
 `cutover --jamal-said-go` (refuses if the live records changed since the plan; replaces the apex and www web records,
 attaches hypeathletics.org and www, removes staging; any failure prints what was done and the rollback). After launch:
 `release --jamal-said-go` (a build at most 48 hours old). To go back to an earlier release: `restore <commit>` (local
-only), then `HYPE_BUILD_ID=<commit> ... release --restored --jamal-said-go`. To undo a cutover: `rollback --jamal-said-go`
+only), then the release command it prints: `HYPE_BUILD_ID=<commit> ... release --restored --jamal-said-go`, and for a
+build with online sign-ups also `--joining-prospects` (sign-ups on, no card) or `--joining-paused` (sign-ups off), because
+such a build is refused without one. To undo a cutover: `rollback --jamal-said-go`
 (tries every record, then prints what is still missing). Each stage and release is kept in the HYPE client folder's
 `releases/` (newest 3). Its docstring lists the settings, the token's scopes and every refusal.
 `restore` works in a clean checkout that was never built: it puts back dist/, `.astro/build-stamp.json` and

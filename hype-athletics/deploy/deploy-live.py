@@ -58,6 +58,9 @@ repo: the source the build saw is checked against `git archive <commit>`.
                              2026-12-27's fix has no share photo record: restore stops, changes nothing and prints how
                              to make it (rebuild that commit first). Then, with Jamal's go:
                              HYPE_BUILD_ID=<commit> deploy-live.py release --restored --jamal-said-go
+                             A build with online sign-ups (joinOnline in its stamp) needs a mode as well:
+                             --joining-prospects (sign-ups on, no card) or --joining-paused (sign-ups off). restore
+                             prints the right command or commands.
                              (--restored waives the 48-hour limit only when dist/ is exactly that kept release).
   rollback --jamal-said-go   Undo a cutover: detaches hypeathletics.org and www from the Worker and re-creates every
                              apex and www record cutover removed, exactly as saved (releases/<commit>/dns-before-cutover
@@ -1133,11 +1136,24 @@ def release():
            joining=joining or prospects)
 
 
+def restored_release_steps(build, stamp):
+    """The release command for a kept release just put back, from its stamp (CTO, 2026-12-27). A joining-on build is
+    refused without a sign-up mode, and the stamp can't say which one it was released with, so both are printed."""
+    cmd = f'  HYPE_BUILD_ID={build} python3 deploy/deploy-live.py release --restored'
+    if (stamp or {}).get('joinOnline') is True:
+        return ('This build has online sign-ups in it, so the release needs one of these (Jamal picks):\n'
+                f'{cmd} --joining-prospects --jamal-said-go\n'
+                '    (sign-ups on: front desk passes, no card)\n'
+                f'{cmd} --joining-paused --jamal-said-go\n'
+                '    (sign-ups off)')
+    return f'{cmd} --jamal-said-go'
+
+
 def release_rollback_steps(cfg):
     kept = sorted(n for n in (os.listdir(cfg['releases']) if os.path.isdir(cfg['releases']) else [])
                   if os.path.isfile(os.path.join(cfg['releases'], n, 'dist.tar.gz')))
     return ('To go back to an earlier release (Jamal\'s go): python3 deploy/deploy-live.py restore <commit>, then\n'
-            '  HYPE_BUILD_ID=<commit> python3 deploy/deploy-live.py release --restored --jamal-said-go\n'
+            '  the release command it prints (a build with online sign-ups needs a sign-up mode too)\n'
             f'  Kept: {", ".join(kept) or "none"}')
 
 
@@ -1172,7 +1188,7 @@ def restore():
     # The record names the dist/ folder it was built in, and the tests compare it: now it is this checkout's.
     json.dump({**og, 'dist': DIST + os.sep}, open(OG_SOURCES, 'w'), indent=1)
     print(f'Put back {build} into {DIST}, with {STAMP} and {OG_SOURCES}. Next, with Jamal\'s go:\n'
-          f'  HYPE_BUILD_ID={build} python3 deploy/deploy-live.py release --restored --jamal-said-go')
+          + restored_release_steps(build, stamp))
 
 
 # ---------------------------------------------------------------- cutover and its rollback

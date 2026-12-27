@@ -167,6 +167,31 @@ test('keep: a build without its own share photo record is refused before any upl
   refused(/og-sources\.json is missing, unreadable or incomplete/);
 });
 
+// The command restore ends on must be one the deploy accepts (CTO, 2026-12-27): a joining-on build is refused without a
+// sign-up mode, and a joining-off build is refused with one.
+test('restore prints the release command for that build: both sign-up modes for a joining-on build, none for a joining-off one', { skip: noPy }, (t) => {
+  const { a, b, releases, kept } = smallBuild(t);
+  assert.equal(keep({ dist: join(a, 'dist'), astro: join(a, '.astro'), releases }).status, 0);
+  const commands = (out) => out.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('HYPE_BUILD_ID='));
+  const cmd = `HYPE_BUILD_ID=${W} python3 deploy/deploy-live.py release --restored`;
+  const on = restore(b, releases);
+  assert.equal(on.status, 0, on.out);
+  assert.deepEqual(commands(on.out), [`${cmd} --joining-prospects --jamal-said-go`, `${cmd} --joining-paused --jamal-said-go`]);
+  assert.match(on.out, /--joining-prospects --jamal-said-go\n\s+\(sign-ups on: front desk passes, no card\)/);
+  assert.match(on.out, /--joining-paused --jamal-said-go\n\s+\(sign-ups off\)/);
+  const file = join(kept, 'build-stamp.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), joinOnline: false }));
+  const off = restore(b, releases);
+  assert.equal(off.status, 0, off.out);
+  assert.deepEqual(commands(off.out), [`${cmd} --jamal-said-go`]);
+  assert.equal(off.out.includes('--joining'), false);
+  // The lines after every release send people to restore's command, not to one that could be refused.
+  const src = readFileSync(join(ROOT, 'deploy', 'deploy-live.py'), 'utf8');
+  const steps = src.slice(src.indexOf('def release_rollback_steps('), src.indexOf('def restore():'));
+  assert.ok(steps.includes('the release command it prints'));
+  assert.equal(steps.includes('--restored'), false);
+});
+
 // ---- The case that failed, whole (CTO): this live build kept, put back into a full checkout that was never built, and
 // every built-site test the deploy runs before an upload.
 const DIST = resolve(process.env.HYPE_DIST || join(ROOT, 'dist'));
