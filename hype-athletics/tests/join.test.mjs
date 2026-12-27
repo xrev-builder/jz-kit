@@ -2816,6 +2816,34 @@ test('front desk pass: a double click (same request id) gets the same pass with 
   assert.equal(bad.status, 400); assert.equal(bad.abc.length, 0);
 });
 
+test('front desk pass email (DESK_PASS_EMAIL): off unless exactly "true"; on, one per new pass, saved on the row; never on a replay or an unsaved row; a failure never touches the pass', async () => {
+  const toPerson = (o) => o.mail.filter((m) => m.subject === 'Your HYPE front desk pass');
+  for (const v of [undefined, '', 'false', 'TRUE', '1']) {
+    const o = await deskRun(DESK(v === undefined ? {} : { DESK_PASS_EMAIL: v }));
+    assert.deepEqual([o.d.state, o.mail.length, toPerson(o).length, o.row.confirm_sent], ['pass', 1, 0, undefined], String(v));
+  }
+  const env = DESK({ DESK_PASS_EMAIL: 'true' });
+  const o = await deskRun(env);
+  assert.equal(o.d.state, 'pass');
+  assert.equal(o.mail.length, 2, 'the staff alert and the person\'s copy');
+  const [m] = toPerson(o);
+  assert.deepEqual([m.to, m.from, m.reply_to], [[MEMBER.email], env.LEAD_FROM, 'info@hypeathletics.org']);
+  for (const s of ['Hi Test,', 'Name: Test Person', 'Gym: HYPE Dearborn Heights', `Plan: ${o.d.pass.plan}`, 'Nothing has been charged.']) assert.ok(m.text.includes(s), s);
+  assert.equal(`${m.subject}${m.text}${m.html}`.includes(o.d.pass.code), false, 'no code');
+  assert.deepEqual([o.row.confirm_sent, o.row.confirm_status, o.row.alert_sent], [1, 200, 1]);
+  // The same request again: the same pass, no email.
+  assert.equal((await deskRun(env)).mail.length, 0);
+  // Resend refuses everything: the pass stands and the row says so.
+  const bad = await deskRun(DESK({ DESK_PASS_EMAIL: 'true' }), deskBody(), [[/api\.resend\.com/, { status: 500, body: {} }], ...deskRoutes()]);
+  assert.deepEqual([bad.status, bad.d.state, bad.row.confirm_sent, bad.row.confirm_status], [200, 'pass', 0, 500]);
+  // The row did not save: staff still get the alert, the person gets no email.
+  const unsaved = DESK({ DESK_PASS_EMAIL: 'true' }); unsaved.JOIN_DB.failDesk = true;
+  const u = await deskRun(unsaved);
+  assert.deepEqual([u.d.state, u.mail.length, toPerson(u).length], ['pass', 1, 0]);
+  // The follow-up that retries a sale's confirmation never picks up a pass (it takes state 'created' only).
+  assert.match(readFileSync(new URL('../server/joinstore.js', import.meta.url), 'utf8'), /WHERE state = 'created' AND COALESCE\(confirm_sent, 0\) = 0/);
+});
+
 test('front desk pass: ABC failing, not answering, the note failing, or the cap never stop the pass; the alert says which', async () => {
   const cases = [
     ['prospect 502', { prospect: { status: 502, body: {} } }, 1, 'failed', 'no, ABC did not take it: add them by hand'],

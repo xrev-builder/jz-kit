@@ -166,8 +166,11 @@ LEAD_ENV = {'LEAD_FROM': 'HYPE_LIVE_LEAD_FROM', 'LEAD_TO_TOUR': 'HYPE_LIVE_LEAD_
 #   second Pay Page pass for the monthly dues (server/abc.js buildAgreementBody, src/pages/join.astro).
 #   JOIN_REFUSED_TO_PROSPECT (2026-12-27): after a definite refusal of a sale, one POST /prospects to HYPE's ABC
 #   (server/join.js prospectAfterRefusal). It writes to HYPE's ABC: set it "true" only with Jamal's go.
+#   DESK_PASS_EMAIL (2026-12-27): the front desk pass is also emailed to the person (server/join.js). On only after the
+#   legal reviewer has passed the words and with Jamal's go on the email he has seen.
 SWITCH_ENV = {'JOIN_CARD_DRAFT_SECOND_PASS': 'HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS',
-              'JOIN_REFUSED_TO_PROSPECT': 'HYPE_LIVE_JOIN_REFUSED_TO_PROSPECT'}
+              'JOIN_REFUSED_TO_PROSPECT': 'HYPE_LIVE_JOIN_REFUSED_TO_PROSPECT',
+              'DESK_PASS_EMAIL': 'HYPE_LIVE_DESK_PASS_EMAIL'}
 # Set together or not at all (insurance falls back to tour in server/lead.js).
 LEAD_REQUIRED = ('LEAD_FROM', 'LEAD_TO_TOUR', 'LEAD_TO_RENTAL_DH', 'LEAD_TO_RENTAL_WAYNE')
 LEAD_OFF_NOTE = ('No lead-form settings (HYPE_LIVE_LEAD_*) are set: the tour, rental and insurance forms will answer '
