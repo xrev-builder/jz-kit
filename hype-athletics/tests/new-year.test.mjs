@@ -16,8 +16,11 @@ const IN = '2027-01-05';
 const OFF = { ...NEW_YEAR_2027, enabled: false };
 const ON = { ...NEW_YEAR_2027, enabled: true };
 
-test('switches: the real site is off, the test site on; Dearborn Heights only; January 1 to 10, Detroit dates', () => {
-  assert.equal(NEW_YEAR_2027.enabled, false);
+test('switches: the real site is on (held for Jamal\'s go), the test site on; Dearborn Heights only; January 1 to 10, Detroit dates', async () => {
+  // The three real-site switches always agree (privacy.astro's copy: tests/privacy-rules.test.mjs).
+  assert.equal(NEW_YEAR_2027.enabled, true);
+  assert.equal((await import('../src/data/new-year-banner.mjs')).NEW_YEAR_BANNER.realSiteEnabled, NEW_YEAR_2027.enabled);
+  assert.ok(String(NEW_YEAR_2027.go || '').trim(), 'the go, or the line that waits for it');
   assert.equal(NEW_YEAR_2027.previewEnabled, true);
   assert.deepEqual(NEW_YEAR_2027.clubs, ['9554']);
   assert.deepEqual([NEW_YEAR_2027.start, NEW_YEAR_2027.end], ['2027-01-01', '2027-01-10']);

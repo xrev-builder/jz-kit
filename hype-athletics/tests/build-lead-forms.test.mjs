@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, relative, dirname, resolve } from 'node:path';
 import { cspAllowsTurnstile, headersFor, FORM_PAGES } from './csp.mjs';
+import { NEW_YEAR_2027 } from '../server/abc.js';
 import { readShown, readShipped } from './built-page.mjs';
 
 const MODE = process.env.HYPE_BUILD;
@@ -59,7 +60,11 @@ test('every built page that posts to the lead endpoint carries the spam check an
   const join = all.find((p) => p.f === 'join/index.html');
   const want = ['facilities/index.html', 'insurance/index.html', 'rentals/index.html', ...(join && join.html.includes('data-ny-form') ? ['join/index.html'] : [])];
   if (MODE === 'preview') assert.ok(want.includes('join/index.html'), 'the test site builds the waitlist form');
-  if (MODE === 'live') assert.equal(join ? readShipped(resolve(DIST, join.f)).includes('cf-turnstile') : false, false, 'the real site /join/ has no waitlist spam check');
+  // The real site: the form and its spam check are on /join/ exactly while the offer is switched on (server/abc.js).
+  if (MODE === 'live' && join) {
+    assert.equal(join.html.includes('data-ny-form'), NEW_YEAR_2027.enabled, 'the waitlist form on the real site');
+    if (KEY || !NEW_YEAR_2027.enabled) assert.equal(/<div class="cf-turnstile"/.test(readShipped(resolve(DIST, join.f))), NEW_YEAR_2027.enabled, 'its spam check');
+  }
   assert.deepEqual(lead.map((p) => p.f).sort(), want.sort());
   for (const p of lead) assert.ok(p.code.includes('cf-turnstile-response'), `${p.f}: the code that posts sends the token`);
   const keys = lead.map((p) => widgetKey(p.html));
