@@ -278,13 +278,13 @@ const clubs = clubIds.map((id) => {
               <dl class="result-facts" data-result-facts></dl>
               <!-- The front desk pass (2026-12-27): big and easy to show on a phone; legal reviewer passed this text. -->
               <div class="pass card card-pad" data-pass hidden>
-                <p class="pass-code mono" data-pass-code></p>
-                <p class="small" data-pass-shot>Take a screenshot so you have it at the desk.</p>
-                <p class="h3 pass-name" data-pass-name></p>
+                <!-- No code (Jamal, 2026-12-27: "Great, what's your name?"): the big line is the person's name. -->
+                <p class="pass-name" data-pass-name></p>
                 <p class="pass-email" data-pass-email></p>
                 <p data-pass-gym></p>
                 <p><span class="muted">Plan:</span> <span data-pass-plan></span></p>
                 <p><span class="muted">Due at sign-up:</span> <b data-pass-due></b></p>
+                <p class="small" data-pass-shot>Take a screenshot so you have it at the desk.</p>
                 <p>Nothing has been charged. You are not a member yet. Your membership starts when you pay at the front desk.</p>
                 <p>Bring a photo ID.</p>
                 <div class="actions start"><button type="button" class="btn btn-primary" data-pass-print data-track="pass_print">Save or print this pass</button><a class="btn btn-secondary" data-call href="#">Call the front desk</a></div>
@@ -1273,7 +1273,6 @@ const clubs = clubIds.map((id) => {
     // "First Last" and the email under it (Jamal, 2026-12-27): from the server's reply (the saved row on a replay), else
     // from the form just filled in. Text only; never in a URL, an event or a log line.
     const m = st.member || {};
-    $('[data-pass-code]').textContent = p.code;
     $('[data-pass-name]').textContent = [p.firstName || m.firstName, p.lastName || m.lastName].filter(Boolean).join(' ');
     $('[data-pass-email]').textContent = p.email || m.email || '';
     $('[data-pass-gym]').textContent = `HYPE ${p.clubName}`;
@@ -1283,7 +1282,7 @@ const clubs = clubIds.map((id) => {
   // One analytics event per pass (2026-12-27): desk_pass, never "purchase", with location, plan_id and value (the
   // amount due at sign-up, dollars) only: no code, no personal detail in its parameters. Through the one helper, as the
   // lead forms: user_data around it only when the server says ads (no minor, no insurance plan) and the helper's own
-  // checks pass (GPC, opt-out, page, ad answer: /join/'s ads_conv_ok, moment join_lead). Once per pass code in this tab.
+  // checks pass (GPC, opt-out, page, ad answer: /join/'s ads_conv_ok, moment join_lead). Once per pass in this tab, by the reply's internal id (p.code: never shown, emailed or sent to ABC).
   function passEvent(res: Json) {
     const p = res.pass || {};
     if (!st.plan || sandboxPage || st.club === '9003') return;
@@ -1742,8 +1741,8 @@ const clubs = clubIds.map((id) => {
   /* The front desk pass: the code large enough to read across a desk from a phone. */
   .join-page .pass { display: grid; gap: 8px; text-align: left; }
   .join-page .pass p { margin: 0; }
-  .join-page .pass-code { font-size: clamp(2.2rem, 11vw, 3.4rem); font-weight: 700; letter-spacing: 0.08em; line-height: 1.1; word-break: keep-all; white-space: nowrap; }
-  .join-page .pass-name { margin: 0; }
+  /* The person's name, large enough to read across a desk from a phone (no code, 2026-12-27); it wraps, never scrolls. */
+  .join-page .pass-name { margin: 0; font-size: clamp(1.8rem, 8vw, 2.8rem); font-weight: 700; line-height: 1.15; }
   /* The name and email (2026-12-27): a long email or name wraps anywhere inside the card, never wider than a 375 px phone. */
   .join-page .pass { max-width: 100%; min-width: 0; }
   .join-page .pass > * { min-width: 0; }

@@ -2771,7 +2771,9 @@ test('front desk pass: the pass, the row, one ABC prospect plus one note with th
   assert.match(o.posts[0].url, /\/9554\/prospects$/);
   assert.deepEqual(Object.keys(JSON.parse(o.posts[0].body).prospects[0].prospect.personal).sort(), ['email', 'firstName', 'lastName', 'mobilePhone', 'sendEmail']);
   assert.match(o.posts[1].url, new RegExp(`/9554/prospects/${DESK_PID}/notes$`));
-  assert.deepEqual(JSON.parse(o.posts[1].body), { note: { text: `Online front desk pass ${p.code}. Plan: ${planTitle(listed)}. Due at sign-up, as shown online: ${money(listed.dueToday.total)}. Nothing was charged online.` } });
+  // No code anywhere a person reads (Jamal, 2026-12-27): the ABC note, the staff email's subject and body.
+  assert.deepEqual(JSON.parse(o.posts[1].body), { note: { text: `Signed up online. Plan: ${planTitle(listed)}. Due at sign-up, as shown online: ${money(listed.dueToday.total)}. Nothing was charged online.` } });
+  for (const post of o.posts) assert.equal(post.body.includes(p.code), false, 'no code to ABC');
   assert.equal(o.abc.some((c) => c.url.includes('/members/agreements')), false);
   assert.deepEqual([o.row.prospect_state, o.row.prospect_id, o.row.note_state, o.row.alert_sent], ['noted', DESK_PID, 'added', 1]);
   // The staff alert: one, to JOIN_ALERT_TO, reply_to the person, the passed wording.
@@ -2779,14 +2781,16 @@ test('front desk pass: the pass, the row, one ABC prospect plus one note with th
   const m = o.mail[0];
   assert.deepEqual(m.to, ['staff@example.com']);
   assert.equal(m.reply_to, MEMBER.email);
-  assert.equal(m.subject, `Online sign-up: front desk pass ${p.code}, HYPE Dearborn Heights`);
+  assert.equal(m.subject, 'Online sign-up: Test Person, HYPE Dearborn Heights');
   const lines = m.text.split('\n');
-  assert.deepEqual(lines.slice(0, 8), [
+  assert.deepEqual(lines.slice(0, 7), [
     'Someone asked to join online and will pay at the front desk. Nobody has been charged. Please call them.',
-    `Front desk pass: ${p.code}`, 'Name: Test Person', `Email: ${MEMBER.email}`, `Mobile: ${MEMBER.cellPhone}`,
+    'Name: Test Person', `Email: ${MEMBER.email}`, `Mobile: ${MEMBER.cellPhone}`,
     'Gym: HYPE Dearborn Heights', `Plan: ${planTitle(listed)}`, `Due at sign-up, as shown to them: ${money(listed.dueToday.total)}`]);
-  assert.match(lines[8], /^Submitted: [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2}\s?[AP]M$/);
-  assert.deepEqual(lines.slice(9), ['In ABC as a prospect: yes, the pass code is in the prospect\'s notes', 'Reply to this email to write to them.']);
+  assert.match(lines[7], /^Submitted: [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2}\s?[AP]M$/);
+  assert.deepEqual(lines.slice(8), ['In ABC as a prospect: yes, the plan and amount are in the prospect\'s notes', 'Reply to this email to write to them.']);
+  assert.equal(`${m.subject}\n${m.text}\n${m.html}`.includes(p.code), false, 'no code in the staff email');
+  assert.equal(/\bcode\b/i.test(`${m.subject}\n${m.text}`), false);
 });
 
 test('front desk pass: a double click (same request id) gets the same pass with no second ABC call, alert or Turnstile check', async () => {
@@ -2815,8 +2819,8 @@ test('front desk pass: a double click (same request id) gets the same pass with 
 test('front desk pass: ABC failing, not answering, the note failing, or the cap never stop the pass; the alert says which', async () => {
   const cases = [
     ['prospect 502', { prospect: { status: 502, body: {} } }, 1, 'failed', 'no, ABC did not take it: add them by hand'],
-    ['note 500', { note: { status: 500, body: {} } }, 2, 'added', 'yes, but the note with the pass code did not save'],
-    ['no prospect id', { prospect: { status: { message: 'success' }, result: {} } }, 1, 'added', 'yes, but the note with the pass code did not save'],
+    ['note 500', { note: { status: 500, body: {} } }, 2, 'added', 'yes, but the note with the plan and amount did not save'],
+    ['no prospect id', { prospect: { status: { message: 'success' }, result: {} } }, 1, 'added', 'yes, but the note with the plan and amount did not save'],
   ];
   for (const [label, r, posts, state, line] of cases) {
     const env = DESK();
@@ -2983,9 +2987,13 @@ test('front desk pass: the request id never appears in a URL, an outside call, a
   assert.equal(/track\([^)]*(deskRequest|requestId)/.test(page), false);
 });
 
-test('front desk pass screen: the screenshot line under the code (legal reviewer, 2026-12-27)', () => {
+test('front desk pass screen: no code (Jamal, 2026-12-27); the name is the big line, then email, gym, plan, due, the screenshot line', () => {
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
-  assert.match(page, /<p class="pass-code mono" data-pass-code><\/p>\n\s+<p class="small" data-pass-shot>Take a screenshot so you have it at the desk\.<\/p>/);
+  assert.match(page, /<p class="pass-name" data-pass-name><\/p>\n\s+<p class="pass-email" data-pass-email><\/p>\n\s+<p data-pass-gym><\/p>\n\s+<p><span class="muted">Plan:<\/span> <span data-pass-plan><\/span><\/p>\n\s+<p><span class="muted">Due at sign-up:<\/span> <b data-pass-due><\/b><\/p>\n\s+<p class="small" data-pass-shot>Take a screenshot so you have it at the desk\.<\/p>/);
+  assert.equal(/data-pass-code|pass-code|p\.code\)|textContent = p\.code/.test(page), false, 'the code is never put on the page');
+  const sp = page.slice(page.indexOf('function showPass('), page.indexOf('\n  }\n', page.indexOf('function showPass(')));
+  assert.equal(sp.includes('code'), false);
+  assert.ok(page.includes('.join-page .pass-name { margin: 0; font-size: clamp(1.8rem, 8vw, 2.8rem); font-weight: 700; line-height: 1.15; }'));
 });
 
 test('CTO, 2026-12-27: nothing in server/ reads lead_submissions; only the insert, the send result and the purge touch it', async () => {

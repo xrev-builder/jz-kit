@@ -322,20 +322,20 @@ export async function readDeskPass(db, tx) {
 }
 
 // The staff alert for a pass (legal reviewer, 2026-12-27: "Due at sign-up", the same words as the pass). abc: what
-// became of the ABC prospect: noted (made, with the pass code in its notes), added (made, the note did not save),
-// failed, cap, timeout, or off (not tried: the test site, or no ABC keys).
+// became of the ABC prospect: noted (made, with the plan and amount in its notes), added (made, the note did not save),
+// failed, cap, timeout, or off (not tried: the test site, or no ABC keys). No code anywhere (Jamal, 2026-12-27: the desk
+// finds them by name).
 export const DESK_ABC_LINE = Object.freeze({
-  noted: 'yes, the pass code is in the prospect\'s notes',
-  added: 'yes, but the note with the pass code did not save',
+  noted: 'yes, the plan and amount are in the prospect\'s notes',
+  added: 'yes, but the note with the plan and amount did not save',
   failed: 'no, ABC did not take it: add them by hand',
   cap: 'no, ABC did not take it: add them by hand',
   timeout: 'unknown, ABC did not answer: check ABC before adding them',
   off: 'not tried (test site)',
 });
-export function deskPassAlertLines({ code, clubName, planName, due, member, submitted, abc }) {
+export function deskPassAlertLines({ clubName, planName, due, member, submitted, abc }) {
   return [
     'Someone asked to join online and will pay at the front desk. Nobody has been charged. Please call them.',
-    `Front desk pass: ${code}`,
     `Name: ${member.firstName} ${member.lastName}`, `Email: ${member.email || ''}`, `Mobile: ${member.cellPhone || ''}`,
     `Gym: HYPE ${clubName}`, `Plan: ${planName}`,
     `Due at sign-up, as shown to them: ${due}`,
@@ -352,7 +352,7 @@ export async function alertDeskPass(env, args) {
   const test = env.JOIN_PREVIEW === 'true' ? '[TEST] ' : '';
   try {
     const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyToFor(args.member && args.member.email),
-      subject: `${test}Online sign-up: front desk pass ${args.code}, HYPE ${args.clubName}`, text: lines.join('\n'), html: staffAlertHtml(lines, env) });
+      subject: `${test}Online sign-up: ${args.member.firstName} ${args.member.lastName}, HYPE ${args.clubName}`, text: lines.join('\n'), html: staffAlertHtml(lines, env) });
     return { sent: res.ok ? 1 : 0, status: Number(res.status) || 0 };
   } catch { return { sent: 0, status: 0 }; }
 }

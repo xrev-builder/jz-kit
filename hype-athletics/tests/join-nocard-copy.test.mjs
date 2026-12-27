@@ -148,7 +148,7 @@ test('front desk pass, no middle page (Jamal, 2026-12-27): details goes straight
 });
 
 test('front desk pass: "First Last" and the email on the pass, wrapping inside the card, never in an event', () => {
-  assert.match(PAGE, /<p class="h3 pass-name" data-pass-name><\/p>\n\s+<p class="pass-email" data-pass-email><\/p>/);
+  assert.match(PAGE, /<p class="pass-name" data-pass-name><\/p>\n\s+<p class="pass-email" data-pass-email><\/p>/);
   const sp = PAGE.slice(PAGE.indexOf('function showPass('), PAGE.indexOf('\n  }\n', PAGE.indexOf('function showPass(')));
   assert.ok(sp.includes("$('[data-pass-name]').textContent = [p.firstName || m.firstName, p.lastName || m.lastName].filter(Boolean).join(' ');"));
   assert.ok(sp.includes("$('[data-pass-email]').textContent = p.email || m.email || '';"));

@@ -330,10 +330,11 @@ export const abcProspectWrites = (env) => on(env, 'ABC_PROSPECTS_ENABLED') && li
 // them: never in a URL, an event or a log line.
 export const deskPassReply = (row) => ({ state: 'pass', pass: { code: String(row.pass_code || ''), firstName: String(row.first_name || ''),
   lastName: String(row.last_name || ''), email: String(row.email || ''), club: String(row.club || ''), clubName: (CLUBS[row.club] || {}).name || '', plan: String(row.plan_name || ''), dueToday: Number(row.due_today) || 0 } });
-// The ABC prospect for a pass, then one note with the pass code (POST /prospects/{id}/notes, body { note: { text } },
-// ABC's "Add Prospect Notes"). Each call on the cap, at most 8 seconds, never retried. Returns noted, added, failed,
-// cap or timeout; saved on the row when the row exists. Never throws.
-async function deskProspect(env, club, tx, member, campaignId, { code, planName, due }, rowSaved) {
+// The ABC prospect for a pass, then one note with the plan and amount (POST /prospects/{id}/notes, body
+// { note: { text } }, ABC's "Add Prospect Notes"). No code anywhere a person reads (Jamal, 2026-12-27: "They can just go
+// in there and be like, I signed up online. Great, what's your name?"). Each call on the cap, at most 8 seconds, never
+// retried. Returns noted, added, failed, cap or timeout; saved on the row when the row exists. Never throws.
+async function deskProspect(env, club, tx, member, campaignId, { planName, due }, rowSaved) {
   let res = { state: 'failed', http: null, id: '' };
   try {
     await abcBudget(env);
@@ -346,7 +347,7 @@ async function deskProspect(env, club, tx, member, campaignId, { code, planName,
   if (res.state === 'added' && /^[0-9a-f]{32}$/i.test(res.id)) {
     try {
       await abcBudget(env);
-      const n = await abcPost(env, club, `/prospects/${res.id}/notes`, { note: { text: `Online front desk pass ${code}. Plan: ${planName}. Due at sign-up, as shown online: ${due}. Nothing was charged online.` } }, NOTE_TIMEOUT_MS);
+      const n = await abcPost(env, club, `/prospects/${res.id}/notes`, { note: { text: `Signed up online. Plan: ${planName}. Due at sign-up, as shown online: ${due}. Nothing was charged online.` } }, NOTE_TIMEOUT_MS);
       note = n && n.ok ? 'added' : n && n.timedOut ? 'timeout' : 'failed';
     } catch (e) { note = e instanceof CapReached ? 'cap' : 'failed'; }
     if (note === 'added') res = { ...res, state: 'noted' };
@@ -942,6 +943,7 @@ async function route(request, env, action, ctx) {
     const now = new Date();
     // New passes per visitor (CTO, 2026-12-27): 10 an hour, 20 in 24 hours. A replay of the same id never gets here.
     if (!(await passBudget(env, request, now))) return json(429, { error: 'slow_down' });
+    // An internal id for the row and the page's once-per-tab event; never shown, emailed or sent to ABC (Jamal, 2026-12-27).
     let code = newPassCode();
     let saved = 'failed';
     try { saved = await startDeskPass(env.JOIN_DB, { tx, club, planId, planName, dueToday, code, member: v.member, source, now }); }
@@ -955,10 +957,10 @@ async function route(request, env, action, ctx) {
     // saved (CTO, 2026-12-27): both before answering, and the pass is shown only if staff got the email (2xx) or ABC
     // took the prospect; otherwise 503 and the page shows the call-the-front-desk fallback.
     const work = (async () => {
-      const abc = abcProspectWrites(env) ? await deskProspect(env, club, tx, v.member, source.campaignId, { code, planName, due: money(dueToday) }, saved === 'saved') : 'off';
+      const abc = abcProspectWrites(env) ? await deskProspect(env, club, tx, v.member, source.campaignId, { planName, due: money(dueToday) }, saved === 'saved') : 'off';
       let mail = { sent: 0, status: 0 };
       try {
-        mail = await alertDeskPass(env, { code, clubName, planName, due: money(dueToday), member: v.member, abc,
+        mail = await alertDeskPass(env, { clubName, planName, due: money(dueToday), member: v.member, abc,
           submitted: now.toLocaleString('en-US', { timeZone: 'America/Detroit', dateStyle: 'medium', timeStyle: 'short' }) });
       } catch { mail = { sent: 0, status: 0 }; }
       if (saved === 'saved') { try { await saveEmailResult(env.JOIN_DB, tx, 'alert', mail); } catch { /* the log line stands */ } }
