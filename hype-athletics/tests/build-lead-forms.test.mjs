@@ -9,8 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, relative, dirname, resolve } from 'node:path';
 import { cspAllowsTurnstile, headersFor, FORM_PAGES } from './csp.mjs';
-import { NEW_YEAR_2027 } from '../server/abc.js';
-import { readShown, readShipped } from './built-page.mjs';
+import { readShown } from './built-page.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = resolve(process.env.HYPE_DIST || 'dist');
@@ -53,19 +52,9 @@ const API = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
 
 test('every built page that posts to the lead endpoint carries the spam check and sends cf-turnstile-response', { skip }, () => {
   const all = pages();
-  // /join/ posts a lead only through the New Year waitlist form (2026-12-19), which is built only where it can show
-  // (join.astro waitlistBuilt: the test site, or the real site once switched on). Where it isn't built, /join/'s script
-  // still carries the posting code but has no form to send it from, so that page is not a lead page.
-  const lead = all.filter((p) => p.code.includes('/api/lead') && (p.f !== 'join/index.html' || p.html.includes('data-ny-form')));
-  const join = all.find((p) => p.f === 'join/index.html');
-  const want = ['facilities/index.html', 'insurance/index.html', 'rentals/index.html', ...(join && join.html.includes('data-ny-form') ? ['join/index.html'] : [])];
-  if (MODE === 'preview') assert.ok(want.includes('join/index.html'), 'the test site builds the waitlist form');
-  // The real site: the form and its spam check are on /join/ exactly while the offer is switched on (server/abc.js).
-  if (MODE === 'live' && join) {
-    assert.equal(join.html.includes('data-ny-form'), NEW_YEAR_2027.enabled, 'the waitlist form on the real site');
-    if (KEY || !NEW_YEAR_2027.enabled) assert.equal(/<div class="cf-turnstile"/.test(readShipped(resolve(DIST, join.f))), NEW_YEAR_2027.enabled, 'its spam check');
-  }
-  assert.deepEqual(lead.map((p) => p.f).sort(), want.sort());
+  // /join/ sends no lead (the New Year waitlist form is gone, 2026-12-27): its pass and sale go to /api/join.
+  const lead = all.filter((p) => p.code.includes('/api/lead'));
+  assert.deepEqual(lead.map((p) => p.f).sort(), ['facilities/index.html', 'insurance/index.html', 'rentals/index.html']);
   for (const p of lead) assert.ok(p.code.includes('cf-turnstile-response'), `${p.f}: the code that posts sends the token`);
   const keys = lead.map((p) => widgetKey(p.html));
   if (KEY) {

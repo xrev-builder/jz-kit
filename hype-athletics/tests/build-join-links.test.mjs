@@ -61,7 +61,8 @@ function checkoutJoinButtons(all) {
       if (!isJoinClick(tag)) continue;
       if (href === '#plans') { assert.match(tag, /data-placement="hero"/); continue; }   // home "See plans" (day pass on) scrolls to its own picker
       assert.equal(unesc(href).includes('#'), false, `${f}: a join_click link carries a hash: ${tag}`);
-      assert.match(unesc(href), /^\/join\/(\?club=(dearborn-heights|wayne)(&who=(me|couple|family|senior(&partner=1)?))?)?$/, `${f}: ${tag}`);
+      const plain = unesc(href).replace(/^(\/join\/\?club=dearborn-heights)&offer=new-year$/, '$1');   // the New Year banner's
+      assert.match(plain, /^\/join\/(\?club=(dearborn-heights|wayne)(&who=(me|couple|family|senior(&partner=1)?))?)?$/, `${f}: ${tag}`);
       assert.equal(attr(tag, 'target'), undefined, `${f}: join opens in the same tab`);
     }
     for (const d of pickerData(html)) {
@@ -87,14 +88,12 @@ function checkoutJoinButtons(all) {
 test('preview build: every join button opens /join/ in the same tab; nothing points at ABC sign-up or /membership/#plans', { skip: skip || (MODE !== 'preview' && 'preview only') }, () => {
   const all = pages();
   checkoutJoinButtons(all);
-  // The home New Year banner (test site only for now) is a waitlist link, not a join: its own event, the /join/ waitlist
-  // block for Dearborn Heights, same tab. It is the only waitlist_click link.
-  const waits = all.flatMap(({ f, html }) => anchors(html).filter((t) => attr(t, 'data-track') === 'waitlist_click').map((t) => ({ f, t })));
-  assert.equal(waits.length, 1, JSON.stringify(waits));
-  assert.equal(waits[0].f, join(DIST, 'index.html'));
-  assert.equal(unesc(attr(waits[0].t, 'href')), '/join/?club=dearborn-heights#join-waitlist');
-  assert.equal(attr(waits[0].t, 'target'), undefined, 'the waitlist link opens in the same tab');
-  assert.equal(attr(waits[0].t, 'data-placement'), 'ny_banner');
+  // The home New Year banner's button is the one link to the limited offer: the ads' own address.
+  const offers = all.flatMap(({ f, html }) => anchors(html).filter((t) => unesc(attr(t, 'href') || '').includes('offer=')).map((t) => ({ f, t })));
+  assert.equal(offers.length, 1, JSON.stringify(offers));
+  assert.equal(offers[0].f, join(DIST, 'index.html'));
+  assert.equal(unesc(attr(offers[0].t, 'href')), '/join/?club=dearborn-heights&offer=new-year');
+  assert.equal(attr(offers[0].t, 'data-placement'), 'ny_banner');
 });
 
 // joinOrigin: where /join/ really is on this build (counsel): the test site on a preview build, hypeathletics.org on a

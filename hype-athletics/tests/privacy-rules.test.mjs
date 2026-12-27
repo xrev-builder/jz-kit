@@ -41,30 +41,6 @@ test('privacy page rev 10: exactly rev 7 plus the one approved sentence, in its 
   assert.equal(src.split(`${before}${AUDIENCE_LINE} ${after}`).length, 2);
 });
 
-// The legal reviewer's waitlist bullet (2026-12-19), exactly: "- **New Year waitlist:** your name, email address, mobile
-// number if you give it, and the plan you're interested in." Right after the Insurance bullet, same switch as /join/.
-const WAITLIST_LI = "<li><b>New Year waitlist:</b> your name, email address, mobile number if you give it, and the plan you're interested in.</li>";
-const WAITLIST_GATED = `{waitlistBuilt && ${WAITLIST_LI}}`;
-test('privacy page: the waitlist bullet, word for word, right after Insurance, built only with the waitlist (test site, or the real site once switched on)', async () => {
-  const src = read('src/pages/privacy.astro');
-  assert.ok(src.includes(`and the insurance plan you picked.</li>${WAITLIST_GATED}\n`), 'on the Insurance line, nothing else on it');
-  assert.equal(src.split(WAITLIST_LI).length - 1, 1);
-  assert.match(src, /const waitlistBuilt = isTestSiteBuild\(\) \|\| NEW_YEAR_ON === true;/);
-  // The same switch as the /join/ block. The page holds a copy of the flag, not an import: importing server/abc.js
-  // reordered the page's inline stylesheets on the real site. The copy must always equal the flag.
-  assert.match(read('src/pages/join.astro'), /const waitlistBuilt = preview \|\| NEW_YEAR_2027\.enabled === true;/);
-  const { NEW_YEAR_2027 } = await import('../server/abc.js');
-  const copy = src.match(/\nconst NEW_YEAR_ON = (true|false);\n/);
-  assert.ok(copy, 'privacy.astro has no NEW_YEAR_ON = true|false line');
-  assert.equal(copy[1] === 'true', NEW_YEAR_2027.enabled === true, 'privacy.astro NEW_YEAR_ON differs from NEW_YEAR_2027.enabled');
-  assert.equal(src.includes('server/abc.js\''), false, 'privacy.astro imports server/abc.js (reorders its styles)');
-  assert.equal(text(WAITLIST_LI), plain("**New Year waitlist:** your name, email address, mobile number if you give it, and the plan you're interested in."));
-  // Both sides of the gate: a real-site build has the bullet exactly while the switch is on; the test site always.
-  const built = (testSite) => (testSite || copy[1] === 'true') ? WAITLIST_LI : '';
-  assert.equal(built(false), NEW_YEAR_2027.enabled ? WAITLIST_LI : '');
-  assert.equal(built(true), WAITLIST_LI);
-});
-
 test('privacy date: the build setting, else the constant; a real-site build fails with neither; the test site shows the build day', () => {
   assert.equal(PRIVACY_EFFECTIVE_DATE, '');   // set by the Chief of Staff at launch
   const was = process.env.HYPE_PRIVACY_EFFECTIVE_DATE;
