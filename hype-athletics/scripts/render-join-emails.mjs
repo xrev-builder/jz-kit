@@ -1,8 +1,12 @@
-// Render the checkout's two emails to files, WITHOUT SENDING (Jamal, 2026-12-19: HYPE-branded emails; the pictures go to
-// him before anything is published). Writes, into the folder given (made if missing):
+// Render every email the site can send about a person to files, WITHOUT SENDING (Jamal, 2026-12-19: HYPE-branded emails;
+// the pictures go to him before anything is published). Writes, into the folder given (made if missing):
+//   customer-front-desk-pass-<gym>.html and .txt   the pass emailed to the person (DESK_PASS_EMAIL; proposed words)
+//   staff-front-desk-pass-<gym>, staff-tour, staff-rental, staff-insurance, staff-waitlist   the staff alerts
+// and, for the card checkout (off on the real site today):
 //   member-<site>-<gym>.html and .txt   the member email (real site and test site; Dearborn Heights, Wayne, no gym)
 //   staff-<state>.html and .txt         the staff alert (created, created with the email retry note, check, confirm_failed)
 //   index.txt                           each file's subject line
+// Every person, plan and amount here is made up. The same functions the site sends with make the files.
 // The member email uses the SAMPLE plan from the tests (tests/sign-in-store.test.mjs PLAN: $70 enrollment fee, $69 a
 // month) WITHOUT its add-on (Jamal's rule: no lockers anywhere he is shown). It is a test fixture, not a HYPE price:
 // label the screenshots "sample plan".
@@ -12,7 +16,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as F from '../server/join-flow.mjs';
-import { memberEmailHtml, staffAlertLines, staffAlertHtml } from '../server/joinstore.js';
+import { memberEmailHtml, staffAlertLines, staffAlertHtml, deskPassEmailHtml, deskPassEmailText, DESK_PASS_SUBJECT, deskPassAlertHtml, deskPassAlertLines } from '../server/joinstore.js';
+import { alertEmail } from '../server/lead.js';
 
 const out = process.argv[2];
 if (!out) { console.error('usage: node scripts/render-join-emails.mjs <folder>'); process.exit(2); }
@@ -31,6 +36,25 @@ const write = (name, subject, html, text) => {
   writeFileSync(join(out, `${name}.txt`), text);
   index.push(`${name}: ${subject}`);
 };
+
+// The front desk pass: the person's copy and the staff alert, both gyms.
+for (const [gym, club, clubName] of [['dearborn-heights', '9554', 'Dearborn Heights'], ['wayne', '9553', 'Wayne']]) {
+  const pass = { email: MEMBER.email, club, clubName, firstName: MEMBER.firstName, lastName: MEMBER.lastName, member: MEMBER, planName: 'Sample plan · Month to month', due: '$139', submitted: 'Dec 27, 2026, 2:05 PM', abc: 'noted' };
+  write(`customer-front-desk-pass-${gym}`, DESK_PASS_SUBJECT, deskPassEmailHtml(pass, env), deskPassEmailText(pass));
+  write(`staff-front-desk-pass-${gym}`, `Online sign-up: ${MEMBER.firstName} ${MEMBER.lastName}, HYPE ${clubName}`, deskPassAlertHtml(pass, env), deskPassAlertLines(pass).join('\n'));
+}
+// The website forms' staff alerts.
+const who = { name: 'Sample Member', phone: MEMBER.cellPhone, email: MEMBER.email };
+const SRC = { utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'sample campaign', landing_page: '/' };
+for (const [name, lead] of [
+  ['tour', { kind: 'tour', ...who, location: 'dearborn-heights', when: 'Weekday evening', page: '/facilities/' }],
+  ['rental', { kind: 'rental', ...who, location: 'wayne', eventType: 'Birthday party', date: '2027-01-16', guests: '40', time: '2 PM to 5 PM', message: 'We would like the event hall and one court.', page: '/rentals/' }],
+  ['insurance', { kind: 'insurance', name: 'Sample', phone: MEMBER.cellPhone, insurer: 'SilverSneakers', page: '/insurance/' }],
+  ['waitlist', { kind: 'newyear-waitlist', ...who, option: 'Couple', location: 'dearborn-heights', page: '/join/' }],
+]) {
+  const m = alertEmail(lead, SRC, env);
+  write(`staff-${name}`, m.subject, m.html, m.text);
+}
 
 for (const [siteName, testSite] of [['real', false], ['test', true]]) {
   const text = F.memberEmailText(F.keyTerms(PLAN, { testSite, chosen: [], now: NOW }));

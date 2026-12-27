@@ -78,6 +78,25 @@ test('form alerts: each says what happened, where, and what to do next; the deta
   assert.ok(t.subject.startsWith('[TEST] ') && visible(t.html).startsWith('TEST from the preview site.'));
 });
 
+test('scripts/render-join-emails.mjs writes every email to files and sends nothing', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { mkdtempSync, readFileSync, readdirSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os'); const { join } = await import('node:path'); const { fileURLToPath } = await import('node:url');
+  const script = fileURLToPath(new URL('../scripts/render-join-emails.mjs', import.meta.url));
+  assert.equal(/\bfetch\(|sendDeskPassEmail|sendMemberConfirm|alertStaff|alertDeskPass|handleLead/.test(readFileSync(script, 'utf8')), false, 'nothing that sends');
+  const out = mkdtempSync(join(tmpdir(), 'hype-emails-'));
+  try {
+    const r = spawnSync(process.execPath, [script, out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const files = readdirSync(out);
+    for (const n of ['customer-front-desk-pass-dearborn-heights', 'customer-front-desk-pass-wayne', 'staff-front-desk-pass-dearborn-heights', 'staff-front-desk-pass-wayne', 'staff-tour', 'staff-rental', 'staff-insurance', 'staff-waitlist', 'member-real-wayne', 'staff-created']) {
+      assert.ok(files.includes(`${n}.html`) && files.includes(`${n}.txt`), n);
+      assert.match(readFileSync(join(out, `${n}.html`), 'utf8'), /^<!doctype html>[\s\S]*\/email\/logo\.png[\s\S]*<\/html>$/, n);
+    }
+    assert.match(readFileSync(join(out, 'index.txt'), 'utf8'), /customer-front-desk-pass-wayne: Your HYPE front desk pass/);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
 test('staff emails: what a person typed is escaped and never becomes a link of its own', () => {
   const evil = { kind: 'rental', name: '<script>x</script>', phone: '3135550100', email: 'a"onclick=x@example.com', location: 'wayne', message: '<a href="https://evil.example">hi</a> & "q"' };
   const h = alertEmail(evil, { utm_campaign: '<img src=x>' }, ENV).html;
