@@ -2,7 +2,7 @@
 // Shared by the production Pages Function (functions/api/lead.js) and the preview Worker (deploy/worker.js).
 //
 // What it does with each lead
-//   1. Emails a staff alert (design below matches the site: black, HYPE red, condensed caps).
+//   1. Emails a staff alert (the one staff email design, server/joinstore.js staffEmailHtml).
 //   2. Optionally posts the lead as JSON to a webhook (a sheet, a tracker).
 //   3. Optionally emails the person a confirmation. OFF unless LEAD_AUTOREPLY = "true".
 //
@@ -29,7 +29,7 @@
 //
 // With no key and no webhook the endpoint answers 503 and the form shows call/email buttons instead.
 
-import { bump, visitorKey, replyToFor } from './joinstore.js';
+import { bump, visitorKey, replyToFor, staffEmailHtml, phonePretty, phoneTel, mailHref } from './joinstore.js';
 
 // Leads per visitor (CTO, 2026-12-18): at most this many an hour, and this many in any 24 hours. Over either: 429,
 // before the spam check and before any email or webhook.
@@ -75,20 +75,20 @@ export const WAITLIST_OPTIONS = Object.freeze(['Individual', 'Couple', 'Family']
 const SOURCE_FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'ad_network', 'ad_device', 'ad_match', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'referrer', 'landing_page', 'first_seen'];
 
 const LOCATION_NAMES = { 'dearborn-heights': 'Dearborn Heights', wayne: 'Wayne', 'belle-isle': 'Belle Isle' };
+const gymName = (loc) => (loc === 'belle-isle' ? 'Belle Isle' : LOCATION_NAMES[loc] ? `HYPE ${LOCATION_NAMES[loc]}` : '');
+// happened: what the person did ("... at HYPE Wayne." is added when the form named a gym). next: what staff do now.
 const KIND = {
-  tour: { tag: 'Tour request', verb: 'wants a tour' },
-  insurance: { tag: 'Insurance check', verb: 'asked if their plan covers HYPE' },
-  rental: { tag: 'Rental inquiry', verb: 'asked about a rental' },
+  tour: { tag: 'Tour request', happened: 'They asked for a tour', next: 'Please call them to set a time.' },
+  insurance: { tag: 'Insurance check', happened: 'They asked if their insurance or fitness program covers a membership', next: 'Please call them to confirm their coverage.' },
+  rental: { tag: 'Rental inquiry', happened: 'They asked about renting space', next: 'Please reply with availability and pricing.' },
   // No confirmation email to the person (no approved words for one), whatever LEAD_AUTOREPLY says.
-  'newyear-waitlist': { tag: 'New Year waitlist', subject: 'New Year waitlist', verb: 'joined the New Year special waitlist', next: 'Email them when the New Year special opens.', noConfirm: true },
+  'newyear-waitlist': { tag: 'New Year waitlist', subject: 'New Year waitlist', happened: 'They joined the New Year special waitlist', next: 'Please email them when the New Year special opens.', noConfirm: true },
 };
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const list = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
 const digits = (s) => String(s || '').replace(/\D/g, '');
-const prettyPhone = (s) => { const d = digits(s).slice(-10); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(s || ''); };
-const telHref = (s) => { const d = digits(s).slice(-10); return d.length === 10 ? `+1${d}` : digits(s); };
 
 /** Plain-words label for where the lead came from. */
 export function sourceLabel(src = {}) {
@@ -111,7 +111,7 @@ export function sourceLabel(src = {}) {
 function detailRows(lead) {
   const rows = [];
   const add = (label, value) => { if (value) rows.push([label, value]); };
-  add('Center', LOCATION_NAMES[lead.location] || lead.location);
+  add('Gym', gymName(lead.location) || lead.location);
   add('New Year option', lead.option);
   add('Insurance or program', lead.insurer);
   add('Best time to visit', lead.when);
@@ -127,6 +127,7 @@ const FONT_HEAD = "'Barlow Condensed','Arial Narrow','Roboto Condensed',Arial,sa
 const FONT_BODY = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const RED = '#e1062c';
 
+// The person's confirmation only (confirmEmail, off unless LEAD_AUTOREPLY). Staff alerts use staffEmailHtml.
 function shell({ site, preheader, test, inner, footer }) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>HYPE Athletics</title></head>
 <body style="margin:0;padding:0;background:#efeeea;">
@@ -150,14 +151,12 @@ const button = (href, label, primary) =>
 
 /** Staff alert email. Returns { subject, html, text }. */
 export function alertEmail(lead, src, env = {}) {
-  const site = (env.SITE_URL || 'https://hypeathletics.org').replace(/\/$/, '');
   const test = env.LEAD_TEST === 'true';
   const k = KIND[lead.kind];
   const where = LOCATION_NAMES[lead.location] || '';
   const subject = `${test ? '[TEST] ' : ''}${k.subject || `New ${k.tag.toLowerCase()}`}: ${lead.name}${where ? ' · ' + where : ''}`;
   const rows = detailRows(lead);
   const source = sourceLabel(src);
-  const tr = (label, value) => `<tr><td style="padding:9px 16px 9px 0;font:400 13px ${FONT_BODY};color:#8f8f89;white-space:nowrap;vertical-align:top;border-bottom:1px solid #f0eee9;">${esc(label)}</td><td style="padding:9px 0;font:600 15px/1.4 ${FONT_BODY};color:#141414;border-bottom:1px solid #f0eee9;">${esc(value)}</td></tr>`;
   const srcBits = [];
   if (src.utm_campaign) srcBits.push(['Campaign', src.utm_campaign]);
   if (src.utm_content) srcBits.push(['Ad or post', src.utm_content]);
@@ -165,34 +164,16 @@ export function alertEmail(lead, src, env = {}) {
   if (src.landing_page) srcBits.push(['First page seen', src.landing_page]);
   if (lead.page) srcBits.push(['Form was on', lead.page]);
 
-  const inner = `
-<tr><td style="padding:28px 28px 8px;">
-  <div style="font:700 12px ${FONT_BODY};letter-spacing:.14em;text-transform:uppercase;color:${RED};">${esc(k.tag)}</div>
-  <div style="font:700 34px/1.05 ${FONT_HEAD};text-transform:uppercase;color:#0a0a0a;margin:6px 0 6px;">${esc(lead.name)}</div>
-  <div style="font:400 15px/1.5 ${FONT_BODY};color:#4a4a47;">${esc(k.verb)}${where ? ' at ' + esc(where) : ''}. ${esc(k.next || 'Call back fast, while HYPE is still on their mind.')}</div>
-</td></tr>
-<tr><td style="padding:16px 28px 6px;">
-  ${lead.phone ? button('tel:' + telHref(lead.phone), 'Call ' + prettyPhone(lead.phone), true) : ''}
-  ${lead.phone ? button('sms:' + telHref(lead.phone), 'Text', false) : ''}
-  ${lead.email ? button('mailto:' + lead.email, 'Email', !lead.phone) : ''}
-</td></tr>
-<tr><td style="padding:8px 28px 4px;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-    ${lead.phone ? tr('Phone', prettyPhone(lead.phone)) : ''}
-    ${lead.email ? tr('Email', lead.email) : ''}
-    ${rows.map(([l, v]) => tr(l, v)).join('')}
-  </table>
-</td></tr>
-<tr><td style="padding:18px 28px 26px;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f5f2;border-left:4px solid ${RED};border-radius:6px;"><tr><td style="padding:14px 16px;">
-    <div style="font:700 11px ${FONT_BODY};letter-spacing:.14em;text-transform:uppercase;color:#8f8f89;">Where they came from</div>
-    <div style="font:700 20px/1.2 ${FONT_HEAD};text-transform:uppercase;color:#0a0a0a;margin-top:4px;">${esc(source)}</div>
-    ${srcBits.map(([l, v]) => `<div style="font:400 13px/1.5 ${FONT_BODY};color:#4a4a47;margin-top:2px;">${esc(l)}: <b>${esc(v)}</b></div>`).join('')}
-  </td></tr></table>
-</td></tr>`;
-  const footer = `Sent by the HYPE Athletics website the moment the form was submitted. Reply to this email to write to ${esc(lead.name)}${lead.email ? '' : ' (they left no email, so call or text)'}.`;
-  const html = shell({ site, preheader: `${lead.name} ${k.verb}.${lead.phone ? ` ${prettyPhone(lead.phone)}.` : ''} Source: ${source}.`, test, inner, footer });
-  const text = [`${k.tag}: ${lead.name}`, lead.phone ? `Phone: ${prettyPhone(lead.phone)}` : '', lead.email ? `Email: ${lead.email}` : '', ...rows.map(([l, v]) => `${l}: ${v}`), `Where they came from: ${source}`, ...srcBits.map(([l, v]) => `${l}: ${v}`)].filter(Boolean).join('\n');
+  const at = gymName(lead.location);
+  const todo = `${k.happened}${at ? ` at ${at}` : ''}. ${k.next}`;
+  const tel = phoneTel(lead.phone);
+  const mail = mailHref(lead.email);
+  const note = lead.email ? 'Reply to this email to write to them.' : 'They left no email address, so please call.';
+  const html = staffEmailHtml({ what: k.tag, name: lead.name, todo, test,
+    buttons: [[`Call ${phonePretty(lead.phone)}`, tel && `tel:${tel}`], ['Text', tel && `sms:${tel}`], ['Email', mail]],
+    rows: [['Phone', lead.phone ? phonePretty(lead.phone) : '', tel && `tel:${tel}`], ['Email', lead.email, mail], ...rows],
+    more: { title: 'Where they came from', rows: [['Source', source], ...srcBits] }, note }, env);
+  const text = [`${k.tag}: ${lead.name}`, todo, lead.phone ? `Phone: ${phonePretty(lead.phone)}` : '', lead.email ? `Email: ${lead.email}` : '', ...rows.map(([l, v]) => `${l}: ${v}`), `Where they came from: ${source}`, ...srcBits.map(([l, v]) => `${l}: ${v}`), note].filter(Boolean).join('\n');
   return { subject, html, text };
 }
 

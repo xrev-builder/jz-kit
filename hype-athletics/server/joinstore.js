@@ -378,7 +378,7 @@ export async function alertDeskPass(env, args) {
   const test = env.JOIN_PREVIEW === 'true' ? '[TEST] ' : '';
   try {
     const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyToFor(args.member && args.member.email),
-      subject: `${test}Online sign-up: ${args.member.firstName} ${args.member.lastName}, HYPE ${args.clubName}`, text: lines.join('\n'), html: staffAlertHtml(lines, env) });
+      subject: `${test}Online sign-up: ${args.member.firstName} ${args.member.lastName}, HYPE ${args.clubName}`, text: lines.join('\n'), html: deskPassAlertHtml(args, env) });
     return { sent: res.ok ? 1 : 0, status: Number(res.status) || 0 };
   } catch { return { sent: 0, status: 0 }; }
 }
@@ -743,7 +743,7 @@ export function staffAlertHtml(lines, env) {
 export function emailTable(rows) {
   const cell = `border-top:1px solid ${E_RULE};vertical-align:top;`;
   const html = rows.filter(([, v]) => String(v ?? '') !== '').map(([label, value, href]) => `<tr><td class="hx-line hx-mu" width="34%" style="padding:10px 16px 10px 0;font:400 14px/1.45 ${E_BODY};color:${E_MUTED};${cell}">${escH(label)}</td>`
-    + `<td class="hx-line hx-tx" style="padding:10px 0;font:600 15px/1.45 ${E_BODY};color:${E_INK};${cell}word-break:break-word;">${href ? `<a href="${escH(href)}" class="hx-tx" style="color:${E_INK};text-decoration:underline;">${escH(value)}</a>` : escH(value)}</td></tr>`).join('');
+    + `<td class="hx-line hx-tx" style="padding:10px 0;font:600 15px/1.45 ${E_BODY};color:${E_INK};${cell}word-break:break-word;white-space:pre-line;">${href ? `<a href="${escH(href)}" class="hx-tx" style="color:${E_INK};text-decoration:underline;">${escH(value)}</a>` : escH(value)}</td></tr>`).join('');
   return `<tr><td style="padding:20px ${E_PAD} 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${html}</table></td></tr>\n`;
 }
 // Buttons at least 44 px tall. buttons: [label, href]; the first is the red one.
@@ -753,6 +753,36 @@ export function emailButtons(buttons) {
 }
 export const phonePretty = (s) => { const d = String(s ?? '').replace(/\D/g, '').slice(-10); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(s ?? ''); };
 export const phoneTel = (s) => { const d = String(s ?? '').replace(/\D/g, '').slice(-10); return d.length === 10 ? `+1${d}` : ''; };
+
+export const mailHref = (email) => { const e = String(email ?? '').trim(); return REPLY_EMAIL.test(e) ? `mailto:${encodeURIComponent(e).replace('%40', '@')}` : ''; };
+
+// The one staff email design (2026-12-27): the front desk pass alert here, and the tour, rental, insurance and waitlist
+// alerts (server/lead.js). Top to bottom: what happened, who, what to do next, tap to call or email, the details, and
+// (website forms) where they came from.
+//   what: a short label; name: the person; todo: one or two sentences; buttons, rows: as above;
+//   more: { title, rows } a second table; note: a last quiet line; test: true shows that it is a test.
+export function staffEmailHtml({ what, name, todo, buttons = [], rows = [], more = null, note = '', test = false }, env) {
+  const inner = (test ? `<tr><td style="background:#fff3c4;color:#5c4400;padding:9px ${E_PAD};font:600 13px/1.4 ${E_BODY};">TEST from the preview site. Not a real person.</td></tr>\n` : '')
+    + `<tr><td style="padding:28px ${E_PAD} 0;"><div style="font:700 12px/1.3 ${E_BODY};letter-spacing:.1em;text-transform:uppercase;color:${E_RED};">${escH(what)}</div>`
+    + `<div class="hx-tx" style="padding-top:6px;font:700 26px/1.2 ${E_BODY};color:${E_INK};word-break:break-word;">${escH(name)}</div></td></tr>\n`
+    + para(todo, `10px ${E_PAD} 0`)
+    + emailButtons(buttons)
+    + emailTable(rows)
+    + (more && more.rows.length ? `<tr><td class="hx-mu" style="padding:22px ${E_PAD} 0;font:700 12px/1.3 ${E_BODY};letter-spacing:.1em;text-transform:uppercase;color:${E_MUTED};">${escH(more.title)}</td></tr>\n${emailTable(more.rows).replace('padding:20px', 'padding:10px')}` : '')
+    + '<tr><td style="font-size:0;line-height:0;height:20px;">&nbsp;</td></tr>\n';
+  return emailShell(emailSite(env), inner, escH(note));
+}
+// The pass alert as HTML, from the same lines as its plain text (deskPassAlertLines): the first line is what happened
+// and what to do, the last is the note, and every "Label: value" line between them is a row.
+export function deskPassAlertHtml(args, env) {
+  const lines = deskPassAlertLines(args);
+  const m = args.member || {};
+  const href = { Email: mailHref(m.email), Mobile: phoneTel(m.cellPhone) && `tel:${phoneTel(m.cellPhone)}` };
+  const rows = lines.slice(1, -1).map((l) => { const i = l.indexOf(': '); return i < 0 ? ['', l] : [l.slice(0, i), l.slice(i + 2)]; })
+    .filter(([label]) => label !== 'Name').map(([label, v]) => [label, label === 'Mobile' ? phonePretty(v) : v, href[label]]);
+  return staffEmailHtml({ what: 'Online sign-up', name: `${m.firstName} ${m.lastName}`, todo: lines[0],
+    buttons: [[`Call ${phonePretty(m.cellPhone)}`, href.Mobile], ['Email', href.Email]], rows, note: lines[lines.length - 1], test: env.JOIN_PREVIEW === 'true' }, env);
+}
 
 // ---------------------------------------------------------------- the front desk pass, emailed to the person
 // Off unless DESK_PASS_EMAIL is "true" (deploy-live.py HYPE_LIVE_DESK_PASS_EMAIL). PROPOSED WORDS (Chief of Staff,
