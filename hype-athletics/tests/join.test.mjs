@@ -428,7 +428,7 @@ class FakeD1 {
         if (/^SELECT SUM\(n\) AS n FROM join_counters WHERE k >= \?1 AND k <= \?2$/.test(sql)) {   // a visitor's last 24 hours
           let n = 0; for (const [k, v] of db.counters) if (k >= a[0] && k <= a[1]) n += v; return { n };
         }
-        if (/^SELECT pass_code, club, plan_name, due_today, first_name, last_name, email FROM join_attempts WHERE tx = \?1 AND state = 'desk_pass'$/.test(sql)) {   // readDeskPass
+        if (/^SELECT pass_code, club, plan_name, due_today, first_name, last_name, email, people FROM join_attempts WHERE tx = \?1 AND state = 'desk_pass'$/.test(sql)) {   // readDeskPass
           db.log.push('desk-read');
           const r = db.attempts.get(a[0]);
           return r && r.state === 'desk_pass' ? { pass_code: r.pass_code, club: r.club, plan_name: r.plan_name, due_today: r.due_today, first_name: r.first_name, last_name: r.last_name, email: r.email } : null;
@@ -759,7 +759,7 @@ test('saveEmailResult: only named email records have columns; Resend status only
   const schema = readFileSync(new URL('../deploy/join-schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /alert_sent INTEGER, alert_status INTEGER,\n  confirm_sent INTEGER, confirm_status INTEGER/);
   const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
-  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match\nreply_code reply_message reply_keys reply_http reply_timed_out pay_type pay_account_types pay_draft_type\nprospect_state prospect_http prospect_id pass_code"/);
+  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match\nreply_code reply_message reply_keys reply_http reply_timed_out pay_type pay_account_types pay_draft_type\nprospect_state prospect_http prospect_id pass_code people"/);
   assert.match(migrate, /alert_sent\|alert_status\|confirm_sent\|confirm_status\|confirm_tries\) type="INTEGER"/);
   assert.match(schema, /terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER,\n/);
   assert.match(schema, /\n  plan_name TEXT,\n/);
