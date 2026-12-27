@@ -177,7 +177,7 @@ test('deploy-live joining: the environment values are required and checked (aler
 // Lead forms (technical reviewer, 2026-12-19 17:34): plain values in every stage and release, never secrets.
 const LEAD_OK = { HYPE_LIVE_LEAD_FROM: 'HYPE Website <web@hypeathletics.org>', HYPE_LIVE_LEAD_TO_TOUR: 'desk@hypeathletics.org',
   HYPE_LIVE_LEAD_TO_RENTAL_DH: 'events@hypeathletics.org, desk@hypeathletics.org', HYPE_LIVE_LEAD_TO_RENTAL_WAYNE: 'wayne@hypeathletics.org' };
-const LEAD_NAMES = ['LEAD_FROM', 'LEAD_TO_TOUR', 'LEAD_TO_INSURANCE', 'LEAD_TO_RENTAL_DH', 'LEAD_TO_RENTAL_WAYNE', 'LEAD_TO_WAITLIST', 'LEAD_ALERT_TO'];
+const LEAD_NAMES = ['LEAD_FROM', 'LEAD_TO_TOUR', 'LEAD_TO_INSURANCE', 'LEAD_TO_RENTAL_DH', 'LEAD_TO_RENTAL_WAYNE', 'LEAD_ALERT_TO'];
 
 test('deploy-live lead forms: none set binds none with the not_configured line; some set needs the four together; addresses checked', { skip: noPy }, () => {
   const o = runPy([
@@ -188,9 +188,7 @@ test('deploy-live lead forms: none set binds none with the not_configured line; 
     '  "resend": {**OK, "HYPE_LIVE_LEAD_FROM": "HYPE Website <onboarding@resend.dev>"}, "badTo": {**OK, "HYPE_LIVE_LEAD_TO_TOUR": "desk"},',
     '  "badIns": {**OK, "HYPE_LIVE_LEAD_TO_INSURANCE": "a@b.org,"}, "badAlert": {**OK, "HYPE_LIVE_LEAD_ALERT_TO": "x"},',
     '  "dblComma": {**OK, "HYPE_LIVE_LEAD_TO_RENTAL_DH": "a@hypeathletics.org,,b@hypeathletics.org"}, "leadComma": {**OK, "HYPE_LIVE_LEAD_TO_TOUR": ",desk@hypeathletics.org"},',
-    '  "alertComma": {**OK, "HYPE_LIVE_LEAD_ALERT_TO": "jamal@hypeathletics.org, "}, "spaced": {**OK, "HYPE_LIVE_LEAD_TO_RENTAL_WAYNE": " a@hypeathletics.org ,  b@hypeathletics.org "},',
-    '  "okWait": {**OK, "HYPE_LIVE_LEAD_TO_WAITLIST": "desk@hypeathletics.org, info@hypeathletics.org"}, "badWait": {**OK, "HYPE_LIVE_LEAD_TO_WAITLIST": "desk@hypeathletics.org,"},',
-    '  "onlyWait": {"HYPE_LIVE_LEAD_TO_WAITLIST": "desk@hypeathletics.org"}}',
+    '  "alertComma": {**OK, "HYPE_LIVE_LEAD_ALERT_TO": "jamal@hypeathletics.org, "}, "spaced": {**OK, "HYPE_LIVE_LEAD_TO_RENTAL_WAYNE": " a@hypeathletics.org ,  b@hypeathletics.org "}}',
     'r = {k: list(dl.lead_env(v)) for k, v in cases.items()}',
     'print(json.dumps(r))',
   ].join('\n'));
@@ -211,11 +209,6 @@ test('deploy-live lead forms: none set binds none with the not_configured line; 
   assert.match(o.alertComma[1].join(' '), /HYPE_LIVE_LEAD_ALERT_TO must be a comma list/);
   assert.deepEqual(o.spaced[1], []);
   assert.equal(o.onlyFrom[2], '');   // LEAD_FROM alone is "some set": no not_configured note, a refusal instead
-  // The New Year waitlist's own list (2026-12-19): optional (server/lead.js falls back to the tour list), checked like
-  // the others, and it does not stand in for the four required values.
-  assert.deepEqual(o.okWait[1], []); assert.equal(o.okWait[0].LEAD_TO_WAITLIST, 'desk@hypeathletics.org, info@hypeathletics.org');
-  assert.match(o.badWait[1].join(' '), /HYPE_LIVE_LEAD_TO_WAITLIST must be a comma list of email addresses \(no empty entries\)/);
-  assert.match(o.onlyWait[1].join(' '), /partly set: also set HYPE_LIVE_LEAD_FROM, HYPE_LIVE_LEAD_TO_TOUR, HYPE_LIVE_LEAD_TO_RENTAL_DH, HYPE_LIVE_LEAD_TO_RENTAL_WAYNE/);
 });
 
 // hypeathletics.org is verified in Resend (2026-12-27): only @hypeathletics.org senders. The interim value
@@ -550,7 +543,7 @@ test('deploy-live point 5: the D1 tables and columns must be exactly join-schema
     'print(json.dumps({"tables": sorted(exp), "attempts": len(exp["join_attempts"]), "same": dl.schema_problems(exp, exp),',
     '  "diff": dl.schema_problems(exp, act), "internal": dl.table_columns(q), "bad": bad()}))',
   ].join('\n'));
-  for (const t of ['join_attempts', 'join_counters', 'join_plan_cache', 'lead_submissions']) assert.ok(o.tables.includes(t), t);
+  for (const t of ['join_attempts', 'join_counters', 'join_plan_cache', 'lead_submissions', 'offer_slots']) assert.ok(o.tables.includes(t), t);
   assert.ok(o.attempts > 10);
   assert.deepEqual(o.same, []);
   assert.ok(o.diff.includes('table join_counters is missing'));

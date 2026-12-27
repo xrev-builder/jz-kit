@@ -161,7 +161,7 @@ async function plansReply(db, extra = {}) {
   assert.equal(r.status, 200);
   return r.json();
 }
-const REPLY_KEYS = ['club', 'clubName', 'feeOff', 'freqOff', 'kindOff', 'plans', 'priceOff', 'sample', 'savedAt', 'settings', 'waitlist'];   // waitlist in place of promo (2026-12-19)
+const REPLY_KEYS = ['club', 'clubName', 'feeOff', 'freqOff', 'kindOff', 'offer', 'plans', 'priceOff', 'sample', 'savedAt', 'settings'];   // offer: the limited offer (2026-12-27)
 test('plans reply: the saved copy carries savedAt; the keys are exactly these', async () => {
   const db = memDb();
   db.plans.set(planCacheKey('9554'), { saved_at: new Date(Date.now() - 60e3).toISOString(), data: JSON.stringify({ sample: false, settings: {}, plans: [] }) });

@@ -25,8 +25,7 @@ test('privacy page: the legal reviewer\'s PAGE TEXT, word for word; the date fro
   const want = plain(page.replace('# Privacy Policy', '').replace('[EFFECTIVE DATE]', '{date}'));
   const src = read('src/pages/privacy.astro');
   const body = src.slice(src.indexOf('<div class="wrap prose-policy"'), src.indexOf('</section>'));
-  // The New Year waitlist bullet is built only with the waitlist (next test): the rest is rev 10 word for word.
-  assert.equal(text(body.replace(WAITLIST_GATED, '')), want);
+  assert.equal(text(body), want);
   assert.match(src, /<Page title="Privacy Policy" /);
   assert.equal(src.includes('[EFFECTIVE DATE]'), false);
 });

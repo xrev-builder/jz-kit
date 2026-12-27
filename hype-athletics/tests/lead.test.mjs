@@ -163,80 +163,6 @@ test('one key name: RESEND_API_KEY alone sends nothing (503); LEAD_RESEND_API_KE
   assert.match(mail.subject, /^\[TEST\] /);
 });
 
-// ---------------------------------------------------------------- New Year waitlist (/join/, 2026-12-19)
-const WAIT = { kind: 'newyear-waitlist', name: 'Test Person', email: 'visitor@example.com', option: 'Couple' };
-
-test('waitlist: needs a good email and one of Individual, Couple, Family; else 422 and nothing sent', async () => {
-  for (const extra of [{ email: undefined }, { email: 'not-an-email' }, { option: undefined }, { option: 'couple' }, { option: 'Senior' }, { phone: '313' }]) {
-    calls = [];
-    const r = await handleLead(lead({ ...WAIT, ...extra }), ENV());
-    assert.equal(r.status, 422, JSON.stringify(extra));
-    assert.equal(resends().length, 0, JSON.stringify(extra));
-  }
-  calls = [];
-  assert.equal((await handleLead(lead(WAIT), ENV())).status, 200);
-  const [mail] = resends().map((c) => JSON.parse(c.body));
-  assert.match(mail.subject, /^\[TEST\] New Year waitlist: Test Person · Dearborn Heights$/);
-  assert.match(mail.text, /New Year option: Couple/);
-  assert.match(mail.html, /They joined the New Year special waitlist at HYPE Dearborn Heights\. Please email them when the New Year special opens\./);
-  // Another kind never carries an option.
-  calls = [];
-  assert.equal((await handleLead(lead({ email: 'visitor@example.com', option: 'Couple' }), ENV())).status, 200);
-  assert.equal(JSON.parse(resends()[0].body).text.includes('New Year option'), false);
-});
-
-test('waitlist: the mobile number is optional (legal reviewer, 2026-12-19); one that is given is still checked; other kinds still need it', async () => {
-  for (const phone of [undefined, '', '   ']) {
-    calls = [];
-    const r = await handleLead(lead({ ...WAIT, phone }), ENV());
-    assert.equal(r.status, 200, JSON.stringify(phone));
-    const [mail] = resends().map((c) => JSON.parse(c.body));
-    assert.equal(/Phone:/.test(mail.text), false, 'no phone line');
-    assert.equal(/tel:|sms:|>Call /.test(mail.html), false, 'no call or text button');
-    assert.match(mail.html, /href="mailto:visitor@example\.com"/);
-  }
-  for (const phone of ['313', '313-555']) {
-    calls = [];
-    assert.equal((await handleLead(lead({ ...WAIT, phone }), ENV())).status, 422, phone);
-    assert.equal(resends().length, 0);
-  }
-  calls = [];
-  assert.equal((await handleLead(lead({ ...WAIT, phone: '(313) 555-0100' }), ENV())).status, 200);
-  assert.match(JSON.parse(resends()[0].body).text, /Phone: \(313\) 555-0100/);
-  // A tour without a phone is still refused.
-  calls = [];
-  assert.equal((await handleLead(lead({ phone: undefined, email: 'visitor@example.com' }), ENV())).status, 422);
-  assert.equal(resends().length, 0);
-});
-
-test('waitlist recipients: LEAD_TO_WAITLIST when set (comma list), else the tour list; LEAD_ALERT_TO wins; on the test site only LEAD_ALERT_TO', async () => {
-  const live = { ...ENV(), LEAD_TEST: undefined, LEAD_ALERT_TO: undefined, LEAD_TO_TOUR: 'desk@example.com' };
-  const to = async (env) => { calls = []; assert.equal((await handleLead(lead(WAIT), env)).status, 200); return resends().map((c) => JSON.parse(c.body).to); };
-  assert.deepEqual(await to(live), [['desk@example.com']]);
-  assert.deepEqual(await to({ ...live, LEAD_TO_WAITLIST: ' list@example.com , info@example.com ,' }), [['list@example.com', 'info@example.com']]);
-  assert.deepEqual(await to({ ...live, LEAD_TO_WAITLIST: 'list@example.com', LEAD_ALERT_TO: 'ops@example.com' }), [['ops@example.com']]);
-  // Test site: LEAD_ALERT_TO only; without it, 503 and nothing sent (as every lead).
-  assert.deepEqual(await to({ ...ENV(), LEAD_TO_WAITLIST: 'list@example.com' }), [['ops@example.com']]);
-  calls = [];
-  assert.equal((await handleLead(lead(WAIT), { ...ENV(), LEAD_ALERT_TO: '', LEAD_TO_WAITLIST: 'list@example.com' })).status, 503);
-  assert.equal(calls.length, 0);
-});
-
-test('waitlist: no confirmation email to the person, even with LEAD_AUTOREPLY on; the spam check and the visitor limit apply', async () => {
-  calls = [];
-  const live = { ...ENV(), LEAD_TEST: undefined, LEAD_ALERT_TO: undefined, LEAD_TO_TOUR: 'desk@example.com', LEAD_AUTOREPLY: 'true' };
-  assert.equal((await handleLead(lead(WAIT), live)).status, 200);
-  assert.deepEqual(resends().map((c) => JSON.parse(c.body).to), [['desk@example.com']]);
-  calls = [];
-  assert.equal((await handleLead(lead(WAIT), { ...ENV(), TURNSTILE_SECRET: 's' })).status, 403);
-  assert.equal(resends().length, 0);
-  const env = ENV();
-  for (const d of [new Date(), new Date(Date.now() + H)]) env.JOIN_DB.m.set(await visitorKey(lead(), 'lead', d, 'salt'), LEAD_LIMITS.hour);
-  calls = [];
-  assert.equal((await handleLead(lead(WAIT), env)).status, 429);
-  assert.equal(calls.length, 0);
-});
-
 // ---- The site keeps the forms (Jamal, 2026-12-27: "The site needs to keep the forms themselves")
 test('lead store: a row before the email; sent on 200; failed with send_http on 403, 502 or no answer; the visitor\'s answer as before', async () => {
   for (const [status, want, http, answer] of [[200, 'sent', 200, 200], [403, 'failed', 403, 502], [502, 'failed', 502, 502], ['throw', 'failed', 0, 502]]) {
@@ -280,7 +206,7 @@ test('lead store: honeypot, bad input, 429 and a failed Turnstile store nothing;
   await none(lead({ name: '' }), ENV());
   await none(lead({ kind: 'nope' }), ENV());
   await none(lead({ phone: '123' }), ENV());
-  await none(lead({ ...WAIT, option: 'Nope' }), ENV());
+  await none(lead({ kind: 'newyear-waitlist', email: 'visitor@example.com', option: 'Couple' }), ENV());   // no such form (2026-12-27)
   const busy = ENV();
   for (const d of [new Date(), new Date(Date.now() + H)]) busy.JOIN_DB.m.set(await visitorKey(lead(), 'lead', d, 'salt'), LEAD_LIMITS.hour);
   assert.equal((await handleLead(lead(), busy)).status, 429); assert.equal(busy.JOIN_DB.leads.size, 0);
@@ -295,18 +221,19 @@ test('lead store: honeypot, bad input, 429 and a failed Turnstile store nothing;
   assert.deepEqual([row.send_status, row.send_http, row.sent_at], ['failed', null, null]);
 });
 
-test('lead store: the row holds only what the form sent (NULL for the rest), the source tags and label; the waitlist is saved too', async () => {
+test('lead store: the row holds only what the form sent (NULL for the rest), the source tags and label', async () => {
   const env = ENV();
   assert.equal((await handleLead(new Request('https://hypeathletics.xrev.co/api/lead', {
     method: 'POST', headers: { 'content-type': 'application/json', 'CF-Connecting-IP': IP },
-    body: JSON.stringify({ ...WAIT, source: { utm_source: 'google', gclid: 'abc', bogus: 'x' }, extra: 'not a field', company: '' }),
+    body: JSON.stringify({ kind: 'tour', name: 'Test Person', phone: '3135550100', option: 'Couple', source: { utm_source: 'google', gclid: 'abc', bogus: 'x' }, extra: 'not a field', company: '' }),
   }), env)).status, 200);
   const [row] = [...env.JOIN_DB.leads.values()];
   const COLS = ['id', 'created_at', 'kind', 'location', 'name', 'phone', 'email', 'insurer', 'when_wanted', 'event_type', 'event_date', 'guests', 'event_time',
     'message', 'waitlist_option', 'page', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'ad_network', 'ad_device', 'ad_match',
     'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'referrer', 'landing_page', 'first_seen', 'source_label', 'send_status', 'send_http', 'sent_at'];
   assert.deepEqual(Object.keys(row).sort(), [...COLS].sort());
-  const sent = { kind: 'newyear-waitlist', name: 'Test Person', email: 'visitor@example.com', waitlist_option: 'Couple', utm_source: 'google', gclid: 'abc' };
+  // `option` was the waitlist's (removed 2026-12-27): dropped from a post, its column always NULL.
+  const sent = { kind: 'tour', name: 'Test Person', phone: '3135550100', utm_source: 'google', gclid: 'abc' };
   for (const c of COLS) {
     if (c in sent) assert.equal(row[c], sent[c], c);
     else if (!['id', 'created_at', 'source_label', 'send_status', 'send_http', 'sent_at'].includes(c)) assert.equal(row[c], null, `${c} was not sent`);

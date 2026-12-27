@@ -107,6 +107,12 @@ CREATE TABLE IF NOT EXISTS join_plan_cache (
 CREATE TABLE IF NOT EXISTS lead_submissions (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, kind TEXT NOT NULL, location TEXT, name TEXT, phone TEXT, email TEXT, insurer TEXT, when_wanted TEXT, event_type TEXT, event_date TEXT, guests TEXT, event_time TEXT, message TEXT, waitlist_option TEXT, page TEXT, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT, utm_term TEXT, utm_content TEXT, utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT, gclid TEXT, gbraid TEXT, wbraid TEXT, fbclid TEXT, msclkid TEXT, ttclid TEXT, referrer TEXT, landing_page TEXT, first_seen TEXT, source_label TEXT, send_status TEXT NOT NULL DEFAULT 'pending', send_http INTEGER, sent_at TEXT);
 CREATE INDEX IF NOT EXISTS lead_submissions_status ON lead_submissions (send_status, created_at);
 
+-- A limited offer's slots (Jamal, 2026-12-27: the first 100; server/joinstore.js startOfferPass): one row per pass given
+-- on it, taken by one conditional INSERT, in one transaction with the pass's own row. email_hash and phone_hash (SHA-256)
+-- keep one slot per person. kept_at: set by staff's side only, for a pass that was paid, so a release of unpaid slots
+-- (server/abc.js releaseDays, off) never frees it. Rows go after 1 year. One line: deploy/join-migrate.sh has the same text.
+CREATE TABLE IF NOT EXISTS offer_slots (offer TEXT NOT NULL, tx TEXT NOT NULL, email_hash TEXT NOT NULL, phone_hash TEXT NOT NULL, taken_at TEXT NOT NULL, kept_at TEXT, PRIMARY KEY (offer, tx));
+
 CREATE TABLE IF NOT EXISTS join_counters (
   k TEXT PRIMARY KEY,                  -- ip:<hash>:<action>:<hour> (join steps, and 'lead' for the lead forms) or abc:<YYYY-MM-DD>
   n INTEGER NOT NULL

@@ -347,18 +347,27 @@ function additionalCount(v) {
 // first payment date, fees or tax, who Family covers, who qualifies, cancellation) comes from the ABC plan itself
 // once HYPE creates it, and is listed as "needs Jamal" in prep/58 until then.
 export const NEW_YEAR_2027 = {
-  // REAL SITE ON, HELD: do not release this until the Chief of Staff has put Jamal's go in `go`, in place of the
-  // bracketed line (tests/build-join-links.test.mjs, which every release runs, fails while it is there). With
-  // NEW_YEAR_BANNER.realSiteEnabled and privacy.astro NEW_YEAR_ON, always all three together. Off again: all three false.
-  enabled: true,
-  go: '[GO PENDING: Jamal\'s words and the date, from the Chief of Staff.]',
-  // TEST SITE ON (Chief of Staff, 2026-12-19, commit A): the test site only (previewSite: JOIN_PREVIEW and its own
-  // host), still only inside the dates below (JOIN_TEST_DATE fakes the date there). Nothing set on live can reach it.
+  // REAL SITE OFF. Jamal, 2026-12-27: it starts as soon as he says so, online, no waitlist, "while supplies last", the
+  // first 100. Switching it on: this and NEW_YEAR_BANNER.realSiteEnabled together, with his go written in `go` as
+  // "Jamal, YYYY-MM-DD: ..." (tests/build-join-links.test.mjs, which every release runs, fails without it).
+  enabled: false,
+  go: '',
+  // TEST SITE ON: the test site only (previewSite: JOIN_PREVIEW and its own host; JOIN_TEST_DATE fakes the date there).
+  // Nothing set on live can reach it.
   previewEnabled: true,
   id: 'ny2027',
   title: 'New Year’s Membership Special',
-  start: '2027-01-01',   // first day, Detroit time
-  end: '2027-01-10',     // last day, Detroit time
+  start: null,           // no first day: open once switched on (a date here would hold it until that day, Detroit time)
+  end: '2027-01-10',     // last day, Detroit time, as HYPE printed, unless the limit comes first
+  // THE LIMIT, one number, changed only by a reviewed release: the passes this offer gives, all its plans together
+  // (offer_slots, server/joinstore.js startOfferPass). The words below follow it.
+  limit: 100,
+  // Unpaid passes: after this many days a slot nobody marked as kept is free again. 0: never (off until Jamal and HYPE
+  // decide). Paid passes must be marked first (offer_slots.kept_at), or they would be freed too.
+  releaseDays: 0,
+  // When a membership on this offer can start, the one switch: 'today', or 'january1'. ABC has the three plans starting
+  // 2027-01-01 (planStartDate, read 2026-12-19), so 'january1' until HYPE moves that date in ABC.
+  startWhen: 'january1',
   // Dearborn Heights only: ABC has no Wayne 2027 plan (read 2026-12-19 15:20), so Wayne shows no New Year option.
   // Wayne's flyer amounts stay below for when HYPE adds plans and Jamal settles its prices.
   clubs: ['9554'],
@@ -384,7 +393,7 @@ export const NEW_YEAR_2027 = {
   // Order and the renewal line: the legal reviewer's fallback-card file, byte for byte (2026-12-19;
   // tests/fixtures/new-year-2027-join-fallback-card-wording.txt). The renewal amounts are ABC's (tests/new-year.test.mjs).
   finePrint: [
-    'Offer runs January 1 to 10, 2027.',
+    'First 100 online sign-ups or through January 10, 2027, whichever comes first.',   // the legal reviewer, 2026-12-27
     'Requires a 12-month installment plan.',
     'After 12 months, renews month to month at $40 / $69 / $109.',
     'All memberships carry a $40 annual maintenance fee, due June 1.',
@@ -405,6 +414,19 @@ export const NEW_YEAR_2027 = {
     '9553': { /* none: ABC has no Wayne 2027 plan */ },
   },
 };
+
+// The offer's words (the legal reviewer, 2026-12-27; `duplicate`, `closed` and the start line are not theirs yet).
+export const offerWords = (promo = NEW_YEAR_2027) => ({
+  tag: `First ${promo.limit} only`,
+  line: `First ${promo.limit} to sign up online. 12-month plan`,
+  start: `Your membership can start ${promo.startWhen === 'today' ? 'today' : 'on or after January 1, 2027'}.`,
+  full: promo.releaseDays > 0 ? `All ${promo.limit} spots are taken right now.` : `The first ${promo.limit} spots are gone.`,
+  ended: 'This offer ended January 10.',
+  duplicate: `This email or phone number already has one of the ${promo.limit} spots. Please call the front desk to change it.`,
+  closed: 'We couldn’t finish online. Please call the front desk and we’ll sign you up.',   // the pass's own failure words
+});
+// The oldest a slot may be and still count, as an ISO time; '' when slots are never freed.
+export const slotCutoff = (promo, now = new Date()) => (promo.releaseDays > 0 ? new Date(now.getTime() - promo.releaseDays * 24 * 3600e3).toISOString() : '');
 
 // Is the offer switched on for this request? The real site: `enabled` only. The test site (opts.preview, from
 // previewSite): also `previewEnabled`. The dates are checked separately (promoState).
@@ -427,7 +449,7 @@ const firstMonthly = (plan) => { const d = plan.dues.find((x) => (x.amount || 0)
 // opts.preview: the test site (previewSite), where previewEnabled also switches it on.
 const lineTotal = (p, re) => { const l = (p.dueToday.lines || []).filter((x) => re.test(x.name)); return l.length === 1 ? l[0].total : null; };
 export function promoState(plans, club, today, promo = NEW_YEAR_2027, opts = {}) {
-  const active = promoOn(promo, opts) && promo.clubs.includes(String(club)) && today >= promo.start && today <= promo.end;
+  const active = promoOn(promo, opts) && promo.clubs.includes(String(club)) && (!promo.start || today >= promo.start) && today <= promo.end;
   if (!active) return { active: false };
   const ids = (promo.planIds && promo.planIds[String(club)]) || {};
   return {
@@ -450,25 +472,14 @@ export function promoState(plans, club, today, promo = NEW_YEAR_2027, opts = {})
     }),
   };
 }
-// New Year waitlist (Jamal, 2026-12-19: "New years special not available yet. They can join the waitlist for this for
-// now"). What /join/ shows in place of the offer cards: the offer as coming, and a waitlist form (server/lead.js kind
-// 'newyear-waitlist'). The same switches and gym as the cards (promoOn, clubs), shown from now through the last day. It
-// names no ABC plan and no amount due, so nothing in it can be picked or paid. Words: the title, the dates, counsel's
-// price lines and counsel's fine print, as they are above.
-export function waitlistState(club, today, promo = NEW_YEAR_2027, opts = {}) {
-  const on = promoOn(promo, opts) && promo.clubs.includes(String(club)) && /^\d{4}-\d{2}-\d{2}$/.test(String(today)) && today <= promo.end;
-  if (!on) return { active: false };
-  return {
-    active: true, id: promo.id, title: promo.title, start: promo.start, end: promo.end, finePrint: promo.finePrint || [],
-    offers: (promo.offers[String(club)] || []).map((o) => ({ key: o.key, name: o.name, priceLine: o.priceLine || '' })),
-  };
-}
-// The offer's plans that can be picked today, front desk pass mode ONLY (opts.deskPass; relayed by the Chief of Staff,
-// 2026-12-27: "January 1 to 10 the plans can be chosen through the front desk pass"). Each must be matched to its card
-// (promoState: switched on, the gym, the dates, ABC's amounts) by an id typed in planIds, never by name. Never the card
-// step or the agreement: those never pass deskPass. A Family plan counts only when ABC allows exactly the site's Family
-// rule (FAMILY_EXTRA more people): the 2027 one allows 6 more (read 2026-12-19), so it stays at the front desk, like
-// Wayne Only Family, until HYPE changes it in ABC or Jamal settles the rule.
+// The offer's plans that can be picked today, front desk pass mode ONLY (opts.deskPass; Jamal, 2026-12-27: people sign up
+// online "immediately when I tell you to"). Each must be matched to its card (promoState: switched on, the gym, the
+// last day, ABC's amounts) by an id typed in planIds, never by name. Never the card step or the agreement: those never
+// pass deskPass. Whether a spot is left is not decided here: the claim is one statement in the database
+// (server/joinstore.js startOfferPass).
+// Family: ABC allows 6 more people on this plan (read 2026-12-19); the site's rule is 5 (1 more adult and 4 kids). A pass
+// makes no ABC agreement, so the site's rule holds the limit: sellablePlan gives the plan with 5 (Chief of Staff,
+// 2026-12-27, this offer only; Wayne Only Family stays out).
 const FAMILY_EXTRA = 5;
 const deskPromoId = (club, planId, promo) => Object.values((promo.planIds && promo.planIds[String(club)]) || {}).includes(planId);
 export function promoSellable(plans, club, today, promo = NEW_YEAR_2027, opts = {}) {
@@ -476,7 +487,7 @@ export function promoSellable(plans, club, today, promo = NEW_YEAR_2027, opts = 
   const s = promoState(plans, club, today, promo, opts);
   if (!s.active) return [];
   return s.offers.filter((o) => o.planId && deskPromoId(club, o.planId, promo)
-    && (o.key !== 'family' || plans.find((p) => p.planId === o.planId).additionalMembers === FAMILY_EXTRA));
+    && (o.key !== 'family' || plans.find((p) => p.planId === o.planId).additionalMembers >= FAMILY_EXTRA));
 }
 const NEW_YEAR_NAME = /new\s*year|\bny\b|nye/i;
 const OFFER_NAME = { individual: /individual|single|\bind\b/i, couple: /couple/i, family: /family/i };
@@ -1182,11 +1193,11 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, 
   if (priceOff(p, club, promo, { preview: opts && opts.preview === true, deskPass: opts && opts.deskPass === true, today: opts && opts.feeToday }).length) return null;
   // Regular plans: only ids on the gym's list. New Year plans never sit on that list: they pass only through the
   // offer's own gate below (switched on, inside the dates, amounts and term matched to the flyer).
-  // New Year plans: never by card, on any site. In pass mode, inside the dates, the ones promoSellable names, each with
-  // its offer's name (planTitle: "Individual, New Year special"). Otherwise /join/ shows the waitlist (waitlistState).
+  // New Year plans: never by card, on any site. In pass mode, through the last day, the ones promoSellable names, each
+  // with its offer's name (planTitle: "Individual, New Year special") and Family with the site's own 5 more people.
   if (isPromoPlan(p, promo)) {
     const o = promoSellable(plans, club, today, promo, opts).find((x) => x.planId === planId);
-    return o ? { ...p, offerName: o.name, offerKey: o.key } : null;
+    return o ? { ...p, offerName: o.name, offerKey: o.key, ...(o.key === 'family' ? { additionalMembers: FAMILY_EXTRA } : {}) } : null;
   }
   return clubAllows(club, p) ? p : null;
 }

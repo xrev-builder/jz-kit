@@ -104,6 +104,8 @@ export async function purgeOldContacts(db, now = new Date()) {
               OR IFNULL(email_sha256, '') != '' OR IFNULL(phone_sha256, '') != '' OR people IS NOT NULL)`,
   ).bind(cutoff, now.toISOString()).run();
   await purgeOldCounters(db, now);
+  // A limited offer's slots hold hashes of an email and a phone: the same 1 year.
+  try { await db.prepare('DELETE FROM offer_slots WHERE taken_at < ?1').bind(cutoff).run(); } catch { /* a database not yet migrated has no such table */ }
   // The lead forms' rows (lead_submissions, 2026-12-27): the same 1 year for the personal fields; the form's other
   // answers, the source tags and the send result stay. Its own try: a database not yet migrated has no such table.
   try {
@@ -309,9 +311,16 @@ export const peopleJson = (member) => ((member.others || []).length ? JSON.strin
 // tracking: as on a card sign-up (startAttempt): the source and page fields through cleanTracking, and the server's own
 // answers. ads_upload_ok is 0 too when the person's own age isn't known. The row stays a LEAD (state desk_pass): an
 // upload must never read it as a purchase.
-export async function startDeskPass(db, { tx, club, planId, planName, dueToday, code, member, source = {}, tracking = {}, now = new Date() }) {
+export async function startDeskPass(db, args) {
+  const row = await deskPassRow(args);
+  const cols = Object.keys(row);
+  const r = await db.prepare(`INSERT INTO join_attempts (${cols.join(', ')}) VALUES (${cols.map((_, i) => `?${i + 1}`).join(', ')}) ON CONFLICT(tx) DO NOTHING`)
+    .bind(...cols.map((c) => row[c])).run();
+  return r && r.meta && r.meta.changes === 1 ? 'saved' : 'exists';
+}
+async function deskPassRow({ tx, club, planId, planName, dueToday, code, member, source = {}, tracking = {}, now = new Date() }) {
   const t = cleanTracking(tracking.source, tracking.page);
-  const row = {
+  return {
     ...t, people: peopleJson(member),
     gpc: tracking.gpc ? 1 : 0, opt_out: tracking.optOut ? 1 : 0, has_minor: tracking.minor ? 1 : 0,
     ads_upload_ok: tracking.ageUnknown === false ? adsUploadOk(tracking, t) : 0,
@@ -323,10 +332,42 @@ export async function startDeskPass(db, { tx, club, planId, planName, dueToday, 
     channel: source.channel || '', source_label: source.label || '', campaign_id: source.campaignId || '',
     heard: source.heard || '', heard_other: source.heardOther || '', utm_campaign: t.utm_campaign || source.utmCampaign || '',
   };
-  const cols = Object.keys(row);
-  const r = await db.prepare(`INSERT INTO join_attempts (${cols.join(', ')}) VALUES (${cols.map((_, i) => `?${i + 1}`).join(', ')}) ON CONFLICT(tx) DO NOTHING`)
-    .bind(...cols.map((c) => row[c])).run();
-  return r && r.meta && r.meta.changes === 1 ? 'saved' : 'exists';
+}
+
+// ---------------------------------------------------------------- a limited offer's pass (Jamal, 2026-12-27: the first 100)
+// A slot still counts: never freed (?6 is ''), marked as kept by staff, or younger than the cutoff (abc.js slotCutoff).
+const SLOT_LIVE = "(?6 = '' OR kept_at IS NOT NULL OR taken_at >= ?6)";
+// THE CLAIM, one statement (CTO, 2026-12-27): it counts and takes together, and SQLite runs one write after another, so
+// two requests can never both take the last slot. Nothing is taken when the offer is full, or when this request, this
+// email or this phone already has a slot. ?1 offer, ?2 tx, ?3 email hash, ?4 phone hash, ?5 now, ?6 cutoff, ?7 limit.
+export const CLAIM_SLOT_SQL = `INSERT INTO offer_slots (offer, tx, email_hash, phone_hash, taken_at)
+  SELECT ?1, ?2, ?3, ?4, ?5
+  WHERE (SELECT COUNT(*) FROM offer_slots WHERE offer = ?1 AND ${SLOT_LIVE}) < ?7
+    AND NOT EXISTS (SELECT 1 FROM offer_slots WHERE offer = ?1 AND (tx = ?2 OR ((email_hash = ?3 OR phone_hash = ?4) AND ${SLOT_LIVE})))
+    AND NOT EXISTS (SELECT 1 FROM join_attempts WHERE tx = ?2)`;
+// The pass and its slot are one transaction (D1 batch: if either fails, neither stays), and the row is written only when
+// the claim took this request's slot. -> 'saved'; 'exists' (this request already has its pass); 'duplicate' (the email
+// or phone has a slot); 'full'. A database error throws: the caller treats it as closed.
+export async function startOfferPass(db, args, { offer, limit, cutoff = '' }) {
+  const row = await deskPassRow(args);
+  const cols = Object.keys(row); const n = cols.length;
+  const eh = await sha256(adsEmail(row.email)); const ph = await sha256(adsPhone(row.phone));
+  const [slot, saved] = await db.batch([
+    db.prepare(CLAIM_SLOT_SQL).bind(offer, row.tx, eh, ph, row.created_at, cutoff, limit),
+    db.prepare(`INSERT INTO join_attempts (${cols.join(', ')}) SELECT ${cols.map((_, i) => `?${i + 1}`).join(', ')}
+      WHERE EXISTS (SELECT 1 FROM offer_slots WHERE offer = ?${n + 1} AND tx = ?${n + 2}) ON CONFLICT(tx) DO NOTHING`).bind(...cols.map((c) => row[c]), offer, row.tx),
+  ]);
+  if (slot.meta.changes === 1 && saved.meta.changes === 1) return 'saved';
+  if (await readDeskPass(db, row.tx)) return 'exists';
+  // Only to say why: the claim above has already decided.
+  const twin = await db.prepare('SELECT 1 AS n FROM offer_slots WHERE offer = ?1 AND (email_hash = ?2 OR phone_hash = ?3) AND (?4 = \'\' OR kept_at IS NOT NULL OR taken_at >= ?4) LIMIT 1').bind(offer, eh, ph, cutoff).first();
+  return twin ? 'duplicate' : 'full';
+}
+// How many slots are taken, for showing the offer or its closed line. Throws on a database error (shown as closed).
+export async function offerTaken(db, offer, cutoff = '') {
+  const r = await db.prepare("SELECT COUNT(*) AS n FROM offer_slots WHERE offer = ?1 AND (?2 = '' OR kept_at IS NOT NULL OR taken_at >= ?2)").bind(offer, cutoff).first();
+  if (!r || !Number.isInteger(Number(r.n))) throw new Error('offer count');
+  return Number(r.n);
 }
 // The pass a request id already has (a double click): only a desk_pass row, only the fields the pass shows (the name
 // and email on the pass: Jamal, 2026-12-27).

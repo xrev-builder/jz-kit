@@ -1,7 +1,7 @@
 // Render every email the site can send about a person to files, WITHOUT SENDING (Jamal, 2026-12-19: HYPE-branded emails;
 // the pictures go to him before anything is published). Writes, into the folder given (made if missing):
 //   customer-front-desk-pass-<gym>.html and .txt   the pass emailed to the person (DESK_PASS_EMAIL)
-//   staff-front-desk-pass-<gym>, staff-tour, staff-rental, staff-insurance, staff-waitlist   the staff alerts
+//   staff-front-desk-pass-<gym>, staff-tour, staff-rental, staff-insurance   the staff alerts
 // and, for the card checkout (off on the real site today):
 //   member-<site>-<gym>.html and .txt   the member email (real site and test site; Dearborn Heights, Wayne, no gym)
 //   staff-<state>.html and .txt         the staff alert (created, created with the email retry note, check, confirm_failed)
@@ -50,7 +50,6 @@ for (const [name, lead] of [
   ['tour', { kind: 'tour', ...who, location: 'dearborn-heights', when: 'Weekday evening', page: '/facilities/' }],
   ['rental', { kind: 'rental', ...who, location: 'wayne', eventType: 'Birthday party', date: '2027-01-16', guests: '40', time: '2 PM to 5 PM', message: 'We would like the event hall and one court.', page: '/rentals/' }],
   ['insurance', { kind: 'insurance', name: 'Sample', phone: MEMBER.cellPhone, insurer: 'SilverSneakers', page: '/insurance/' }],
-  ['waitlist', { kind: 'newyear-waitlist', ...who, option: 'Couple', location: 'dearborn-heights', page: '/join/' }],
 ]) {
   const m = alertEmail(lead, SRC, env);
   write(`staff-${name}`, m.subject, m.html, m.text);
