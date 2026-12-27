@@ -6,6 +6,7 @@
 import { MEMBERSHIP_TIERS } from './membership-tiers.mjs';
 import { isTestSiteBuild, isJoinOnlineBuild } from '../lib/build-mode.mjs';
 import { HOME_MEDIA } from './home-media.mjs';
+import { mayShow } from './media-approvals.mjs';
 import { gateHome } from '../lib/home-gate.mjs';
 import type { HomeBPhotos } from './home-b';
 
@@ -452,13 +453,10 @@ export type Space = {
 // Staff, 2026-12-18), the face hidden. The still (1440 x 2560 portrait) is the poster; the 10 s silent clip plays over
 // it only while this slide is the one showing (src/lib/tour-video.mjs), never with reduced motion or Save-Data.
 // Facility tour only: never a share image, used nowhere else.
-// TEST SITE ONLY (counsel, 2026-12-18, a condition before any live deploy): counsel passed the clip and still for the
-// test site only, and rules on the live site after the room is confirmed against HYPE's real photos of the women-only
-// gym. So only a PUBLIC_PREVIEW build gets them; the real-site build keeps the slide as it was ("Photo coming soon"),
-// and integrations/preview-only.mjs removes both files from a real-site dist/ and fails the build on any reference.
-// Do not lift this without counsel's ruling through the Chief of Staff.
-// isTestSiteBuild: PUBLIC_PREVIEW exactly "1" (src/lib/build-mode.mjs); anything else means the real site.
-export const womensGymMedia: Pick<Space, 'photo' | 'alt' | 'position' | 'positionWide' | 'video'> = isTestSiteBuild()
+// The media ledger decides (src/data/media-approvals.mjs): always on the test site; on the real site only while BOTH the
+// clip and the still are 'live' there. With either held, the real-site slide has neither ("Photo coming soon"), and
+// integrations/preview-only.mjs removes the held file and fails the build on any reference to it.
+export const womensGymMedia: Pick<Space, 'photo' | 'alt' | 'position' | 'positionWide' | 'video'> = ['dh-womens-gym', 'womens-gym.mp4'].every((m) => mayShow(m, isTestSiteBuild()))
   ? { photo: 'dh-womens-gym', alt: 'A woman training on a machine in the women-only gym', position: 'center 65%', positionWide: 'center 30%',
       video: '/video/womens-gym.mp4' }
   : {};
@@ -473,7 +471,7 @@ export const spaces: Space[] = [
     text: 'Racks, cable machines and a turf lane for sled pushes, sprints and functional work.', access: ['Members'] },
   { id: 'machines', name: 'Machine circuit', location: 'dearborn-heights', photo: 'dh-equipment', alt: 'Strength machines on the fitness floor', icon: 'Settings2',
     text: 'A full line of selectorized strength machines for every muscle group.', access: ['Members'] },
-  // Photo and clip: the test-site-only block just above the spaces list (counsel, 2026-12-18).
+  // Photo and clip: the block just above the spaces list (the media ledger decides).
   { id: 'womens-gym', name: 'Women-only gym', location: 'dearborn-heights', icon: 'Users', ...womensGymMedia,
     text: 'A private gym and group fitness classes for women only.', access: ['Members'] },
   // dh-sauna: Jamal's own photo of the sauna, AI-enhanced by him; counsel allowed it on his confirmation that the room

@@ -83,7 +83,7 @@ test('every build-mode check goes through the helper', () => {
     'src/pages/hype-wolves-soccer.astro': /mayShow\('michigan-wolves-hype-logo', isTestSiteBuild\(\)\)/,
   };
   for (const [p, re] of Object.entries(uses)) assert.match(readFileSync(new URL(p, ROOT), 'utf8'), re, p);
-  assert.match(readFileSync(new URL('src/data/site.ts', ROOT), 'utf8'), /womensGymMedia[^=]*= isTestSiteBuild\(\)/);
+  assert.match(readFileSync(new URL('src/data/site.ts', ROOT), 'utf8'), /womensGymMedia[^=]*= \['dh-womens-gym', 'womens-gym\.mp4'\]\.every\(\(m\) => mayShow\(m, isTestSiteBuild\(\)\)\)/);
   // The home page's media set: everything on the test site, only ledger 'live' items on the real site.
   assert.match(readFileSync(new URL('src/data/site.ts', ROOT), 'utf8'), /gateHome\(HOME_MEDIA, \{\n\s*testSite: isTestSiteBuild\(\),/);
 });

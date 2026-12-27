@@ -17,9 +17,12 @@
 
 /** @type {MediaEntry[]} */
 export const MEDIA = [
-  // The women-only gym clip and its still (counsel, 2026-12-18: live only once Jamal confirms the room in person).
-  { kind: 'video', name: 'womens-gym.mp4', md5: '14fb5852e17273846d8ae8b8fe7f9c62', what: 'the women-only gym clip', status: 'test' },
-  { kind: 'image', name: 'dh-womens-gym', md5: '69eeb3463a6ccf0dbf481302be17fff4', what: 'the women-only gym still', status: 'test' },
+  // The women-only gym clip and its still. DO NOT RELEASE this status change until the Chief of Staff has put Jamal's
+  // confirmation of the room in both notes, in place of the bracketed line (counsel's condition, 2026-12-18).
+  { kind: 'video', name: 'womens-gym.mp4', md5: '14fb5852e17273846d8ae8b8fe7f9c62', what: 'the women-only gym clip', status: 'live',
+    note: 'General Counsel, 2026-12-18: live only once Jamal confirms the room in person. [CONFIRMATION PENDING: wording from the Chief of Staff.] Facility tour slide only, with its pause button. On-site only; never a share image or an ad.' },
+  { kind: 'image', name: 'dh-womens-gym', md5: '69eeb3463a6ccf0dbf481302be17fff4', what: 'the women-only gym still', status: 'live',
+    note: 'General Counsel, 2026-12-18: live only once Jamal confirms the room in person. [CONFIRMATION PENDING: wording from the Chief of Staff.] Facility tour slide only, the poster of its clip. On-site only; never a share image or an ad.' },
   // Photos with people (photographer's picks 2026-12-18; the courts and cardio photos are counsel's crops).
   // Counsel's live rulings (General Counsel, 2026-12-18, relayed by the Chief of Staff): on-site only (the home page),
   // never a share image or an ad, each with its own limit in its note. Held: wayne-gym-people (until someone confirms

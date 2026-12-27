@@ -1,12 +1,11 @@
-// Files passed for the TEST SITE ONLY (counsel, 2026-12-18, a condition before any live deploy). The women-only gym
-// clip and its still are passed for the test site; counsel rules on the live site after the room is confirmed against
-// HYPE's real photos of the women-only gym. src/data/site.ts (womensGymMedia) only uses them in a PUBLIC_PREVIEW build.
+// Files passed for the TEST SITE ONLY (counsel, 2026-12-18, a condition before any live deploy): every entry of the media
+// ledger (src/data/media-approvals.mjs) that is not 'live'. The pages show them only in a PUBLIC_PREVIEW build.
 // This step enforces it in the build itself: after a real-site build (no PUBLIC_PREVIEW) it removes the files from
 // dist/ (public/ files are always copied, and the photo glob may emit the still) and fails the build if any page,
 // script or stylesheet still names them. A test-site build is left as it is.
 // Do not change the ledger without counsel's ruling through the Chief of Staff.
-// A copy under another name is caught too (counsel, optional, 2026-12-18): any file in dist/ whose md5 is that of the
-// clip or of the source still fails the build.
+// A copy under another name is caught too (counsel, optional, 2026-12-18): any file in dist/ whose md5 is that of a held
+// file fails the build.
 // Which build is which: src/lib/build-mode.mjs (PUBLIC_PREVIEW exactly "1" is the test site; anything else is not).
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
