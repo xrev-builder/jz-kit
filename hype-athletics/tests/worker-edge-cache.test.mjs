@@ -170,7 +170,8 @@ test('edge cache: video Range requests are cut from the cached full file; only t
 
 test('edge cache: the source keeps inBuild first and the browser headers unchanged', () => {
   const w = readFileSync(join(ROOT, 'deploy', 'worker.js'), 'utf8');
-  assert.match(w, /const inBuild = Object\.prototype\.hasOwnProperty\.call\(ASSETS, key\);\n\s+let body = SITE_TEXT\[key\] \?\? \(inBuild \? await kvFile\(request, env, ctx, url, key\) : null\);/);
+  // inBuild first; then (programs that end themselves, 2026-12-27) a page past its days, or the day list, is not read.
+  assert.match(w, /const inBuild = Object\.prototype\.hasOwnProperty\.call\(ASSETS, key\);\n[\s\S]{0,300}?const gone = key === DATED_FILE \|\| \(day && pageOff\(key, day\)\);\n\s+let body = gone \? null : SITE_TEXT\[key\] \?\? \(inBuild \? await kvFile\(request, env, ctx, url, key\) : null\);/);
   assert.match(w, /headers\.set\('cache-control', key === 'build\.txt' \? 'no-store' : key\.startsWith\('_astro\/'\)\n\s+\? 'public, max-age=31536000, immutable'\n\s+: ext === 'html' \? 'public, max-age=0, must-revalidate' : 'public, max-age=3600'\);/);
   assert.equal((w.match(/env\.SITE\.get\(/g) || []).length, 1);
 });

@@ -78,17 +78,26 @@ export function prevDay(day) {
 export const esc = (s) => s.replace(/%/g, '%25').replace(/-/g, '%2D');
 export const unesc = (s) => decodeURIComponent(s);
 
-// Every part of the page in its form for `day`. Throws on a marker out of place (the build stops; the Worker serves
-// the page as built).
-export function fold(html, day) {
+// Hard stops (Chief of Staff, 2026-12-27): a page with more parts than this, or parts nested deeper, throws, so the
+// Worker serves it as built instead of spending its CPU. The site's biggest page has a few hundred parts, nested two deep.
+export const MAX_PARTS = 5000;
+export const MAX_DEPTH = 8;
+
+// Every part of the page in its form for `day`. Throws on a marker out of place or past a hard stop (the build stops;
+// the Worker serves the page as built). Each call walks its own copy of TOKEN (matchAll), so the call it makes on a
+// folded part that shows again can't move this loop's place: the 5e306e7 version shared the regex's place (its
+// lastIndex) with that call and looped for ever. The parts cap also stops any loop that comes back.
+export function fold(html, day, budget = { parts: 0 }, depth = 0) {
   if (!DAY_RE.test(day)) throw new Error(`dated: bad day "${day}"`);
+  if (depth > MAX_DEPTH) throw new Error('dated: parts nested too deep');
   let out = '';
   let at = 0;
   const open = [];   // { spec, from: where its html starts in `out`, mark: where its opening marker starts }
-  TOKEN.lastIndex = 0;
-  for (let m = TOKEN.exec(html); m; m = TOKEN.exec(html)) {
+  for (const m of html.matchAll(TOKEN)) {
+    if (++budget.parts > MAX_PARTS) throw new Error('dated: too many parts');
+    if (open.length + depth > MAX_DEPTH) throw new Error('dated: parts nested too deep');
     out += html.slice(at, m.index);
-    at = TOKEN.lastIndex;
+    at = m.index + m[0].length;
     if (m[0] === '<!--/hd-->') {
       const f = open.pop();
       if (!f) throw new Error('dated: a closing marker with no opening one');
@@ -96,7 +105,7 @@ export function fold(html, day) {
       out = out.slice(0, f.mark) + (visibleOn(f.spec, day) ? `<!--hd:${f.spec}-->${inner}<!--/hd-->` : `<!--hd:${f.spec}|${esc(inner)}-->`);
     } else if (m[2] !== undefined) {
       if (!validSpec(m[1])) throw new Error(`dated: bad spec "${m[1]}"`);
-      out += visibleOn(m[1], day) ? `<!--hd:${m[1]}-->${fold(unesc(m[2]), day)}<!--/hd-->` : m[0];
+      out += visibleOn(m[1], day) ? `<!--hd:${m[1]}-->${fold(unesc(m[2]), day, budget, depth + open.length + 1)}<!--/hd-->` : m[0];
     } else {
       if (!validSpec(m[1])) throw new Error(`dated: bad spec "${m[1]}"`);
       open.push({ spec: m[1], mark: out.length, from: out.length + `<!--hd:${m[1]}-->`.length });

@@ -60,6 +60,10 @@ export async function stripPage(html, { keepMarkers = true } = {}) {
 // dated part folded for the build day, so the file reads as a plain build of that day.
 export async function finishPage(html, day) {
   const pm = PAGE_MARK.exec(html);
+  // Strict (Chief of Staff, 2026-12-27): a page mark that doesn't read as one (e.g. <!--hd-page:soon-->), or a second
+  // one, stops the build instead of being stripped as an ordinary comment.
+  if (!pm && html.includes('<!--hd-page:')) throw new Error('dated: a page mark that does not read');
+  if (pm && html.indexOf('<!--hd-page:', pm.index + 1) >= 0) throw new Error('dated: more than one page mark');
   if (pm && !validSpec(pm[1])) throw new Error(`dated: bad page spec "${pm[1]}"`);
   const stripped = await stripPage(pm ? html.replace(PAGE_MARK, '') : html);
   return { html: fold(stripped, day), spec: pm ? pm[1] : null };

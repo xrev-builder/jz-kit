@@ -2,10 +2,14 @@
 // A page part that shows only on some days (server/dated.mjs). spec: from src/data/change-days.ts `when` or `segs`.
 // '~' (every day): the part as is, no marker. null (no day from the build on): nothing. Otherwise the part between
 // markers; the build folds it away if the build day is not one of its days, and the Worker shows it on its days.
+// The closing marker is a value (CLOSE), not a literal set:html="…": Astro dropped the literal (Chief of Staff,
+// 2026-12-27: 57 of 73 pages had "an opening marker with no closing one").
 interface Props { spec: string | null }
 const { spec } = Astro.props;
 const marked = spec !== null && spec !== '~';
+const OPEN = `<!--hd:${spec}-->`;
+const CLOSE = '<!--/hd-->';
 ---
 {spec !== null && (marked
-  ? <><Fragment set:html={`<!--hd:${spec}-->`} /><slot /><Fragment set:html="<!--/hd-->" /></>
+  ? <><Fragment set:html={OPEN} /><slot /><Fragment set:html={CLOSE} /></>
   : <slot />)}

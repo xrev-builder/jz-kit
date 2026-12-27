@@ -34,7 +34,10 @@ function served(key, dated) {
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 const decode = (s) => s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&#x27;/g, "'");
 // What a visitor reads: text and links outside hidden elements, plus the head's words and structured data.
-export function readable(html) {
+// Comments come out FIRST, head included (Chief of Staff, 2026-12-27): a folded part is a comment that still holds a
+// literal <title>, <meta> or ld+json (esc() changes only "-" and "%"), and a browser or a search engine never reads it.
+export function readable(raw) {
+  const html = raw.replace(/<!--[\s\S]*?-->/g, '');
   const head = {
     title: (/<title>([\s\S]*?)<\/title>/.exec(html) || [])[1] || '',
     description: (/<meta name="description" content="([^"]*)"/.exec(html) || [])[1] || '',
@@ -42,7 +45,6 @@ export function readable(html) {
     ld: [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]),
   };
   const body = html
-    .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(script|style|template|noscript)\b[\s\S]*?<\/\1\s*>/gi, '')
     .replace(/<head\b[\s\S]*?<\/head>/i, '');
   const text = []; const links = [];
@@ -68,6 +70,20 @@ export function readable(html) {
   return { head, text: text.join(' ').replace(/\s+/g, ' ').trim(), links };
 }
 
+// Why the 2026-12-30 head differences were the test's, not the page's: on the served page the old title sits FIRST,
+// inside a comment (folded), and the new one after it, outside. A plain regex on the raw page finds the old one; once
+// comments are out there is exactly one title, the new one. Always runs (no build needed).
+test('head as served: the folded old title is inside a comment before the shown one; read without comments there is one title, the day\'s', () => {
+  const head = '<head><!--hd:~2026-12-29--><title>Volleyball in Dearborn Heights | HYPE Athletics</title><meta name="description" content="Old"><!--/hd-->'
+    + '<!--hd:2026-12-30~--><title>Volleyball | HYPE Athletics</title><meta name="description" content="New"><!--/hd--></head><body><p>x</p></body>';
+  const served = fold(head, '2026-12-30');
+  assert.equal(/<title>([\s\S]*?)<\/title>/.exec(served)[1], 'Volleyball in Dearborn Heights | HYPE Athletics', 'the raw regex reads the folded copy');
+  assert.ok(served.indexOf('Volleyball in Dearborn Heights') < served.indexOf('<!--hd:2026-12-30~-->'));
+  assert.equal(served.replace(/<!--[\s\S]*?-->/g, '').match(/<title>/g).length, 1);
+  assert.deepEqual([readable(served).head.title, readable(served).head.description], ['Volleyball | HYPE Athletics', 'New']);
+  assert.deepEqual([readable(fold(head, '2026-12-29')).head.title, readable(fold(head, '2026-12-29')).head.description], ['Volleyball in Dearborn Heights | HYPE Athletics', 'Old']);
+});
+
 test(`one build served on ${DAY || 'D'} matches a fresh build made on that day`, { skip }, () => {
   assert.ok(existsSync(join(ONE, DATED_FILE)), `${ONE}/${DATED_FILE} is missing: the one build is from before this change`);
   const dated = JSON.parse(readFileSync(join(ONE, DATED_FILE), 'utf8'));
@@ -82,7 +98,11 @@ test(`one build served on ${DAY || 'D'} matches a fresh build made on that day`,
   else if (served(k, dated) === null) problems.push(`${k}: in the fresh build, but the one build answers 404`);
   // Each page both have: what a visitor reads, and the links.
   for (const k of servedKeys.filter((x) => fresh.has(x))) {
-    const a = readable(served(k, dated)); const b = readable(readFileSync(join(FRESH, k), 'utf8'));
+    const page = served(k, dated);
+    const a = readable(page); const b = readable(readFileSync(join(FRESH, k), 'utf8'));
+    // What a search engine reads: one title outside comments, the day's.
+    const titles = (page.replace(/<!--[\s\S]*?-->/g, '').match(/<title>/g) || []).length;
+    if (titles !== 1) problems.push(`${k}: ${titles} titles outside comments`);
     for (const part of ['title', 'description', 'ogTitle']) if (a.head[part] !== b.head[part]) problems.push(`${k}: ${part} "${a.head[part]}" vs fresh "${b.head[part]}"`);
     if (JSON.stringify(a.head.ld) !== JSON.stringify(b.head.ld)) problems.push(`${k}: structured data differs`);
     if (a.text !== b.text) {

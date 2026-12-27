@@ -9,7 +9,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
-import { detroitDay, validSpec, visibleOn, fold, changeDays, nextDay, prevDay, foldSitemap, foldLines, esc, unesc, MARKERS, DATED_FILE } from '../server/dated.mjs';
+import { Worker } from 'node:worker_threads';
+import { detroitDay, validSpec, visibleOn, fold, changeDays, nextDay, prevDay, foldSitemap, foldLines, esc, unesc, MARKERS, DATED_FILE, MAX_PARTS, MAX_DEPTH } from '../server/dated.mjs';
 import { segmentsOver, specOver } from '../src/lib/dated-build.mjs';
 import { finishPage, finishLines } from '../integrations/strip-comments.mjs';
 import { currentOn, CURRENT_RULE } from './build-programs-of.mjs';
@@ -107,6 +108,63 @@ test('fold: each day reads as that day\'s build; nested parts; any day from any 
   assert.deepEqual(changeDays(b), ['2026-12-29', '2026-12-31']);
 });
 
+// fold in its own thread, stopped after `ms`: a loop fails this test instead of hanging the suite (a test timeout
+// can't stop a synchronous loop on the main thread; 5e306e7 looped for ever on a folded part showing again).
+function foldInThread(html, day, ms = 3000) {
+  const code = `const { parentPort, workerData } = require('node:worker_threads');
+    import(workerData.mod).then((m) => { try { parentPort.postMessage({ ok: m.fold(workerData.html, workerData.day) }); } catch (e) { parentPort.postMessage({ err: String(e.message) }); } });`;
+  return new Promise((resolve, reject) => {
+    const w = new Worker(code, { eval: true, workerData: { mod: pathToFileURL(join(ROOT, 'server', 'dated.mjs')).href, html, day } });
+    const timer = setTimeout(() => { w.terminate(); reject(new Error(`fold did not return within ${ms} ms: a loop`)); }, ms);
+    w.once('message', (v) => { clearTimeout(timer); w.terminate(); v.err ? reject(new Error(v.err)) : resolve(v.ok); });
+    w.once('error', (e) => { clearTimeout(timer); reject(e); });
+  });
+}
+
+test('fold returns when a folded part shows again, one and two levels deep (the 5e306e7 endless loop)', { timeout: 20000 }, async () => {
+  // One level: hidden on the build day, shows from Dec 29 ("In progress").
+  const one = '<p>a<!--hd:2026-12-29~|In progress-->b</p>';
+  assert.equal(await foldInThread(one, '2026-12-29'), '<p>a<!--hd:2026-12-29~-->In progress<!--/hd-->b</p>');
+  // Two levels: a folded part holding a folded part, both showing on the day; and text after each, so a restart
+  // of the outer loop would be seen.
+  const inner = '<i>x</i><!--hd:2027-01-01~|<b>new year</b>-->';
+  const two = `<ul><!--hd:2026-12-29~|${esc(`<li>${inner}</li>`)}-->tail</ul>`;
+  const out = await foldInThread(two, '2027-01-02');
+  assert.equal(out, '<ul><!--hd:2026-12-29~--><li><i>x</i><!--hd:2027-01-01~--><b>new year</b><!--/hd--></li><!--/hd-->tail</ul>');
+  assert.equal(out.replace(MARKERS, ''), '<ul><li><i>x</i><b>new year</b></li>tail</ul>');
+  // Several folded parts in a row, each showing: every one once, in order.
+  const row = [1, 2, 3].map((n) => `<!--hd:2026-12-29~|${n}-->`).join(',');
+  assert.equal((await foldInThread(row, '2026-12-30')).replace(MARKERS, ''), '1,2,3');
+  // The same on the main thread now (the thread proved it returns).
+  assert.equal(fold(two, '2027-01-02'), out);
+});
+
+test('fold: hard stops throw (so the Worker serves the page as built): too many parts, nested too deep', () => {
+  const many = '<!--hd:~2026-12-30-->x<!--/hd-->'.repeat(MAX_PARTS);   // 2 tokens a part
+  assert.throws(() => fold(many, BUILD), /too many parts/);
+  let deep = 'x';
+  for (let i = 0; i <= MAX_DEPTH + 1; i++) deep = `<!--hd:2026-12-29~|${esc(deep)}-->`;
+  assert.throws(() => fold(deep, '2026-12-30'), /nested too deep/);
+  let open = 'x';
+  for (let i = 0; i <= MAX_DEPTH + 1; i++) open = `<!--hd:~2026-12-30-->${open}<!--/hd-->`;
+  assert.throws(() => fold(open, BUILD), /nested too deep/);
+  // Within the limits: fine.
+  let ok = 'x';
+  for (let i = 0; i < 3; i++) ok = `<!--hd:2026-12-29~|${esc(ok)}-->`;
+  assert.equal(fold(ok, '2026-12-30').replace(MARKERS, ''), 'x');
+});
+
+test('no shared regex keeps a place between calls: fold, changeDays and the build step give the same answer twice', async () => {
+  const b = fold(PAGE, BUILD);
+  for (const d of ['2026-12-29', '2026-12-31']) assert.equal(fold(b, d), fold(b, d));
+  assert.deepEqual(changeDays(b), changeDays(b));
+  const html = `<!--hd-page:~${END}--><p><!--hd:2026-12-31~-->later<!--/hd--></p>`;
+  assert.deepEqual(await finishPage(html, BUILD), await finishPage(html, BUILD));
+  // The module's /g regexes are only used through matchAll or replace, which never keep a place.
+  const src = readFileSync(join(ROOT, 'server/dated.mjs'), 'utf8');
+  assert.equal(/TOKEN\.(exec|test|lastIndex)|MARKERS\.(exec|test|lastIndex)/.test(src), false);
+});
+
 test('fold: a marker out of place throws (the Worker then serves the page as built)', () => {
   assert.throws(() => fold('<!--hd:~2026-12-30-->x', BUILD), /no closing/);
   assert.throws(() => fold('x<!--/hd-->', BUILD), /no opening/);
@@ -129,7 +187,10 @@ test('build step: the page\'s days are taken off and returned; notes stripped, m
   assert.equal(r.spec, `~${END}`);
   assert.equal(r.html, `<html><body><p><!--hd:2026-12-31~|later-->now</p></body></html>`);
   assert.equal((await finishPage('<p>plain<!-- x --></p>', BUILD)).spec, null);
-  await assert.rejects(finishPage('<!--hd-page:soon-->', BUILD));
+  // Strict page mark (Chief of Staff, 2026-12-27): one that doesn't read, or a second one, stops the build.
+  await assert.rejects(finishPage('<!--hd-page:soon-->', BUILD), /a page mark that does not read/);
+  await assert.rejects(finishPage(`<!--hd-page:~${END}--><!--hd-page:~${END}-->`, BUILD), /more than one page mark/);
+  await assert.rejects(finishPage('<!--hd-page:2026~-->', BUILD), /bad page spec/);
   const t = finishLines(`a\n- Winter\n- Open\n\n<!--hd-lines:{"1":"~${END}"}`, BUILD);
   assert.deepEqual(t, { text: 'a\n- Winter\n- Open\n', lines: { 1: `~${END}` } });
   assert.deepEqual(finishLines('plain\n', BUILD), { text: 'plain\n', lines: {} });
