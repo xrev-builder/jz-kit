@@ -8,6 +8,7 @@ import { readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, relative, sep } from 'node:path';
 import { photoByKey, allowed, HELD } from '../src/lib/program-photos.mjs';
 import { joinOnlineOf, liveFixture } from './build-stamp-of.mjs';
+import { programPagesOf } from './build-programs-of.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -253,7 +254,7 @@ test('live build: every page\'s share photo matches the stored last-release reco
   const changed = pages.filter((p) => was[p] !== now[p]).map((p) => `${p}: ${was[p] ?? '(none)'} -> ${now[p] ?? '(none)'}`);
   assert.deepEqual(changed, [], `share photos changed:\n${changed.join('\n')}`);
 });
-test('share images: no share image is made from an on-site-only or held photo; the four sport pages and their program pages use the fallback', { skip }, () => {
+test('share images: no share image is made from an on-site-only or held photo; the four sport pages and their program pages use the fallback', { skip }, async () => {
   const rec = ogRecord();
   // The record covers exactly the built pages that have a share image (so it is this build's record).
   const withOg = htmlFiles(DIST).filter((p) => /<meta property="og:image"/.test(readFileSync(p, 'utf8'))).map((p) => relative(DIST, p).split(sep).join('/')).sort();
@@ -275,7 +276,11 @@ test('share images: no share image is made from an on-site-only or held photo; t
     assert.equal(rec.pages[`${s}/index.html`]?.key, fallback, `${s}/: share image is not the fallback`);
   }
   const progPages = withOg.filter((p) => p.startsWith('programs/') && p !== 'programs/index.html');
-  assert.ok(progPages.length >= 20, `only ${progPages.length} program pages in the record`);
+  // Exactly the programs the data says are current on the build's day (CTO, 2026-12-27; was "at least 20", which
+  // failed as winter camps ended).
+  const { day, current } = await programPagesOf(DIST);
+  assert.equal(rec.buildDate, day);
+  assert.deepEqual(progPages.map((p) => p.split('/')[1]).sort(), current, `the program pages with a share image are not the programs current on ${day}`);
   // Per-gym fallback (CTO): a program page never shares the other gym's court photo. The page's gym is read from its
   // own Register button (data-location, placement "detail").
   const gymOf = (p) => (readFileSync(join(DIST, p), 'utf8').match(/<a [^>]*data-location="([a-z-]+)"[^>]*data-placement="detail"/) || [])[1];

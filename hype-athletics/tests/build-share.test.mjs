@@ -9,6 +9,7 @@ import { join, relative, sep } from 'node:path';
 import sharp from 'sharp';
 import { isLive } from '../src/data/media-approvals.mjs';
 import { HOME_MEDIA } from '../src/data/home-media.mjs';
+import { programPagesOf } from './build-programs-of.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -341,7 +342,9 @@ test('meta description on every program page: whole pieces only, fee line whole 
     if (d.includes('$')) assert.ok(fee && d.includes(fee), `${p.slug}: shows a price but not its full fee line: "${d}"`);
     if (fee) assert.ok(d.includes(fee), `${p.slug}: its fee line did not fit first: "${d}"`);
   }
-  assert.ok(n > 20, `only ${n} program pages checked`);
+  // Every program the data says is current on the build's day was checked (CTO, 2026-12-27; was "more than 20").
+  const { day, current } = await programPagesOf(DIST);
+  assert.equal(n, current.length, `${n} program pages checked, ${current.length} programs current on ${day}`);
 });
 
 // Preview home rows carry what the browser needs to rebuild a price when only the flag flips (CTO, 2026-12-17): the
@@ -407,7 +410,32 @@ test('program pages: "as listed on" is Dec 17, 2026 for every program read that 
     assert.ok(text(readFileSync(f, 'utf8')).includes(`Schedule and fee as listed on ${want}.`), `${p.slug}: not "as listed on ${want}"`);
     if (p.url && /\.leagueapps\.com\//.test(p.url)) assert.equal(p.readOn, '2026-12-17', `${p.slug}: a LeagueApps program not marked read on Dec 17`);
   }
-  assert.ok(n > 20);
+  const { day, current } = await programPagesOf(DIST);
+  assert.equal(n, current.length, `${n} program pages checked, ${current.length} programs current on ${day}`);
+});
+
+// Ended programs leave as designed (CTO, 2026-12-27), never silently: each program that ended before the build's day
+// has no page, no sitemap entry and no link anywhere, so the Worker answers its old address with the 404 page
+// (deploy/worker.js: not in the build, not a redirect), unless public/_redirects sends it on, to a page that is built.
+// The ended ones are listed in the test output.
+test('program pages: every current program is built; every ended one is gone (404, or a redirect to a built page), and listed', { skip }, async (t) => {
+  const { day, current, ended } = await programPagesOf(DIST);
+  const built = readdirSync(join(DIST, 'programs'), { withFileTypes: true }).filter((e) => e.isDirectory() && existsSync(join(DIST, 'programs', e.name, 'index.html'))).map((e) => e.name).sort();
+  assert.deepEqual(built, current, `the built program pages are not the programs current on ${day}`);
+  t.diagnostic(`build day ${day}: ${current.length} program pages built; ${ended.length} ended and gone: ${ended.join(', ') || 'none'}`);
+  const redirects = Object.fromEntries(readFileSync(join(DIST, '_redirects'), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/)).map(([from, to]) => [from, to]));
+  const sitemap = allFiles(DIST).filter((f) => /sitemap.*\.xml$/.test(f)).map((f) => readFileSync(f, 'utf8')).join('\n');
+  const pages = htmlFiles(DIST).map((f) => [relative(DIST, f), readFileSync(f, 'utf8')]);
+  for (const slug of ended) {
+    const path = `/programs/${slug}/`;
+    assert.equal(existsSync(join(DIST, 'programs', slug)), false, `${slug}: ended before ${day} but its page is built`);
+    assert.equal(sitemap.includes(path), false, `${slug}: ended but still in the sitemap`);
+    for (const [f, html] of pages) assert.equal(html.includes(`href="${path}"`), false, `${f}: links to ended ${path}`);
+    const to = redirects[path];
+    if (to) assert.ok(existsSync(join(DIST, to.replace(/^\//, ''), 'index.html')), `${path} redirects to ${to}, which is not built`);
+  }
+  // The 404 page the Worker answers with is built.
+  assert.ok(existsSync(join(DIST, '404.html')), 'no 404 page');
 });
 
 // Fundamental Basketball Clinic: LeagueApps shows registration closed (page 5184588, 2026-12-17). Counsel: while closed,
