@@ -815,7 +815,7 @@ export const phoneTel = (s) => { const d = String(s ?? '').replace(/\D/g, '').sl
 
 export const mailHref = (email) => { const e = String(email ?? '').trim(); return REPLY_EMAIL.test(e) ? `mailto:${encodeURIComponent(e).replace('%40', '@')}` : ''; };
 
-// The one staff email design (2026-12-27): the front desk pass alert here, and the tour, rental, insurance and waitlist
+// The one staff email design (2026-12-27): the front desk pass alert here, and the tour, rental and insurance
 // alerts (server/lead.js). Top to bottom: what happened, who, what to do next, tap to call or email, the details, and
 // (website forms) where they came from.
 //   what: a short label; name: the person; todo: one or two sentences; buttons, rows: as above;

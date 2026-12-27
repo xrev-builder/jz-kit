@@ -393,7 +393,7 @@ export const NEW_YEAR_2027 = {
   // Order and the renewal line: the legal reviewer's fallback-card file, byte for byte (2026-12-19;
   // tests/fixtures/new-year-2027-join-fallback-card-wording.txt). The renewal amounts are ABC's (tests/new-year.test.mjs).
   finePrint: [
-    'First 100 online sign-ups or through January 10, 2027, whichever comes first.',   // the legal reviewer, 2026-12-27
+    'First 100 online sign-ups, all plans combined, or through January 10, 2027, whichever comes first.',   // the legal reviewer, 2026-12-27
     'Requires a 12-month installment plan.',
     'After 12 months, renews month to month at $40 / $69 / $109.',
     'All memberships carry a $40 annual maintenance fee, due June 1.',
@@ -415,9 +415,10 @@ export const NEW_YEAR_2027 = {
   },
 };
 
-// The offer's words (the legal reviewer, 2026-12-27; `duplicate`, `closed` and the start line are not theirs yet).
+// The offer's words. tag: Jamal's ad words (2026-12-27), the same on the site; the others are the legal reviewer's of the
+// same day, except `duplicate` and the start line, which they have not passed yet.
 export const offerWords = (promo = NEW_YEAR_2027) => ({
-  tag: `First ${promo.limit} only`,
+  tag: `Only ${promo.limit} memberships at this price`,
   line: `First ${promo.limit} to sign up online. 12-month plan`,
   start: `Your membership can start ${promo.startWhen === 'today' ? 'today' : 'on or after January 1, 2027'}.`,
   full: promo.releaseDays > 0 ? `All ${promo.limit} spots are taken right now.` : `The first ${promo.limit} spots are gone.`,

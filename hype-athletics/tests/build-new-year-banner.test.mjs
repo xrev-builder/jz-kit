@@ -17,61 +17,45 @@ const files = (dir, ext) => readdirSync(dir, { withFileTypes: true }).flatMap((e
   return e.isDirectory() ? files(p, ext) : (ext.some((x) => e.name.endsWith(x)) ? [p] : []);
 });
 // Every trace the banner could leave: its markup, its script, its class names and its words.
-const TRACES = ['data-ny-banner', 'banner-date', 'ny-banner', 'ny-btn', 'ny-items', 'ny_banner', '.ny-', B.heading, B.line, B.small];
+const TRACES = ['data-ny-banner', 'banner-date', 'ny-banner', 'ny-btn', 'ny-items', 'ny_banner', '.ny-', B.heading, B.eyebrow, B.line, B.small, B.terms];
+const HOME = join(DIST, 'index.html');
+const decode = (s) => s.replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&#38;|&amp;/g, '&');
 
-test('real-site build, banner on: on the home page only, built hidden, no test-site date override; its button goes to the block on /join/; the privacy bullet is there', { skip: skip || (MODE !== 'live' && 'live only') || (!B.realSiteEnabled && 'switched off') }, () => {
-  const home = readShown(join(DIST, 'index.html'));
+// The banner as built, the same on either site: on the home page only, hidden until the server says it is open.
+function banner({ testSite }) {
+  assert.ok(existsSync(DIST), `${DIST}/ is missing: build first`);
+  const home = decode(readShown(HOME));
   const tag = (home.match(/<section class="ny-banner"[^>]*>/) || [])[0] || '';
+  assert.ok(tag, 'no banner on the home page');
   assert.match(tag, /\shidden(\s|>)/);
   assert.match(tag, /data-show-until="2027-01-10"/);
-  assert.equal(tag.includes('data-test-site'), false);
-  for (const f of files(DIST, ['.html']).filter((p) => p !== join(DIST, 'index.html'))) assert.equal(readShipped(f).includes('data-ny-banner'), false, f);
+  assert.equal(tag.includes('data-test-site="1"'), testSite, 'the date override is the test site\'s only');
+  for (const w of [B.heading, B.eyebrow, B.line, ...B.items, B.small, B.terms]) assert.ok(home.includes(w), w);
+  assert.equal(/waitlist/i.test(home), false);
+  assert.ok(home.includes('href="tel:+13134360043"'));
+  // Three plan tiles, each with the reviewer's whole line for screen readers.
+  assert.equal((home.match(/<li class="ny-plan"/g) || []).length, 3);
+  for (const item of B.items) assert.ok(home.includes(`<span class="sr-only">${item}</span>`), item);
+  for (const f of files(DIST, ['.html']).filter((p) => p !== HOME)) assert.equal(readShipped(f).includes('data-ny-banner'), false, f);
+  // The button: the ads' own address, and the block it opens is on /join/, hidden.
   const joinPage = join(DIST, 'join', 'index.html');
-  if (existsSync(joinPage)) {   // a joining-on build
-    assert.match((home.match(/<a [^>]*data-ny-button[^>]*>/) || [])[0] || '', /href="\/join\/\?club=dearborn-heights#join-waitlist"/);
-    const j = readShown(joinPage);
-    assert.match(j, /<section class="ny" id="join-waitlist"[^>]*data-offer="new-year"[^>]*\shidden/);
-  }
-  assert.ok(readShown(join(DIST, 'privacy', 'index.html')).includes('New Year waitlist:'));
-});
+  if (!existsSync(joinPage) || !readShown(joinPage).includes('id="join"')) return;   // a joining-off build
+  const btn = (home.match(/<a [^>]*data-ny-button[^>]*>/) || [])[0] || '';
+  assert.match(btn, /href="\/join\/\?club=dearborn-heights&offer=new-year"/);
+  assert.ok(home.slice(home.indexOf(btn), home.indexOf('</a>', home.indexOf(btn))).includes(B.button.label));
+  assert.match(readShown(joinPage), /<section class="ny" id="join-offer"[^>]*data-offer="new-year"[^>]*\shidden/);
+}
+
+test('real-site build, banner on: built hidden, on the home page only, to the ads\' address', { skip: skip || (MODE !== 'live' && 'live only') || (!B.realSiteEnabled && 'switched off') }, () => banner({ testSite: false }));
 
 test('real-site build, banner off: no page, script or stylesheet carries any trace of it', { skip: skip || (MODE !== 'live' && 'live only') || (B.realSiteEnabled && 'switched on') }, () => {
   assert.ok(existsSync(DIST), `${DIST}/ is missing: build first`);
   const all = files(DIST, ['.html', '.css', '.js', '.mjs', '.txt', '.xml']);
-  assert.ok(all.some((f) => f.endsWith(join(DIST, 'index.html'))));
+  assert.ok(all.some((f) => f.endsWith(HOME)));
   for (const f of all) {
     const text = readShipped(f);
     for (const t of TRACES) assert.equal(text.includes(t), false, `${f} carries "${t}"`);
   }
 });
 
-test('test-site build: the banner is on the home page only, built hidden, with the reviewer\'s words and the Dearborn Heights checkout', { skip: skip || (MODE !== 'preview' && 'preview only') }, () => {
-  assert.ok(existsSync(DIST), `${DIST}/ is missing: build first`);
-  const pages = files(DIST, ['.html']);
-  const home = readShown(join(DIST, 'index.html'));
-  const tag = (home.match(/<section class="ny-banner"[^>]*>/) || [])[0] || '';
-  assert.ok(tag, 'no banner on the home page');
-  assert.match(tag, /\shidden(\s|>)/);
-  assert.match(tag, /data-show-until="2027-01-10"/);
-  assert.match(tag, /data-test-site="1"/);
-  const btn = (home.match(/<a [^>]*data-ny-button[^>]*>/) || [])[0] || '';
-  assert.match(btn, /href="\/join\/\?club=dearborn-heights#join-waitlist"/);
-  assert.match(btn, /\shidden(\s|>)/);
-  const esc = (s) => s.replace(/&/g, '&amp;').replace(/'/g, '&#39;');
-  // Waitlist for now: the /join/ block's line and button words, not the offer line or the checkout label.
-  const SOON = 'Not open yet. Join the waitlist and we’ll email you when it opens.';
-  for (const w of [B.eyebrow, SOON, ...B.items, B.small, 'Join the waitlist']) assert.ok(home.includes(w) || home.includes(esc(w)), w);
-  // The offer line is on the page once, only as the words the script puts in from January 1 (data-open).
-  const homeAll = readShipped(join(DIST, 'index.html'));
-  assert.equal(homeAll.split(B.line).length - 1, 1, B.line);
-  assert.ok(homeAll.includes(`data-open="${B.line}"`));
-  assert.equal(btn.includes(B.button.label), false);   // (the same words may be on other home buttons, so only this one)
-  assert.ok(home.slice(home.indexOf(btn), home.indexOf('</a>', home.indexOf(btn))).includes('Join the waitlist'));
-  // The block the button goes to is on the test site's /join/.
-  assert.ok(readShown(join(DIST, 'join', 'index.html')).includes('id="join-waitlist"'));
-  assert.ok(home.includes('href="tel:+13134360043"'));
-  // Three plan tiles, each with the reviewer's whole line for screen readers.
-  assert.equal((home.match(/<li class="ny-plan"/g) || []).length, 3);
-  for (const item of B.items) assert.ok(home.includes(`<span class="sr-only">${item}</span>`), item);
-  for (const f of pages.filter((p) => p !== join(DIST, 'index.html'))) assert.equal(readShipped(f).includes('data-ny-banner'), false, f);
-});
+test('test-site build: the banner, built hidden, on the home page only, with the reviewer\'s words, to the ads\' address', { skip: skip || (MODE !== 'preview' && 'preview only') }, () => banner({ testSite: true }));

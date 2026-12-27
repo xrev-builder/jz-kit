@@ -10,7 +10,7 @@
 export const NEW_YEAR_BANNER = Object.freeze({
   realSiteEnabled: false,
   showUntil: '2027-01-10',     // last day shown, Detroit time
-  eyebrow: 'First 100 only',
+  eyebrow: 'Only 100 memberships at this price',   // Jamal's ad words, 2026-12-27
   heading: 'New Year\'s Membership Special',
   line: 'First 100 to sign up online. 12-month plan',
   items: Object.freeze([
@@ -19,7 +19,7 @@ export const NEW_YEAR_BANNER = Object.freeze({
     'Family plan, $27 enrollment, $99/month',
   ]),
   small: '12-month membership, first month due at sign-up. Then month to month at $40 / $69 / $109. $40 yearly fee, first charged June 1, 2027.',
-  terms: 'First 100 online sign-ups or through January 10, 2027, whichever comes first.',
+  terms: 'First 100 online sign-ups, all plans combined, or through January 10, 2027, whichever comes first.',
   footer: 'HYPE Dearborn Hts. 23302 W. Warren Ave., 313-436-0043',
   phone: '313-436-0043',
   // The button goes to the ads' own address on /join/ (src/components/NewYearBanner.astro).
