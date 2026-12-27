@@ -709,6 +709,74 @@ export function staffAlertHtml(lines, env) {
   return emailShell(emailSite(env), inner);
 }
 
+// ---------------------------------------------------------------- shared pieces of the front desk pass and staff emails
+// (Jamal, 2026-12-27: "the email that sends as confirmation to the customer is good, and to all of us staff is
+// professional and branded properly"). The same shell as the member email: logo on black, one white column, dark mode.
+// Everything a person typed goes through escH. A link's address is built here, never taken from a form.
+// rows: [label, value, href?]. An empty value leaves its row out.
+export function emailTable(rows) {
+  const cell = `border-top:1px solid ${E_RULE};vertical-align:top;`;
+  const html = rows.filter(([, v]) => String(v ?? '') !== '').map(([label, value, href]) => `<tr><td class="hx-line hx-mu" width="34%" style="padding:10px 16px 10px 0;font:400 14px/1.45 ${E_BODY};color:${E_MUTED};${cell}">${escH(label)}</td>`
+    + `<td class="hx-line hx-tx" style="padding:10px 0;font:600 15px/1.45 ${E_BODY};color:${E_INK};${cell}word-break:break-word;">${href ? `<a href="${escH(href)}" class="hx-tx" style="color:${E_INK};text-decoration:underline;">${escH(value)}</a>` : escH(value)}</td></tr>`).join('');
+  return `<tr><td style="padding:20px ${E_PAD} 4px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${html}</table></td></tr>\n`;
+}
+// Buttons at least 44 px tall. buttons: [label, href]; the first is the red one.
+export function emailButtons(buttons) {
+  const html = buttons.filter(([, href]) => href).map(([label, href], i) => `<a href="${escH(href)}"${i ? ' class="hx-tx hx-line"' : ''} style="display:inline-block;margin:0 8px 8px 0;padding:13px 20px;border-radius:8px;font:700 15px/18px ${E_BODY};text-decoration:none;${i ? `color:${E_INK};border:1px solid #cfcdc6;` : `background:${E_RED};color:#ffffff;border:1px solid ${E_RED};`}">${escH(label)}</a>`).join('');
+  return html ? `<tr><td style="padding:20px ${E_PAD} 0;">${html}</td></tr>\n` : '';
+}
+export const phonePretty = (s) => { const d = String(s ?? '').replace(/\D/g, '').slice(-10); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(s ?? ''); };
+export const phoneTel = (s) => { const d = String(s ?? '').replace(/\D/g, '').slice(-10); return d.length === 10 ? `+1${d}` : ''; };
+
+// ---------------------------------------------------------------- the front desk pass, emailed to the person
+// Off unless DESK_PASS_EMAIL is "true" (deploy-live.py HYPE_LIVE_DESK_PASS_EMAIL). PROPOSED WORDS (Chief of Staff,
+// 2026-12-27): not to be switched on before the legal reviewer passes them and Jamal has seen the email.
+export const DESK_PASS_SUBJECT = 'Your HYPE front desk pass';
+// Each gym's directions link, as on the site (src/data/site.ts mapsUrl).
+export const CLUB_MAPS = Object.freeze({
+  '9554': 'https://www.google.com/maps/search/?api=1&query=23302+W+Warren+Ave+Dearborn+Heights+MI+48127',
+  '9553': 'https://www.google.com/maps/search/?api=1&query=4635+Howe+Rd+Wayne+MI+48184',
+});
+const deskPassParts = ({ club, firstName, lastName, planName, due }) => {
+  const c = EMAIL_CLUBS[String(club || '')];
+  return {
+    c, maps: CLUB_MAPS[String(club || '')], hi: `Hi ${firstName},`,
+    lead: `You're almost in. Show this at the ${c.name} front desk and we'll finish your membership.`,
+    rows: [['Name', `${firstName} ${lastName}`], ['Gym', c.name], ['Plan', planName], ['Due at sign-up', due]],
+    notes: ['Nothing has been charged. Your membership starts when you pay at the front desk.', 'Bring a photo ID.'],
+    address: `${c.street}, ${c.city}, ${c.region} ${c.zip}`,
+  };
+};
+/** The pass email's plain text. */
+export function deskPassEmailText(args) {
+  const p = deskPassParts(args);
+  return [p.hi, p.lead, p.rows.map(([l, v]) => `${l}: ${v}`).join('\n'), ...p.notes, `${p.c.name}\n${p.address}\n${p.c.phone}\nDirections: ${p.maps}`].join('\n\n');
+}
+/** The same words as HTML. */
+export function deskPassEmailHtml(args, env) {
+  const p = deskPassParts(args);
+  const inner = para(p.hi, `30px ${E_PAD} 0`)
+    + `<tr><td style="padding:14px ${E_PAD} 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="hx-tx" style="border-left:3px solid ${E_RED};padding:1px 0 1px 16px;font:400 ${E_LEAD_PX}px/1.45 ${E_BODY};color:${E_INK};">${escH(p.lead)}</td></tr></table></td></tr>\n`
+    + emailTable(p.rows)
+    + p.notes.map((n) => para(n)).join('')
+    + emailButtons([['Directions', p.maps]])
+    + `<tr><td style="font-size:0;line-height:0;height:18px;">&nbsp;</td></tr>\n`;
+  const footer = `<b class="hx-tx" style="color:${E_INK};">${escH(p.c.name)}</b><br>${escH(p.address)}<br><a href="tel:${escH(p.c.phoneHref)}" class="hx-mu" style="color:${E_MUTED};text-decoration:underline;">${escH(p.c.phone)}</a>`;
+  return emailShell(emailSite(env), inner, footer);
+}
+// One send, never retried. Replies go to HYPE's own address. Returns { sent, status } like the other emails; never throws.
+export async function sendDeskPassEmail(env, args) {
+  const addr = String((args && args.email) || '').trim();
+  const key = env.LEAD_RESEND_API_KEY;
+  const testSite = env.JOIN_PREVIEW === 'true';
+  const from = String(env.LEAD_FROM || '').trim() || (testSite ? 'HYPE Website <onboarding@resend.dev>' : '');
+  if (!addr || !key || !from || !EMAIL_CLUBS[String(args.club || '')]) return { sent: 0, status: 0 };
+  try {
+    const res = await resendPost(key, { from, to: [addr], reply_to: REPLY_FALLBACK, subject: `${testSite ? '[TEST] ' : ''}${DESK_PASS_SUBJECT}`, text: deskPassEmailText(args), html: deskPassEmailHtml(args, env) });
+    return { sent: res.ok ? 1 : 0, status: Number(res.status) || 0 };
+  } catch { return { sent: 0, status: 0 }; }
+}
+
 /** The staff alert's lines, exactly as its plain text (one line each, no blank lines). */
 // JOIN_REFUSED_TO_PROSPECT (2026-12-27): the alert's one line when a prospect was tried after a definite refusal.
 export const prospectAlertLine = (p) => `In ABC as a prospect: ${p === 'added' ? 'yes' : p === 'timeout' ? 'unknown (ABC did not answer)' : 'no'}. Check ABC for any charge before contacting the person.`;

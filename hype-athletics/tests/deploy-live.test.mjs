@@ -58,7 +58,7 @@ test('deploy-live: every refusal (test-site build, sandbox settings, write switc
   assert.match(o.joining.join(' '), /JOIN_ENABLED is set/);
   assert.match(o.secret.join(' '), /secret named JOIN_SANDBOX_KEY/);
   assert.match(o.secret.join(' '), /secret named JOIN_ENABLED/);
-  assert.deepEqual(o.names, ['SITE', 'DAYPASS', 'JOIN_DB', 'SITE_URL', 'JOIN_ENABLED', 'ABC_AGREEMENTS_ENABLED', 'META_CAPI_ENABLED', 'JOIN_BUILD_ID', 'JOIN_CARD_DRAFT_SECOND_PASS', 'JOIN_REFUSED_TO_PROSPECT']);
+  assert.deepEqual(o.names, ['SITE', 'DAYPASS', 'JOIN_DB', 'SITE_URL', 'JOIN_ENABLED', 'ABC_AGREEMENTS_ENABLED', 'META_CAPI_ENABLED', 'JOIN_BUILD_ID', 'JOIN_CARD_DRAFT_SECOND_PASS', 'JOIN_REFUSED_TO_PROSPECT', 'DESK_PASS_EMAIL']);
   assert.deepEqual(o.joinEnabled, ['']);
 });
 
@@ -74,10 +74,10 @@ test('deploy-live switches: JOIN_CARD_DRAFT_SECOND_PASS is always bound, empty b
     '  "junk": val(dl.bindings("a" * 40, "ns1", "ns2", "d1", switches={"JOIN_CARD_DRAFT_SECOND_PASS": "yes"})),',
     '  "secret": dl.refusals({}, REAL, b, ["JOIN_CARD_DRAFT_SECOND_PASS"]), "clean": dl.refusals({}, REAL, b, [])}))',
   ].join('\n'));
-  assert.deepEqual(o.r.none, [{ JOIN_CARD_DRAFT_SECOND_PASS: '', JOIN_REFUSED_TO_PROSPECT: '' }, []]);
-  assert.deepEqual(o.r.empty, [{ JOIN_CARD_DRAFT_SECOND_PASS: '', JOIN_REFUSED_TO_PROSPECT: '' }, []]);
-  assert.deepEqual(o.r.on, [{ JOIN_CARD_DRAFT_SECOND_PASS: 'true', JOIN_REFUSED_TO_PROSPECT: '' }, []]);
-  assert.deepEqual(o.r.spaced, [{ JOIN_CARD_DRAFT_SECOND_PASS: 'true', JOIN_REFUSED_TO_PROSPECT: '' }, []]);
+  assert.deepEqual(o.r.none, [{ JOIN_CARD_DRAFT_SECOND_PASS: '', JOIN_REFUSED_TO_PROSPECT: '', DESK_PASS_EMAIL: '' }, []]);
+  assert.deepEqual(o.r.empty, [{ JOIN_CARD_DRAFT_SECOND_PASS: '', JOIN_REFUSED_TO_PROSPECT: '', DESK_PASS_EMAIL: '' }, []]);
+  assert.deepEqual(o.r.on, [{ JOIN_CARD_DRAFT_SECOND_PASS: 'true', JOIN_REFUSED_TO_PROSPECT: '', DESK_PASS_EMAIL: '' }, []]);
+  assert.deepEqual(o.r.spaced, [{ JOIN_CARD_DRAFT_SECOND_PASS: 'true', JOIN_REFUSED_TO_PROSPECT: '', DESK_PASS_EMAIL: '' }, []]);
   for (const k of ['yes', 'TRUE']) { assert.equal(o.r[k][0].JOIN_CARD_DRAFT_SECOND_PASS, ''); assert.match(o.r[k][1].join(' '), /HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS must be empty \(off\) or "true"/, k); }
   assert.deepEqual(o.default, ['']);
   assert.deepEqual(o.on, ['true']);
@@ -106,6 +106,17 @@ test('deploy-live switches: JOIN_REFUSED_TO_PROSPECT is always bound, empty by d
   assert.match(o.secret.join(' '), /secret named JOIN_REFUSED_TO_PROSPECT: it is bound as a plain value from HYPE_LIVE_JOIN_REFUSED_TO_PROSPECT/);
   const preview = readFileSync(new URL('../deploy/deploy-preview.py', import.meta.url), 'utf8');
   assert.match(preview, /\{'type': 'plain_text', 'name': 'JOIN_REFUSED_TO_PROSPECT', 'text': ''\}/);
+});
+
+test('deploy-live switches: DESK_PASS_EMAIL (the pass emailed to the person) is always bound, empty by default, "true" only when set exactly; the test site binds it empty', { skip: noPy }, () => {
+  const o = runPy([
+    'val = lambda b: [x["text"] for x in b if x["name"] == "DESK_PASS_EMAIL"]',
+    'on, onBad = dl.switch_env({"HYPE_LIVE_DESK_PASS_EMAIL": "true"}); yes, yesBad = dl.switch_env({"HYPE_LIVE_DESK_PASS_EMAIL": "yes"})',
+    'print(json.dumps({"default": val(dl.bindings("a" * 40, "ns1", "ns2", "d1")), "on": val(dl.bindings("a" * 40, "ns1", "ns2", "d1", switches=on)), "onBad": onBad, "yes": yes["DESK_PASS_EMAIL"], "yesBad": yesBad}))',
+  ].join('\n'));
+  assert.deepEqual([o.default, o.on, o.onBad, o.yes], [[''], ['true'], [], '']);
+  assert.match(o.yesBad.join(' '), /HYPE_LIVE_DESK_PASS_EMAIL must be empty \(off\) or "true"/);
+  assert.match(readFileSync(new URL('../deploy/deploy-preview.py', import.meta.url), 'utf8'), /\{'type': 'plain_text', 'name': 'DESK_PASS_EMAIL', 'text': ''\}/);
 });
 
 // JOINING ON (technical reviewer, 2026-12-19): release --joining-on only, with every check.

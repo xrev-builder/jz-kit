@@ -41,7 +41,7 @@ import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADU
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveReplyRecord, claimProspect, saveProspectResult,saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk, unsentConfirms, CONFIRM_TRIES,
-  newPassCode, startDeskPass, readDeskPass, alertDeskPass } from './joinstore.js';
+  newPassCode, startDeskPass, readDeskPass, alertDeskPass, sendDeskPassEmail } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -960,7 +960,18 @@ async function route(request, env, action, ctx) {
     // ABC and the staff alert. Row saved: after the reply (waitUntil), so the person has the pass at once. Row NOT
     // saved (CTO, 2026-12-27): both before answering, and the pass is shown only if staff got the email (2xx) or ABC
     // took the prospect; otherwise 503 and the page shows the call-the-front-desk fallback.
+    // The person's own copy of the pass (2026-12-27), only with DESK_PASS_EMAIL "true": one email per new pass (a replay
+    // never gets here), only once its row is saved, beside the ABC and staff work so neither waits for the other. Its
+    // result goes on the row (confirm_sent, confirm_status); a failure is one log line and never touches the pass.
+    const emailPass = async () => {
+      if (saved !== 'saved' || !on(env, 'DESK_PASS_EMAIL')) return;
+      let r = { sent: 0, status: 0 };
+      try { r = await sendDeskPassEmail(env, { email: v.member.email, club, firstName: v.member.firstName, lastName: v.member.lastName, planName, due: money(dueToday) }); } catch { r = { sent: 0, status: 0 }; }
+      if (r.sent !== 1) { try { console.log('join-desk-email-failed', JSON.stringify({ club, status: r.status || 0 })); } catch { /* logging only */ } }
+      try { await saveEmailResult(env.JOIN_DB, tx, 'confirm', r); } catch { /* the log line stands */ }
+    };
     const work = (async () => {
+      const toPerson = emailPass();
       const abc = abcProspectWrites(env) ? await deskProspect(env, club, tx, v.member, source.campaignId, { planName, due: money(dueToday) }, saved === 'saved') : 'off';
       let mail = { sent: 0, status: 0 };
       try {
@@ -969,6 +980,7 @@ async function route(request, env, action, ctx) {
       } catch { mail = { sent: 0, status: 0 }; }
       if (saved === 'saved') { try { await saveEmailResult(env.JOIN_DB, tx, 'alert', mail); } catch { /* the log line stands */ } }
       try { console.log('join-desk-pass', JSON.stringify({ club, saved, abc, alert: mail.status || 0 })); } catch { /* logging only */ }
+      await toPerson;   // never throws
       return { abc, mail };
     })();
     if (saved !== 'saved') {
