@@ -515,7 +515,7 @@ test('deploy-live point 5: the D1 tables and columns must be exactly join-schema
     'print(json.dumps({"tables": sorted(exp), "attempts": len(exp["join_attempts"]), "same": dl.schema_problems(exp, exp),',
     '  "diff": dl.schema_problems(exp, act), "internal": dl.table_columns(q), "bad": bad()}))',
   ].join('\n'));
-  for (const t of ['join_attempts', 'join_counters', 'join_plan_cache']) assert.ok(o.tables.includes(t), t);
+  for (const t of ['join_attempts', 'join_counters', 'join_plan_cache', 'lead_submissions']) assert.ok(o.tables.includes(t), t);
   assert.ok(o.attempts > 10);
   assert.deepEqual(o.same, []);
   assert.ok(o.diff.includes('table join_counters is missing'));

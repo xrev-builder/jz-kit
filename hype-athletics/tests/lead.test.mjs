@@ -6,11 +6,27 @@ import { handleLead, leadOverLimit, LEAD_LIMITS } from '../server/lead.js';
 import { visitorKey } from '../server/joinstore.js';
 
 // Only what the lead limit uses: the counter bump and the 24-hour sum, as SQLite would answer them.
+// Plus the lead_submissions row (2026-12-27): the INSERT and the send-status UPDATE, with the order of events in db.log.
 class CountD1 {
-  constructor() { this.m = new Map(); }
+  constructor() { this.m = new Map(); this.leads = new Map(); this.log = []; this.failInsert = false; }
   prepare(sql) {
     const db = this;
     return { bind: (...a) => ({
+      async run() {
+        const ins = /^INSERT INTO lead_submissions \(([^)]*)\) VALUES \(([^)]*)\)$/.exec(sql);
+        if (ins) {
+          if (db.failInsert) throw new Error('D1_ERROR: no such table: lead_submissions');
+          const cols = ins[1].split(', ');
+          assert.equal(ins[2], cols.map((_, i) => `?${i + 1}`).join(', '));
+          const row = Object.fromEntries(cols.map((c, i) => [c, a[i]]));
+          db.leads.set(row.id, row); db.log.push('lead-insert'); return { meta: { changes: 1 } };
+        }
+        if (sql === 'UPDATE lead_submissions SET send_status = ?2, send_http = ?3, sent_at = ?4 WHERE id = ?1') {
+          const r = db.leads.get(a[0]); if (r) Object.assign(r, { send_status: a[1], send_http: a[2], sent_at: a[3] });
+          db.log.push('lead-status'); return { meta: { changes: r ? 1 : 0 } };
+        }
+        throw new Error('unexpected sql ' + sql);
+      },
       async first() {
         if (/^INSERT INTO join_counters \(k, n\) VALUES \(\?1, 1\) ON CONFLICT\(k\) DO UPDATE SET n = n \+ 1 RETURNING n$/.test(sql)) {
           const n = (db.m.get(a[0]) || 0) + 1; db.m.set(a[0], n); return { n };
@@ -26,12 +42,18 @@ class CountD1 {
   }
 }
 
-let calls; let realFetch;
+let calls; let realFetch; let resendStatus = 200; let activeDb = null;
 beforeEach(() => {
   calls = []; realFetch = globalThis.fetch;
+  resendStatus = 200;
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url); calls.push({ url: u, body: init.body });
     if (u.includes('challenges.cloudflare.com')) return new Response(JSON.stringify({ success: String(init.body).includes('response=good') }), { status: 200 });
+    if (u.includes('api.resend.com')) {
+      if (activeDb) activeDb.log.push('resend');
+      if (resendStatus === 'throw') throw new Error('network');
+      return new Response('{}', { status: resendStatus });
+    }
     return new Response('{}', { status: 200 });
   };
 });
@@ -213,6 +235,93 @@ test('waitlist: no confirmation email to the person, even with LEAD_AUTOREPLY on
   calls = [];
   assert.equal((await handleLead(lead(WAIT), env)).status, 429);
   assert.equal(calls.length, 0);
+});
+
+// ---- The site keeps the forms (Jamal, 2026-12-27: "The site needs to keep the forms themselves")
+test('lead store: a row before the email; sent on 200; failed with send_http on 403, 502 or no answer; the visitor\'s answer as before', async () => {
+  for (const [status, want, http, answer] of [[200, 'sent', 200, 200], [403, 'failed', 403, 502], [502, 'failed', 502, 502], ['throw', 'failed', 0, 502]]) {
+    const env = ENV(); activeDb = env.JOIN_DB; resendStatus = status;
+    const r = await handleLead(lead({ email: 'visitor@example.com', message: 'Hi' }), env);
+    activeDb = null;
+    assert.equal(r.status, answer, String(status));
+    assert.deepEqual(env.JOIN_DB.log, ['lead-insert', 'resend', 'lead-status'], `${status}: saved before the send, status after`);
+    const [row] = [...env.JOIN_DB.leads.values()];
+    assert.equal(env.JOIN_DB.leads.size, 1);
+    assert.equal(row.send_status, want, String(status));
+    assert.equal(row.send_http, http, String(status));
+    if (want === 'sent') assert.match(row.sent_at, /^\d{4}-\d{2}-\d{2}T/); else assert.equal(row.sent_at, null);
+    assert.deepEqual([row.kind, row.name, row.phone, row.email, row.location, row.message], ['tour', 'Test Person', '3135550100', 'visitor@example.com', 'dearborn-heights', 'Hi']);
+    assert.match(row.id, /^[0-9a-f-]{36}$/);
+  }
+});
+
+test('lead store: a failed insert is logged (no personal fields) and the email still goes', async () => {
+  const env = ENV(); env.JOIN_DB.failInsert = true;
+  const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));
+  let r;
+  try { r = await handleLead(lead({ email: 'visitor@example.com' }), env); } finally { console.log = orig; }
+  assert.equal(r.status, 200);
+  assert.equal(resends().length >= 1, true, 'the staff email went');
+  assert.equal(env.JOIN_DB.leads.size, 0);
+  const line = logs.find((l) => l.startsWith('lead-store-error'));
+  assert.ok(line, 'lead-store-error logged');
+  assert.match(line, /"kind":"tour","step":"insert"/);
+  for (const p of ['Test Person', '3135550100', 'visitor@example.com']) assert.equal(line.includes(p), false, p);
+  // No database binding at all: the same.
+  const env2 = ENV(); delete env2.JOIN_DB; calls = [];
+  const o2 = console.log; console.log = () => {};
+  try { assert.equal((await handleLead(lead(), env2)).status, 200); } finally { console.log = o2; }
+  assert.equal(resends().length, 1);
+});
+
+test('lead store: honeypot, bad input, 429 and a failed Turnstile store nothing; no email configured stores failed with no HTTP', async () => {
+  const none = async (req, env) => { await handleLead(req, env); assert.equal(env.JOIN_DB.leads.size, 0); };
+  await none(lead({ company: 'bot' }), ENV());
+  await none(lead({ name: '' }), ENV());
+  await none(lead({ kind: 'nope' }), ENV());
+  await none(lead({ phone: '123' }), ENV());
+  await none(lead({ ...WAIT, option: 'Nope' }), ENV());
+  const busy = ENV();
+  for (const d of [new Date(), new Date(Date.now() + H)]) busy.JOIN_DB.m.set(await visitorKey(lead(), 'lead', d, 'salt'), LEAD_LIMITS.hour);
+  assert.equal((await handleLead(lead(), busy)).status, 429); assert.equal(busy.JOIN_DB.leads.size, 0);
+  const ts = { ...ENV(), TURNSTILE_SECRET: 's' };
+  assert.equal((await handleLead(lead({ 'cf-turnstile-response': 'bad' }), ts)).status, 403); assert.equal(ts.JOIN_DB.leads.size, 0);
+  const tsOk = { ...ENV(), TURNSTILE_SECRET: 's' };
+  assert.equal((await handleLead(lead({ 'cf-turnstile-response': 'good' }), tsOk)).status, 200); assert.equal(tsOk.JOIN_DB.leads.size, 1);
+  // No Resend key (and no webhook): the visitor's answer is still 503 not_configured; the row says failed, no HTTP.
+  const nokey = ENV(); delete nokey.LEAD_RESEND_API_KEY;
+  assert.equal((await handleLead(lead(), nokey)).status, 503);
+  const [row] = [...nokey.JOIN_DB.leads.values()];
+  assert.deepEqual([row.send_status, row.send_http, row.sent_at], ['failed', null, null]);
+});
+
+test('lead store: the row holds only what the form sent (NULL for the rest), the source tags and label; the waitlist is saved too', async () => {
+  const env = ENV();
+  assert.equal((await handleLead(new Request('https://hypeathletics.xrev.co/api/lead', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'CF-Connecting-IP': IP },
+    body: JSON.stringify({ ...WAIT, source: { utm_source: 'google', gclid: 'abc', bogus: 'x' }, extra: 'not a field', company: '' }),
+  }), env)).status, 200);
+  const [row] = [...env.JOIN_DB.leads.values()];
+  const COLS = ['id', 'created_at', 'kind', 'location', 'name', 'phone', 'email', 'insurer', 'when_wanted', 'event_type', 'event_date', 'guests', 'event_time',
+    'message', 'waitlist_option', 'page', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'ad_network', 'ad_device', 'ad_match',
+    'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'referrer', 'landing_page', 'first_seen', 'source_label', 'send_status', 'send_http', 'sent_at'];
+  assert.deepEqual(Object.keys(row).sort(), [...COLS].sort());
+  const sent = { kind: 'newyear-waitlist', name: 'Test Person', email: 'visitor@example.com', waitlist_option: 'Couple', utm_source: 'google', gclid: 'abc' };
+  for (const c of COLS) {
+    if (c in sent) assert.equal(row[c], sent[c], c);
+    else if (!['id', 'created_at', 'source_label', 'send_status', 'send_http', 'sent_at'].includes(c)) assert.equal(row[c], null, `${c} was not sent`);
+  }
+  assert.ok(row.source_label);
+  assert.equal(row.send_status, 'sent');
+  // The table in join-schema.sql has exactly these columns, and join-migrate.sh makes it with the same line.
+  const { readFileSync } = await import('node:fs');
+  const schema = readFileSync(new URL('../deploy/join-schema.sql', import.meta.url), 'utf8');
+  const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
+  const line = /^CREATE TABLE IF NOT EXISTS lead_submissions \((.*)\);$/m.exec(schema);
+  assert.ok(line);
+  assert.deepEqual(line[1].split(', ').map((d) => d.split(' ')[0]), COLS);
+  assert.ok(migrate.includes(`--command "CREATE TABLE IF NOT EXISTS lead_submissions (${line[1]})"`));
+  assert.ok(migrate.includes('CREATE INDEX IF NOT EXISTS lead_submissions_status ON lead_submissions (send_status, created_at)'));
 });
 
 test('lead reply_to is never empty (CTO, 2026-12-27): the visitor\'s valid email on the staff alert, else info@hypeathletics.org', async () => {

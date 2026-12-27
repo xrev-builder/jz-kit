@@ -251,6 +251,46 @@ function recipients(lead, env) {
   return list(pick(env));
 }
 
+// The lead's own record (Jamal, 2026-12-27: "The site needs to keep the forms themselves"): one lead_submissions row per
+// accepted post, written before any email, NULL for every field the form did not send. The form's names map to these
+// columns (when, date, time and option are SQL words, so they get longer names).
+export const LEAD_COLUMN = Object.freeze({ kind: 'kind', location: 'location', name: 'name', phone: 'phone', email: 'email',
+  insurer: 'insurer', when: 'when_wanted', eventType: 'event_type', date: 'event_date', guests: 'guests', time: 'event_time',
+  message: 'message', option: 'waitlist_option', page: 'page' });
+const storeError = (kind, step, e) => {
+  // No personal fields: the form kind, the step and the database's own error text only.
+  try { console.log('lead-store-error', JSON.stringify({ kind, step, error: String((e && e.message) || e).slice(0, 120) })); } catch {}
+};
+export async function saveLead(env, lead, src, now = new Date()) {
+  const row = { id: crypto.randomUUID(), created_at: now.toISOString() };
+  for (const k of FIELDS) row[LEAD_COLUMN[k]] = lead[k] ?? null;
+  for (const k of SOURCE_FIELDS) row[k] = src[k] ?? null;
+  row.source_label = sourceLabel(src) || null;
+  row.send_status = 'pending';
+  const cols = Object.keys(row);
+  try {
+    if (!env.JOIN_DB) throw new Error('no JOIN_DB binding');
+    await env.JOIN_DB.prepare(`INSERT INTO lead_submissions (${cols.join(', ')}) VALUES (${cols.map((_, i) => `?${i + 1}`).join(', ')})`)
+      .bind(...cols.map((c) => row[c])).run();
+    return row.id;
+  } catch (e) { storeError(lead.kind, 'insert', e); return null; }
+}
+async function saveLeadSend(env, id, kind, { ok, status }, now = new Date()) {
+  if (!id) return;
+  try {
+    await env.JOIN_DB.prepare('UPDATE lead_submissions SET send_status = ?2, send_http = ?3, sent_at = ?4 WHERE id = ?1')
+      .bind(id, ok ? 'sent' : 'failed', status ?? null, ok ? now.toISOString() : null).run();
+  } catch (e) { storeError(kind, 'send_status', e); }
+}
+
+// Resend's answer: { ok, status } (status 0 when there was no answer).
+async function sendEmailResult(env, args) {
+  try {
+    const res = await sendEmail(env, args);
+    return { ok: res.ok, status: Number(res.status) || 0 };
+  } catch { return { ok: false, status: 0 }; }
+}
+
 async function sendEmail(env, { to, subject, html, text, replyTo }) {
   const key = env.LEAD_RESEND_API_KEY;
   const res = await fetch('https://api.resend.com/emails', {
@@ -260,7 +300,7 @@ async function sendEmail(env, { to, subject, html, text, replyTo }) {
     // (the visitor's own confirmation always gets that one).
     body: JSON.stringify({ from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyToFor(replyTo), subject, html, text }),
   });
-  return res.ok;
+  return res;
 }
 
 export async function handleLead(request, env) {
@@ -299,15 +339,21 @@ export async function handleLead(request, env) {
     if (!v.success) return json(403, { error: 'challenge_failed' });
   }
 
+  // Kept first (2026-12-27): past the honeypot, validation, rate limit and Turnstile, before any email. A failed save
+  // is logged and the email still goes: never lose both. The answer to the visitor does not change.
+  const leadId = await saveLead(env, lead, src);
+
   const key = env.LEAD_RESEND_API_KEY;
   const to = recipients(lead, env);
   const canEmail = !!key && to.length > 0;
+  if (!canEmail) await saveLeadSend(env, leadId, lead.kind, { ok: false, status: null });
   if (!canEmail && !env.LEAD_WEBHOOK_URL) return json(503, { error: 'not_configured' });
 
   const jobs = [];
   if (canEmail) {
     const a = alertEmail(lead, src, env);
-    jobs.push(sendEmail(env, { to, subject: a.subject, html: a.html, text: a.text, replyTo: lead.email }));
+    jobs.push(sendEmailResult(env, { to, subject: a.subject, html: a.html, text: a.text, replyTo: lead.email })
+      .then(async (r) => { await saveLeadSend(env, leadId, lead.kind, r); return r.ok; }));
   }
   if (env.LEAD_WEBHOOK_URL) {
     jobs.push(fetch(env.LEAD_WEBHOOK_URL, {

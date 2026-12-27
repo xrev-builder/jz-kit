@@ -118,6 +118,17 @@ To send real codes, set these in Cloudflare (encrypted):
 | `DAYPASS_NOTIFY_TO` | Front-desk inbox for issued passes. Required, no default: unset, the day pass answers "not available" |
 | `LEAD_TEST` | `true` on the preview: every day pass email goes only to `LEAD_ALERT_TO`, marked `[TEST]` |
 
+**The site keeps the forms (2026-12-27, Jamal: "The site needs to keep the forms themselves"):** every lead form post
+the site accepts (tour, insurance, rental, New Year waitlist) is saved in the D1 table `lead_submissions` (same database
+as the sign-ups, `JOIN_DB`) after the spam check, validation, rate limit and Turnstile, and before any email. Fields the
+form did not send are NULL. `send_status` goes from `pending` to `sent` or `failed` with Resend's HTTP status in
+`send_http` (0: no answer; NULL: no email configured) and `sent_at` when sent. If the save fails, the log line
+`lead-store-error` says so (form kind and step only) and the email still goes; the visitor's answer, and the call/email
+fallback when sending fails, are unchanged. Name, phone, email, insurer and message are cleared after 1 year, like the
+sign-up rows (`purgeOldContacts`). Live D1 needs `deploy/join-migrate.sh <db> --remote` before the release that brings
+this (the release refuses until the table exists). Forms still `pending` or `failed` are the ones to follow up by hand:
+`SELECT created_at, kind, location, name, phone, email, send_status, send_http FROM lead_submissions WHERE send_status != 'sent' ORDER BY created_at DESC`.
+
 **Live sender for now (2026-12-27):** the live site's `LEAD_FROM` is `HYPE Athletics Website <hype@xrev.co>`, because Resend
 refuses `info@hypeathletics.org` until hypeathletics.org is verified in Resend; every site email failed until the switch.
 Jamal chose it and the CTO approved it. `deploy/deploy-live.py` allows that one exact value (`INTERIM_SENDER`) besides

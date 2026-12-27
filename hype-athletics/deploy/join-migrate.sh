@@ -31,6 +31,9 @@ for col in $COLUMNS; do
   echo "adding $col"
   npx wrangler d1 execute "$DB" "$WHERE" --command "ALTER TABLE join_attempts ADD COLUMN $col $type"
 done
+# The lead forms' own record (2026-12-27): the same line as deploy/join-schema.sql (a test keeps them equal).
+npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE TABLE IF NOT EXISTS lead_submissions (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, kind TEXT NOT NULL, location TEXT, name TEXT, phone TEXT, email TEXT, insurer TEXT, when_wanted TEXT, event_type TEXT, event_date TEXT, guests TEXT, event_time TEXT, message TEXT, waitlist_option TEXT, page TEXT, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT, utm_term TEXT, utm_content TEXT, utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT, gclid TEXT, gbraid TEXT, wbraid TEXT, fbclid TEXT, msclkid TEXT, ttclid TEXT, referrer TEXT, landing_page TEXT, first_seen TEXT, source_label TEXT, send_status TEXT NOT NULL DEFAULT 'pending', send_http INTEGER, sent_at TEXT)"
+npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE INDEX IF NOT EXISTS lead_submissions_status ON lead_submissions (send_status, created_at)"
 npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE TABLE IF NOT EXISTS join_plan_cache (club TEXT PRIMARY KEY, saved_at TEXT NOT NULL, data TEXT NOT NULL)"
 # SQLite can't add a UNIQUE column with ALTER; a unique index gives draft_tx the same lock.
 npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE UNIQUE INDEX IF NOT EXISTS join_attempts_draft_tx ON join_attempts (draft_tx)"

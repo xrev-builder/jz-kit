@@ -103,6 +103,16 @@ export async function purgeOldContacts(db, now = new Date()) {
               OR IFNULL(email_sha256, '') != '' OR IFNULL(phone_sha256, '') != '')`,
   ).bind(cutoff, now.toISOString()).run();
   await purgeOldCounters(db, now);
+  // The lead forms' rows (lead_submissions, 2026-12-27): the same 1 year for the personal fields; the form's other
+  // answers, the source tags and the send result stay. Its own try: a database not yet migrated has no such table.
+  try {
+    await db.prepare(
+      `UPDATE lead_submissions SET name = NULL, phone = NULL, email = NULL, insurer = NULL, message = NULL
+         WHERE created_at < ?1 AND (name IS NOT NULL OR phone IS NOT NULL OR email IS NOT NULL OR insurer IS NOT NULL OR message IS NOT NULL)`,
+    ).bind(cutoff).run();
+  } catch (e) {
+    try { console.log('lead-store-error', JSON.stringify({ step: 'purge', error: String((e && e.message) || e).slice(0, 120) })); } catch {}
+  }
 }
 
 // Counter rows (CTO): ip: rows (per visitor, per hour) go after 2 days; abc: and plancache_ rows (per day) after 90.

@@ -472,6 +472,10 @@ class FakeD1 {
           }
           return {};
         }
+        if (/^UPDATE lead_submissions SET name = NULL, phone = NULL, email = NULL, insurer = NULL, message = NULL\s+WHERE created_at < \?1/.test(sql)) {
+          for (const r of (db.leads || new Map()).values()) if (r.created_at < a[0]) Object.assign(r, { name: null, phone: null, email: null, insurer: null, message: null });
+          db.log.push('lead-purge'); return {};
+        }
         if (/INSERT INTO join_plan_cache/.test(sql)) { db.planCache.set(a[0], { saved_at: a[1], data: a[2] }); return {}; }
         if (/DELETE FROM join_counters/.test(sql)) {
           const [ipCut, dayCut] = a;
@@ -3040,6 +3044,28 @@ test('email timeout (technical reviewer): a hanging member email is cut off and 
   const src = readFileSync(new URL('../server/joinstore.js', import.meta.url), 'utf8');
   assert.equal((src.match(/fetch\('https:\/\/api\.resend\.com\/emails'/g) || []).length, 1);   // the one call, inside resendPost
   assert.match(src, /signal: ctl\.signal,/);
+});
+
+test('lead_submissions 1-year clear (2026-12-27): name, phone, email, insurer and message go after 365 days; the rest stays; a missing table never stops the join purge', async () => {
+  const { purgeOldContacts } = await import('../server/joinstore.js');
+  const db = new FakeD1();
+  const now = new Date('2027-12-28T12:00:00Z');
+  const base = { kind: 'insurance', location: 'wayne', name: 'P', phone: '3135550100', email: 'p@example.com', insurer: 'Plan', message: 'Hi', utm_source: 'google', send_status: 'sent', send_http: 200 };
+  db.leads = new Map([['old', { ...base, id: 'old', created_at: '2026-12-27T12:00:00.000Z' }], ['new', { ...base, id: 'new', created_at: '2026-12-29T12:00:00.000Z' }]]);
+  await purgeOldContacts(db, now);
+  assert.deepEqual(['name', 'phone', 'email', 'insurer', 'message'].map((k) => db.leads.get('old')[k]), [null, null, null, null, null]);
+  assert.deepEqual([db.leads.get('old').kind, db.leads.get('old').location, db.leads.get('old').utm_source, db.leads.get('old').send_status, db.leads.get('old').send_http], ['insurance', 'wayne', 'google', 'sent', 200]);
+  assert.deepEqual(['name', 'phone', 'email', 'insurer', 'message'].map((k) => db.leads.get('new')[k]), ['P', '3135550100', 'p@example.com', 'Plan', 'Hi']);
+  // The same 365 days as the join rows.
+  const src = readFileSync(new URL('../server/joinstore.js', import.meta.url), 'utf8');
+  assert.match(src, /const cutoff = new Date\(now\.getTime\(\) - KEEP_CONTACT_DAYS \* DAY_MS\)/);
+  assert.match(src, /UPDATE lead_submissions SET name = NULL[\s\S]*?\.bind\(cutoff\)\.run\(\)/);
+  // A database without the table (not yet migrated): logged, the join purge and the counters purge already ran.
+  const db2 = new FakeD1(); const prep = db2.prepare.bind(db2);
+  db2.prepare = (sql) => (/lead_submissions/.test(sql) ? { bind: () => ({ run: async () => { throw new Error('D1_ERROR: no such table: lead_submissions'); } }) } : prep(sql));
+  const logs = []; const orig = console.log; console.log = (...a) => logs.push(a.join(' '));
+  try { await purgeOldContacts(db2, now); } finally { console.log = orig; }
+  assert.ok(logs.some((l) => l.startsWith('lead-store-error') && l.includes('"step":"purge"')));
 });
 
 test('staff alert reply_to (CTO, 2026-12-27): the member\'s valid email, else info@hypeathletics.org; never empty', async () => {

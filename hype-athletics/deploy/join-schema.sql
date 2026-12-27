@@ -84,6 +84,17 @@ CREATE TABLE IF NOT EXISTS join_plan_cache (
   data     TEXT NOT NULL
 );
 
+-- Every lead form post (tour, insurance, rental, New Year waitlist) the site accepted (Jamal, 2026-12-27: "The site
+-- needs to keep the forms themselves"; server/lead.js saveLead). Saved after the spam check, validation, rate limit and
+-- Turnstile, before any email; NULL for every field the form did not send. Form fields: when_wanted = when,
+-- event_type = eventType, event_date = date, event_time = time, waitlist_option = option. The source tags as the join
+-- rows keep them, and the staff email's "Came from" line (source_label). send_status: pending, then sent or failed
+-- (the staff alert email); send_http: Resend's HTTP status (0: no answer; NULL: no email configured); sent_at: when
+-- Resend accepted it. name, phone, email, insurer and message are cleared after 1 year, like the join rows
+-- (server/joinstore.js purgeOldContacts). Kept in one line: deploy/join-migrate.sh makes it with the same text.
+CREATE TABLE IF NOT EXISTS lead_submissions (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, kind TEXT NOT NULL, location TEXT, name TEXT, phone TEXT, email TEXT, insurer TEXT, when_wanted TEXT, event_type TEXT, event_date TEXT, guests TEXT, event_time TEXT, message TEXT, waitlist_option TEXT, page TEXT, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT, utm_term TEXT, utm_content TEXT, utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT, gclid TEXT, gbraid TEXT, wbraid TEXT, fbclid TEXT, msclkid TEXT, ttclid TEXT, referrer TEXT, landing_page TEXT, first_seen TEXT, source_label TEXT, send_status TEXT NOT NULL DEFAULT 'pending', send_http INTEGER, sent_at TEXT);
+CREATE INDEX IF NOT EXISTS lead_submissions_status ON lead_submissions (send_status, created_at);
+
 CREATE TABLE IF NOT EXISTS join_counters (
   k TEXT PRIMARY KEY,                  -- ip:<hash>:<action>:<hour> (join steps, and 'lead' for the lead forms) or abc:<YYYY-MM-DD>
   n INTEGER NOT NULL
