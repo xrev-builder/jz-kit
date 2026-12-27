@@ -38,6 +38,7 @@ const offerCss = `
 .join-page .ny-terms { font-size: 13px; color: var(--fg-2); }
 .join-page .ny-terms summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; color: var(--fg-2); }
 .join-page .ny-terms ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; line-height: 1.45; }
+.join-page .ny .nw { white-space: nowrap; }
 .join-page .ny-others { justify-self: start; min-height: 44px; }`;
 // The key-terms wording version this page shows (server/join-flow.mjs termsVersion), sent with the tick; the server
 // refuses a sale whose version is not its own (technical reviewer, 2026-12-19).
@@ -788,14 +789,17 @@ const clubs = clubIds.map((id) => {
     if (open) st.offerPay = w.payLine;   // the pass says the same sentence (showPass; legal, 2026-12-27)
     $('[data-ny-title]').textContent = w.title;
     $('[data-ny-tag]').textContent = w.tag || ''; $('[data-ny-tag]').hidden = !open;
-    $('[data-ny-line]').textContent = open ? w.line : w.message;
+    // Escaped as everywhere, then each hyphenated word ("12-month", "sign-up") in a no-wrap span: a phone never breaks it
+    // at the hyphen, and the words stay as written.
+    const whole = (s: string) => esc(s).replace(/\w+-\w+/g, '<span class="nw">$&</span>');
+    $('[data-ny-line]').innerHTML = whole(open ? w.line : w.message);
     $('[data-ny-pay]').textContent = open ? w.payLine : ''; $('[data-ny-pay]').hidden = !open;
-    $('[data-ny-terms]').innerHTML = (w.finePrint || []).map((l: string) => `<li>${esc(l)}</li>`).join('');
+    $('[data-ny-terms]').innerHTML = (w.finePrint || []).map((l: string) => `<li>${whole(l)}</li>`).join('');
     $('[data-ny-terms-box]').hidden = !open; $('[data-ny-plans]').hidden = !open; $('[data-ny-others]').hidden = true;
     // One radio card per plan the server says can be picked; one it can't sell online keeps its price and the desk line.
     $('[data-ny-plans]').innerHTML = !open ? '' : w.offers.map((o: Json) => (o.planId
-      ? `<label><input type="radio" name="offer" value="${esc(o.planId)}" data-offer-plan /><span>${esc(o.priceLine)}</span></label>`
-      : `<p>${esc(o.priceLine)}<br />${esc(FRONT_DESK_LINE)}</p>`)).join('');
+      ? `<label><input type="radio" name="offer" value="${esc(o.planId)}" data-offer-plan /><span>${whole(o.priceLine)}</span></label>`
+      : `<p>${whole(o.priceLine)}<br />${esc(FRONT_DESK_LINE)}</p>`)).join('');
     // Came by the ads' address: the block was hidden at load, so scroll to it once, when it first shows.
     if (offerFirst && !offerScrolled) { offerScrolled = true; nyBox.scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth' }); }
   }

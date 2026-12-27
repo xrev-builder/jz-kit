@@ -23,6 +23,11 @@ const testSite = isTestSiteBuild();
 const show = testSite || B.realSiteEnabled === true;
 const [before, after] = B.footer.split(B.phone);
 // "Individual plan, $27 enrollment, $27/month" -> name, enrollment, "$27" + "/month". The tile's text reads the same.
+// A phone must not break "12-month" or "sign-ups" at the hyphen: each hyphenated word in its own no-wrap span (.ny-nw),
+// the words and the hyphen as written. split() with a group gives plain text at even places, those words at odd ones.
+const whole = (s: string) => s.split(/(\w+-\w+)/);
+// One string, so the space between the two sentences can't be dropped when the page is built.
+const small = `${B.small} ${B.terms}`;
 const tiles = B.items.map((item) => {
   const [name, enrollment, monthly] = item.split(', ');
   const cut = monthly.indexOf('/');
@@ -51,6 +56,7 @@ const css = `
 .ny-per { font-family: var(--font-body); font-style: normal; font-weight: 500; font-size: var(--t-14); color: var(--fg-3); margin: 0 0 4px 4px; }
 .ny-fine { display: grid; gap: 16px; padding-top: 20px; border-top: 1px solid var(--line); }
 .ny-small { color: var(--fg-3); max-width: 70ch; }
+.ny-nw { white-space: nowrap; }
 .ny-act { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
 .ny-btn { width: 100%; }
 .ny-foot { color: var(--fg-2); }
@@ -98,7 +104,7 @@ const js = `(() => {
           <div class="ny-head">
             <p class="eyebrow red" data-ny-while-open>{B.eyebrow}</p>
             <h2 class="display ny-title" id="ny-banner-h">{B.heading}</h2>
-            <p class="ny-line" data-ny-line>{B.line}</p>
+            <p class="ny-line" data-ny-line>{whole(B.line).map((t, i) => (i % 2 ? <span class="ny-nw">{t}</span> : t))}</p>
           </div>
           <ul class="ny-items ny-plans" data-ny-while-open>
             {tiles.map((t) => (
@@ -111,7 +117,7 @@ const js = `(() => {
             ))}
           </ul>
           <div class="ny-fine">
-            <p class="ny-small small" data-ny-while-open>{B.small} {B.terms}</p>
+            <p class="ny-small small" data-ny-while-open>{whole(small).map((t, i) => (i % 2 ? <span class="ny-nw">{t}</span> : t))}</p>
             <div class="ny-act">
               {joinCheckoutShown && (
                 <a href={`${joinHref('dearborn-heights')}&offer=new-year`} class="btn btn-primary btn-lg ny-btn" data-ny-button data-ny-while-open data-track="join_click" data-placement="ny_banner">{B.button.label}<Icon name="ArrowRight" size={16} /></a>

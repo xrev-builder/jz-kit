@@ -162,8 +162,21 @@ test('price lines and fine print: the reviewer\'s words byte for byte, in order;
   assert.deepEqual(NEW_YEAR_2027.offers['9554'].map((o) => o.priceLine), FB_PRICES);
   assert.deepEqual(NEW_YEAR_2027.finePrint, FB_FINE);
   assert.equal(FB_FINE[0], `First ${NEW_YEAR_2027.limit} online sign-ups, all plans combined, or through January 10, 2027, whichever comes first.`);
-  assert.ok(PAGE.includes("(w.finePrint || []).map((l: string) => `<li>${esc(l)}</li>`).join('')"));
-  assert.ok(PAGE.includes('`<label><input type="radio" name="offer" value="${esc(o.planId)}" data-offer-plan /><span>${esc(o.priceLine)}</span></label>`'));
+  assert.ok(PAGE.includes("(w.finePrint || []).map((l: string) => `<li>${whole(l)}</li>`).join('')"));
+  assert.ok(PAGE.includes('`<label><input type="radio" name="offer" value="${esc(o.planId)}" data-offer-plan /><span>${whole(o.priceLine)}</span></label>`'));
+  // whole(): escaped first, then only a no-wrap span around each hyphenated word. Run here as the page has it.
+  const made = /const whole = \(s: string\) => (esc\(s\)\.replace\((\/.*?\/g), '(.*?)'\));/.exec(PAGE);
+  assert.ok(made, 'the page\'s whole()');
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/'/g, '&#39;');
+  const whole = new Function('esc', 's', `return ${made[1]};`);
+  for (const l of [...FB_PRICES, ...FB_FINE, offerWords().line, '<b>x-y</b>']) {
+    const html = whole(esc, l);
+    assert.equal(html.replace(/<span class="nw">|<\/span>/g, ''), esc(l), 'the words and the hyphen as written');
+    assert.equal(/\w-\w/.test(html.replace(/<span class="nw">[^<]*<\/span>/g, '')), false, 'no hyphenated word outside a span');
+  }
+  assert.ok(whole(esc, offerWords().line).includes('<span class="nw">12-month</span> plan'));
+  assert.ok(whole(esc, FB_PRICES[2]).endsWith('($126 due at <span class="nw">sign-up</span>)'));
+  assert.ok(PAGE.includes('.join-page .ny .nw { white-space: nowrap; }'));
 });
 
 test('every amount in the words equals ABC\'s read (enrollment, monthly, due at sign-up, renewal, yearly fee)', () => {
@@ -194,7 +207,7 @@ test('the ads\' address, /join/?club=dearborn-heights&offer=new-year: open, the 
   assert.ok(PAGE.includes("let offerFirst = Boolean(nyBox) && new URLSearchParams(location.search).get('offer') === nyBox!.dataset.offer;"));
   assert.ok(PAGE.includes("return w && (w.state === 'open' || w.state === 'full' || (w.state === 'ended' && offerFirst)) ? w : null;"));
   assert.ok(PAGE.includes("if (offer && offer.state === 'open' && offerFirst) onlyOffer(offer); else renderPlans();"));
-  assert.ok(PAGE.includes("$('[data-ny-line]').textContent = open ? w.line : w.message;"));
+  assert.ok(PAGE.includes("$('[data-ny-line]').innerHTML = whole(open ? w.line : w.message);"));
   assert.match(PAGE, /data-ny-others hidden>Other plans<\/button>/);
   // The regular cards never carry an offer plan; the claim's refusal shows the server's words on the details step.
   assert.ok(PAGE.includes('const plans = offerable(data.plans.filter((p: Json) => !p.offerKey), {'));
