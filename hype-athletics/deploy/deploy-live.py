@@ -985,6 +985,7 @@ def check_paused(base, build, read_settings, read=None, tries=12, sleep=None):
 
 
 PROSPECTS_SETTINGS = {'JOIN_ENABLED': 'true', 'ABC_AGREEMENTS_ENABLED': '', 'ABC_PROSPECTS_ENABLED': 'true', 'ABC_PAYPAGE_OFF': 'true'}
+STREAK = 3   # check_prospects: answers in a row, for the version and for each probe
 
 
 def check_prospects(base, build, read_settings, read=None, post=None, tries=12, sleep=None):
@@ -1020,21 +1021,41 @@ def check_prospects(base, build, read_settings, read=None, post=None, tries=12, 
                 return e.code, {}
     read, post = read or default_read, post or default_post
     sleep = sleep or __import__('time').sleep
-    status, body = read(f'{base}/api/join/version')
-    v = str((body or {}).get('build') or '')
-    for _ in range(tries - 1):
-        if status == 200 and v == build:
-            break
-        sleep(10)
+    # The new Worker spreads over a minute or two, and the one before it (paused) may still answer some requests (the
+    # 0bedc50 release, 2026-12-27: version new once, then a probe met the old Worker's 404). So (CTO, 2026-12-27):
+    # 1. /api/join/version must answer this build STREAK times in a row (a miss starts the count again), within `tries`
+    #    reads 10 s apart;
+    # 2. then each probe must give its 503 STREAK times in a row, within `tries` posts 10 s apart (about 2 minutes).
+    #    A 404 not_found is the old paused Worker: wait (the count starts again). A 2xx stops AT ONCE (a card path may
+    #    be open). Anything else stops: the version is settled by then.
+    streak, status, v = 0, None, ''
+    for i in range(tries):
+        if i:
+            sleep(10)
         status, body = read(f'{base}/api/join/version')
         v = str((body or {}).get('build') or '')
-    if status != 200 or v != build:
-        raise SystemExit(f'{base}/api/join/version answered {status} with build {v or "none"}, not {build}.')
+        streak = streak + 1 if status == 200 and v == build else 0
+        if streak == STREAK:
+            break
+    if streak < STREAK:
+        raise SystemExit(f'{base}/api/join/version answered {status} with build {v or "none"}, not {build} '
+                         f'{STREAK} times in a row within {tries} reads.')
     for path, error in (('agreement', 'not_enabled'), ('paypage', 'paypage_not_ready')):
-        status, body = post(f'{base}/api/join/{path}', {'club': '9554'})
-        if status != 503 or (body or {}).get('error') != error:
-            raise SystemExit(f'POST {base}/api/join/{path} answered {status} {(body or {}).get("error")!r}, not 503 {error!r}: '
-                             f'a card path may be open. Stop sign-ups now (a person decides): {KILL_JOINING}')
+        streak = 0
+        for i in range(tries):
+            if i:
+                sleep(10)
+            status, body = post(f'{base}/api/join/{path}', {'club': '9554'})
+            got = (body or {}).get('error')
+            if 200 <= status < 300 or not (status == 503 and got == error or status == 404 and got == 'not_found'):
+                raise SystemExit(f'POST {base}/api/join/{path} answered {status} {got!r}, not 503 {error!r}: '
+                                 f'a card path may be open. Stop sign-ups now (a person decides): {KILL_JOINING}')
+            streak = streak + 1 if status == 503 else 0   # 404 not_found: the old Worker still answering
+            if streak == STREAK:
+                break
+        if streak < STREAK:
+            raise SystemExit(f'POST {base}/api/join/{path} did not answer 503 {error!r} {STREAK} times in a row within '
+                             f'{tries} tries (last {status} {got!r}). Stop sign-ups now (a person decides): {KILL_JOINING}')
     print(f'  front desk passes: {", ".join(f"{k} {v!r}" for k, v in PROSPECTS_SETTINGS.items())}; '
           f'/api/join/agreement and /api/join/paypage shut; /api/join/version {build}')
 

@@ -785,13 +785,62 @@ test('deploy-live --joining-prospects read-back: the four switches exactly, the 
     '  "agOpen": run(ag=(403, "verify")), "ppOpen": run(pp=(200, None)), "spread": run(ver=[(200, "c" * 40), (200, B)]), "old": run(ver=[(200, "c" * 40)])}))',
   ].join('\n'));
   assert.equal(o.ok[0], 'PASSED');
-  assert.deepEqual(o.ok[1], ['https://x/api/join/agreement', 'https://x/api/join/paypage']);
+  assert.deepEqual(o.ok[1], [...Array(3).fill('https://x/api/join/agreement'), ...Array(3).fill('https://x/api/join/paypage')], 'each probe 3 times in a row');
   for (const k of ['agOn', 'ppOn', 'missing']) { assert.match(o[k][0], /reads back as .*, not .*Stop sign-ups now \(a person decides\): env -u CLOUDFLARE_API_TOKEN python3 deploy\/join-switch\.py live off/, k); assert.deepEqual(o[k][1], [], k); }
   assert.match(o.agOpen[0], /POST https:\/\/x\/api\/join\/agreement answered 403 'verify', not 503 'not_enabled': a card path may be open/);
   assert.match(o.ppOpen[0], /POST https:\/\/x\/api\/join\/paypage answered 200 None, not 503 'paypage_not_ready'/);
   assert.equal(o.spread[0], 'PASSED');
   assert.match(o.old[0], /api\/join\/version answered 200 with build c{40}, not b{40}/);
   assert.deepEqual(o.old[1], [], 'no POST before the new Worker answers');
+});
+
+test('deploy-live check_prospects while the new Worker spreads: 3 versions in a row, then 3 of each 503 in a row; old 404s wait, a 2xx stops at once', { skip: noPy }, () => {
+  const o = runPy([
+    'B, OLD = "b" * 40, "c" * 40',
+    'GOOD = {"JOIN_ENABLED": "true", "ABC_AGREEMENTS_ENABLED": "", "ABC_PROSPECTS_ENABLED": "true", "ABC_PAYPAGE_OFF": "true"}',
+    'binds = [{"type": "plain_text", "name": k, "text": v} for k, v in GOOD.items()]',
+    'AG, PP, NF = (503, "not_enabled"), (503, "paypage_not_ready"), (404, "not_found")',
+    'def run(ver, ag, pp, tries=12):',
+    '  ver, ag, pp, log, sleeps = list(ver), list(ag), list(pp), [], []',
+    '  def read(u): st, b = ver.pop(0) if len(ver) > 1 else ver[0]; log.append("v" if b == B else "o"); return st, {"build": b}',
+    '  def post(u, body):',
+    '    q = ag if u.endswith("/agreement") else pp',
+    '    st, err = q.pop(0) if len(q) > 1 else q[0]',
+    '    log.append(("a" if u.endswith("/agreement") else "p") + str(st)); return st, {"error": err}',
+    '  try: dl.check_prospects("https://x", B, lambda: {"bindings": binds}, read, post, tries=tries, sleep=sleeps.append); r = "PASSED"',
+    '  except SystemExit as e: r = str(e)',
+    '  return [r, log, len(sleeps)]',
+    'print(json.dumps({',
+    // The 0bedc50 release: new, old, new, new, new; then the old Worker's 404 between the 503s.
+    '  "mixed": run([(200, B), (200, OLD), (200, B), (200, B), (200, B)], [AG, NF, AG, AG, AG], [NF, PP, NF, PP, PP, PP]),',
+    // Two in a row then the old one: the count starts again.
+    '  "twoThenOld": run([(200, B), (200, B), (200, OLD), (200, B), (200, B), (200, B)], [AG], [PP]),',
+    // Never settles: the old Worker answers 404 every time.
+    '  "neverAg": run([(200, B)], [NF], [PP]),',
+    // A 2xx at any point stops at once, even after two good answers.
+    '  "open": run([(200, B)], [AG, AG, (200, None)], [PP]),',
+    // Anything else (e.g. 403 verify) stops at once.
+    '  "other": run([(200, B)], [AG, (403, "verify")], [PP]),',
+    // The version never holds 3 in a row within the tries: stops, no probe sent.
+    '  "flaky": run([(200, B), (200, B), (200, OLD)] * 4, [AG], [PP]),',
+    '}))',
+  ].join('\n'));
+  assert.equal(o.mixed[0], 'PASSED');
+  assert.deepEqual(o.mixed[1], ['v', 'o', 'v', 'v', 'v', 'a503', 'a404', 'a503', 'a503', 'a503', 'p404', 'p503', 'p404', 'p503', 'p503', 'p503']);
+  assert.equal(o.twoThenOld[0], 'PASSED');
+  assert.deepEqual(o.twoThenOld[1].slice(0, 6), ['v', 'v', 'o', 'v', 'v', 'v']);
+  assert.match(o.neverAg[0], /POST https:\/\/x\/api\/join\/agreement did not answer 503 'not_enabled' 3 times in a row within 12 tries \(last 404 'not_found'\)\. Stop sign-ups now/);
+  assert.equal(o.neverAg[1].filter((x) => x === 'a404').length, 12);
+  assert.equal(o.neverAg[1].some((x) => x.startsWith('p')), false, 'the Pay Page probe never runs after a failed agreement probe');
+  assert.match(o.open[0], /POST https:\/\/x\/api\/join\/agreement answered 200 None, not 503 'not_enabled': a card path may be open/);
+  assert.deepEqual(o.open[1].slice(-3), ['a503', 'a503', 'a200'], 'stopped on the 2xx, no more tries');
+  assert.match(o.other[0], /answered 403 'verify', not 503 'not_enabled'/);
+  assert.match(o.flaky[0], /api\/join\/version answered 200 with build c{40}, not b{40} 3 times in a row within 12 reads\./);
+  assert.equal(o.flaky[1].some((x) => x.startsWith('a') || x.startsWith('p')), false);
+  // 10 s between tries (sleep is called once less than the reads and posts).
+  assert.equal(o.mixed[2], o.mixed[1].length - 3);
+  const src = readFileSync(new URL('../deploy/deploy-live.py', import.meta.url), 'utf8');
+  assert.match(src, /^STREAK = 3 /m);
 });
 
 test('deploy-live --joining-paused refusals: with --joining-on, for stage and cutover, a build that is not joining-on', { skip: noPy }, () => {
