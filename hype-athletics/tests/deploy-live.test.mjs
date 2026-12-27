@@ -944,8 +944,9 @@ test('deploy-live upload: a failed schedules step does not skip the rest; releas
   assert.ok(k.checkOn.startsWith(KILL + 'check_new_worker failed: no answer'), k.checkOn);
   for (const s of [k.finishOff, k.finishOther]) assert.equal(s.includes('Sign-ups are ON'), false, s);
   assert.equal(/subprocess|join-switch\.py['"]\]/.test(SRC.slice(SRC.indexOf('def no_followup_warning('), SRC.indexOf('def run_checks('))), false, 'never runs the kill');
-  // --joining-paused passes joining=joining too (paused: sign-ups off, so no "ON without the follow-up" warning).
-  assert.match(SRC, /failed, joining=joining\)   # paused: sign-ups are off, so no "ON without the follow-up" warning\n\s+finish\(failed, f'Live: [^\n]*\n\s+joining=joining\)/);
+  // --joining-paused passes joining=joining (sign-ups off, no "ON without the follow-up" warning); --joining-prospects
+  // has sign-ups ON (front desk passes), so it passes True and a failed schedules step warns (CTO, 2026-12-27).
+  assert.match(SRC, /failed, joining=joining or prospects\)   # paused: sign-ups are off, so no "ON without the follow-up" warning\n\s+# prospects: [^\n]*\n\s+finish\(failed, f'Live: [^\n]*\n\s+joining=joining or prospects\)/);
   // The account's counts are printed before the room check, to compare with a read by hand.
   assert.match(SRC, /counts = account_cron_counts\(cfg\)\n[^\n]*\n\s+print\('Cron triggers in the account now: '/);
   // release and stage go through run_checks and finish, never straight to the checks.

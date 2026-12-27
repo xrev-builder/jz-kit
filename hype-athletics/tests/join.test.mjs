@@ -425,6 +425,9 @@ class FakeD1 {
         if (/INSERT INTO join_counters/.test(sql)) { db.log.push(`bump:${a[0]}`); const n = (db.counters.get(a[0]) || 0) + 1; db.counters.set(a[0], n); return { n }; }
         if (/FROM join_plan_cache/.test(sql)) return db.planCache.get(a[0]) || null;
         if (/^SELECT n FROM join_counters/.test(sql)) { db.log.push(`read:${a[0]}`); return db.counters.has(a[0]) ? { n: db.counters.get(a[0]) } : null; }   // readCounter
+        if (/^SELECT SUM\(n\) AS n FROM join_counters WHERE k >= \?1 AND k <= \?2$/.test(sql)) {   // a visitor's last 24 hours
+          let n = 0; for (const [k, v] of db.counters) if (k >= a[0] && k <= a[1]) n += v; return { n };
+        }
         if (/^SELECT pass_code, club, plan_name, due_today, first_name FROM join_attempts WHERE tx = \?1 AND state = 'desk_pass'$/.test(sql)) {   // readDeskPass
           db.log.push('desk-read');
           const r = db.attempts.get(a[0]);
@@ -2790,7 +2793,12 @@ test('front desk pass: a double click (same request id) gets the same pass with 
   const again = await deskRun(env);
   assert.equal(again.status, 200);
   assert.deepEqual(again.d.pass, first.d.pass);
-  assert.equal(first.d.ads, true); assert.equal(again.d.ads, undefined, 'a repeat carries no ads flag, so the page sends no second event');
+  assert.equal(first.d.ads, false, 'no date of birth: age unknown, so no user_data'); assert.equal(again.d.ads, undefined, 'a repeat carries no ads flag, so the page sends no second event');
+  // ads: true only for an adult by the date of birth given, on a plan that is not an insurance plan.
+  const adult = await deskRun(DESK(), deskBody({ member: { ...MEMBER, birthday: '1990-04-02' } }));
+  assert.equal(adult.d.ads, true);
+  const minor = await deskRun(DESK(), deskBody({ member: { ...MEMBER, birthday: `${new Date().getFullYear() - 17}-01-01` } }));
+  assert.equal(minor.status, 200); assert.equal(minor.d.ads, false);
   assert.equal(again.abc.length, 0); assert.equal(again.mail.length, 0);
   assert.equal(calls.filter((c) => c.url.includes('challenges.cloudflare.com')).length, 0);
   // A new request id is a new pass.
@@ -2859,6 +2867,120 @@ test('front desk pass: the test site shows it with no ABC write; a changed plan 
   const db = new FakeD1(); db.attempts.set('p1', { tx: 'p1', state: 'desk_pass', created_at: '2020-01-01T00:00:00.000Z', first_name: 'A', last_name: 'B', email: 'a@b.co', phone: '1', email_hash: 'h' });
   await purgeOldContacts(db);
   assert.deepEqual([db.attempts.get('p1').first_name, db.attempts.get('p1').email], ['', '']);
+});
+
+// ---- CTO review of 4706005 (2026-12-27): limits, a failed save, harmless release probes, the request id kept private.
+test('front desk pass: 60 requests an hour per visitor, replays included, counted before the pass is looked up', async () => {
+  const { visitorKey } = await import('../server/joinstore.js');
+  const env = DESK();
+  const first = await deskRun(env);
+  assert.equal(first.status, 200);
+  // The visitor's prospect counter at the limit: even a replay of a saved pass is refused, so the lookup never ran.
+  const key = await visitorKey(req('/api/join/prospect', deskBody()), 'prospect', new Date(), env.JOIN_EVENT_SALT);
+  assert.equal(env.JOIN_DB.counters.get(key), 1, 'every request is counted, under the salted visitor key');
+  env.JOIN_DB.counters.set(key, 60);
+  const reads = env.JOIN_DB.log.length;
+  const over = await deskRun(env);
+  assert.deepEqual([over.status, over.d.error, over.abc.length, over.mail.length], [429, 'slow_down', 0, 0]);
+  assert.equal(env.JOIN_DB.log.slice(reads).some((l) => !l.startsWith('bump:')), false, 'nothing but the counter is touched');
+  assert.equal(calls.filter((c) => c.url.includes('challenges.cloudflare.com')).length, 0);
+  // The limit in the source: 60, in the shared table that runs before route().
+  const src = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
+  assert.match(src, /const VISITOR_LIMITS = \{ plans: 60, terms: 60, paypage: 20, agreement: 5, prospect: 60 \};/);
+});
+
+test('front desk pass: new passes capped per visitor at 10 an hour and 20 in 24 hours; a replay is not a new pass', async () => {
+  const { visitorKey } = await import('../server/joinstore.js');
+  const { PASS_PER_HOUR, PASS_PER_DAY } = await import('../server/join.js');
+  assert.deepEqual([PASS_PER_HOUR, PASS_PER_DAY], [10, 20]);
+  const id = (i) => i.toString(16).padStart(32, '0');
+  const env = DESK();
+  for (let i = 1; i <= 10; i++) assert.equal((await deskRun(env, deskBody({ requestId: id(i) }))).status, 200, `pass ${i}`);
+  const eleventh = await deskRun(env, deskBody({ requestId: id(11) }));
+  assert.deepEqual([eleventh.status, eleventh.d.error, eleventh.posts.length, eleventh.mail.length, eleventh.row], [429, 'slow_down', 0, 0, undefined]);
+  // A replay of an earlier pass still answers with that pass.
+  const replay = await deskRun(env, deskBody({ requestId: id(3) }));
+  assert.equal(replay.status, 200); assert.equal(replay.d.state, 'pass');
+  // 24 hours: 20 new passes in the earlier hours refuse a new one now; the same count 25 hours ago does not.
+  const now = Date.now();
+  const r = req('/api/join/prospect', deskBody());
+  const day = DESK();
+  day.JOIN_DB.counters.set(await visitorKey(r, 'pass', new Date(now - 5 * 3600e3), day.JOIN_EVENT_SALT), 20);
+  assert.equal((await deskRun(day)).status, 429);
+  const old = DESK();
+  old.JOIN_DB.counters.set(await visitorKey(r, 'pass', new Date(now - 25 * 3600e3), old.JOIN_EVENT_SALT), 20);
+  assert.equal((await deskRun(old)).status, 200);
+});
+
+test('front desk pass: the row not saved, the pass shows only if staff got the email or ABC took the prospect; else 503', async () => {
+  const mailDown = [/api\.resend\.com/, { status: 500, body: {} }];
+  const cases = [
+    ['email ok, ABC down', deskRoutes({ prospect: { status: 502, body: {} } }), 200],
+    ['email down, ABC took it', [mailDown, ...deskRoutes()], 200],
+    ['email down, ABC down', [mailDown, ...deskRoutes({ prospect: { status: 502, body: {} } })], 503],
+  ];
+  for (const [label, r, status] of cases) {
+    const env = DESK(); env.JOIN_DB.failDesk = true;
+    let handed = 0;
+    calls = []; mockAbc(r);
+    const res = await handleJoin(req('/api/join/prospect', deskBody()), env, 'prospect', { waitUntil: () => { handed++; } });
+    const d = await res.json();
+    assert.equal(res.status, status, label);
+    assert.equal(handed, 0, `${label}: ABC and the email ran before the answer`);
+    assert.equal(calls.filter((c) => c.url.includes('api.resend.com')).length, 1, label);
+    if (status === 200) assert.equal(d.state, 'pass', label);
+    else assert.deepEqual(d, { error: 'not_saved' }, label);
+  }
+  // Saved: unchanged, the work goes to waitUntil after the reply.
+  const env = DESK(); let handed = 0;
+  calls = []; mockAbc(deskRoutes());
+  const ok = await handleJoin(req('/api/join/prospect', deskBody()), env, 'prospect', { waitUntil: (p) => { handed++; return p; } });
+  assert.equal(ok.status, 200); assert.equal(handed, 1);
+});
+
+test('release probes in front desk pass mode: agreement and Pay Page answer 503 with no row, lock, Turnstile or ABC call', async () => {
+  const env = DESK();
+  for (const [action, error] of [['agreement', 'not_enabled'], ['paypage', 'paypage_not_ready']]) {
+    calls = []; mockAbc(deskRoutes());
+    const res = await handleJoin(req(`/api/join/${action}`, { club: '9554' }), env, action);
+    assert.deepEqual([res.status, (await res.json()).error], [503, error], action);
+    assert.equal(calls.length, 0, `${action}: no fetch at all (no ABC, no Turnstile)`);
+    assert.equal(res.headers.get('x-abc-calls'), '0');
+  }
+  assert.equal(env.JOIN_DB.attempts.size, 0, 'no row');
+  assert.equal(env.JOIN_DB.counters.size, 0, 'no counter or lock');
+  // The switch checks are the first thing after the configuration checks, before the visitor counter.
+  const src = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
+  const top = src.slice(src.indexOf('async function handleJoinCounted('), src.indexOf('if (env.JOIN_DB && VISITOR_LIMITS[action])'));
+  assert.ok(top.includes("if (action === 'paypage' && on(env, 'ABC_PAYPAGE_OFF')) return json(503, { error: 'paypage_not_ready' });"));
+  assert.ok(top.includes("if (action === 'agreement' && !on(env, 'ABC_AGREEMENTS_ENABLED') && !sandboxWritesOn(env)) return json(503, { error: 'not_enabled' });"));
+});
+
+test('front desk pass: the request id never appears in a URL, an outside call, an analytics event or a log line', async () => {
+  const logged = [];
+  const orig = console.log;
+  console.log = (...a) => { logged.push(a.map(String).join(' ')); };
+  let o;
+  try { o = await deskRun(DESK()); } finally { console.log = orig; }
+  assert.equal(o.status, 200);
+  assert.equal(logged.some((l) => l.includes(DESK_ID)), false, logged.join('\n'));
+  for (const c of calls) {
+    assert.equal(c.url.includes(DESK_ID), false, c.url);
+    assert.equal(String(c.body || '').includes(DESK_ID), false, c.url);
+  }
+  assert.equal(JSON.stringify(o.d).includes(DESK_ID), false, 'not in the reply either');
+  // The page: the id goes only in the POST body to /api/join/prospect; never in a URL, a track() call or the event.
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.equal(page.split('st.deskRequest').length - 1, 3, 'made once, sent once (the check and the set in prepareDesk, the body)');
+  assert.ok(page.includes("r = await fetch('/api/join/prospect', { method: 'POST',"));
+  const ev = page.slice(page.indexOf('function passEvent('), page.indexOf('\n  }\n', page.indexOf('function passEvent(')));
+  assert.equal(/deskRequest|requestId/.test(ev), false);
+  assert.equal(/track\([^)]*(deskRequest|requestId)/.test(page), false);
+});
+
+test('front desk pass screen: the screenshot line under the code (legal reviewer, 2026-12-27)', () => {
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.match(page, /<p class="pass-code mono" data-pass-code><\/p>\n\s+<p class="small" data-pass-shot>Take a screenshot so you have it at the desk\.<\/p>/);
 });
 
 test('CTO, 2026-12-27: nothing in server/ reads lead_submissions; only the insert, the send result and the purge touch it', async () => {

@@ -280,6 +280,7 @@ const clubs = clubIds.map((id) => {
               <!-- The front desk pass (2026-12-27): big and easy to show on a phone; legal reviewer passed this text. -->
               <div class="pass card card-pad" data-pass hidden>
                 <p class="pass-code mono" data-pass-code></p>
+                <p class="small" data-pass-shot>Take a screenshot so you have it at the desk.</p>
                 <p class="h3 pass-name" data-pass-name></p>
                 <p data-pass-gym></p>
                 <p><span class="muted">Plan:</span> <span data-pass-plan></span></p>
@@ -1226,7 +1227,7 @@ const clubs = clubIds.map((id) => {
     if (r && r.ok && res.state === 'pass' && res.pass) { showPass(res.pass); passEvent(res); return; }
     if (r && r.status === 403) { resetTurnstile(); err('pay', 'Please finish the check above first.'); return; }
     if (r && r.status === 409) { show('plan'); pickClub(st.club); err('plan', `That plan is no longer open online. Please choose again. ${stopEnding(false)}`); return; }
-    result('error');
+    result('error');   // 429 (too many passes from here), 503 (not saved and staff not reached), anything else: call the desk
   });
   function showPass(p: Json) {
     result('pass');

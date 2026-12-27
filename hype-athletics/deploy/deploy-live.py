@@ -1065,9 +1065,10 @@ def release():
                   ('check_lead_from', lambda: check_lead_from(ctx['binds'], read_settings))]
                + ([('check_terms_version', lambda: check_terms_version(f'https://{DOMAIN}', ctx['stamp']['termsVersion']))]
                   if joining or paused or prospects else []),
-               failed, joining=joining)   # paused: sign-ups are off, so no "ON without the follow-up" warning
+               failed, joining=joining or prospects)   # paused: sign-ups are off, so no "ON without the follow-up" warning
+    # prospects: sign-ups are ON (front desk passes), so a failed schedules step warns too (CTO, 2026-12-27).
     finish(failed, f'Live: https://{DOMAIN}/ (build {ctx["build"]}). Kept releases: {cfg["releases"]}.\n' + release_rollback_steps(cfg),
-           joining=joining)
+           joining=joining or prospects)
 
 
 def release_rollback_steps(cfg):

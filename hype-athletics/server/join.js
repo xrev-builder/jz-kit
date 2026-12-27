@@ -66,7 +66,12 @@ export async function namesSandbox(request) {
   } catch { return false; }
 }
 // Requests per visitor per hour, by step.
-const VISITOR_LIMITS = { plans: 60, terms: 60, paypage: 20, agreement: 5, prospect: 5 };
+// prospect (the front desk pass, CTO 2026-12-27): 60 an hour for every request, replays included, counted before the
+// pass is looked up; NEW passes have their own caps on top (PASS_PER_HOUR, PASS_PER_DAY). Generous because people
+// signing up on a gym's Wi-Fi share one address.
+const VISITOR_LIMITS = { plans: 60, terms: 60, paypage: 20, agreement: 5, prospect: 60 };
+export const PASS_PER_HOUR = 10;
+export const PASS_PER_DAY = 20;
 
 // The sandbox club (9003) exists only when sandboxOn(env, request): the test site's host, JOIN_PREVIEW and
 // JOIN_SANDBOX. Otherwise it's unknown.
@@ -300,6 +305,24 @@ async function prospectAfterRefusal(env, club, tx, member, campaignId) {
 // (settings.deskPass), which then goes from details straight to the pass step.
 export const deskPassOn = (env) => Boolean(env) && ((on(env, 'ABC_PROSPECTS_ENABLED') && on(env, 'ABC_PAYPAGE_OFF') && !on(env, 'ABC_AGREEMENTS_ENABLED'))
   || (env.JOIN_PREVIEW === 'true' && on(env, 'JOIN_DESK_PASS_PREVIEW')));
+// New passes per visitor (CTO, 2026-12-27): PASS_PER_HOUR in this clock hour, PASS_PER_DAY over the last 24 hourly
+// counters. The salted visitor key (visitorKey, 'pass'), never the request id; counted only when allowed.
+async function passBudget(env, request, now = new Date()) {
+  const salt = env.JOIN_EVENT_SALT || '';
+  try {
+    const key = await visitorKey(request, 'pass', now, salt);
+    const from = await visitorKey(request, 'pass', new Date(now.getTime() - 23 * 3600e3), salt);
+    const hour = await readCounter(env.JOIN_DB, key);
+    const row = await env.JOIN_DB.prepare('SELECT SUM(n) AS n FROM join_counters WHERE k >= ?1 AND k <= ?2').bind(from, key).first();
+    const day = Number(row && row.n) || 0;
+    if (hour >= PASS_PER_HOUR || day >= PASS_PER_DAY) return false;
+    await bump(env.JOIN_DB, key);
+  } catch {
+    // A database error never stops a pass here; the save step below handles a database that is down.
+    try { console.log('join-pass-limit-error', '{}'); } catch { /* logging only */ }
+  }
+  return true;
+}
 // ABC is written only on the real site with live keys: never on the test site.
 export const abcProspectWrites = (env) => on(env, 'ABC_PROSPECTS_ENABLED') && live(env) && env.JOIN_PREVIEW !== 'true';
 // What the page shows: the code, first name, gym, plan and amount due (cents). Nothing else from the row.
@@ -454,6 +477,10 @@ async function handleJoinCounted(request, env, action, ctx) {
   // Live ABC or a database means IPs and sale ids get hashed: refuse without the secret salt (CTO), never unsalted.
   if ((live(env) || env.JOIN_DB) && !env.JOIN_EVENT_SALT) return json(503, { error: 'not_configured' });
   if (live(env) && !env.JOIN_DB) return json(503, { error: 'not_configured' });   // no cap, no limits: no ABC calls
+  // The card paths shut, answered before anything else (CTO, 2026-12-27; the --joining-prospects release probes):
+  // no counter, no row, no lock, no Turnstile, no ABC call. The same answers the steps give further on.
+  if (action === 'paypage' && on(env, 'ABC_PAYPAGE_OFF')) return json(503, { error: 'paypage_not_ready' });
+  if (action === 'agreement' && !on(env, 'ABC_AGREEMENTS_ENABLED') && !sandboxWritesOn(env)) return json(503, { error: 'not_enabled' });
   try {
     if (env.JOIN_DB && VISITOR_LIMITS[action]) {
       const n = await bump(env.JOIN_DB, await visitorKey(request, action, new Date(), env.JOIN_EVENT_SALT || ''));
@@ -911,6 +938,8 @@ async function route(request, env, action, ctx) {
     const planName = planTitle(listed);
     const dueToday = Number.isInteger(listed.dueToday && listed.dueToday.total) ? listed.dueToday.total : 0;
     const now = new Date();
+    // New passes per visitor (CTO, 2026-12-27): 10 an hour, 20 in 24 hours. A replay of the same id never gets here.
+    if (!(await passBudget(env, request, now))) return json(429, { error: 'slow_down' });
     let code = newPassCode();
     let saved = 'failed';
     try { saved = await startDeskPass(env.JOIN_DB, { tx, club, planId, planName, dueToday, code, member: v.member, source, now }); }
@@ -920,8 +949,9 @@ async function route(request, env, action, ctx) {
       return had ? json(200, deskPassReply(had)) : json(409, { error: 'input' });
     }
     const clubName = CLUBS[club].name;
-    // ABC and the staff alert after the reply (waitUntil): the person has the pass at once. If saving failed, the alert
-    // still goes (it carries everything staff need); the log line says the row is missing.
+    // ABC and the staff alert. Row saved: after the reply (waitUntil), so the person has the pass at once. Row NOT
+    // saved (CTO, 2026-12-27): both before answering, and the pass is shown only if staff got the email (2xx) or ABC
+    // took the prospect; otherwise 503 and the page shows the call-the-front-desk fallback.
     const work = (async () => {
       const abc = abcProspectWrites(env) ? await deskProspect(env, club, tx, v.member, source.campaignId, { code, planName, due: money(dueToday) }, saved === 'saved') : 'off';
       let mail = { sent: 0, status: 0 };
@@ -931,10 +961,17 @@ async function route(request, env, action, ctx) {
       } catch { mail = { sent: 0, status: 0 }; }
       if (saved === 'saved') { try { await saveEmailResult(env.JOIN_DB, tx, 'alert', mail); } catch { /* the log line stands */ } }
       try { console.log('join-desk-pass', JSON.stringify({ club, saved, abc, alert: mail.status || 0 })); } catch { /* logging only */ }
+      return { abc, mail };
     })();
-    let handed = false;
-    try { if (ctx && typeof ctx.waitUntil === 'function') { ctx.waitUntil(work); handed = true; } } catch { handed = false; }
-    if (!handed) await work;
+    if (saved !== 'saved') {
+      const { abc, mail } = await work;
+      const staffHaveIt = (mail && mail.status >= 200 && mail.status < 300) || abc === 'added' || abc === 'noted';
+      if (!staffHaveIt) return json(503, { error: 'not_saved' });
+    } else {
+      let handed = false;
+      try { if (ctx && typeof ctx.waitUntil === 'function') { ctx.waitUntil(work); handed = true; } } catch { handed = false; }
+      if (!handed) await work;
+    }
     // ads: whether the page's desk_pass event may carry user_data, decided here as for a sale's report (no minor by
     // the date of birth given, no insurance plan); the page's helper still refuses on GPC and the opt-out. Never the
     // reasons. Only on the first answer: a repeat (double click) sends no event.
