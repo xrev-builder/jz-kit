@@ -110,8 +110,10 @@ export const shownFees = (p) => (feeInToday(p) ? [] : ((p && p.fees) || []).filt
 // Front desk pass mode only (legal, 2026-12-27; Jamal 12-18: "all plans have a maintenance fee in June"): a plan with
 // NO yearly fee in ABC shows exactly this line in the key terms, the plan step and the order summary, because the line
 // under the key terms says there are no charges beyond those shown. Never with ABC's own fee line, never in "Due at
-// sign-up".
-export const DESK_NO_FEE_LINE = '$40 yearly fee each June 1.';
+// sign-up". Legal corrected the line on 2026-12-27: now the same sentence a plan with ABC's own June 1 fee shows
+// (feeShort below, General Counsel 2026-12-17), with a period. The year is typed: from June 1, 2027 a new sign-up's
+// first charge is 2028, so legal's next line is needed before that day.
+export const DESK_NO_FEE_LINE = '$40 yearly fee, first charged June 1, 2027, then once a year while you’re a member.';
 export const deskFeeLine = (p) => (p && !feeInToday(p) && !shownFees(p).some((f) => (f.amount || 0) > 0) ? DESK_NO_FEE_LINE : '');
 
 // The June 1 fee's own words after "yearly fee," (counsel): the first charge with ABC's year, then once a year.

@@ -1,6 +1,6 @@
 // New Year 2027 home banner (commit B, 2026-12-19). The words are the legal reviewer's file, byte for byte:
 // prep/new-year-2027-home-banner-wording-2026-12-19-from-the-legal-reviewer.txt (tests/new-year-banner.test.mjs pins
-// each line). Facts: HYPE's Instagram post of 2026-12-19 and ABC's three Dearborn Heights plans (read 15:20).
+// each line), with the yearly fee sentence as the reviewer corrected it on 2026-12-27. Facts: HYPE's Instagram post of 2026-12-19 and ABC's three Dearborn Heights plans (read 15:20).
 //
 // REAL SITE OFF: realSiteEnabled stays false until Jamal's go (he expects December 23). Never a timer: the build only
 // includes the banner when this is true, or on the test-site build.
@@ -19,7 +19,7 @@ export const NEW_YEAR_BANNER = Object.freeze({
     'Couple plan, $27 enrollment, $60/month',
     'Family plan, $27 enrollment, $99/month',
   ]),
-  small: '12-month membership, first month due at sign-up. Then month to month at $40 / $69 / $109. $40 yearly fee each June 1.',
+  small: '12-month membership, first month due at sign-up. Then month to month at $40 / $69 / $109. $40 yearly fee, first charged June 1, 2027.',
   footer: 'HYPE Dearborn Hts. 23302 W. Warren Ave., 313-436-0043',
   phone: '313-436-0043',
   // The button's address is the site's own join rule for Dearborn Heights (src/components/NewYearBanner.astro joinHref),
