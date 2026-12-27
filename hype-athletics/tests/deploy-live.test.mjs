@@ -238,7 +238,10 @@ test('deploy-live release read-back: the Worker\'s LEAD_FROM must equal the boun
   assert.equal(o.bothAbsent, 'PASSED');
   for (const k of ['other', 'missing', 'secret', 'quoted', 'extra']) assert.match(o[k], /the Worker's LEAD_FROM reads back as .*, not the bound/, k);
   const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def rollback_steps('));
-  assert.match(rel, /\('check_lead_from', lambda: check_lead_from\(ctx\['binds'\], lambda: dp\.api\('GET', f'\{cfg\["api"\]\}\/workers\/scripts\/\{SCRIPT\}\/settings'\)\)\)/);
+  assert.match(rel, /\('check_lead_from', lambda: check_lead_from\(ctx\['binds'\], read_settings\)\)/);
+  // read_settings is the GET of this Worker's settings (also used by the paused read-back), defined once in release().
+  assert.match(rel, /\n\s+read_settings = lambda: dp\.api\('GET', f'\{cfg\["api"\]\}\/workers\/scripts\/\{SCRIPT\}\/settings'\)\n/);
+  assert.equal((rel.match(/read_settings = /g) || []).length, 1);
 });
 
 test('deploy-live lead forms: bound as plain text joining off and on, LEAD_FROM once; secrets with those names refused; LEAD_TEST never', { skip: noPy }, () => {
@@ -321,7 +324,7 @@ test('deploy-live joining: stage, cutover and a plain release refuse a joining-o
   assert.match(prep, /if joining and step != 'release':/);
   assert.match(prep, /bad \+= joining_problems\(stamp, code_facts\(\), secrets, actual, join_env_bad, leads=lead_vals\)/);
   assert.match(prep, /lead_vals, lead_bad, lead_note = lead_env\(os\.environ\)\n\s+bad \+= lead_bad/);
-  assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals\)/);
+  assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals, paused=paused\)\n/);
   // The switches come from switch_env, and a bad value is a refusal before anything is uploaded (2026-12-21).
   assert.match(prep, /switch_vals, switch_bad = switch_env\(os\.environ\)\n\s+bad \+= switch_bad/);
   const plan = SRC.slice(SRC.indexOf('def cutover_plan('), SRC.indexOf('def plan_text('));
@@ -840,7 +843,8 @@ test('deploy-live upload: a failed schedules step does not skip the rest; releas
   assert.ok(k.checkOn.startsWith(KILL + 'check_new_worker failed: no answer'), k.checkOn);
   for (const s of [k.finishOff, k.finishOther]) assert.equal(s.includes('Sign-ups are ON'), false, s);
   assert.equal(/subprocess|join-switch\.py['"]\]/.test(SRC.slice(SRC.indexOf('def no_followup_warning('), SRC.indexOf('def run_checks('))), false, 'never runs the kill');
-  assert.match(SRC, /failed, joining=joining\)\n\s+finish\(failed, f'Live: [^\n]*\n\s+joining=joining\)/);
+  // --joining-paused passes joining=joining too (paused: sign-ups off, so no "ON without the follow-up" warning).
+  assert.match(SRC, /failed, joining=joining\)   # paused: sign-ups are off, so no "ON without the follow-up" warning\n\s+finish\(failed, f'Live: [^\n]*\n\s+joining=joining\)/);
   // The account's counts are printed before the room check, to compare with a read by hand.
   assert.match(SRC, /counts = account_cron_counts\(cfg\)\n[^\n]*\n\s+print\('Cron triggers in the account now: '/);
   // release and stage go through run_checks and finish, never straight to the checks.
@@ -903,7 +907,7 @@ test('deploy-live point 1: stage refuses once hypeathletics.org is attached; rel
   ].join('\n'));
   for (const step of ['release', 'cutover', 'rollback']) assert.match(o[step], new RegExp(`^${step} changes the live site: run it only with Jamal's go`));
   const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def rollback_steps('));
-  for (const step of ["need_go('release')", "prepare(cfg, 'release', restored=restored, joining=joining)", "keep_release(cfg, ctx, 'release')", 'upload(cfg, ctx)', "dp.check_new_worker(f'https://{DOMAIN}'"]) {
+  for (const step of ["need_go('release')", "prepare(cfg, 'release', restored=restored, joining=joining or paused, paused=paused)", "keep_release(cfg, ctx, 'release')", 'upload(cfg, ctx)', "dp.check_new_worker(f'https://{DOMAIN}'"]) {
     assert.ok(rel.includes(step), step);
   }
 });
