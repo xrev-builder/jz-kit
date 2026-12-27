@@ -149,7 +149,10 @@ LEAD_ENV = {'LEAD_FROM': 'HYPE_LIVE_LEAD_FROM', 'LEAD_TO_TOUR': 'HYPE_LIVE_LEAD_
 # empty (off, the default) or exactly "true". Anything else is refused; a secret with one of these names is refused.
 #   JOIN_CARD_DRAFT_SECOND_PASS: a card payer with an amount due today and monthly dues gives a second card on a
 #   second Pay Page pass for the monthly dues (server/abc.js buildAgreementBody, src/pages/join.astro).
-SWITCH_ENV = {'JOIN_CARD_DRAFT_SECOND_PASS': 'HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS'}
+#   JOIN_REFUSED_TO_PROSPECT (2026-12-27): after a definite refusal of a sale, one POST /prospects to HYPE's ABC
+#   (server/join.js prospectAfterRefusal). It writes to HYPE's ABC: set it "true" only with Jamal's go.
+SWITCH_ENV = {'JOIN_CARD_DRAFT_SECOND_PASS': 'HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS',
+              'JOIN_REFUSED_TO_PROSPECT': 'HYPE_LIVE_JOIN_REFUSED_TO_PROSPECT'}
 # Set together or not at all (insurance falls back to tour in server/lead.js).
 LEAD_REQUIRED = ('LEAD_FROM', 'LEAD_TO_TOUR', 'LEAD_TO_RENTAL_DH', 'LEAD_TO_RENTAL_WAYNE')
 LEAD_OFF_NOTE = ('No lead-form settings (HYPE_LIVE_LEAD_*) are set: the tour, rental and insurance forms will answer '

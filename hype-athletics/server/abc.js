@@ -707,6 +707,41 @@ const FIX_PAYMENT = new Set(['API-MEM-MEM-0009', 'API-MEM-MEM-0011', 'API-MEM-ME
     '0109', '0110', '0119'].map((n) => `API-MEM-VAL-${n}`)]);
 export const refusedBeforeCreate = (code) => PRE_CHARGE_CODES.includes(code);
 
+// JOIN_REFUSED_TO_PROSPECT (2026-12-27, Jamal: no online sign-up goes missing; CTO's conditions): the ONLY codes after
+// which the site may add the person to ABC as a prospect. Each is an "Invalid request" refusal in ABC's create-agreement
+// guide (research/abc-createagreement-codes-2026-12-16.txt, the page named), so nothing was created, AND one the person
+// cannot fix on the page (no FIX_FIELD, no FIX_PAYMENT), so they would not try again online and become a member twice.
+// Never: 'check' (unknown codes, 5xx, unreadable replies, time-outs), 'queued' (0018, created), plan_changed (DT-0020,
+// they re-pick the plan), the fixable codes, or any reply that carries a member id or agreement number.
+// The bare "0106" ABC sent on 2026-12-20 is NOT here: it ended 'check' and its meaning is unconfirmed. Add it (with
+// its source) only once ABC says what it means.
+export const PROSPECT_ON_REFUSAL = Object.freeze({
+  'API-MEM-MEM-0002': 'create-agreement guide p9: both draftBankAccount and draftCreditCard sent',
+  'API-MEM-MEM-0003': 'create-agreement guide p9: isTodayBillingSameAsDraft without draftCreditCard',
+  'API-MEM-MEM-0004': 'create-agreement guide p9: extra todayBillingInfo with isTodayBillingSameAsDraft',
+  'API-MEM-MEM-0007': 'create-agreement guide p10: the club does not support the country',
+  'API-MEM-MEM-0015': 'create-agreement guide p10: partial todayBillingInfo',
+  'API-MEM-MEM-0016': 'create-agreement guide p10: partial draftBankAccount',
+  'API-MEM-MEM-0017': 'create-agreement guide p10: partial draftCreditCard',
+  'API-MEM-MEM-0022': 'create-agreement guide p11: draft payment information required for recurring payments',
+  'API-MEM-MEM-0023': 'create-agreement guide p11: a schedule does not match the plan',
+  'API-MEM-MEM-0024': 'create-agreement guide p11: a schedule the plan requires is missing',
+  'API-MEM-MEM-0026': 'create-agreement guide p12: no payment plan found for the paymentPlanId',
+});
+
+// A definite refusal (one of PROSPECT_ON_REFUSAL), read from ABC's raw reply: answered (no time-out, an HTTP status),
+// a readable body, the code on the list, no member id or agreement number anywhere in the result, and
+// agreementOutcome's own verdict 'error'. Anything else is false.
+export function definiteRefusal(r) {
+  if (!r || r.timedOut || !r.http || !r.body || typeof r.body !== 'object') return false;
+  const code = String((r.body.status || {}).messageCode || '');
+  if (!Object.prototype.hasOwnProperty.call(PROSPECT_ON_REFUSAL, code)) return false;
+  const res = r.body.result && typeof r.body.result === 'object' ? r.body.result : {};
+  if (res.memberId || res.agreementNumber) return false;
+  const o = agreementOutcome(r);
+  return o.state === 'error' && !o.fix;
+}
+
 export function agreementOutcome(r) {
   if (r.timedOut || r.http === 0) return { state: 'check' };                 // may have gone through: staff check, no retry
   if (!r.body || typeof r.body !== 'object') return { state: 'check' };      // unreadable reply, even with a 200

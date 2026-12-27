@@ -32,14 +32,14 @@
 
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, validateMember, normalizeTransactionId,
-  payPageUrl, buildAgreementBody, validateSecondaries, promoState, waitlistState, promoOn, detroitDate, agreementOutcome, buildProspectBody,
+  payPageUrl, buildAgreementBody, validateSecondaries, promoState, waitlistState, promoOn, detroitDate, agreementOutcome, buildProspectBody, definiteRefusal,
   AgreementInputError, PAY_TYPE_CARD, PAY_TYPE_BANK, hasRecurring, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
 } from './abc.js';
 import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue, keyTerms, memberEmailText, termsVersion, TERMS_LABEL } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
-import { startAttempt, finishAttempt, saveReplyRecord,saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
+import { startAttempt, finishAttempt, saveReplyRecord, claimProspect, saveProspectResult,saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk, unsentConfirms, CONFIRM_TRIES } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
@@ -268,6 +268,31 @@ export const pifEnabled = (env) => Boolean(env && env.JOIN_PIF_ENABLED === 'true
 // Card for the monthly dues on a second Pay Page pass (technical reviewer, 2026-12-21, after the live "0106" replies):
 // off unless JOIN_CARD_DRAFT_SECOND_PASS is exactly "true". The page is told through /plans settings.
 export const cardDraftSecondPass = (env) => Boolean(env && env.JOIN_CARD_DRAFT_SECOND_PASS === 'true');
+// Safety net (2026-12-27; writes to HYPE's ABC, so on only with Jamal's go): after a DEFINITE refusal of the sale
+// (server/abc.js PROSPECT_ON_REFUSAL, definiteRefusal), add the person to ABC as a prospect, once per sale. Off unless
+// JOIN_REFUSED_TO_PROSPECT is exactly "true". It never changes the sale's outcome or the visitor's screen.
+export const refusedToProspect = (env) => Boolean(env && env.JOIN_REFUSED_TO_PROSPECT === 'true');
+
+// The prospect try for one refused sale: claim the row (once per tx), then the daily cap gate, then one POST
+// /prospects with exactly the fields the prospect endpoint sends (buildProspectBody: names, email, mobile, campaign;
+// no card data, no Pay Page id), 8 seconds at most, never retried. Returns the state for the staff alert, or null
+// when the row was already claimed. Never throws.
+async function prospectAfterRefusal(env, club, tx, member, campaignId) {
+  try {
+    if (!(await claimProspect(env.JOIN_DB, tx))) return null;
+  } catch { return null; }   // no column yet (before the migration) or no row: nothing sent
+  let res = { state: 'failed', http: null, id: '' };
+  try {
+    await abcBudget(env);
+    const r = await abcPost(env, club, '/prospects', buildProspectBody({ member, campaignId }), NOTE_TIMEOUT_MS);
+    const out = (r && r.body && r.body.result) || {};
+    const id = out.prospectId || out.memberId || (Array.isArray(out.prospects) && out.prospects[0] && (out.prospects[0].prospectId || out.prospects[0].memberId)) || '';
+    res = { state: r && r.ok ? 'added' : r && r.timedOut ? 'timeout' : 'failed', http: r && Number.isInteger(r.http) ? r.http : null, id: String(id || '') };
+  } catch (e) { res = { state: e instanceof CapReached ? 'cap' : 'failed', http: null, id: '' }; }
+  try { console.log('join-prospect', JSON.stringify({ club, state: res.state, http: res.http })); } catch { /* logging only */ }
+  try { await saveProspectResult(env.JOIN_DB, tx, res); } catch { /* the log line stands */ }
+  return res.state;
+}
 // One Month plans (General Counsel, 2026-12-17): off online until counsel passes their key terms. Off unless
 // JOIN_ONE_MONTH_ENABLED is "true" (set nowhere): hidden from the plans reply, 409 on the card step and the sale.
 // HOLD (General Counsel, 2026-12-17): nobody turns this on until (1) ABC is shown not to bill the recurring $40 yearly
@@ -705,6 +730,12 @@ async function route(request, env, action, ctx) {
         try { console.log('join-reply', JSON.stringify({ club, state: outcome.state, ...rec })); } catch { /* logging only */ }
         try { await saveReplyRecord(env.JOIN_DB, tx, rec); } catch { /* columns missing until the migration: the log line stands */ }
       }
+      // JOIN_REFUSED_TO_PROSPECT: a definite refusal only (never check, queued, a time-out or a reply with ids); a
+      // sandbox club only with JOIN_SANDBOX_WRITES. Before the staff alert, so the alert can say whether it was made.
+      let prospect;
+      if (refusedToProspect(env) && outcome.state === 'error' && definiteRefusal(r) && (!CLUBS[club].sandbox || sandboxWritesOn(env))) {
+        prospect = await prospectAfterRefusal(env, club, tx, v.member, (heard || {}).campaignId || source.campaignId);
+      }
       // The member's confirmation email (counsel's sign-in-store wording, 2026-12-19; ABC's own agreement email is off),
       // only for a sale ABC created, BEFORE the staff alert so the alert can say when it did not go (ruling D). Its
       // result is saved on our record; a failure is logged with no personal data, and the 15-minute follow-up retries
@@ -730,6 +761,7 @@ async function route(request, env, action, ctx) {
             state: outcome.state, club, clubName: CLUBS[club].name, planName: plan.name, member: v.member,
             code: outcome.code, tx, sourceLabel: source.label, heard: heard ? heard.text : '', similar,
             confirmFailed: Boolean(confirm && confirm.sent !== 1),
+            ...(prospect !== undefined ? { prospect } : {}),
           });
         } catch { alert = { sent: 0, status: 0 }; }   // the follow-up check still finds an unsettled row
         // A failed alert is recorded (CTO, 2026-12-18): alert_sent 0 and Resend's status on our row, and one log line

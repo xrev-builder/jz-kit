@@ -512,6 +512,14 @@ class FakeD1 {
           if (a[5]) r.member_id = a[5];
           return { meta: { changes: 1 } };
         }
+        if (/^UPDATE join_attempts SET prospect_state = 'sending' WHERE tx = \?1 AND prospect_state IS NULL$/.test(sql)) {   // claimProspect
+          const r = db.attempts.get(a[0]);
+          if (!r || (r.prospect_state !== undefined && r.prospect_state !== null)) return { meta: { changes: 0 } };
+          r.prospect_state = 'sending'; db.log.push('prospect-claim'); return { meta: { changes: 1 } };
+        }
+        if (/^UPDATE join_attempts SET prospect_state = \?2, prospect_http = \?3, prospect_id = \?4, updated_at = \?5 WHERE tx = \?1$/.test(sql)) {   // saveProspectResult
+          const r = db.attempts.get(a[0]); if (r) Object.assign(r, { prospect_state: a[1], prospect_http: a[2], prospect_id: a[3] }); return { meta: { changes: r ? 1 : 0 } };
+        }
         if (/^UPDATE join_attempts SET reply_code = \?2, reply_message = \?3, reply_keys = \?4, reply_http = \?5, reply_timed_out = \?6 WHERE tx = \?1$/.test(sql)) {   // saveReplyRecord
           db.log.push('reply');
           const r = db.attempts.get(a[0]); if (r) Object.assign(r, { reply_code: a[1], reply_message: a[2], reply_keys: a[3], reply_http: a[4], reply_timed_out: a[5] }); return {};
@@ -736,15 +744,17 @@ test('saveEmailResult: only named email records have columns; Resend status only
   const schema = readFileSync(new URL('../deploy/join-schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /alert_sent INTEGER, alert_status INTEGER,\n  confirm_sent INTEGER, confirm_status INTEGER/);
   const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
-  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match\nreply_code reply_message reply_keys reply_http reply_timed_out pay_type pay_account_types pay_draft_type"/);
+  assert.match(migrate, /alert_sent alert_status confirm_sent confirm_status terms_version terms_label terms_agreed_at\nconfirm_text confirm_tries plan_name utm_id ad_network ad_device ad_match\nreply_code reply_message reply_keys reply_http reply_timed_out pay_type pay_account_types pay_draft_type\nprospect_state prospect_http prospect_id"/);
   assert.match(migrate, /alert_sent\|alert_status\|confirm_sent\|confirm_status\|confirm_tries\) type="INTEGER"/);
   assert.match(schema, /terms_version TEXT, terms_label TEXT, terms_agreed_at TEXT, confirm_text TEXT, confirm_tries INTEGER,\n/);
   assert.match(schema, /\n  plan_name TEXT,\n/);
   assert.match(schema, /\n  utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT,\n/);
   assert.match(schema, /\n  reply_code TEXT, reply_message TEXT, reply_keys TEXT, reply_http INTEGER, reply_timed_out INTEGER,\n/);
   assert.match(schema, /\n  pay_type TEXT, pay_account_types TEXT,\n/);
-  assert.match(schema, /\n  pay_draft_type TEXT\n\);/);
+  assert.match(schema, /\n  pay_draft_type TEXT,\n/);
+  assert.match(schema, /\n  prospect_state TEXT, prospect_http INTEGER, prospect_id TEXT\n\);/);
   assert.match(migrate, /reply_http\|reply_timed_out\) type="INTEGER"/);
+  assert.match(migrate, /case "\$col" in prospect_http\) type="INTEGER" ;; esac/);
 });
 
 // ---- ABC's reply on a sign-up it did not create (technical reviewer, 2026-12-21, after two live "0106" replies)
@@ -2557,6 +2567,135 @@ test('audit 3: a refusal ABC documents as "Invalid request" frees the lock; the 
   const again = { ...SALE(), payment: { transactionId: 'a'.repeat(32), paymentType: 'Credit Card' } };
   assert.equal((await (await handleJoin(req('/api/join/agreement', again), env, 'agreement')).json()).state, 'created');
   assert.equal(abcPosts().length, 2);
+});
+
+// ---- JOIN_REFUSED_TO_PROSPECT (2026-12-27): a prospect in ABC after a DEFINITE refusal, once per sale; off by default.
+const REFUSED = (code = 'API-MEM-MEM-0002', extra = {}) => ({ status: 400, body: { status: { messageCode: code, message: 'Invalid request' }, ...extra } });
+const PROSPECT_ID = 'f'.repeat(32);
+const prospectRun = async (env, agreementReply, prospectReply = { status: { message: 'success' }, result: { prospectId: PROSPECT_ID } }) => {
+  calls = [];
+  mockAbc([[/\/prospects$/, prospectReply], ...routes(agreementReply)]);
+  const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
+  const abc = calls.filter((c) => c.url.startsWith('https://api.abcfinancial.com/'));
+  return { status: r.status, d: await r.json(), abc, prospects: abc.filter((c) => c.method === 'POST' && /\/prospects$/.test(c.url)), row: env.JOIN_DB.attempts.get(TX32), alert: alerts()[0] || '' };
+};
+
+test('refused to prospect, OFF: the sale\'s ABC requests and its answer are byte for byte as before; no prospect, no prospect_state, no alert line', async () => {
+  const base = await prospectRun(READY(), REFUSED());
+  assert.equal(base.d.state, 'error');
+  assert.equal(base.prospects.length, 0);
+  const shape = (o) => JSON.stringify([o.status, o.d, o.abc.map((c) => [c.method, c.url, c.body ?? null])]);
+  for (const v of ['', 'false', 'TRUE', 'yes', ' true']) {
+    const o = await prospectRun({ ...READY(), JOIN_REFUSED_TO_PROSPECT: v }, REFUSED());
+    assert.equal(shape(o), shape(base), v);
+    assert.equal(o.row.prospect_state, undefined, v);
+    assert.equal(/In ABC as a prospect/.test(o.alert), false, v);
+  }
+  // A created sale, off: unchanged too.
+  const ok = await prospectRun(READY(), OK);
+  assert.equal(ok.d.state, 'created'); assert.equal(ok.prospects.length, 0);
+});
+
+test('refused to prospect, ON: one POST /prospects on a definite refusal with only the prospect fields; the row and the alert say so; the visitor\'s answer is unchanged', async () => {
+  const { buildProspectBody, PROSPECT_ON_REFUSAL } = await import('../server/abc.js');
+  const off = await prospectRun(READY(), REFUSED());
+  for (const code of Object.keys(PROSPECT_ON_REFUSAL)) {
+    const env = { ...READY(), JOIN_REFUSED_TO_PROSPECT: 'true' };
+    const o = await prospectRun(env, REFUSED(code));
+    assert.equal(o.status, 422, code);
+    assert.deepEqual(o.d, { ...off.d, code }, `${code}: the visitor's answer changed`);
+    assert.equal(o.prospects.length, 1, code);
+    const body = JSON.parse(o.prospects[0].body);
+    assert.deepEqual(Object.keys(body), ['prospects']);
+    const p = body.prospects[0].prospect;
+    assert.deepEqual(Object.keys(p.personal).sort(), ['email', 'firstName', 'lastName', 'mobilePhone', 'sendEmail']);
+    assert.equal(p.personal.sendEmail, 'false');
+    assert.deepEqual([p.personal.firstName, p.personal.lastName, p.personal.email], [MEMBER.firstName, MEMBER.lastName, MEMBER.email]);
+    // Exactly what the prospect endpoint's builder makes for this person: no card data, no Pay Page id.
+    assert.deepEqual(body, buildProspectBody({ member: { ...MEMBER, ...p.personal, cellPhone: p.personal.mobilePhone }, campaignId: p.campaignId, today: new Date(p.agreement.beginDate + 'T12:00:00Z') }));
+    for (const bad of [TX, TX32, 'payPage', 'transaction', 'creditCard', 'birthday']) assert.equal(o.prospects[0].body.includes(bad), false, `${code}: ${bad}`);
+    assert.deepEqual([o.row.state, o.row.prospect_state, o.row.prospect_http, o.row.prospect_id], ['error', 'added', 200, PROSPECT_ID], code);
+    assert.match(o.alert, /In ABC as a prospect: yes\. Check ABC for any charge before contacting the person\./);
+  }
+});
+
+test('refused to prospect, ON: none for created, queued, plan_changed, fixable codes, unknown codes (the bare "0106"), 5xx, an unreadable reply, or a refusal carrying ids', async () => {
+  const none = [
+    ['created', OK],
+    ['queued', { status: { messageCode: 'API-MEM-MEM-0018', message: 'queued' }, result: { memberId: 'e'.repeat(32) } }],
+    ['plan_changed', REFUSED('API-MEM-DT-0020')],
+    ['fix details', REFUSED('API-MEM-VAL-0029')],
+    ['fix payment VAL-0106', REFUSED('API-MEM-VAL-0106')],
+    ['fix payment MEM-0009', REFUSED('API-MEM-MEM-0009')],
+    ['bare 0106', REFUSED('0106')],
+    ['DataTrak', REFUSED('API-MEM-DT-001')],
+    ['5xx no code', { status: 502, body: {} }],
+    ['refusal with a member id', REFUSED('API-MEM-MEM-0002', { result: { memberId: 'e'.repeat(32) } })],
+    ['refusal with an agreement number', REFUSED('API-MEM-MEM-0002', { result: { agreementNumber: '123' } })],
+  ];
+  for (const [label, reply] of none) {
+    const o = await prospectRun({ ...READY(), JOIN_REFUSED_TO_PROSPECT: 'true' }, reply);
+    assert.equal(o.prospects.length, 0, label);
+    assert.equal(o.row.prospect_state, undefined, label);
+    assert.equal(/In ABC as a prospect/.test(o.alert), false, label);
+  }
+  // Unreadable reply (not JSON) and a time-out, read by definiteRefusal itself.
+  const { definiteRefusal } = await import('../server/abc.js');
+  const body = { status: { messageCode: 'API-MEM-MEM-0002' } };
+  assert.equal(definiteRefusal({ ok: false, http: 400, body }), true);
+  for (const [label, r] of [['timeout', { timedOut: true, http: 0, body }], ['no answer', { ok: false, http: 0, body }], ['unreadable', { ok: false, http: 400, body: null }],
+    ['text body', { ok: false, http: 400, body: 'oops' }], ['null', null], ['200 refusal with ids', { ok: true, http: 200, body: { ...body, result: { memberId: 'x' } } }]]) {
+    assert.equal(definiteRefusal(r), false, label);
+  }
+  // The list: every code is one ABC documents as refused before anything is made, none is fixable on the page, none is
+  // a 'check' code; the bare 0106 is not on it.
+  const { PROSPECT_ON_REFUSAL, PRE_CHARGE_CODES, agreementOutcome } = await import('../server/abc.js');
+  for (const [code, src] of Object.entries(PROSPECT_ON_REFUSAL)) {
+    assert.ok(PRE_CHARGE_CODES.includes(code), code);
+    assert.match(src, /^create-agreement guide p(9|10|11|12): /, code);
+    assert.deepEqual(agreementOutcome({ ok: false, http: 400, body: { status: { messageCode: code } } }), { state: 'error', code }, code);
+  }
+  assert.equal(['0106', 'API-MEM-VAL-0106'].some((c) => c in PROSPECT_ON_REFUSAL), false);
+});
+
+test('refused to prospect, ON: a failed or unanswered prospect POST never changes the sale; once per sale; the ABC cap stops it with no POST', async () => {
+  const off = await prospectRun(READY(), REFUSED());
+  for (const [label, reply, state, http] of [['502', { status: 502, body: {} }, 'failed', 502], ['400', { status: 400, body: { status: { messageCode: 'X' } } }, 'failed', 400]]) {
+    const o = await prospectRun({ ...READY(), JOIN_REFUSED_TO_PROSPECT: 'true' }, REFUSED(), reply);
+    assert.equal(o.status, off.status, label); assert.deepEqual(o.d, off.d, label);
+    assert.equal(o.prospects.length, 1, label);
+    assert.deepEqual([o.row.state, o.row.prospect_state, o.row.prospect_http, o.row.prospect_id], ['error', state, http, ''], label);
+    assert.match(o.alert, /In ABC as a prospect: no\. Check ABC for any charge before contacting the person\./, label);
+  }
+  // A prospect POST that throws (network): failed, the sale's answer as before.
+  {
+    const env = { ...READY(), JOIN_REFUSED_TO_PROSPECT: 'true' };
+    const o = await prospectRun(env, REFUSED(), () => { throw new Error('network'); });
+    assert.deepEqual(o.d, off.d);
+    assert.equal(o.row.prospect_state === 'failed' || o.row.prospect_state === 'timeout', true, o.row.prospect_state);
+  }
+  // Once per sale: the claim moves prospect_state from NULL only once.
+  const { claimProspect } = await import('../server/joinstore.js');
+  const db = new FakeD1(); db.attempts.set('t1', { tx: 't1', state: 'error' });
+  assert.equal(await claimProspect(db, 't1'), true);
+  assert.equal(await claimProspect(db, 't1'), false);
+  db.attempts.get('t1').prospect_state = 'added';
+  assert.equal(await claimProspect(db, 't1'), false);
+  assert.equal(await claimProspect(db, 'nope'), false);
+  // The daily cap: reached during the sale, so the prospect gate stops before any POST; prospect_state 'cap'.
+  const env = { ...READY(), JOIN_REFUSED_TO_PROSPECT: 'true', ABC_DAILY_CAP: '300' };
+  const capped = await prospectRun(env, () => { env.JOIN_DB.counters.set(`abc:${detroitDate()}`, 300); return REFUSED(); });
+  assert.deepEqual(capped.d, off.d);
+  assert.equal(capped.prospects.length, 0);
+  assert.equal(capped.row.prospect_state, 'cap');
+  assert.match(capped.alert, /In ABC as a prospect: no\./);
+  // The prospect POST is counted like every ABC call (the meter counts each fetch).
+  const env2 = { ...READY(), JOIN_REFUSED_TO_PROSPECT: 'true' };
+  const counted = await prospectRun(env2, REFUSED());
+  assert.equal(env2.JOIN_DB.counters.get(`abc:${detroitDate()}`), counted.abc.length);
+  // Sandbox clubs: only with JOIN_SANDBOX_WRITES (the source line).
+  const src = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
+  assert.match(src, /if \(refusedToProspect\(env\) && outcome\.state === 'error' && definiteRefusal\(r\) && \(!CLUBS\[club\]\.sandbox \|\| sandboxWritesOn\(env\)\)\) \{/);
 });
 
 test('audit 3: an unknown outcome keeps the lock for 24 hours', async () => {

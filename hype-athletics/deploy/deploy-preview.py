@@ -271,6 +271,7 @@ def upload_worker(build):
             {'type': 'plain_text', 'name': 'JOIN_PIF_ENABLED', 'text': ''},   # pay in full off until a test join in ABC
             {'type': 'plain_text', 'name': 'JOIN_ONE_MONTH_ENABLED', 'text': ''},   # One Month off until counsel passes its key terms
             {'type': 'plain_text', 'name': 'JOIN_CARD_DRAFT_SECOND_PASS', 'text': ''},   # second Pay Page pass for the monthly card off until turned on (technical reviewer, 2026-12-21)
+            {'type': 'plain_text', 'name': 'JOIN_REFUSED_TO_PROSPECT', 'text': ''},   # prospect after a definite refusal: off; writes to ABC, needs Jamal's go (2026-12-27)
             {'type': 'plain_text', 'name': 'JOIN_AGREEMENT_URL', 'text': ''},
             # Preview only: show verification codes on screen until SMS/email providers are configured.
             {'type': 'plain_text', 'name': 'DAYPASS_DEMO', 'text': ''},   # off (Jamal, 2026-12-16): no codes on screen; day passes need real SMS + email

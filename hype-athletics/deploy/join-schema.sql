@@ -72,7 +72,11 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   pay_type TEXT, pay_account_types TEXT,
   -- The second Pay Page pass's paymentType (the monthly dues' own transaction, draft_tx), as sent, cut to 40; '' when
   -- there was none. NULL on rows from before 2026-12-21.
-  pay_draft_type TEXT
+  pay_draft_type TEXT,
+  -- JOIN_REFUSED_TO_PROSPECT (2026-12-27; server/join.js prospectAfterRefusal): after a definite refusal, one POST
+  -- /prospects per sale. prospect_state: sending (claimed), then added, timeout, failed or cap; NULL when never tried.
+  -- prospect_http: ABC's HTTP status; prospect_id: ABC's id when it gave a 32-hex one. No personal fields.
+  prospect_state TEXT, prospect_http INTEGER, prospect_id TEXT
 );
 CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at);
 CREATE INDEX IF NOT EXISTS join_attempts_repeat ON join_attempts (email_hash, club, plan_id, created_at);

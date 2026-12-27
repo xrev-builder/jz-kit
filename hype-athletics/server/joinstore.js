@@ -272,6 +272,18 @@ export async function writePlanCache(db, club, data, now = new Date()) {
 export const opaqueSaleId = async (tx, salt = '') => (await sha256(`hype-join-event:${salt}:${tx}`)).slice(0, 20);
 
 // Result of the ABC source note (added, timeout, failed), saved after the reply.
+// JOIN_REFUSED_TO_PROSPECT (2026-12-27): one prospect try per sale, ever. The row is claimed first by moving
+// prospect_state from NULL to 'sending' in one statement; a row with any prospect_state is never claimed again.
+// prospect_state then holds the result (added, timeout, failed, cap): no personal fields, so a watcher can read it.
+export async function claimProspect(db, tx) {
+  const r = await db.prepare("UPDATE join_attempts SET prospect_state = 'sending' WHERE tx = ?1 AND prospect_state IS NULL").bind(tx).run();
+  return Boolean(r && r.meta && r.meta.changes === 1);
+}
+export async function saveProspectResult(db, tx, { state, http = null, id = '' }, now = new Date()) {
+  await db.prepare('UPDATE join_attempts SET prospect_state = ?2, prospect_http = ?3, prospect_id = ?4, updated_at = ?5 WHERE tx = ?1')
+    .bind(tx, String(state), Number.isInteger(http) ? http : null, /^[0-9a-f]{32}$/i.test(String(id || '')) ? String(id) : '', now.toISOString()).run();
+}
+
 export async function saveNoteResult(db, tx, result, now = new Date()) {
   await db.prepare('UPDATE join_attempts SET note_state = ?2, updated_at = ?3 WHERE tx = ?1').bind(tx, String(result), now.toISOString()).run();
 }
@@ -625,7 +637,9 @@ export function staffAlertHtml(lines, env) {
 }
 
 /** The staff alert's lines, exactly as its plain text (one line each, no blank lines). */
-export function staffAlertLines({ state, club, clubName, planName, member, code, tx, sourceLabel, heard, similar = 0, confirmFailed = false }) {
+// JOIN_REFUSED_TO_PROSPECT (2026-12-27): the alert's one line when a prospect was tried after a definite refusal.
+export const prospectAlertLine = (p) => `In ABC as a prospect: ${p === 'added' ? 'yes' : p === 'timeout' ? 'unknown (ABC did not answer)' : 'no'}. Check ABC for any charge before contacting the person.`;
+export function staffAlertLines({ state, club, clubName, planName, member, code, tx, sourceLabel, heard, similar = 0, confirmFailed = false, prospect }) {
   const what = {
     created: 'New online membership. Please match it in ABC.',
     queued: 'Online sign-up waiting in ABC for staff to finish (name on card did not match, or a minor).',
@@ -645,6 +659,8 @@ export function staffAlertLines({ state, club, clubName, planName, member, code,
     `Club: ${clubName} (${club})`, `Plan: ${planName}`,
     `Name: ${member.firstName} ${member.lastName}`, `Email: ${member.email || ''}`, `Mobile: ${member.cellPhone || ''}`,
     code ? `ABC code: ${code}` : '',
+    // Only when a prospect was tried for this sale (prospect is null when the row was already claimed: no line).
+    typeof prospect === 'string' ? prospectAlertLine(prospect) : '',
     sourceLabel ? `Came from: ${sourceLabel}` : '',
     heard ? `Heard about us: ${heard}` : '',
     similar > 0 ? `Note: ${similar} other online sign-up${similar === 1 ? '' : 's'} with the same mobile or name in the last 24 hours. Check for a duplicate.` : '',
