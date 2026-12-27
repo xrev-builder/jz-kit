@@ -1,13 +1,13 @@
 // Front desk pass mode, plans as ABC has them (Jamal, 2026-12-27: "Whatever's in ABC is in ABC"), with legal's line
-// (2026-12-27): on a plan where ABC has NO yearly fee, the key terms say exactly "$40 yearly fee each June 1.", and the
-// plan step and the order summary say the same words. On a plan where ABC has the fee, today's line stays. Never both,
+// (2026-12-27): on a plan where ABC has NO yearly fee, the key terms say legal's yearly fee line (corrected
+// 2026-12-27, pinned below), and the plan step and the order summary say the same words. On a plan where ABC has the fee, today's line stays. Never both,
 // never in "Due at sign-up". Card mode and the key-terms version are unchanged. Both gyms, on the ABC read of
 // 2026-12-17 19:39 (tests/fixtures/abc-allowed-plans-2026-12-17T1939.json).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { normalizePlan } from '../server/abc.js';
-import { keyTerms, deskFeeLine, DESK_NO_FEE_LINE, termsCanonical, REF_PLANS, REF_NOW, keyTermsText, dueTodayLine } from '../server/join-flow.mjs';
+import { keyTerms, firstChargeWords, deskFeeLine, DESK_NO_FEE_LINE, termsCanonical, REF_PLANS, REF_NOW, keyTermsText, dueTodayLine } from '../server/join-flow.mjs';
 
 const READ = JSON.parse(readFileSync(new URL('./fixtures/abc-allowed-plans-2026-12-17T1939.json', import.meta.url), 'utf8'));
 const raw = (club, id) => READ.results[`${club}/${id}`].body.paymentPlan;
@@ -25,11 +25,13 @@ const CASES = [
 ];
 
 test('legal\'s line, exact', () => {
-  assert.equal(DESK_NO_FEE_LINE, '$40 yearly fee each June 1.');
+  assert.equal(DESK_NO_FEE_LINE, '$40 yearly fee, first charged June 1, 2027, then once a year while you’re a member.');
+  // The same sentence as a plan whose June 1 fee comes from ABC, so the two kinds of plan read alike.
+  assert.equal(DESK_NO_FEE_LINE, `$40 yearly fee, ${firstChargeWords({ dateLabel: 'June 1, 2027' })}.`);
 });
 
 for (const [gym, label, p, hasFee] of CASES) {
-  test(`${gym}, ${label}: pass mode key terms ${hasFee ? 'keep today\'s fee line and never add legal\'s' : 'show "$40 yearly fee each June 1." once'}; card mode unchanged`, () => {
+  test(`${gym}, ${label}: pass mode key terms ${hasFee ? 'keep today\'s fee line and never add legal\'s' : 'show legal\'s yearly fee line once'}; card mode unchanged`, () => {
     const card = keyTerms(p, { now: NOW });
     const desk = keyTerms(p, { now: NOW, deskPass: true });
     assert.equal(/yearly fee/.test(words(card)), hasFee, 'the fixture is the case it says');
@@ -45,7 +47,7 @@ for (const [gym, label, p, hasFee] of CASES) {
       assert.equal(words(desk).match(/yearly fee/g).length, 1, 'never two fee lines');
     }
     // Never in "Due at sign-up": the amount and its parts don't move.
-    assert.equal(dueTodayLine(p).includes('yearly fee each June 1'), false);
+    assert.equal(dueTodayLine(p).includes('yearly fee'), false);
     assert.equal(desk.rows[0][1], card.rows[0][1]);
   });
 }

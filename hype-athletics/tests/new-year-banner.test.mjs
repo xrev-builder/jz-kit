@@ -110,7 +110,9 @@ test('every typed amount equals ABC\'s read: enrollment, monthly, the renewal af
     `Family plan, ${money(f.enrollment)} enrollment, ${money(f.monthly)}/month`,
   ]);
   assert.ok(B.small.includes(`Then month to month at ${money(i.after)} / ${money(c.after)} / ${money(f.after)}.`));
-  assert.ok(B.small.includes(`${money(B.typed.yearlyFee)} yearly fee each June 1.`));
+  assert.ok(B.small.includes(`${money(B.typed.yearlyFee)} yearly fee, first charged June 1, 2027.`));
+  // The year is ABC's own, on all three plans.
+  for (const key of ['individual', 'couple', 'family']) assert.ok(plan(key).fees.some((x) => x.abcName === 'Annual Fee - June 1st' && x.year === 2027), key);
   assert.ok(B.line.includes(`from ${money(i.monthly)} a month`));   // kept in the reviewer's file; not shown while the waitlist holds
   // And the join offer in server/abc.js uses the same amounts.
   assert.deepEqual(NEW_YEAR_2027.offers['9554'].map((o) => [o.down, o.monthly]), [i, c, f].map((x) => [x.enrollment, x.monthly]));
