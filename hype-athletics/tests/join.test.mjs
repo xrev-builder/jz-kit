@@ -1181,7 +1181,10 @@ test('agreement: the ABC budget gate is read before the record and lock (CTO); a
   const env = READY();
   const r = await handleJoin(req('/api/join/agreement', SALE()), env, 'agreement');
   assert.equal((await r.json()).state, 'created');
-  const log = env.JOIN_DB.log; const key = `abc:${detroitDate()}`;
+  // The lead rows' 1-year clear (2026-12-27) runs inside startAttempt's purge, before its insert: no ABC count, so its
+  // mock entry is left out; every other entry stays.
+  const log = env.JOIN_DB.log.filter((x) => x !== 'lead-purge'); const key = `abc:${detroitDate()}`;
+  assert.ok(env.JOIN_DB.log.includes('lead-purge'));
   const insertAt = log.indexOf('insert');
   assert.ok(insertAt > 0);
   assert.equal(log[insertAt - 1], `read:${key}`);                              // the gate, right before the lock
