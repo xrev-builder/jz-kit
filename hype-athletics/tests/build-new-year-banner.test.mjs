@@ -8,7 +8,6 @@ import { readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { readShown, readShipped } from './built-page.mjs';
 import { NEW_YEAR_BANNER as B } from '../src/data/new-year-banner.mjs';
-import { NEW_YEAR_2027 } from '../server/abc.js';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -19,14 +18,6 @@ const files = (dir, ext) => readdirSync(dir, { withFileTypes: true }).flatMap((e
 });
 // Every trace the banner could leave: its markup, its script, its class names and its words.
 const TRACES = ['data-ny-banner', 'banner-date', 'ny-banner', 'ny-btn', 'ny-items', 'ny_banner', '.ny-', B.heading, B.line, B.small];
-
-// THE STOP: the real-site switches are on in the code but Jamal has not said go. The deploy runs this file on the
-// real-site build, so nothing can be released until the Chief of Staff writes his go into server/abc.js.
-test('real-site build: the New Year offer is not released before Jamal\'s go is written down', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
-  if (!NEW_YEAR_2027.enabled) return;
-  assert.equal(/GO PENDING/i.test(NEW_YEAR_2027.go), false, 'waiting for Jamal\'s go: do not release');
-  assert.match(NEW_YEAR_2027.go, /Jamal, 20\d\d-\d\d-\d\d/, 'his go, with its date');
-});
 
 test('real-site build, banner on: on the home page only, built hidden, no test-site date override; its button goes to the block on /join/; the privacy bullet is there', { skip: skip || (MODE !== 'live' && 'live only') || (!B.realSiteEnabled && 'switched off') }, () => {
   const home = readShown(join(DIST, 'index.html'));

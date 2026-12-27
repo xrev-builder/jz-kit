@@ -348,7 +348,7 @@ function additionalCount(v) {
 // once HYPE creates it, and is listed as "needs Jamal" in prep/58 until then.
 export const NEW_YEAR_2027 = {
   // REAL SITE ON, HELD: do not release this until the Chief of Staff has put Jamal's go in `go`, in place of the
-  // bracketed line (tests/build-new-year-banner.test.mjs fails every real-site build while it is there). With
+  // bracketed line (tests/build-join-links.test.mjs, which every release runs, fails while it is there). With
   // NEW_YEAR_BANNER.realSiteEnabled and privacy.astro NEW_YEAR_ON, always all three together. Off again: all three false.
   enabled: true,
   go: '[GO PENDING: Jamal\'s words and the date, from the Chief of Staff.]',

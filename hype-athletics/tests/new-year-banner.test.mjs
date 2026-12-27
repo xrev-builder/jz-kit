@@ -32,7 +32,7 @@ test('the words: exactly the legal reviewer\'s file, in order, byte for byte', (
   assert.equal(/Wayne|Howe/.test(JSON.stringify(B)), false);   // Dearborn Heights only until ABC has a Wayne 2027 plan
 });
 
-test('the switch: on for the real site (held for Jamal\'s go: tests/build-new-year-banner.test.mjs); built on the test site; hidden until the script shows it', () => {
+test('the switch: on for the real site (held for Jamal\'s go: tests/build-join-links.test.mjs); built on the test site; hidden until the script shows it', () => {
   assert.equal(B.realSiteEnabled, true);
   const c = read('src/components/NewYearBanner.astro');
   assert.match(c, /const show = testSite \|\| B\.realSiteEnabled === true;/);
