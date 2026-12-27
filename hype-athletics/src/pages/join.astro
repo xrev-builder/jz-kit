@@ -823,7 +823,7 @@ const clubs = clubIds.map((id) => {
       // user_data around the one event, through the one helper (src/lib/user-data.mjs), which refuses by itself where it
       // must. This form asks no age, address or senior question and is no insurance form.
       sendWithUserData(window, {
-        moment: 'lead',
+        moment: 'join_lead',   // /join/'s ad answer (ads_conv_ok); its ads_ok is always false
         facts: { minor: false, insurance: false, senior: false },
         person: { email: v('email'), ...(v('phone') ? { phone: v('phone') } : {}), firstName: v('firstName'), lastName: v('lastName') },
         events: [{ event: 'generate_lead', lead_type: f.leadType, placement: f.placement }],
@@ -1283,7 +1283,7 @@ const clubs = clubIds.map((id) => {
   // One analytics event per pass (2026-12-27): desk_pass, never "purchase", with location, plan_id and value (the
   // amount due at sign-up, dollars) only: no code, no personal detail in its parameters. Through the one helper, as the
   // lead forms: user_data around it only when the server says ads (no minor, no insurance plan) and the helper's own
-  // checks pass (GPC, opt-out, page, ad answer). Once per pass code in this browser tab.
+  // checks pass (GPC, opt-out, page, ad answer: /join/'s ads_conv_ok, moment join_lead). Once per pass code in this tab.
   function passEvent(res: Json) {
     const p = res.pass || {};
     if (!st.plan || sandboxPage || st.club === '9003') return;
@@ -1291,7 +1291,7 @@ const clubs = clubIds.map((id) => {
     try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* storage blocked: send once anyway */ }
     const no = res.ads !== true || (st.secondaries || []).length > 0;   // others on the plan: their ages aren't checked here
     sendWithUserData(window, {
-      moment: 'lead',
+      moment: 'join_lead',
       facts: { minor: no, insurance: no, senior: planTab(st.plan) === 'senior' },
       person: { email: st.member && st.member.email, phone: st.member && st.member.cellPhone },
       events: [{ event: 'desk_pass', location: clubInfo().id, plan_id: st.plan.planId, value: (Number(p.dueToday) || 0) / 100 }],

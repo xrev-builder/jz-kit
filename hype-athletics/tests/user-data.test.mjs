@@ -37,7 +37,7 @@ test('fields: email and phone normalized; the address set (with city and region)
 });
 
 test('the helper refuses by itself: GPC, opt-out, never-ad page, the page ad answer, each fact true or not given', () => {
-  assert.deepEqual(MOMENTS, { sale: 'ads_conv_ok', lead: 'ads_ok' });
+  assert.deepEqual(MOMENTS, { sale: 'ads_conv_ok', lead: 'ads_ok', join_lead: 'ads_conv_ok' });
   assert.deepEqual(FACTS, ['minor', 'insurance', 'senior']);
   assert.equal(refusal(page(), 'sale', NO), '');
   assert.equal(refusal(page({ path: '/' }), 'lead', NO), '');
@@ -70,6 +70,33 @@ test('push order: {user_data}, the events, the clear; refused or no contact: the
   assert.equal(sendWithUserData(w2, { moment: 'lead', facts: NO, person: { email: '', phone: '12' }, events: [{ event: 'tour_submit' }] }), false);
   assert.deepEqual(w2.dataLayer, [{ event: 'tour_submit' }]);
   assert.equal(sendWithUserData({}, { moment: 'lead', facts: NO, person: PERSON, events: [] }), false);   // no data layer
+});
+
+test('join_lead (2026-12-27): leads on /join/ (the front desk pass, the waitlist) use /join/\'s real answer, ads_conv_ok', () => {
+  const JOIN = { ads_page: false, ads_ok: false, ads_conv_ok: true };   // what a normal visitor on /join/ gets (live check)
+  const pass = { event: 'desk_pass', location: 'dearborn-heights', plan_id: 'p', value: 139 };
+  const send = (w, facts = NO) => sendWithUserData(w, { moment: 'join_lead', facts, person: PERSON, events: [pass] });
+  // With /join/'s answer user_data goes with desk_pass; the old 'lead' moment refused it there every time.
+  const ok = page({ answer: JOIN });
+  assert.equal(send(ok), true);
+  assert.deepEqual(ok.dataLayer.map((x) => (Object.keys(x)[0] === 'user_data' ? (x.user_data ? 'user_data' : 'clear') : x.event)), ['user_data', 'desk_pass', 'clear']);
+  assert.equal(refusal(page({ answer: JOIN }), 'lead', NO), 'ad_answer');
+  // Refused: ads_conv_ok false, GPC, opt-out, any fact, or another page; the event still goes alone, never "purchase".
+  for (const [why, w, facts] of [
+    ['ads_conv_ok false', page({ answer: { ...JOIN, ads_conv_ok: false } }), NO], ['gpc', page({ gpc: true, answer: JOIN }), NO],
+    ['optout', page({ optOut: true, answer: JOIN }), NO], ['other page', page({ path: '/membership/', answer: { ads_ok: true, ads_conv_ok: true } }), NO],
+    ...FACTS.map((f) => [f, page({ answer: JOIN }), { ...NO, [f]: true }]),
+  ]) {
+    assert.equal(send(w, facts), false, why);
+    assert.deepEqual(w.dataLayer, [pass], why);
+  }
+  assert.equal(refusal(page({ path: '/membership/' }), 'join_lead', NO), 'moment_page');
+  // The page: both /join/ leads use it; the sale keeps 'sale'; LeadForm keeps 'lead'.
+  const join = read('src/pages/join.astro');
+  assert.equal((join.match(/moment: 'join_lead'/g) || []).length, 2);
+  assert.equal((join.match(/moment: 'lead'/g) || []).length, 0);
+  assert.equal((join.match(/moment: 'sale'/g) || []).length, 1);
+  assert.equal(/purchase/.test(join.slice(join.indexOf('function passEvent('), join.indexOf('\n  }\n', join.indexOf('function passEvent(')))), false);
 });
 
 test('only the helper pushes user_data: no other user_data key in src/ (comments aside)', () => {

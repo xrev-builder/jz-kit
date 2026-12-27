@@ -45,7 +45,10 @@ export function userData(p = {}) {
 }
 
 // The moments that may carry user_data, and the page ad answer each needs (Analytics.astro's window.hypeAdAnswer).
-export const MOMENTS = Object.freeze({ sale: 'ads_conv_ok', lead: 'ads_ok' });
+// join_lead (Chief of Staff, 2026-12-27): a lead made on /join/ (the front desk pass, the New Year waitlist). /join/ is
+// not an ad page, so its ads_ok is always false by design; it answers ads_conv_ok, as the sale does. Only on /join/.
+export const MOMENTS = Object.freeze({ sale: 'ads_conv_ok', lead: 'ads_ok', join_lead: 'ads_conv_ok' });
+export const MOMENT_PAGES = Object.freeze({ join_lead: '/join/' });
 export const FACTS = Object.freeze(['minor', 'insurance', 'senior']);
 
 // Why user_data may not go, or '' when it may. env: the page's window (tests pass a fake one).
@@ -58,6 +61,7 @@ export function refusal(env, moment, facts) {
   if (optedOut) return 'optout';
   const path = env?.location?.pathname;
   if (typeof path !== 'string' || NEVER_AD_PAGES.has(pagePath(path))) return 'never_ad_page';
+  if (MOMENT_PAGES[moment] && pagePath(path) !== pagePath(MOMENT_PAGES[moment])) return 'moment_page';
   let answer = null;
   try { answer = env?.hypeAdAnswer?.(); } catch { answer = null; }
   if (!answer || answer[need] !== true) return 'ad_answer';
