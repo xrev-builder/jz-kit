@@ -330,6 +330,10 @@ export const abcProspectWrites = (env) => on(env, 'ABC_PROSPECTS_ENABLED') && li
 // them: never in a URL, an event or a log line.
 export const deskPassReply = (row) => ({ state: 'pass', pass: { code: String(row.pass_code || ''), firstName: String(row.first_name || ''),
   lastName: String(row.last_name || ''), email: String(row.email || ''), club: String(row.club || ''), clubName: (CLUBS[row.club] || {}).name || '', plan: String(row.plan_name || ''), dueToday: Number(row.due_today) || 0 } });
+// How long the pass reply waits to learn whether the person's email was accepted (tests shorten it).
+export const PASS_EMAIL_WAIT_MS = 2500;
+let passEmailWaitMs = PASS_EMAIL_WAIT_MS;
+export function setPassEmailWaitForTests(ms) { passEmailWaitMs = Number.isInteger(ms) && ms > 0 && ms <= PASS_EMAIL_WAIT_MS ? ms : PASS_EMAIL_WAIT_MS; }
 // The ABC prospect for a pass, then one note with the plan and amount (POST /prospects/{id}/notes, body
 // { note: { text } }, ABC's "Add Prospect Notes"). No code anywhere a person reads (Jamal, 2026-12-27: "They can just go
 // in there and be like, I signed up online. Great, what's your name?"). Each call on the cap, at most 8 seconds, never
@@ -963,12 +967,14 @@ async function route(request, env, action, ctx) {
     // The person's own copy of the pass (2026-12-27), only with DESK_PASS_EMAIL "true": one email per new pass (a replay
     // never gets here), only once its row is saved, beside the ABC and staff work so neither waits for the other. Its
     // result goes on the row (confirm_sent, confirm_status); a failure is one log line and never touches the pass.
+    // Resolves true only when the email service accepted it.
     const emailPass = async () => {
-      if (saved !== 'saved' || !on(env, 'DESK_PASS_EMAIL')) return;
+      if (saved !== 'saved' || !on(env, 'DESK_PASS_EMAIL')) return false;
       let r = { sent: 0, status: 0 };
       try { r = await sendDeskPassEmail(env, { email: v.member.email, club, firstName: v.member.firstName, lastName: v.member.lastName, planName, due: money(dueToday) }); } catch { r = { sent: 0, status: 0 }; }
       if (r.sent !== 1) { try { console.log('join-desk-email-failed', JSON.stringify({ club, status: r.status || 0 })); } catch { /* logging only */ } }
       try { await saveEmailResult(env.JOIN_DB, tx, 'confirm', r); } catch { /* the log line stands */ }
+      return r.sent === 1;
     };
     // Meta Conversions API CompleteRegistration (Jamal, 2026-12-27), only with META_CAPI_ENABLED "true": one per new pass
     // whose row is saved (claimed on the row, as a sale's Purchase), server only, never retried, no value. The same
@@ -992,8 +998,9 @@ async function route(request, env, action, ctx) {
       if (result === 'skipped:already_handled') return;   // someone else's state stands
       try { await saveMetaResult(env.JOIN_DB, tx, result); } catch { /* nothing else to do */ }
     };
+    const toPerson = emailPass();
     const work = (async () => {
-      const toPerson = emailPass(); const toMeta = tellMeta();
+      const toMeta = tellMeta();
       const abc = abcProspectWrites(env) ? await deskProspect(env, club, tx, v.member, source.campaignId, { planName, due: money(dueToday) }, saved === 'saved') : 'off';
       let mail = { sent: 0, status: 0 };
       try {
@@ -1014,11 +1021,20 @@ async function route(request, env, action, ctx) {
       try { if (ctx && typeof ctx.waitUntil === 'function') { ctx.waitUntil(work); handed = true; } } catch { handed = false; }
       if (!handed) await work;
     }
+    // emailed: the pass screen's line "We also emailed this to you." (legal, 2026-12-27), only when the email service
+    // accepted it. The reply waits for that answer, at most PASS_EMAIL_WAIT_MS and only with the switch on; no answer in
+    // time means no line (the email itself still goes). A repeat of the same request never says it.
+    let emailed = false;
+    if (on(env, 'DESK_PASS_EMAIL')) {
+      let timer;
+      emailed = await Promise.race([toPerson, new Promise((r) => { timer = setTimeout(() => r(false), passEmailWaitMs); })]);
+      clearTimeout(timer);
+    }
     // ads: whether the page's desk_pass event may carry user_data, decided here as for a sale's report (no minor by
     // the date of birth given, no insurance plan); the page's helper still refuses on GPC and the opt-out. Never the
     // reasons. Only on the first answer: a repeat (double click) sends no event.
     const ads = !isInsurancePlan(club, listed) && age !== null && age >= 18;   // no date of birth: unknown, so no
-    return json(200, { ...deskPassReply({ pass_code: code, club, plan_name: planName, due_today: dueToday, first_name: v.member.firstName, last_name: v.member.lastName, email: v.member.email }), ads });
+    return json(200, { ...deskPassReply({ pass_code: code, club, plan_name: planName, due_today: dueToday, first_name: v.member.firstName, last_name: v.member.lastName, email: v.member.email }), ads, ...(emailed === true ? { emailed: true } : {}) });
   }
 
   return json(404, { error: 'not_found' });

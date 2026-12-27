@@ -1,5 +1,5 @@
-// The front desk pass emailed to the person (Jamal, 2026-12-27), behind DESK_PASS_EMAIL. The words are the Chief of
-// Staff's proposal, with the legal reviewer: a change to them changes the text pinned here. When it is sent, saved and
+// The front desk pass emailed to the person (Jamal, 2026-12-27), behind DESK_PASS_EMAIL. The words are passed
+// by the legal reviewer as written (2026-12-27) and pinned here. When it is sent, saved and
 // skipped is in tests/join.test.mjs (the pass endpoint).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
