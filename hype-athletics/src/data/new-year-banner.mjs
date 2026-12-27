@@ -8,7 +8,7 @@
 // It is built hidden. The script asks the server (/api/join/offer) and shows it only while the offer is open, or with
 // the closed line once every spot is taken; never after January 10 (Detroit), and never if the server doesn't answer.
 export const NEW_YEAR_BANNER = Object.freeze({
-  realSiteEnabled: false,
+  realSiteEnabled: true,   // held for Jamal's go (server/abc.js NEW_YEAR_2027.go)
   showUntil: '2027-01-10',     // last day shown, Detroit time
   eyebrow: 'Only 100 memberships at this price',   // Jamal's ad words, 2026-12-27
   heading: 'New Year\'s Membership Special',

@@ -203,7 +203,9 @@ export const PLAN_CACHE_MS = 6 * 60 * 60 * 1000;
 // 5: yearly fee due January 1 (ABC's date), 2026-12-16.
 // 6: fees parsed through counsel's exact-name list (rule, month, day, dayLabel, off), a92f36d, 2026-12-16.
 // 7: the Locker add-on held (HELD_ADDONS gains 'locker'), 1228caf, 2026-12-17. A v6 list says held: false for Locker.
-export const PLAN_CACHE_VERSION = 7;
+// 8: the New Year offer switched on (2026-12-27): a list saved before it has none of its plans and would hide the offer for
+// up to 6 hours. The parsing is the same, so the hash below is too.
+export const PLAN_CACHE_VERSION = 8;
 // SHA-256 of normalizePlan over the saved real plans and the built-in sample (tests/join.test.mjs 'plan shape').
 // A parser change moves it and fails that test until PLAN_CACHE_VERSION is bumped and this is updated (CTO).
 export const PLAN_SHAPE_HASH = '42c27f4798a9668c42d43d4a204e96dcd8e18e12ec773371b90b214c2c1e3e8c';   // version 7

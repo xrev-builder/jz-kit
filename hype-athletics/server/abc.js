@@ -350,8 +350,10 @@ export const NEW_YEAR_2027 = {
   // REAL SITE OFF. Jamal, 2026-12-27: it starts as soon as he says so, online, no waitlist, "while supplies last", the
   // first 100. Switching it on: this and NEW_YEAR_BANNER.realSiteEnabled together, with his go written in `go` as
   // "Jamal, YYYY-MM-DD: ..." (tests/build-join-links.test.mjs, which every release runs, fails without it).
-  enabled: false,
-  go: '',
+  // ON HERE, HELD: do not release before the Chief of Staff has put his go in `go`, and `startWhen` below says what HYPE's
+  // front desk can really do on that day.
+  enabled: true,
+  go: '[GO PENDING: Jamal\'s words and the date, from the Chief of Staff.]',
   // TEST SITE ON: the test site only (previewSite: JOIN_PREVIEW and its own host; JOIN_TEST_DATE fakes the date there).
   // Nothing set on live can reach it.
   previewEnabled: true,
