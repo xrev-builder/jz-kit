@@ -1,6 +1,6 @@
 // The privacy page (/privacy/), the footer panel and the legal reviewer's three binding rules, as code
-// (prep/privacy-page-FINAL-TEXT-rev7-2026-12-19-from-the-legal-reviewer.md, rev 7: the hashed-data paragraph for
-// Google enhanced conversions; the rest is rev 6 unchanged).
+// (tests/fixtures/privacy-page-FINAL-TEXT-rev10-2026-12-27.md, rev 10: rev 7 plus one sentence on sharing hashed contact
+// details with advertising partners; revs 8 and 9 are not on the page).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,8 +9,11 @@ import { effectiveDate, effectiveDay, PRIVACY_EFFECTIVE_DATE } from '../src/lib/
 import { sendMetaPurchase } from '../server/joinstore.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-// A byte-for-byte copy in the repo of prep/privacy-page-FINAL-TEXT-rev7-2026-12-19-from-the-legal-reviewer.md.
-const LEGAL = new URL('./fixtures/privacy-page-FINAL-TEXT-rev7-2026-12-19.md', import.meta.url);
+// Rev 7 (a byte-for-byte copy of prep/privacy-page-FINAL-TEXT-rev7-2026-12-19-from-the-legal-reviewer.md) and rev 10.
+const REV7 = new URL('./fixtures/privacy-page-FINAL-TEXT-rev7-2026-12-19.md', import.meta.url);
+const LEGAL = new URL('./fixtures/privacy-page-FINAL-TEXT-rev10-2026-12-27.md', import.meta.url);
+// The one sentence rev 10 adds (General Counsel passed it and Jamal approved it, 2026-12-27), byte for byte.
+const AUDIENCE_LINE = 'We may also share contact details of our members, former members and staff, in scrambled (hashed) form, with advertising partners such as Google and Meta to help decide who sees our ads.';
 // Visible text of a piece of markup: tags out, whitespace folded.
 const text = (html) => html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 // The legal file's markdown as plain text: bold and link marks out.
@@ -22,10 +25,21 @@ test('privacy page: the legal reviewer\'s PAGE TEXT, word for word; the date fro
   const want = plain(page.replace('# Privacy Policy', '').replace('[EFFECTIVE DATE]', '{date}'));
   const src = read('src/pages/privacy.astro');
   const body = src.slice(src.indexOf('<div class="wrap prose-policy"'), src.indexOf('</section>'));
-  // The New Year waitlist bullet is built only with the waitlist (next test): the rest is rev 7 word for word.
+  // The New Year waitlist bullet is built only with the waitlist (next test): the rest is rev 10 word for word.
   assert.equal(text(body.replace(WAITLIST_GATED, '')), want);
   assert.match(src, /<Page title="Privacy Policy" /);
   assert.equal(src.includes('[EFFECTIVE DATE]'), false);
+});
+
+test('privacy page rev 10: exactly rev 7 plus the one approved sentence, in its place; footer panel and rules unchanged', () => {
+  const from = (u) => { const t = readFileSync(u, 'utf8'); return t.slice(t.indexOf('## PAGE TEXT (/privacy/)')); };
+  const before = 'we may later send Google the same scrambled details again to measure our ads. ';
+  const after = "We don't send them your payment details";
+  const rev7 = from(REV7); const rev10 = from(LEGAL);
+  assert.equal(rev7.split(before + after).length, 2);
+  assert.equal(rev10, rev7.replace(before + after, `${before}${AUDIENCE_LINE} ${after}`));
+  const src = read('src/pages/privacy.astro');
+  assert.equal(src.split(`${before}${AUDIENCE_LINE} ${after}`).length, 2);
 });
 
 // The legal reviewer's waitlist bullet (2026-12-19), exactly: "- **New Year waitlist:** your name, email address, mobile
