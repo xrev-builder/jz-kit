@@ -1296,6 +1296,9 @@ const clubs = clubIds.map((id) => {
       // deskPeople: everyone else on the plan, by name and age (Jamal, 2026-12-27: the first one was lost).
       r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...deskPeople(),
         club: st.club, requestId: st.deskRequest, planId: st.plan.planId, shownSummary: st.plan.summary, member: st.member,
+        // page: the ad answers and ids, as the card sign-up sends them; others: how many more people are on the plan (a
+        // number, no details). Both only decide whether the server may tell Meta (server/join.js tellMeta).
+        page: pageData(), others: (st.secondaries || []).length,
         turnstile: tsToken, source: (window as any).hypeSource?.() || {}, heard: st.heard || undefined }) });
       res = await r.json();
     } catch {}

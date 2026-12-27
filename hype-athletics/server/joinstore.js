@@ -466,7 +466,22 @@ export const metaZip = (s) => { const d = String(s || '').replace(/\D/g, ''); re
 // No external_id is sent: ABC's member id never goes, and no other id is needed.
 export const META_USER_FIELDS = ['em', 'ph', 'fn', 'ln', 'ct', 'st', 'zp', 'country', 'fbc', 'fbp', 'client_ip_address', 'client_user_agent'];
 
-export async function sendMetaPurchase(env, { eventId, value, member, tracking = {}, gpc = false, optOut = false, minor = false, insurance = false, ip = '', userAgent = '', sourceUrl = '', claim = null, now = new Date() }) {
+// The two events (never both for one row: each claims the row's meta_state once):
+//   Purchase               a sale ABC created, with value and currency.
+export async function sendMetaPurchase(env, { value, ...args }) {
+  // value: the amount paid today (saleValue in server/join-flow.mjs), passed in by the sale. Unreadable: nothing is sent.
+  const ok = typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  return sendMetaEvent(env, { ...args, eventName: 'Purchase', refuse: ok ? '' : 'no_value', custom: ok ? { value: Math.round(value * 100) / 100, currency: 'USD' } : null });
+}
+//   CompleteRegistration   a new front desk pass (Jamal, 2026-12-27). Nothing was paid, so never "Purchase" and no value
+//                          or any other custom_data. user_data is less than a sale's: hashed email, phone, first and last
+//                          name, and fbc, fbp, IP and user agent. No place or country.
+export const META_PASS_FIELDS = ['em', 'ph', 'fn', 'ln', 'fbc', 'fbp', 'client_ip_address', 'client_user_agent'];
+export const sendMetaRegistration = (env, args) => sendMetaEvent(env, { ...args, eventName: 'CompleteRegistration', only: META_PASS_FIELDS, custom: null, refuse: '' });
+
+// The switch, the opt-out rules, the hashing, the claim and the one try, for both. Not exported: an event is one of the
+// two above.
+async function sendMetaEvent(env, { eventName, custom, refuse, only = META_USER_FIELDS, eventId, member, tracking = {}, gpc = false, optOut = false, minor = false, insurance = false, ip = '', userAgent = '', sourceUrl = '', claim = null, now = new Date() }) {
   if (String(env.META_CAPI_ENABLED || '').toLowerCase() !== 'true') return 'skipped:disabled';
   if (!env.META_PIXEL_ID || !env.META_CAPI_TOKEN) return 'skipped:not_configured';
   if (!/^\d{5,20}$/.test(String(env.META_PIXEL_ID))) return 'skipped:bad_pixel_id';
@@ -475,10 +490,9 @@ export async function sendMetaPurchase(env, { eventId, value, member, tracking =
   if (gpc) return 'skipped:gpc';
   if (optOut) return 'skipped:optout';
   if (tracking.consent_ad_user_data === 'denied') return 'skipped:denied';
-  // value: the amount paid today (saleValue in server/join-flow.mjs), passed in by the sale. Unreadable: nothing is sent.
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return 'skipped:no_value';
+  if (refuse) return `skipped:${refuse}`;
   if (!/^[0-9a-f]{20}$/.test(String(eventId || ''))) return 'skipped:no_event_id';
-  // Exactly META_USER_FIELDS: the paying adult's email, phone, first and last name, city, state, ZIP (5 digits) and
+  // A sale: exactly META_USER_FIELDS (a pass: only META_PASS_FIELDS of them, cut below): the paying adult's email, phone, first and last name, city, state, ZIP (5 digits) and
   // country, each normalized the Meta way and SHA-256 hashed here, at send time, and read only from the sign-up being
   // sent (nothing new is stored for ads); fbc, fbp, the client IP and user agent. Never street, birthday, gender, plan
   // or ABC's member id.
@@ -498,11 +512,12 @@ export async function sendMetaPurchase(env, { eventId, value, member, tracking =
   if (tracking.fbp) user.fbp = tracking.fbp;
   if (ip) user.client_ip_address = ip;
   if (userAgent) user.client_user_agent = String(userAgent).slice(0, 512);
+  for (const k of Object.keys(user)) if (!only.includes(k)) delete user[k];
   const body = {
     data: [{
-      event_name: 'Purchase', event_time: Math.floor(now.getTime() / 1000), event_id: eventId,
+      event_name: eventName, event_time: Math.floor(now.getTime() / 1000), event_id: eventId,
       action_source: 'website', event_source_url: bareUrl(sourceUrl), user_data: user,
-      custom_data: { value: Math.round(value * 100) / 100, currency: 'USD' },
+      ...(custom ? { custom_data: custom } : {}),
     }],
     // The token goes in the POST body, not the URL, so it never shows in URL logs.
     access_token: env.META_CAPI_TOKEN,
