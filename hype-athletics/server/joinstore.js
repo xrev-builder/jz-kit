@@ -5,9 +5,10 @@
 // club, plan, the main member's name, email and mobile (staff need them to follow up), the outcome and ABC's
 // agreement number; where they came from (UTMs, ad click ids, referrer, first page, GA client id, Meta cookies,
 // consent) and SHA-256 of the email and phone normalized Google's way, for a later Data Manager upload.
-// No card or bank details, no extra people's details, no birthday or address.
+// No card or bank details, no birthday or address. Extra people: only on a front desk pass, names and ages (people).
 
 import { STAFF_SIGN_LINE, MEMBER_EMAIL_SUBJECT } from './join-flow.mjs';
+import { fullName, personWord, FAMILY_CHECK_LINE, ABSENT_PEOPLE_LINE } from './join-flow.mjs';   // everyone on a front desk pass
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LIVE_STATES = ['pending', 'created', 'queued', 'check'];   // an "error" (confirmed before any charge) may retry
@@ -97,10 +98,10 @@ export async function purgeOldContacts(db, now = new Date()) {
   const cutoff = new Date(now.getTime() - KEEP_CONTACT_DAYS * DAY_MS).toISOString();
   await db.prepare(
     `UPDATE join_attempts SET first_name = '', last_name = '', email = '', phone = '',
-         email_hash = '', email_sha256 = '', phone_sha256 = '', updated_at = ?2
+         email_hash = '', email_sha256 = '', phone_sha256 = '', people = NULL, updated_at = ?2
        WHERE created_at < ?1 AND state NOT IN ('pending', 'check')
          AND (first_name != '' OR last_name != '' OR email != '' OR phone != '' OR email_hash != ''
-              OR IFNULL(email_sha256, '') != '' OR IFNULL(phone_sha256, '') != '')`,
+              OR IFNULL(email_sha256, '') != '' OR IFNULL(phone_sha256, '') != '' OR people IS NOT NULL)`,
   ).bind(cutoff, now.toISOString()).run();
   await purgeOldCounters(db, now);
   // The lead forms' rows (lead_submissions, 2026-12-27): the same 1 year for the personal fields; the form's other
@@ -300,15 +301,27 @@ export function newPassCode() {
   return `${out.slice(0, 4).join('')}-${out.slice(4).join('')}`;
 }
 export const DESK_PASS_STATE = 'desk_pass';
+// The other people on the pass, as the row keeps them (join_attempts.people): names, ages on the sign-up day and, on a
+// Family plan, that the same-address box was ticked. Never a birth date. NULL when there is nobody else.
+export const peopleJson = (member) => ((member.others || []).length ? JSON.stringify({
+  people: member.others.map((p) => ({ first: p.firstName, last: p.lastName, age: p.age })), ...(member.family ? { same_address_ticked: true } : {}) }) : null);
 // 'saved', or 'exists' when a row with this request id is already there (then readDeskPass gives its pass).
-export async function startDeskPass(db, { tx, club, planId, planName, dueToday, code, member, source = {}, now = new Date() }) {
+// tracking: as on a card sign-up (startAttempt): the source and page fields through cleanTracking, and the server's own
+// answers. ads_upload_ok is 0 too when the person's own age isn't known. The row stays a LEAD (state desk_pass): an
+// upload must never read it as a purchase.
+export async function startDeskPass(db, { tx, club, planId, planName, dueToday, code, member, source = {}, tracking = {}, now = new Date() }) {
+  const t = cleanTracking(tracking.source, tracking.page);
   const row = {
+    ...t, people: peopleJson(member),
+    gpc: tracking.gpc ? 1 : 0, opt_out: tracking.optOut ? 1 : 0, has_minor: tracking.minor ? 1 : 0,
+    ads_upload_ok: tracking.ageUnknown === false ? adsUploadOk(tracking, t) : 0,
+    email_sha256: await hashOrEmpty(adsEmail(member.email)), phone_sha256: await hashOrEmpty(adsPhone(member.cellPhone)),
     tx, created_at: now.toISOString(), updated_at: now.toISOString(), club, plan_id: planId, plan_name: String(planName || '').slice(0, 200),
     email_hash: await emailKey(member.email), state: DESK_PASS_STATE,
     first_name: member.firstName || '', last_name: member.lastName || '', email: member.email || '', phone: member.cellPhone || '',
     due_today: Number.isInteger(dueToday) ? dueToday : null, pass_code: code,
     channel: source.channel || '', source_label: source.label || '', campaign_id: source.campaignId || '',
-    heard: source.heard || '', heard_other: source.heardOther || '', utm_campaign: source.utmCampaign || '',
+    heard: source.heard || '', heard_other: source.heardOther || '', utm_campaign: t.utm_campaign || source.utmCampaign || '',
   };
   const cols = Object.keys(row);
   const r = await db.prepare(`INSERT INTO join_attempts (${cols.join(', ')}) VALUES (${cols.map((_, i) => `?${i + 1}`).join(', ')}) ON CONFLICT(tx) DO NOTHING`)
@@ -318,7 +331,7 @@ export async function startDeskPass(db, { tx, club, planId, planName, dueToday, 
 // The pass a request id already has (a double click): only a desk_pass row, only the fields the pass shows (the name
 // and email on the pass: Jamal, 2026-12-27).
 export async function readDeskPass(db, tx) {
-  return db.prepare(`SELECT pass_code, club, plan_name, due_today, first_name, last_name, email FROM join_attempts WHERE tx = ?1 AND state = '${DESK_PASS_STATE}'`).bind(tx).first();
+  return db.prepare(`SELECT pass_code, club, plan_name, due_today, first_name, last_name, email, people FROM join_attempts WHERE tx = ?1 AND state = '${DESK_PASS_STATE}'`).bind(tx).first();
 }
 
 // The staff alert for a pass (legal reviewer, 2026-12-27: "Due at sign-up", the same words as the pass). abc: what
@@ -333,6 +346,18 @@ export const DESK_ABC_LINE = Object.freeze({
   timeout: 'unknown, ABC did not answer: check ABC before adding them',
   off: 'not tried (test site)',
 });
+// Everyone else on the pass (Jamal, 2026-12-27), one line each: "Ann Jones, adult" or "Sam Jones, child, age 9"; on a
+// Family pass each with the check HYPE asked for. Empty when there is nobody else. Labels are letters only, so both
+// staff email designs show each line as a row.
+export function whoElseLines(member) {
+  const others = (member && member.others) || [];
+  if (!others.length) return [];
+  const check = member.family ? `. ${FAMILY_CHECK_LINE}` : '';
+  return [`Who else is on it: ${others.length} more ${others.length === 1 ? 'person' : 'people'}`,
+    ...others.map((p) => `Also on it: ${fullName(p)}, ${personWord(p)}${check}`),
+    ...(member.family ? ['Same address: they ticked that everyone is family and lives at the same address'] : []),
+    ...(member.family && ABSENT_PEOPLE_LINE ? [`If someone is absent: ${ABSENT_PEOPLE_LINE}`] : [])];
+}
 export function deskPassAlertLines({ clubName, planName, due, member, submitted, abc }) {
   return [
     'Someone asked to join online and will pay at the front desk. Nobody has been charged. Please call them.',
@@ -340,6 +365,7 @@ export function deskPassAlertLines({ clubName, planName, due, member, submitted,
     `Gym: HYPE ${clubName}`, `Plan: ${planName}`,
     `Due at sign-up, as shown to them: ${due}`,
     `Submitted: ${submitted}`,
+    ...whoElseLines(member),
     `In ABC as a prospect: ${DESK_ABC_LINE[abc] || DESK_ABC_LINE.failed}`,
     'Reply to this email to write to them.',
   ];

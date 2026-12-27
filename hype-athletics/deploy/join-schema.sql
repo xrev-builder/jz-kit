@@ -79,6 +79,11 @@ CREATE TABLE IF NOT EXISTS join_attempts (
   prospect_state TEXT, prospect_http INTEGER, prospect_id TEXT,
   -- The front desk pass (2026-12-27; server/join.js deskPass): state 'desk_pass', no card, nothing charged. pass_code:
   -- the 8-character code the person shows at the desk (XXXX-XXXX, random, no personal details); NULL on sales.
+  -- people (2026-12-27; server/joinstore.js peopleJson): everyone else on a front desk pass, as JSON: names, ages
+  -- on the sign-up day (never a birth date) and, on a Family plan, that the same-address box was ticked. PRIVATE (it can
+  -- hold children's names): never in a log line or an ad event; cleared after 1 year with the other contact fields.
+  -- NULL when there is nobody else, on sales, and on rows from before 2026-12-27.
+  people TEXT,
   pass_code TEXT
 );
 CREATE INDEX IF NOT EXISTS join_attempts_recon ON join_attempts (state, recon_at, created_at);

@@ -8,7 +8,7 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import LeadTurnstile from '../components/LeadTurnstile.astro';
 import { joinOnlineEnabled, locations } from '../data/site';
-import { HEARD_OPTIONS, AGREE_LINE, SIGN_IN_STORE_LINE, termsVersion } from '../../server/join-flow.mjs';
+import { HEARD_OPTIONS, AGREE_LINE, SIGN_IN_STORE_LINE, FAMILY_RULES, HOUSEHOLD_LINE, FAMILY_BRING_LINE, termsVersion } from '../../server/join-flow.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
 import { NEW_YEAR_2027 } from '../../server/abc.js';
 const preview = isTestSiteBuild();
@@ -195,9 +195,13 @@ const clubs = clubIds.map((id) => {
               </fieldset>
               <fieldset class="people" data-people hidden>
                 <legend class="h4" data-people-title>Other people on this membership</legend>
+                <ul class="small people-rules" data-people-rules hidden>{FAMILY_RULES.map((l) => <li>{l}</li>)}</ul>
                 <p class="muted small" data-people-note></p>
                 <div class="people-list" data-people-list></div>
                 <button type="button" class="btn btn-secondary btn-sm" data-add-person>Add another person</button>
+                <!-- Family, front desk pass mode (Jamal, 2026-12-27): never pre-ticked; the server checks it again. -->
+                <label class="check" data-household-row hidden><input type="checkbox" data-household /> <span>{HOUSEHOLD_LINE}</span></label>
+                <p class="small" data-people-bring hidden>{FAMILY_BRING_LINE}</p>
               </fieldset>
 
               <!-- Optional. One plain select, in view, so more people answer it (lead source was blank on most joins). -->
@@ -286,7 +290,9 @@ const clubs = clubIds.map((id) => {
                 <p><span class="muted">Due at sign-up:</span> <b data-pass-due></b></p>
                 <p class="small" data-pass-shot>Take a screenshot so you have it at the desk.</p>
                 <p>Nothing has been charged. You are not a member yet. Your membership starts when you pay at the front desk.</p>
-                <p>Bring a photo ID.</p>
+                <p data-pass-people hidden><span class="muted">Also on this membership:</span> <span data-pass-people-names></span></p>
+                <p data-pass-id>Bring a photo ID.</p>
+                <p data-pass-bring hidden>{FAMILY_BRING_LINE}</p>
                 <div class="actions start"><button type="button" class="btn btn-primary" data-pass-print data-track="pass_print">Save or print this pass</button><a class="btn btn-secondary" data-call href="#">Call the front desk</a></div>
               </div>
               <div class="done-terms" data-done-terms hidden>
@@ -336,7 +342,7 @@ const clubs = clubIds.map((id) => {
     YEARLY_FEE_LINE, todayFeeLine, feeInToday, shownFees, offerable, money, feeShort, CANCEL_LINE,
     THREE_DAY_LINE, earlyEndLine, pifEndLine, nextPayments, plusRow, abcField, stopEnding, oneMonthTerms, whoFromQuery,
     firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, AGREE_MISSING_LINE, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown,
-    keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE, planTab, deskFeeLine } from '../lib/join-flow.mjs';
+    keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE, planTab, deskFeeLine, needsPeople, peopleCheck, isFamilyPlan, fullName, ageOn } from '../lib/join-flow.mjs';
   import { sendWithUserData } from '../lib/user-data.mjs';
   import { postLead } from '../lib/lead-post';
   import { frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
@@ -991,7 +997,7 @@ const clubs = clubIds.map((id) => {
   }
 
   // Extra people (couple, family): how many comes from the ABC plan (additionalMembers).
-  const needsPeople = (p: Json) => p.additionalMembers > 0 && (p.tab === 'couple' || p.tab === 'family' || /couple|family|\+\s*1/i.test(`${p.membershipType || ''} ${p.name || ''}`) || p.offerKey === 'couple' || p.offerKey === 'family');
+  // Whether the plan needs them (needsPeople) and the check itself (peopleCheck): server/join-flow.mjs, one copy.
   function personBlock(i: number) {
     const req = new Set(st.plan.secondaryFields.required);
     const f = (name: string, label: string, attrs = '') => `<div class="field"><label for="p${i}-${name}">${label}</label><input class="input" id="p${i}-${name}" name="${name}" ${attrs} /><p class="ferr" hidden></p></div>`;
@@ -1008,7 +1014,11 @@ const clubs = clubIds.map((id) => {
   function setupPeople() {
     const box = $('[data-people]'); const list = $('[data-people-list]');
     const max = st.plan.additionalMembers || 0;
-    box.hidden = max === 0 || st.plan.secondaryFields.unknownRequired.length > 0; list.innerHTML = '';
+    // Pass mode: always shown when the plan takes more people (staff finish anything else ABC asks for).
+    box.hidden = max === 0 || (!deskMode() && st.plan.secondaryFields.unknownRequired.length > 0); list.innerHTML = '';
+    const family = deskMode() && isFamilyPlan(st.plan);
+    for (const k of ['[data-people-rules]', '[data-household-row]', '[data-people-bring]']) $(k).hidden = !family;
+    householdBox().checked = false;
     if (box.hidden) return;
     // Couple and Senior with partner: one partner row. Family: up to N rows.
     const partner = ['couple', 'senior2'].includes(whoOf(st.plan)) && max === 1;
@@ -1027,8 +1037,14 @@ const clubs = clubIds.map((id) => {
       const o: Json = {};
       b.querySelectorAll<HTMLInputElement>('input, select').forEach((i) => { o[i.name] = i.value.trim(); });
       return o;
-    }).filter((o) => o.firstName || o.lastName);
+    }).filter((o) => o.firstName || o.lastName || o.birthday);   // a row with only a birth date is asked about, never dropped
   }
+  const householdBox = () => $('[data-household]') as HTMLInputElement;
+  // What a front desk pass sends about people (CTO, 2026-12-27): names and AGES worked out here, never a birth date. The
+  // first person's own date of birth stays on this page too.
+  const passPeople = (people: Json[]) => people.map((p) => ({ firstName: p.firstName, lastName: p.lastName, age: ageOn(p.birthday, localDay()) }));
+  const ageOnly = ({ birthday, ...member }: Json): Json => ({ ...member, age: ageOn(birthday, localDay()) });
+  const deskPeople = (): Json => ({ secondaries: st.secondaries || [], household: householdBox().checked, page: pageData() });
 
   // Field checks: on leaving a field, and again on submit. Errors sit under the field, in words.
   const FIELD_MSG: Json = {
@@ -1113,6 +1129,16 @@ const clubs = clubIds.map((id) => {
       if (age < s.minAge) { err('details', `Members under ${s.minAge} need a parent or guardian to sign up with them at the front desk. Please call or stop by.`); return; }
     }
     const people = readPeople();
+    // Front desk pass mode: the same check the server runs again (peopleCheck). Nobody typed in is ever left off a pass.
+    if (deskMode()) {
+      const c = peopleCheck(st.plan, passPeople(people), { household: householdBox().checked });
+      if (!c.ok) {
+        if (c.code === 'extra_adult') familyStop();
+        err('details', c.message);
+        if (c.code === 'household') householdBox().focus();
+        return;
+      }
+    }
     if (people.some((p: Json) => !p.firstName || !p.lastName)) { err('details', 'Enter a first and last name for each extra person, or leave the whole row blank.'); return; }
     if (needsPeople(st.plan) && !people.length) { err('details', 'This plan is for more than one person. Add at least one more person.'); return; }
     if (people.some((p: Json) => !p.birthday)) { err('details', 'Enter a date of birth for each person on the membership.'); return; }
@@ -1126,8 +1152,8 @@ const clubs = clubIds.map((id) => {
     }
     if (agreeNeeded() && !($('[data-agree]') as HTMLInputElement).checked) { err('details', AGREE_MISSING_LINE); ($('[data-agree]') as HTMLInputElement).focus(); return; }
     if (deskMode() && root.dataset.turnstile && !tsToken) { err('details', 'Please finish the check above first.'); return; }   // the spam check above the button
-    st.secondaries = people;
-    st.member = m;
+    st.secondaries = deskMode() ? passPeople(people) : people;
+    st.member = deskMode() ? ageOnly(m) : m;   // from here on a pass knows ages only
     track('details_submit', { plan_id: st.plan.planId });
     // The button shows it is working while the payment step gets ready (prep/64 item 14), or while the pass is made.
     const go = $('[data-primary="details"]') as HTMLButtonElement;
@@ -1259,7 +1285,8 @@ const clubs = clubIds.map((id) => {
     if (!st.deskRequest) st.deskRequest = newRequestId();
     let r: Response | null = null; let res: Json = {};
     try {
-      r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      // deskPeople: everyone else on the plan, by name and age (Jamal, 2026-12-27: the first one was lost).
+      r = await fetch('/api/join/prospect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...deskPeople(),
         club: st.club, requestId: st.deskRequest, planId: st.plan.planId, shownSummary: st.plan.summary, member: st.member,
         turnstile: tsToken, source: (window as any).hypeSource?.() || {}, heard: st.heard || undefined }) });
       res = await r.json();
@@ -1268,6 +1295,8 @@ const clubs = clubIds.map((id) => {
     if (r && r.ok && res.state === 'pass' && res.pass) { showPass(res.pass); passEvent(res); return; }
     resetTurnstile();   // the token was used up: a fresh check for the next try
     if (r && r.status === 403) { err('details', 'Please finish the check above first.'); return; }
+    // Someone on the plan is missing or doesn't fit its rules: the server's own plain words (PEOPLE_LINES).
+    if (r && r.status === 400 && res.error === 'people' && res.message) { err('details', res.message); return; }
     // The plan closed or changed: the plan list is read again when they go back to step 1 (show).
     if (r && r.status === 409) { st.replan = true; err('details', `That plan is no longer open online. Please choose again. ${stopEnding(false)}`); return; }
     err('details', DESK_FAILED_LINE);
@@ -1279,6 +1308,11 @@ const clubs = clubIds.map((id) => {
     const m = st.member || {};
     $('[data-pass-name]').textContent = [p.firstName || m.firstName, p.lastName || m.lastName].filter(Boolean).join(' ');
     $('[data-pass-email]').textContent = p.email || m.email || '';
+    // Everyone else on it, by name (the saved row's on a repeat, else the form's); a Family pass says what to bring.
+    const others: string[] = p.people || (st.secondaries || []).map(fullName);
+    const family = Boolean(st.plan) && isFamilyPlan(st.plan);
+    $('[data-pass-people-names]').textContent = others.join(', '); $('[data-pass-people]').hidden = !others.length;
+    $('[data-pass-id]').hidden = family; $('[data-pass-bring]').hidden = !family;
     $('[data-pass-gym]').textContent = `HYPE ${p.clubName}`;
     $('[data-pass-plan]').textContent = p.plan;
     $('[data-pass-due]').textContent = money(p.dueToday);
@@ -1674,6 +1708,8 @@ const clubs = clubIds.map((id) => {
   .join-page .people { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; min-width: 0; }
   .join-page .people legend { padding: 0; margin-bottom: 4px; }
   .join-page .people > p { margin: 0; }
+  .join-page .people-rules { margin: 0; padding-left: 18px; display: grid; gap: 4px; line-height: 1.45; color: var(--fg-2); }
+  .join-page .people-rules[hidden], .join-page .people .check[hidden] { display: none; }
   .join-page .people-list { display: grid; gap: 16px; }
   .join-page .person { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-10); }
   .join-page .person > p { margin: 0; }

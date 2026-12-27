@@ -37,7 +37,7 @@ import {
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
 } from './abc.js';
-import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue, keyTerms, memberEmailText, termsVersion, TERMS_LABEL, money, planTitle } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
+import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADULT_STOP_LINE, saleValue, keyTerms, memberEmailText, termsVersion, TERMS_LABEL, money, planTitle, peopleCheck, isFamilyPlan, fullName } from './join-flow.mjs';   // shared with the page (src/lib/join-flow.mjs re-exports it)
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveReplyRecord, claimProspect, saveProspectResult,saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk, unsentConfirms, CONFIRM_TRIES,
@@ -328,7 +328,9 @@ export const abcProspectWrites = (env) => on(env, 'ABC_PROSPECTS_ENABLED') && li
 // What the page shows: the code, first name, gym, plan and amount due (cents). Nothing else from the row.
 // The pass shows "First Last" and the email under it (Jamal, 2026-12-27). Only in this reply to the person who typed
 // them: never in a URL, an event or a log line.
-export const deskPassReply = (row) => ({ state: 'pass', pass: { code: String(row.pass_code || ''), firstName: String(row.first_name || ''),
+// people: the others' names from the saved row (a repeat of the request; the first reply has none, the page has them).
+const namesOnRow = (row) => { try { return JSON.parse(row.people).people.map((p) => fullName({ firstName: p.first, lastName: p.last })); } catch { return []; } };
+export const deskPassReply = (row) => ({ state: 'pass', pass: { ...(row.people ? { people: namesOnRow(row) } : {}), code: String(row.pass_code || ''), firstName: String(row.first_name || ''),
   lastName: String(row.last_name || ''), email: String(row.email || ''), club: String(row.club || ''), clubName: (CLUBS[row.club] || {}).name || '', plan: String(row.plan_name || ''), dueToday: Number(row.due_today) || 0 } });
 // The ABC prospect for a pass, then one note with the plan and amount (POST /prospects/{id}/notes, body
 // { note: { text } }, ABC's "Add Prospect Notes"). No code anywhere a person reads (Jamal, 2026-12-27: "They can just go
@@ -347,7 +349,7 @@ async function deskProspect(env, club, tx, member, campaignId, { planName, due }
   if (res.state === 'added' && /^[0-9a-f]{32}$/i.test(res.id)) {
     try {
       await abcBudget(env);
-      const n = await abcPost(env, club, `/prospects/${res.id}/notes`, { note: { text: `Signed up online. Plan: ${planName}. Due at sign-up, as shown online: ${due}. Nothing was charged online.` } }, NOTE_TIMEOUT_MS);
+      const n = await abcPost(env, club, `/prospects/${res.id}/notes`, { note: { text: `Signed up online. Plan: ${planName}. ${(member.others || []).length ? `Also on it: ${member.others.map(fullName).join(', ')}. ` : ''}Due at sign-up, as shown online: ${due}. Nothing was charged online.` } }, NOTE_TIMEOUT_MS);
       note = n && n.ok ? 'added' : n && n.timedOut ? 'timeout' : 'failed';
     } catch (e) { note = e instanceof CapReached ? 'cap' : 'failed'; }
     if (note === 'added') res = { ...res, state: 'noted' };
@@ -935,8 +937,26 @@ async function route(request, env, action, ctx) {
     const v = validateMember(body.member || {}, ['firstName', 'lastName', 'email', 'cellPhone']);
     if (!v.ok) return json(400, { error: 'member', fields: v.errors });
     const minAge = minAgeOf(env);
-    const age = ageOn(body.member && body.member.birthday, detroitDate());
+    // The person's own age: the page sends it worked out (CTO, 2026-12-27); an older open page still sends the date.
+    const sentAge = body.member && body.member.age;
+    const age = Number.isInteger(sentAge) && sentAge >= 0 && sentAge <= 120 ? sentAge : ageOn(body.member && body.member.birthday, detroitDate());
     if (minAge !== null && age !== null && age < minAge) return json(400, { error: 'too_young', minAge });
+    // Everyone else on the plan (Jamal, 2026-12-27): names and ages, never birth dates. The page's own rule again
+    // (peopleCheck): refused in plain words before anything is counted, saved or sent. They travel on the member
+    // (v.member.others) to the row, the staff email, the ABC note and the person's own email.
+    const check = peopleCheck(listed, body.secondaries, { household: body.household === true });
+    if (!check.ok) return json(400, { error: 'people', code: check.code, message: check.message });
+    // Senior plans: everyone on the plan is at least the plan's age, as the page checks.
+    const planMin = (allowedEntry(club, planId) || {}).minAge || null;
+    const ages = [age, ...check.people.map((p) => p.age)];
+    if (planMin && ages.some((a) => a === null || a < planMin)) return json(400, { error: 'people', code: 'plan_age', message: `This plan is for members ${planMin} and over. Please go back and choose another plan, or call the front desk.` });
+    v.member.others = check.people;
+    v.member.family = isFamilyPlan(listed);
+    // The ad ids and answers, as a card sign-up saves them (cleaned in startDeskPass). A pass is a lead, never a purchase.
+    const tracking = { source: body.source, page: body.page, insurance: isInsurancePlan(club, listed),
+      gpc: request.headers.get('Sec-GPC') === '1' || Boolean(body.page && (body.page.gpc === true || body.page.gpc === '1')),
+      optOut: /(?:^|;\s*)hype_dns=1(?:;|$)/.test(request.headers.get('Cookie') || ''),
+      minor: ages.some((a) => a !== null && a < 18), ageUnknown: age === null };
     const source = { ...campaignFor(body.source, env), label: sourceLabel(body.source && typeof body.source === 'object' ? body.source : {}), utmCampaign: String((body.source && body.source.utm_campaign) || '').slice(0, 100) };
     const heard = readHeard(body.heard);
     if (heard && heard.campaignId) source.campaignId = heard.campaignId;
@@ -950,7 +970,7 @@ async function route(request, env, action, ctx) {
     // An internal id for the row and the page's once-per-tab event; never shown, emailed or sent to ABC (Jamal, 2026-12-27).
     let code = newPassCode();
     let saved = 'failed';
-    try { saved = await startDeskPass(env.JOIN_DB, { tx, club, planId, planName, dueToday, code, member: v.member, source, now }); }
+    try { saved = await startDeskPass(env.JOIN_DB, { tx, club, planId, planName, dueToday, code, member: v.member, source, tracking, now }); }
     catch (e) { try { console.log('join-desk-store-error', JSON.stringify({ club, error: errReason(e) })); } catch { /* logging only */ } }
     if (saved === 'exists') {   // the same request id won a race: its pass
       const had = await readDeskPass(env.JOIN_DB, tx);

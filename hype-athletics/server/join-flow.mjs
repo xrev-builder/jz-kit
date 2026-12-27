@@ -536,6 +536,72 @@ export function peopleNote(p) {
   return `Up to ${max} more ${max === 1 ? 'person' : 'people'} on this plan. Names must match their photo ID.`;
 }
 
+// ---------------------------------------------------------------- everyone on the pass (Jamal, 2026-12-27)
+// The first real sign-up (Couple) lost the partner's name: the form asked, the pass never carried it. One check, run by
+// the page before it sends and by the server again (server/join.js prospect), so a Couple or Family pass can't be made
+// without its people. Front desk pass mode; the card checkout keeps its own checks (validateSecondaries).
+// AGES, NOT BIRTH DATES (CTO, 2026-12-27): the page works out each person's age and sends only that. No rule about last
+// names (legal, 2026-12-27).
+// HYPE's Family rules (head of memberships, 2026-12-17; prep/meeting-2026-12-17-ali-faraj-what-was-decided.md).
+export const FAMILY_KIDS_MAX = 4;
+export const FAMILY_MORE_MAX = 5;   // 1 more adult and 4 kids
+export const FAMILY_RULES = Object.freeze([
+  'The Family plan is for one family living at the same address.',
+  'It covers 2 adults and up to 4 kids under 18.',
+  'A single parent’s 18 year old can be the second adult.',
+  'Each extra adult in the household is $10 a month more. Add them at the front desk.',
+]);
+export const HOUSEHOLD_LINE = 'Everyone on this membership is family and lives at the same address.';   // legal PASS, 2026-12-27
+// WHAT TO BRING, the one place (the form, the pass and the customer email all read it). DRAFT, pending HYPE and legal.
+export const FAMILY_BRING_LINE = 'Bring a photo ID for each adult showing the same address, and proof of age for each child.';
+// The staff email, beside each person on a Family pass.
+export const FAMILY_CHECK_LINE = 'Check ID and address before activating';
+// The staff email's slot for HYPE's answer on people who aren't there when the first person pays. Empty: no line.
+export const ABSENT_PEOPLE_LINE = '';
+export const PEOPLE_LINES = Object.freeze({
+  none: 'This plan is for more than one person. Add at least one more person.',
+  names: 'Enter a first and last name for each extra person, or leave the whole row blank.',
+  format: 'Please check each person’s name. Use letters only, as on their photo ID.',
+  age: 'Enter a date of birth for each person on the membership.',
+  extra_adult: FAMILY_ADULT_STOP_LINE,
+  kids: 'Online, this plan covers up to 4 kids under 18. Please call or visit the front desk to add more.',
+  too_many: 'That is more people than this plan covers online. Please call or visit the front desk.',
+  household: 'Please tick the box that everyone is family and lives at the same address.',
+});
+export const isFamilyPlan = (p) => whoOf(p) === 'family';
+// Couple, Senior Couple and Family plans, by the server's tab, ABC's names or the offer card.
+export const needsPeople = (p) => Boolean(p) && (p.additionalMembers || 0) > 0 && (['couple', 'family'].includes(p.tab)
+  || /couple|family|\+\s*1/i.test(`${p.membershipType || ''} ${p.name || ''}`) || ['couple', 'family'].includes(p.offerKey));
+const NAME_MAX = { firstName: 15, lastName: 19 };   // ABC's lengths (server/abc.js LIMITS)
+// list: [{ firstName, lastName, age }], age a whole number of years on the sign-up day (null: not given).
+// -> { ok: true, people: the same, names in ABC's format } or { ok: false, code, message }.
+export function peopleCheck(plan, list, { household = false } = {}) {
+  const no = (code) => ({ ok: false, code, message: PEOPLE_LINES[code] });
+  const given = (r, k) => String(r[k] ?? '').trim();
+  const rows = (Array.isArray(list) ? list : []).filter((r) => r && typeof r === 'object' && ['firstName', 'lastName', 'age'].some((k) => given(r, k) !== ''));
+  const family = isFamilyPlan(plan);
+  const more = (plan && plan.additionalMembers) || 0;
+  const max = family ? Math.min(more, FAMILY_MORE_MAX) : more;
+  if (!max) return { ok: true, people: [] };   // a plan for one person
+  if (!rows.length) return needsPeople(plan) ? no('none') : { ok: true, people: [] };
+  if (rows.some((r) => !given(r, 'firstName') || !given(r, 'lastName'))) return no('names');
+  const people = [];
+  for (const r of rows) {
+    const f = abcField('firstName', given(r, 'firstName')); const l = abcField('lastName', given(r, 'lastName'));
+    if (!f.ok || !l.ok || f.value.length > NAME_MAX.firstName || l.value.length > NAME_MAX.lastName) return no('format');
+    if (!Number.isInteger(r.age) || r.age < 0 || r.age > 120) return no('age');
+    people.push({ firstName: f.value, lastName: l.value, age: r.age });
+  }
+  if (family && people.filter((p) => p.age >= 18).length > 1) return no('extra_adult');
+  if (family && people.filter((p) => p.age < 18).length > FAMILY_KIDS_MAX) return no('kids');
+  if (people.length > max) return no('too_many');
+  if (family && household !== true) return no('household');
+  return { ok: true, people };
+}
+// For the staff email: "adult" or "child, age 9".
+export const personWord = (p) => (p.age >= 18 ? 'adult' : `child, ${p.age < 1 ? 'under 1' : `age ${p.age}`}`);
+export const fullName = (p) => `${p.firstName} ${p.lastName}`.trim();
+
 // (The online agreement read, its lock and its lines were removed 2026-12-19: General Counsel's sign-in-store ruling
 // and the technical reviewer's ruling A. GET /api/join/terms is gone too.)
 
