@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { refreshPlanLists, PLANS_REFRESH_CRON, PLANS_REFRESH_CLUBS, handleJoin } from '../server/join.js';
-import { ALLOWED_PLANS, detroitDate } from '../server/abc.js';
+import { ALLOWED_PLANS, NEW_YEAR_2027, detroitDate } from '../server/abc.js';
 import { planCacheKey } from '../server/joinstore.js';
 import { EVENTS_CRON } from '../server/events.js';
 
@@ -83,7 +83,11 @@ function memDb({ jump = 0 } = {}) {
   return { prepare, async batch() { return []; }, counters, plans };
 }
 const abcCount = (db) => [...db.counters].filter(([k]) => /^abc:\d{4}-\d{2}-\d{2}$/.test(k)).reduce((s, [, n]) => s + n, 0);
-const costOf = (club) => 1 + Math.min(24, Object.keys(ALLOWED_PLANS[club] || {}).length);   // no New Year ids today
+// One read of a gym: /clubs and each listed plan, plus the limited offer's plans at its gym while it is on and not over.
+// offer: true counts them whatever the real switch says (the test site's env, JOIN_PREVIEW).
+const offerOn = NEW_YEAR_2027.enabled && detroitDate() <= NEW_YEAR_2027.end;
+const offerIds = (club) => Object.keys(NEW_YEAR_2027.planIds[club] || {}).length;
+const costOf = (club, { offer = offerOn } = {}) => 1 + Math.min(24, Object.keys(ALLOWED_PLANS[club] || {}).length + (offer ? offerIds(club) : 0));
 const env = (db, extra = {}) => ({ JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key', JOIN_EVENT_SALT: 's', JOIN_DB: db, ...extra });
 
 let realFetch; let abcCalls = 0; let mode = 'ok';
@@ -131,6 +135,23 @@ test('refresh: stops when the budget is spent and never touches the sale reserve
   const out2 = await refreshPlanLists(env(db2), { log: () => {} });
   assert.deepEqual(out2, [{ club: '9554', state: 'budget' }]);
   assert.equal(abcCalls, before, '0 ABC calls');
+});
+
+test('refresh with the New Year offer\'s 3 extra reads: 20 calls for Dearborn Heights, 7 for Wayne, 27 in all; one call short of the room it needs, it reads nothing and the sale reserve is whole', async () => {
+  assert.deepEqual([costOf('9554', { offer: false }), costOf('9554', { offer: true }), costOf('9553', { offer: true })], [17, 20, 7]);
+  const reserve = 200;
+  // JOIN_PREVIEW: the offer's plans are in the read whatever the real site's switch or today's date.
+  const run = async (room) => {
+    const db = memDb(); const before = abcCalls;
+    const out = await refreshPlanLists(env(db, { JOIN_PREVIEW: 'true', ABC_DAILY_CAP: String(reserve + room), ABC_SALE_RESERVE: String(reserve) }), { log: () => {} });
+    assert.equal(abcCount(db), abcCalls - before, 'every call counted');
+    assert.ok(abcCount(db) <= room, `room ${room}: used ${abcCount(db)}, never the reserve`);
+    return [out.map((x) => x.state).join(), abcCalls - before];
+  };
+  assert.deepEqual(await run(19), ['budget', 0]);
+  assert.deepEqual(await run(20), ['fresh,budget', 20]);
+  assert.deepEqual(await run(26), ['fresh,budget', 20]);
+  assert.deepEqual(await run(27), ['fresh,fresh', 27]);
 });
 
 test('refresh: the cap reached during a read (visitors used it up) is a budget stop, and no second gym is read', async () => {
