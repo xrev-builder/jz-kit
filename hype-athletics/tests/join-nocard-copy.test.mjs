@@ -42,8 +42,9 @@ test('no-card copy: one switch sets all four, from the plan\'s noCard, on every 
 test('front desk pass mode (2026-12-27): its labels, no tick, the key-terms rows, and its one analytics event; other modes keep theirs', () => {
   assert.ok(PAGE.includes("st.step === 'details' ? (deskMode() ? 'Continue' : 'Continue to payment') : 'Next: your info'"));
   assert.ok(PAGE.includes("go.textContent = deskMode() ? 'Getting your pass ready…' : 'Getting payment ready…';"));
-  assert.ok(PAGE.includes("const payName = deskMode() ? 'Front desk pass' : 'Payment';"));
-  assert.ok(PAGE.includes('$(\'[data-dot="pay"] span\').textContent = payName;'));
+  assert.ok(PAGE.includes("const name = deskMode() ? 'Front desk pass' : 'Payment';"));
+  assert.ok(PAGE.includes('$(\'[data-dot="pay"] span\').textContent = name;'));
+  assert.ok(PAGE.includes('const payName = payStepName();'));
   assert.match(PAGE, /<li data-dot="pay"><span>Payment<\/span><\/li>/, 'the built page still says Payment');
   // Legal reviewer: no tick; the box keeps every word but two rows and one first line.
   assert.match(PAGE, /<label class="check" data-agree-row><input type="checkbox" data-agree /);
@@ -87,6 +88,26 @@ test('front desk pass mode: no "today" amount text remains; every "today" on the
   for (const l of lines) assert.ok(ALLOWED.some(([s]) => l.includes(s)), `a "today" not handled in pass mode: ${l.trim().slice(0, 140)}`);
   // Off: the words are as before (each switch keeps the old word when deskMode() is false).
   assert.ok(PAGE.includes("deskMode() ? 'at sign-up' : 'today'") && PAGE.includes("deskMode() ? 'At sign-up' : 'Today'"));
+});
+
+test('front desk pass walkthrough fixes (2026-12-27): step 3 named on step 1, one call button on the pass, no dated next charge', () => {
+  // 1. The step list (one list, phone and desktop) is renamed as soon as the plans reply is stored, not only on a step change.
+  const load = PAGE.slice(PAGE.indexOf('    st.data = data;\n'), PAGE.indexOf('    st.data = data;\n') + 200);
+  assert.match(load, /^    st\.data = data;\n    payStepName\(\);/);
+  assert.equal((PAGE.match(/<ol class="progress" data-progress>/g) || []).length, 1, 'one step list for every width');
+  // 2. The lower call button hides on the pass only; "Back to home" stays; the pass card keeps its own call button.
+  assert.ok(PAGE.includes('<a class="btn btn-secondary" data-call data-done-call href="#">Call the front desk</a><a class="btn btn-ghost" href="/">Back to home</a>'));
+  assert.ok(PAGE.includes("$('[data-done-call]').hidden = state === 'pass';"));
+  const pass = PAGE.slice(PAGE.indexOf('data-pass-print'), PAGE.indexOf('data-pass-print') + 400);
+  assert.ok(pass.includes('data-call href="#"'), 'the pass card has its call button');
+  // 3. No first-charge date in pass mode: timeline, summary (also the phone's See details); legal's key-terms words.
+  assert.ok(PAGE.includes("const DESK_THEN_ROW = (monthly: number) => ['Then', `${money(monthly)} every month after that`, ''];"));
+  assert.ok(PAGE.includes("rows.push(deskMode() ? DESK_THEN_ROW(n.monthly) : [n.firstDue, `${money(n.monthly)}, then every month`, '']);"));
+  assert.ok(PAGE.includes("n ? (deskMode() ? line('Then', `${money(n.monthly)} every month after that`) : line(esc(n.firstDue), `${money(n.monthly)} a month`))"));
+  // Every other use of the first-charge date is on a card sale's done screen only.
+  const uses = PAGE.split('\n').filter((l) => l.includes('n.firstDue') && !/^\s*\/\//.test(l));
+  assert.equal(uses.length, 3, uses.join('\n'));
+  assert.ok(uses.some((l) => l.includes("<dt>Next charge</dt>")));
 });
 
 test('no-card copy: with the step heading hidden, opening a step focuses the step itself, never nowhere', () => {

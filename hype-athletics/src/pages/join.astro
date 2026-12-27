@@ -303,7 +303,7 @@ const clubs = clubIds.map((id) => {
                 <p>Bring a photo ID on your first visit and the front desk will get you set up.</p>
                 <a class="link-arrow" data-visit-map target="_blank" rel="noopener">Get directions<Icon name="ArrowUpRight" size={14} /></a>
               </div>
-              <div class="actions start"><a class="btn btn-secondary" data-call href="#">Call the front desk</a><a class="btn btn-ghost" href="/">Back to home</a></div>
+              <div class="actions start"><a class="btn btn-secondary" data-call data-done-call href="#">Call the front desk</a><a class="btn btn-ghost" href="/">Back to home</a></div>
             </div>
           </section>
 
@@ -384,6 +384,13 @@ const clubs = clubIds.map((id) => {
   // ------------------------------------------------------------ steps
   const STEPS: Json = { plan: [1, 'Membership'], details: [2, 'Your info'], pay: [3, 'Payment'] };
   const ORDER = ['plan', 'details', 'pay', 'done'];
+  // Step 3's name in the step list, set on every step change and as soon as the plans reply arrives (loadClubPlans),
+  // so step 1 already says "Front desk pass" in pass mode. Off: "Payment", as in the markup.
+  function payStepName() {
+    const name = deskMode() ? 'Front desk pass' : 'Payment';
+    $('[data-dot="pay"] span').textContent = name;
+    return name;
+  }
   function show(step: string, opts: { focus?: boolean } = {}) {
     if (step !== st.step && ORDER.indexOf(step) < ORDER.indexOf(st.step)) track('join_back', { from_step: st.step });
     st.step = step;
@@ -399,9 +406,8 @@ const clubs = clubIds.map((id) => {
       const j = ORDER.indexOf(d.dataset.dot!); d.classList.toggle('on', j === i); d.classList.toggle('past', j < i);
       if (j === i) d.setAttribute('aria-current', 'step'); else d.removeAttribute('aria-current');
     });
-    // Front desk pass mode (2026-12-27): step 3 is "Front desk pass", in the label and the desktop step list.
-    const payName = deskMode() ? 'Front desk pass' : 'Payment';
-    $('[data-dot="pay"] span').textContent = payName;
+    // Front desk pass mode (2026-12-27): step 3 is "Front desk pass", in the label and the step list (phone and desktop).
+    const payName = payStepName();
     const label = STEPS[step] ? `Step ${STEPS[step][0]} of 3 · ${step === 'pay' ? payName : STEPS[step][1]}` : '';
     $('[data-step-label]').textContent = label;
     $('[data-step-label]').hidden = !label;
@@ -517,6 +523,7 @@ const clubs = clubIds.map((id) => {
       return;
     }
     st.data = data;
+    payStepName();   // the plans reply says deskPass: step 3's name changes now, on step 1
     $('[data-sample]').hidden = !data.sample;
     if (data.blocked) { frontDeskHere('join_front_desk_blocked'); return; }
     // New Year: a waitlist only (Jamal, 2026-12-19), when the server says so. No New Year plan is in data.plans.
@@ -575,6 +582,7 @@ const clubs = clubIds.map((id) => {
   // switch for every amount label on the plan cards, the chosen plan and the timeline; off, the words are as before.
   const nowWord = () => (deskMode() ? 'at sign-up' : 'today');
   const nowRow = (rows: string[][]) => (deskMode() ? rows.map((r, i) => (i === 0 && r[0] === 'Today' ? ['At sign-up', ...r.slice(1)] : r)) : rows);
+  const DESK_THEN_ROW = (monthly: number) => ['Then', `${money(monthly)} every month after that`, ''];
   const nowLine = (s: string) => (deskMode() ? s.replace(/^Due today:/, 'Due at sign-up:') : s);
   function payRows(p: Json) {
     const om = oneMonthTerms(p); if (om) return nowRow(om.rows);   // One Month pass: counsel's rows only (server/join-flow.mjs)
@@ -582,7 +590,8 @@ const clubs = clubIds.map((id) => {
     const rows: string[][] = [[deskMode() ? 'At sign-up' : 'Today', money(p.dueToday.total), '']];
     if (n) {
       if (n.fee) rows.push([n.fee.on, `${money(n.fee.amount)} yearly fee`, n.fee.when ? n.fee.when : `then every ${n.fee.on}`]);   // June 1: counsel's words
-      rows.push([n.firstDue, `${money(n.monthly)}, then every month`, '']);
+      // Pass mode: no first-charge date, it depends on when they sign (legal reviewer's key-terms words, 2026-12-27).
+      rows.push(deskMode() ? DESK_THEN_ROW(n.monthly) : [n.firstDue, `${money(n.monthly)}, then every month`, '']);
     } else if (d) rows.push(['Then', `${money(d.amount)} a month`, '']);
     else if (Number(p.termMonths) > 1) rows.push(['Covers', months(Number(p.termMonths)), '']);
     const plus = plusRow(p) as [string, string] | null; if (plus) rows.push([plus[0], plus[1], '']);   // not when the Jan 1 row already shows it
@@ -885,7 +894,8 @@ const clubs = clubIds.map((id) => {
     const n = nextPayments(p);
     const later = [
       n && n.fee ? line(esc(n.fee.on), `${money(n.fee.amount)} yearly fee`) : '',
-      n ? line(esc(n.firstDue), `${money(n.monthly)} a month`) : d ? line('Then', `${money(d.amount)} a month`) : '',
+      // Pass mode: the same undated words as the timeline and the key terms (the summary is also the phone's "See details").
+      n ? (deskMode() ? line('Then', `${money(n.monthly)} every month after that`) : line(esc(n.firstDue), `${money(n.monthly)} a month`)) : d ? line('Then', `${money(d.amount)} a month`) : '',
       ...chosen.map((a: Json) => line(esc(a.description || a.name), `${money(a.amount)} ${addonWhen(a)}`)),
       // A One Month pass shows the fee only as counsel's dated row inside the pass, never as a yearly "Due January 1".
       ...(oneMonthTerms(p) ? oneMonthTerms(p)!.rows.slice(1).map(([a, b, c]) => line(esc(a), `${esc(b)} ${esc(c)}`))
@@ -1452,6 +1462,7 @@ const clubs = clubIds.map((id) => {
     $('[data-result-text]').textContent = text;
     $('[data-result-icon]').classList.toggle('warn', state !== 'created' && state !== 'prospect' && state !== 'pass');
     $('[data-pass]').hidden = state !== 'pass';
+    $('[data-done-call]').hidden = state === 'pass';   // the pass card has its own call button (2026-12-27)
     const facts: string[] = [];
     if (res.agreementNumber) facts.push(`<div><dt>Agreement number</dt><dd class="mono">${esc(res.agreementNumber)}</dd></div>`);
     if (st.plan && state !== 'pass') facts.push(`<div><dt>Plan</dt><dd>${esc(planTitle(st.plan))}</dd></div>`);   // the pass shows its own
