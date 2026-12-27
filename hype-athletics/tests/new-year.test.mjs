@@ -4,23 +4,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { normalizePlan, promoState, waitlistState, sellablePlan, NEW_YEAR_2027, promoOn, priceOff, feeOff, freqOff, kindOff } from '../server/abc.js';
-import { keyTerms, keyTermsText, money } from '../server/join-flow.mjs';
+import { normalizePlan, promoState, promoSellable, waitlistState, sellablePlan, NEW_YEAR_2027, promoOn, priceOff, feeOff, freqOff, kindOff } from '../server/abc.js';
+import { keyTerms, keyTermsText, money, planTitle } from '../server/join-flow.mjs';
 
 const READ = JSON.parse(readFileSync(new URL('./fixtures/abc-new-year-2027-plans-2026-12-19.json', import.meta.url), 'utf8'));
 const raw = (club, id) => READ.details[`${club}/${id}`].body.paymentPlan;
 const IDS = { individual: '86b978b7a52b455ba107e73079407035', couple: 'ef304f42cc0b4625b3b9fa975a800458', family: 'dd8d6fef40904cbb8459b080a425391d' };
 const DH = Object.values(IDS).map((id) => normalizePlan(raw('9554', id)));
 const IN = '2027-01-05';
+// The offer switched off and on, whatever the real switch says (the first test pins that one).
+const OFF = { ...NEW_YEAR_2027, enabled: false };
+const ON = { ...NEW_YEAR_2027, enabled: true };
 
 test('switches: the real site is off, the test site on; Dearborn Heights only; January 1 to 10, Detroit dates', () => {
   assert.equal(NEW_YEAR_2027.enabled, false);
   assert.equal(NEW_YEAR_2027.previewEnabled, true);
   assert.deepEqual(NEW_YEAR_2027.clubs, ['9554']);
   assert.deepEqual([NEW_YEAR_2027.start, NEW_YEAR_2027.end], ['2027-01-01', '2027-01-10']);
-  assert.equal(promoOn(NEW_YEAR_2027), false);
-  assert.equal(promoOn(NEW_YEAR_2027, { preview: true }), true);
-  for (const notPreview of [undefined, {}, { preview: 'true' }, { preview: 1 }]) assert.equal(promoOn(NEW_YEAR_2027, notPreview), false, JSON.stringify(notPreview));
+  assert.equal(promoOn(OFF), false);
+  assert.equal(promoOn(OFF, { preview: true }), true);
+  for (const notPreview of [undefined, {}, { preview: 'true' }, { preview: 1 }]) assert.equal(promoOn(OFF, notPreview), false, JSON.stringify(notPreview));
   assert.deepEqual(NEW_YEAR_2027.planIds['9554'], IDS);
   assert.deepEqual(NEW_YEAR_2027.planIds['9553'], {});
 });
@@ -40,21 +43,47 @@ test('HYPE\'s three plans, as read: $27 enrollment plus the first month today, 1
   for (const p of DH) assert.deepEqual([feeOff(p), freqOff(p), kindOff(p)], [[], [], []], p.name);
 });
 
-test('test site, inside the dates: each offer still matches its own plan, but nothing is sold anywhere (Jamal, 2026-12-19: waitlist only)', () => {
+test('front desk pass mode, January 1 to 10: Individual and Couple can be picked; Family stays at the desk (ABC allows 6 more people, the site\'s rule is 5); never by card, by name, at Wayne or outside the dates', () => {
+  const desk = { deskPass: true, feeToday: IN };
+  assert.deepEqual(DH.map((p) => p.additionalMembers), [0, 1, 6], 'ABC\'s own counts, read 2026-12-19');
+  for (const day of ['2027-01-01', IN, '2027-01-10']) assert.deepEqual(promoSellable(DH, '9554', day, ON, desk).map((o) => o.key), ['individual', 'couple'], day);
+  for (const day of ['2026-12-31', '2027-01-11']) assert.deepEqual(promoSellable(DH, '9554', day, ON, desk), [], day);
+  for (const [key, name] of [['individual', 'Individual'], ['couple', 'Couple']]) {
+    const p = sellablePlan(DH, IDS[key], '9554', IN, ON, desk);
+    assert.deepEqual([p.planId, p.offerKey, p.offerName, planTitle(p)], [IDS[key], key, name, `${name}, New Year special`]);
+    assert.deepEqual(p.fields.unknownRequired, [], `${key}: nothing the form can't collect`);
+  }
+  assert.equal(sellablePlan(DH, IDS.family, '9554', IN, ON, desk), null);
+  // With ABC changed to 5 more people, Family joins them.
+  const fam5 = normalizePlan({ ...raw('9554', IDS.family), additionalMembersAllowed: '5' });
+  assert.equal(sellablePlan([DH[0], DH[1], fam5], IDS.family, '9554', IN, ON, desk).offerName, 'Family');
+  // Never in card mode, switched off, at Wayne, or for a plan matched only by its name.
+  for (const id of Object.values(IDS)) {
+    assert.equal(sellablePlan(DH, id, '9554', IN, ON, { feeToday: IN }), null);
+    assert.equal(sellablePlan(DH, id, '9554', IN, OFF, desk), null);
+    assert.equal(sellablePlan(DH, id, '9553', IN, ON, desk), null);
+    assert.equal(sellablePlan(DH, id, '9554', IN, { ...ON, planIds: { '9554': {}, '9553': {} } }, desk), null);
+  }
+  // An amount changed in ABC takes that plan off.
+  const dearer = normalizePlan({ ...raw('9554', IDS.couple), schedules: [{ ...raw('9554', IDS.couple).schedules[0], scheduleAmount: '$61.00' }] });
+  assert.equal(sellablePlan([DH[0], dearer], IDS.couple, '9554', IN, ON, desk), null);
+});
+
+test('test site, card mode, inside the dates: each offer matches its own plan, and none is sold', () => {
   const s = promoState(DH, '9554', IN, NEW_YEAR_2027, { preview: true });
   assert.equal(s.active, true);
   assert.deepEqual(s.offers.map((o) => [o.key, o.planId]), [['individual', IDS.individual], ['couple', IDS.couple], ['family', IDS.family]]);
   for (const id of Object.values(IDS)) {
     for (const day of [IN, '2026-12-19', '2026-12-31', '2027-01-11']) assert.equal(sellablePlan(DH, id, '9554', day, NEW_YEAR_2027, { preview: true }), null, `${id} ${day}`);
-    assert.equal(sellablePlan(DH, id, '9554', IN, NEW_YEAR_2027), null, `${id} real site`);
+    for (const promo of [OFF, ON]) assert.equal(sellablePlan(DH, id, '9554', IN, promo), null, `${id} real site`);
   }
   assert.equal(promoState(DH, '9554', '2027-01-01', NEW_YEAR_2027, { preview: true }).active, true);
   assert.equal(promoState(DH, '9554', '2027-01-10', NEW_YEAR_2027, { preview: true }).active, true);
-  assert.deepEqual(promoState(DH, '9554', IN, NEW_YEAR_2027), { active: false });
+  assert.deepEqual(promoState(DH, '9554', IN, OFF), { active: false });
   assert.deepEqual(promoState(DH, '9553', IN, NEW_YEAR_2027, { preview: true }), { active: false });   // no Wayne option
 });
 
-test('even switched on, the real site still refuses them: not on OPEN_PLANS (not_open) until counsel\'s notes add them', () => {
+test('even switched on, card mode still refuses them: not on OPEN_PLANS (not_open) until counsel\'s notes add them', () => {
   const on = { ...NEW_YEAR_2027, enabled: true };
   for (const p of DH) {
     assert.deepEqual(priceOff(p, '9554', on).map((x) => x.reason), ['not_open'], p.name);
@@ -132,7 +161,8 @@ test('waitlist: test site only, Dearborn Heights only, from now through January 
   for (const day of ['2026-12-19', '2026-12-31', '2027-01-01', '2027-01-10']) assert.equal(waitlistState('9554', day, NEW_YEAR_2027, { preview: true }).active, true, day);
   assert.deepEqual(waitlistState('9554', '2027-01-11', NEW_YEAR_2027, { preview: true }), { active: false });
   assert.deepEqual(waitlistState('9554', 'garbage', NEW_YEAR_2027, { preview: true }), { active: false });
-  assert.deepEqual(waitlistState('9554', '2026-12-19', NEW_YEAR_2027), { active: false });   // the real site
+  assert.deepEqual(waitlistState('9554', '2026-12-19', OFF), { active: false });   // the real site, switched off
+  assert.equal(waitlistState('9554', '2026-12-28', ON).active, true);              // and on
   assert.deepEqual(waitlistState('9553', '2026-12-19', NEW_YEAR_2027, { preview: true }), { active: false });   // no Wayne option
   const w = waitlistState('9554', '2026-12-19', NEW_YEAR_2027, { preview: true });
   assert.deepEqual(w.offers.map((o) => Object.keys(o).sort()), [['key', 'name', 'priceLine'], ['key', 'name', 'priceLine'], ['key', 'name', 'priceLine']]);
@@ -140,7 +170,28 @@ test('waitlist: test site only, Dearborn Heights only, from now through January 
   assert.equal(/planId|dueToday|down|monthly/.test(JSON.stringify(w)), false);
 });
 
-test('waitlist: /join/ no longer renders any selectable New Year plan', () => {
+test('open (January 1 to 10): price lines as radio cards for the plans the server names, the form away; the regular cards never carry an offer plan', () => {
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.ok(page.includes('const plans = offerable(data.plans.filter((p: Json) => !p.offerKey), {'));
+  assert.ok(page.includes('`<label><input type="radio" name="offer" value="${esc(o.planId)}" data-offer-plan /><span>${esc(o.priceLine)}</span></label>`'));
+  assert.ok(page.includes('`<p>${esc(o.priceLine)}<br />${esc(FRONT_DESK_LINE)}</p>`'), 'an offer that can\'t be picked: the site\'s own front desk line');
+  assert.ok(page.includes("$('[data-ny-soon]').hidden = open; $('[data-ny-prices]').hidden = open; $('[data-ny-open-plans]').hidden = !open;"));
+  assert.ok(page.includes('if (nyForm) nyForm.hidden = open || sent || !(offerFirst || !nyForm.hidden);'));
+});
+
+test('the ads\' address, /join/?club=dearborn-heights&offer=new-year: the offer alone first, the regular plans behind "Other plans"; the key comes from the block', () => {
+  const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
+  assert.match(page, /data-ny data-reply-key="waitlist" data-offer="new-year" /);
+  assert.ok(page.includes("let offerFirst = Boolean(nyBox) && new URLSearchParams(location.search).get('offer') === nyBox!.dataset.offer;"));
+  // No active offer in the reply (after January 10, Wayne, switched off): the normal page.
+  assert.ok(page.includes('if (soon && offerFirst) onlyOffer(soon); else renderPlans();'));
+  const i = page.indexOf('function onlyOffer('); const only = page.slice(i, page.indexOf('\n  }\n', i));
+  assert.match(only, /\$\('\[data-plans\]'\)\.innerHTML = '';/);
+  assert.match(only, /if \(first\) pickPlan\(first\.planId\); else \{ st\.plan = null; renderSummary\(\); \}/);
+  assert.match(page, /data-ny-others hidden>Other plans<\/button>/);
+});
+
+test('waitlist: /join/ draws no New Year plan of its own; only the server\'s open answer makes one selectable', () => {
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   const code = page.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
   for (const gone of ['promoBlock', 'st.promo', 'data.promo', 'offerKey = ', 'offerName = ', 'promo-plans', 'other-plans']) assert.equal(code.includes(gone), false, gone);
@@ -187,7 +238,7 @@ test('waitlist: the page script names none of it (no "New Year", "waitlist", "ne
 test('waitlist: the block, its form and its spam check are built only where they can show (test site, or the real site once switched on)', () => {
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.match(page, /const waitlistBuilt = preview \|\| NEW_YEAR_2027\.enabled === true;/);
-  assert.match(page, /\{waitlistBuilt && <section class="ny" id="join-waitlist" data-ny data-reply-key="waitlist" aria-labelledby="ny-title" hidden>/);
+  assert.match(page, /\{waitlistBuilt && <section class="ny" id="join-waitlist" data-ny data-reply-key="waitlist" data-offer="new-year" aria-labelledby="ny-title" hidden>/);
   // The one <LeadTurnstile /> sits inside that block.
   const i = page.indexOf('{waitlistBuilt && <section'); const j = page.indexOf('</section>}', i);
   assert.ok(i > 0 && j > i);

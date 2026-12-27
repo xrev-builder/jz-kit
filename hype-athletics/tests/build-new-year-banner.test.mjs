@@ -46,8 +46,10 @@ test('test-site build: the banner is on the home page only, built hidden, with t
   // Waitlist for now: the /join/ block's line and button words, not the offer line or the checkout label.
   const SOON = 'Not open yet. Join the waitlist and we’ll email you when it opens.';
   for (const w of [B.eyebrow, SOON, ...B.items, B.small, 'Join the waitlist']) assert.ok(home.includes(w) || home.includes(esc(w)), w);
-  const homeAll = readShipped(join(DIST, 'index.html'));   // on any later day either
-  assert.equal(homeAll.includes(B.line) || homeAll.includes(esc(B.line)), false, B.line);
+  // The offer line is on the page once, only as the words the script puts in from January 1 (data-open).
+  const homeAll = readShipped(join(DIST, 'index.html'));
+  assert.equal(homeAll.split(B.line).length - 1, 1, B.line);
+  assert.ok(homeAll.includes(`data-open="${B.line}"`));
   assert.equal(btn.includes(B.button.label), false);   // (the same words may be on other home buttons, so only this one)
   assert.ok(home.slice(home.indexOf(btn), home.indexOf('</a>', home.indexOf(btn))).includes('Join the waitlist'));
   // The block the button goes to is on the test site's /join/.

@@ -24,7 +24,9 @@ const show = testSite || B.realSiteEnabled === true;
 // now"). The banner shows the special as coming (its dates, plans and terms, the reviewer's words above) and its button
 // goes to the waitlist block on /join/. Its two lines are the /join/ block's own, already passed by the legal reviewer,
 // copied word for word (tests/new-year-banner.test.mjs checks they match join.astro). Copies, not an import, so the home
-// page's module graph is unchanged. B.line ("Join in 2027 ...") and B.button.label are not shown while this holds.
+// page's module graph is unchanged. From January 1 (B.buttonFrom, Detroit's date) the plans can be picked on /join/
+// through the front desk pass, so the script puts the reviewer's own line and button words in their place (data-open:
+// B.line, B.button.label) and the click counts as join_click.
 const SOON = 'Not open yet. Join the waitlist and we’ll email you when it opens.';
 const WAITLIST_LABEL = 'Join the waitlist';
 const [before, after] = B.footer.split(B.phone);
@@ -88,6 +90,10 @@ const js = `(() => {
     el.hidden = false;
     const btn = el.querySelector('[data-ny-button]');
     if (btn) btn.hidden = !(today <= buttonUntil);
+    if (today >= buttonFrom) {
+      el.querySelectorAll('[data-open]').forEach((x) => { x.textContent = x.dataset.open; });
+      if (btn) btn.dataset.track = 'join_click';
+    }
   }
 })();`;
 ---
@@ -101,7 +107,7 @@ const js = `(() => {
           <div class="ny-head">
             <p class="eyebrow red">{B.eyebrow}</p>
             <h2 class="display ny-title" id="ny-banner-h">{B.heading}</h2>
-            <p class="ny-line">{SOON}</p>
+            <p class="ny-line" data-open={B.line}>{SOON}</p>
           </div>
           <ul class="ny-items ny-plans">
             {tiles.map((t) => (
@@ -117,7 +123,7 @@ const js = `(() => {
             <p class="ny-small small">{B.small}</p>
             <div class="ny-act">
               {joinCheckoutShown && (
-                <a href={`${joinHref('dearborn-heights')}#join-waitlist`} class="btn btn-primary btn-lg ny-btn" data-ny-button data-track="waitlist_click" data-placement="ny_banner" hidden>{WAITLIST_LABEL}<Icon name="ArrowRight" size={16} /></a>
+                <a href={`${joinHref('dearborn-heights')}#join-waitlist`} class="btn btn-primary btn-lg ny-btn" data-ny-button data-track="waitlist_click" data-placement="ny_banner" hidden><span data-open={B.button.label}>{WAITLIST_LABEL}</span><Icon name="ArrowRight" size={16} /></a>
               )}
               <p class="ny-foot small">{before}<a href={`tel:+1${B.phone.replace(/\D/g, '')}`}>{B.phone}</a>{after}</p>
             </div>
