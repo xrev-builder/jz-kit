@@ -259,6 +259,25 @@ test('a name that is too long says so and points to the front desk; not a name a
   assert.ok(PAGE.includes("const { problem } = passName(i.name, v); return problem ? nameLine(problem) : '';"));
 });
 
+test('names (CTO, 2026-12-27): over 60 characters typed is too long whatever they are; a web address never stays one; St.John gets its space and J.R. stays', async () => {
+  const dots = `Ann${'.'.repeat(100)}`; const marks = `A${'\u0301'.repeat(100)}`;
+  for (const n of [dots, marks]) for (const f of ['firstName', 'lastName']) assert.equal(F.passName(f, n).problem, 'long');
+  for (const [who, name] of [['first', dots], ['other', marks]]) {
+    const env = ENV();
+    const { body } = await pageRequest(env, COUPLE, { first: who === 'first' ? { ...MARY, firstName: name } : MARY, people: [who === 'other' ? { ...ANN, firstName: name } : ANN] });
+    const o = await post(env, body);
+    assert.deepEqual([o.status, o.d.code, o.d.message, o.row, o.mail.length], [400, 'long_name', F.PEOPLE_LINES.long_name, undefined, 0], who);
+  }
+  assert.deepEqual([F.passName('lastName', 'St.John'), F.passName('firstName', 'J.R.')], [{ value: 'St. John', problem: '' }, { value: 'J.R.', problem: '' }]);
+  // A web address as the name of both people: spaces on the row, the pass and in every email; "evil.com" nowhere.
+  const env = ENV();
+  const { body } = await pageRequest(env, COUPLE, { first: { ...MARY, firstName: 'www.evil.com' }, people: [{ ...ANN, firstName: 'www.evil.com' }] });
+  const o = await post(env, body);
+  assert.deepEqual([o.status, o.row.first_name, o.d.pass.firstName, JSON.parse(o.row.people).people[0].first], [200, 'www. evil. com', 'www. evil. com', 'www. evil. com']);
+  assert.ok(o.mail.length > 0 && o.mail[0].text.includes('Name: www. evil. com Jones'));
+  assert.equal(/evil\.com/.test(JSON.stringify([o.row, o.d, o.mail, o.abc.map((c) => c.body)])), false);
+});
+
 test('kept a year, then cleared with the other contact fields; the column is in the schema and the migration', async () => {
   const db = new Db(); db.rows.set('old', { tx: 'old', created_at: '2020-01-01T00:00:00.000Z', first_name: 'A', people: '{}' });
   await purgeOldContacts(db);

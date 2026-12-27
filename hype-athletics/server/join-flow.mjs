@@ -589,8 +589,14 @@ export function nameForAbc(name) {
   return f.ok ? f.value : '';
 }
 // -> { value: the real spelling, problem: '' | 'format' | 'long' }.
+// Two rules from the CTO (2026-12-27): more than NAME_TYPED_MAX characters typed is 'long' before anything else (the
+// length below counts ABC's version, which drops periods and accents); and a period followed directly by two or more
+// letters gets a space after it, so no name is a web address a mail app would link ("St.John" -> "St. John").
+export const NAME_TYPED_MAX = 60;
 export function passName(field, raw) {
-  const value = String(raw ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  const typed = String(raw ?? '').trim();
+  if (typed.length > NAME_TYPED_MAX) return { value: typed.slice(0, NAME_TYPED_MAX), problem: 'long' };
+  const value = typed.normalize('NFC').replace(/\s+/g, ' ').replace(/\.(?=\p{L}{2})/gu, '. ');
   if (!/\p{L}/u.test(value) || !/^[\p{L}\p{M} .,'’‘ʼʻ`´′‐‑‒–—-]+$/u.test(value)) return { value, problem: 'format' };
   return { value, problem: (nameForAbc(value) || value).length > NAME_MAX[field] ? 'long' : '' };
 }
