@@ -1,5 +1,5 @@
 {
- "buildDate": "2026-12-19",
+ "buildDate": "2026-12-27",
  "joinOnline": true,
  "pages": {
   "404.html": "dh-courts",
@@ -45,7 +45,6 @@
   "programs/premier-spring-hs-boys-league-2027/index.html": "dh-courts",
   "programs/premier-winter-league-2026-27/index.html": "dh-courts",
   "programs/premier-winter-league-boys-varsity-2027/index.html": "dh-courts",
-  "programs/saad-soccer-game-days/index.html": "dh-turf",
   "programs/saad-soccer-train-and-play-mondays/index.html": "dh-turf",
   "programs/sports-performance-training/index.html": "dh-training",
   "programs/tae-kwon-do-adults/index.html": "dh-courts",
@@ -53,9 +52,7 @@
   "programs/tae-kwon-do-youth-tue-thu/index.html": "dh-courts",
   "programs/wayne-gymnastics/index.html": "wayne-courts",
   "programs/wayne-karate/index.html": "wayne-courts",
-  "programs/wayne-winter-break-camp/index.html": "wayne-courts",
   "programs/wayne-winter-league-2027/index.html": "wayne-courts",
-  "programs/winter-break-basketball-camp-1/index.html": "dh-courts",
   "programs/winter-break-basketball-camp-2/index.html": "dh-courts",
   "programs/winter-break-volleyball-clinic/index.html": "dh-courts",
   "programs/youth-boxing/index.html": "dh-courts",
