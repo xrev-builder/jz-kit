@@ -656,12 +656,115 @@ const PREPARE = (scenario) => runPy([
   '  os.environ["HYPE_LIVE_RELEASES"] = d; sys.argv = ["deploy-live.py", "restore", W]',
   '  dl.restore()',
   'try:',
-  '  ctx = dl.prepare(cfg, S.get("step", "stage"), restored=bool(S.get("restored"))); out = {"ok": True, "d1": ctx["d1"], "kv": [ctx["site_ns"], ctx["daypass_ns"]], "binds": {b["name"]: b.get("text") for b in ctx["binds"] if b["type"] == "plain_text"}}',
+  '  ctx = dl.prepare(cfg, S.get("step", "stage"), restored=bool(S.get("restored")), joining=bool(S.get("joining")), paused=bool(S.get("paused"))); out = {"ok": True, "d1": ctx["d1"], "kv": [ctx["site_ns"], ctx["daypass_ns"]], "binds": {b["name"]: b.get("text") for b in ctx["binds"] if b["type"] == "plain_text"}}',
   'except SystemExit as e:',
   '  out = {"ok": False, "msg": str(e)}',
   'out["writes"] = writes; out["secretsRead"] = any(u.endswith("/secrets") for u in reads)',
   'print(json.dumps(out))',
 ].join('\n'));
+
+// release --joining-paused (2026-12-27): live today is a joining-on build with sign-ups paused (JOIN_ENABLED ''); this
+// mode keeps that state through a release.
+test('deploy-live --joining-paused: the only binding that differs from --joining-on is JOIN_ENABLED (\'\'); same cron', { skip: noPy }, () => {
+  const o = runPy([
+    `vals, bad = dl.joining_env(${JSON.stringify(JOIN_ENV_OK)})`,
+    `leads, _, _n = dl.lead_env(${JSON.stringify(LEAD_OK)})`,
+    'sw, _ = dl.switch_env({})',
+    'on = dl.bindings("a" * 40, "ns1", "ns2", "d1", joining=vals, leads=leads, switches=sw)',
+    'pz = dl.bindings("a" * 40, "ns1", "ns2", "d1", joining=vals, leads=leads, switches=sw, paused=True)',
+    'off = dl.bindings("a" * 40, "ns1", "ns2", "d1", leads=leads, switches=sw)',
+    'key = lambda b: json.dumps(b, sort_keys=True)',
+    'diff = sorted({b["name"] for b in on if key(b) not in {key(x) for x in pz}} | {b["name"] for b in pz if key(b) not in {key(x) for x in on}})',
+    'REAL = "<html></html>"',
+    'print(json.dumps({"bad": bad, "diff": diff, "sameNames": [b["name"] for b in on] == [b["name"] for b in pz],',
+    '  "on": {b["name"]: b.get("text") for b in on if b["type"] == "plain_text"}, "pz": {b["name"]: b.get("text") for b in pz if b["type"] == "plain_text"},',
+    '  "refPz": dl.refusals({}, REAL, pz, [], joining=True), "pzNoJoining": dl.bindings("a" * 40, "ns1", "ns2", "d1", paused=True) == off[:0] + dl.bindings("a" * 40, "ns1", "ns2", "d1"),',
+    '  "crons": dl.crons(True)}))',
+  ].join('\n'));
+  assert.deepEqual(o.bad, []);
+  assert.deepEqual(o.diff, ['JOIN_ENABLED']);
+  assert.equal(o.sameNames, true);
+  assert.equal(o.on.JOIN_ENABLED, 'true');
+  assert.equal(o.pz.JOIN_ENABLED, '');
+  assert.equal(o.pz.ABC_AGREEMENTS_ENABLED, 'true');
+  for (const n of ['JOIN_ALERT_TO', 'LEAD_FROM', 'ABC_DAILY_CAP', 'ABC_SALE_RESERVE', 'JOIN_MIN_AGE']) assert.equal(o.pz[n], o.on[n], n);
+  assert.deepEqual(o.refPz, []);
+  assert.equal(o.pzNoJoining, true, 'paused alone binds nothing more than joining off');
+  assert.deepEqual(o.crons, [{ cron: '0 9 * * 1' }, { cron: '*/15 * * * *' }]);
+  // release passes joining for both modes (every joining check, the cron) and paused only with its own flag.
+  const rel = SRC.slice(SRC.indexOf('def release():'), SRC.indexOf('def release_rollback_steps('));
+  assert.match(rel, /paused = '--joining-paused' in sys\.argv\n\s+if joining and paused:\n\s+raise SystemExit\('Refused: --joining-on and --joining-paused together\. Nothing was uploaded\.'\)/);
+  assert.match(rel, /ctx = prepare\(cfg, 'release', restored=restored, joining=joining or paused, paused=paused\)/);
+  assert.match(rel, /\('check_terms_version', [^\n]*\n\s+if joining or paused else \[\]\)/);
+  assert.match(rel, /\('check_paused', lambda: check_paused\(f'https:\/\/\{DOMAIN\}', ctx\['build'\], read_settings\)\)\] if paused else \[\]/);
+  assert.match(rel, /\('check_lead_from', lambda: check_lead_from\(ctx\['binds'\], read_settings\)\)/);
+  const prep = SRC.slice(SRC.indexOf('def prepare('), SRC.indexOf('def keep_release('));
+  assert.match(prep, /binds = bindings\(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals, paused=paused\)/);
+  assert.match(prep, /'joining': bool\(joining\), 'paused': bool\(paused\)/);
+});
+
+test('deploy-live --joining-paused refusals: with --joining-on, for stage and cutover, a build that is not joining-on', { skip: noPy }, () => {
+  const o = runPy([
+    'def rel(*flags):',
+    '  sys.argv = ["deploy-live.py", "release", "--jamal-said-go", *flags]',
+    '  try: dl.release(); return "PASSED"',
+    '  except SystemExit as e: return str(e)',
+    'print(json.dumps({"both": rel("--joining-on", "--joining-paused"), "bothRev": rel("--joining-paused", "--joining-on"),',
+    '  "stamp": dl.joining_problems({"joinOnline": False, "termsVersion": "a" * 64}, {"termsVersion": "a" * 64}, [], {})}))',
+  ].join('\n'));
+  for (const k of ['both', 'bothRev']) assert.equal(o[k], 'Refused: --joining-on and --joining-paused together. Nothing was uploaded.', k);
+  assert.match(o.stamp.join(' '), /the build stamp does not say joining on/);
+  // prepare refuses it outside release, or without the joining checks, before anything is read or written.
+  for (const [s, j] of [['stage', true], ['cutover', true], ['release', false]]) {
+    const p = PREPARE({ step: s, joining: j, paused: true });
+    assert.equal(p.ok, false, s);
+    assert.match(p.msg, /--joining-paused is for release only, on its own \(not with --joining-on\)/, s);
+    assert.deepEqual(p.writes, [], s);
+  }
+  // The command line refuses stage and cutover with the flag before any step runs.
+  for (const step of ['stage', 'cutover']) {
+    const r = spawnSync('python3', [join(ROOT, 'deploy', 'deploy-live.py'), step, '--joining-paused', '--jamal-said-go'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+    assert.notEqual(r.status, 0, step);
+    assert.match(r.stderr, /--joining-paused is for release only: stage and cutover go with joining off\. Nothing changed\./, step);
+  }
+});
+
+test('deploy-live --joining-paused read-back: JOIN_ENABLED \'\', /api/join/plans 404, /api/join/version the build; anything else stops', { skip: noPy }, () => {
+  const o = runPy([
+    'B = "b" * 40',
+    'def run(join, plans=404, ver=(200, None)):',
+    '  binds = [] if join is None else [join]',
+    '  answers = {"plans": (plans, {}), "version": (ver[0], {"build": B if ver[1] is None else ver[1]})}',
+    '  read = lambda u: answers["plans" if "/plans" in u else "version"]',
+    '  try: dl.check_paused("https://x", B, lambda: {"bindings": binds}, read); return "PASSED"',
+    '  except SystemExit as e: return str(e)',
+    'pt = lambda t: {"type": "plain_text", "name": "JOIN_ENABLED", "text": t}',
+    'print(json.dumps({"ok": run(pt("")), "open": run(pt("true")), "missing": run(None), "secret": run({"type": "secret_text", "name": "JOIN_ENABLED"}),',
+    '  "plans200": run(pt(""), plans=200), "plans503": run(pt(""), plans=503), "verOld": run(pt(""), ver=(200, "c" * 40)), "ver404": run(pt(""), ver=(404, ""))}))',
+  ].join('\n'));
+  assert.equal(o.ok, 'PASSED');
+  for (const k of ['open', 'missing', 'secret']) assert.match(o[k], /the Worker's JOIN_ENABLED reads back as .*, not '': sign-ups may be open\. Stop them now \(a person decides\): env -u CLOUDFLARE_API_TOKEN python3 deploy\/join-switch\.py live off/, k);
+  for (const k of ['plans200', 'plans503']) assert.match(o[k], /api\/join\/plans\?club=9554 answered \d+, not 404/, k);
+  assert.match(o.verOld, /api\/join\/version answered 200 with build c{40}, not b{40}/);
+  assert.match(o.ver404, /api\/join\/version answered 404 with build none/);
+});
+
+test('deploy-live --joining-paused: join-switch.py live restore still reopens: the saved value goes back on JOIN_ENABLED only', { skip: noPy }, () => {
+  const o = runPy([
+    `spec2 = importlib.util.spec_from_file_location('js', ${JSON.stringify(join(ROOT, 'deploy', 'join-switch.py'))})`,
+    'js = importlib.util.module_from_spec(spec2); spec2.loader.exec_module(js)',
+    `vals, _ = dl.joining_env(${JSON.stringify(JOIN_ENV_OK)})`,
+    `leads, _, _n = dl.lead_env(${JSON.stringify(LEAD_OK)})`,
+    'sw, _ = dl.switch_env({})',
+    'on = dl.bindings("a" * 40, "ns1", "ns2", "d1", joining=vals, leads=leads, switches=sw)',
+    'pz = dl.bindings("a" * 40, "ns1", "ns2", "d1", joining=vals, leads=leads, switches=sw, paused=True)',
+    'secret = {"type": "secret_text", "name": "ABC_APP_KEY"}',
+    'plan = js.planned(pz + [secret], "true")',
+    'print(json.dumps({"name": js.NAME, "same": plan == on + [{"name": "ABC_APP_KEY", "type": "inherit"}]}))',
+  ].join('\n'));
+  assert.equal(o.name, 'JOIN_ENABLED');
+  assert.equal(o.same, true, 'restore of the saved "true" onto a paused release gives exactly the --joining-on bindings');
+});
 
 test('deploy-live prepare: the account\'s cron triggers are counted before any upload; too many refuses with nothing uploaded', { skip: noPy }, () => {
   const five = ['0 1 * * *', '0 2 * * *', '0 3 * * *', '0 4 * * *', '0 5 * * *'];

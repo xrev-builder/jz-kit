@@ -38,6 +38,13 @@ repo: the source the build saw is checked against `git archive <commit>`.
                              fallback while joining is on); D1 has the terms columns. Binds JOIN_ENABLED
                              and ABC_AGREEMENTS_ENABLED "true", adds the 15-minute follow-up cron, and checks the live
                              Worker's /api/join/version answers the build's key-terms version. Sandbox locks unchanged.
+  release --joining-paused --jamal-said-go
+                             JOINING PAUSED (2026-12-27; live today is a joining-on build with sign-ups paused by
+                             join-switch.py off). The same as --joining-on, every check, binding and the 15-minute cron,
+                             EXCEPT JOIN_ENABLED is bound '' (ABC_AGREEMENTS_ENABLED stays "true"). After the upload it
+                             reads back JOIN_ENABLED '' and LEAD_FROM, and checks /api/join/plans?club=9554 answers 404
+                             and /api/join/version answers the build. Never with --joining-on; release only. Reopening
+                             stays `join-switch.py live restore` (it puts back the value its last "off" saved).
   restore <commit>           Local only, changes nothing online: unpacks a kept release (releases/<commit>/dist.tar.gz
                              into dist/, its stamp into .astro/). Then, with Jamal's go:
                              HYPE_BUILD_ID=<commit> deploy-live.py release --restored --jamal-said-go
@@ -93,7 +100,7 @@ it refuses before any upload. Every address list refuses an empty entry. LEAD_TE
 Staging is the production Worker: a form sent there reaches HYPE's real inbox and production D1. Only Jamal-approved
 test submissions on staging.
 """
-import datetime, hashlib, importlib.util, io, json, os, re, shutil, sqlite3, subprocess, sys, tarfile, urllib.request
+import datetime, hashlib, importlib.util, io, json, os, re, shutil, sqlite3, subprocess, sys, tarfile, urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location('deploy_preview', os.path.join(HERE, 'deploy-preview.py'))
@@ -556,17 +563,18 @@ def file_record():
     return rec
 
 
-def bindings(build, site_ns, daypass_ns, d1_id, joining=None, leads=None, switches=None):
+def bindings(build, site_ns, daypass_ns, d1_id, joining=None, leads=None, switches=None, paused=False):
     """joining: None (joining off: JOIN_ENABLED and ABC_AGREEMENTS_ENABLED bound empty, so a release without the flag
     turns the checkout back off), or the values from joining_env() for `release --joining-on`. leads: the set values
-    from lead_env(), bound as plain text joining on or off (LEAD_FROM once: --joining-on binds its own)."""
+    from lead_env(), bound as plain text joining on or off (LEAD_FROM once: --joining-on binds its own).
+    paused (`release --joining-paused`, 2026-12-27): everything --joining-on binds, except JOIN_ENABLED ''."""
     out = [
         {'type': 'kv_namespace', 'name': 'SITE', 'namespace_id': site_ns},
         {'type': 'kv_namespace', 'name': 'DAYPASS', 'namespace_id': daypass_ns},
         {'type': 'd1', 'name': 'JOIN_DB', 'id': d1_id},
         {'type': 'plain_text', 'name': 'SITE_URL', 'text': f'https://{DOMAIN}'},
         # Online joining (src/data/site.ts joinOnlineEnabled, server/join.js): off unless release --joining-on.
-        {'type': 'plain_text', 'name': 'JOIN_ENABLED', 'text': 'true' if joining else ''},
+        {'type': 'plain_text', 'name': 'JOIN_ENABLED', 'text': 'true' if joining and not paused else ''},
         {'type': 'plain_text', 'name': 'ABC_AGREEMENTS_ENABLED', 'text': 'true' if joining else ''},
         # Meta Conversions API off until General Counsel answers (as on the test site).
         {'type': 'plain_text', 'name': 'META_CAPI_ENABLED', 'text': 'false'},
@@ -689,7 +697,7 @@ def load_stamp(path=None):
 
 # ---------------------------------------------------------------- upload steps
 
-def prepare(cfg, step, restored=False, joining=False):
+def prepare(cfg, step, restored=False, joining=False, paused=False):
     """Every check before an upload (stage or release). Uploads nothing. Returns what the upload needs.
     joining: `release --joining-on` (technical reviewer, 2026-12-19): the checkout and ABC writes on, only after every
     joining check passes; without it the build must be joining off, and the release binds both switches empty."""
@@ -702,6 +710,10 @@ def prepare(cfg, step, restored=False, joining=False):
     bad = stamp_problems(stamp, build, files, source_hash(build)) + refusals(os.environ, index_html)
     if joining and step != 'release':
         bad.append('--joining-on is for release only (stage and cutover go with joining off)')
+    # --joining-paused: a joining-on build with every joining check and binding, but JOIN_ENABLED '' (sign-ups stay
+    # paused). Never with --joining-on, never outside release (main() and release() refuse both too).
+    if paused and (not joining or step != 'release'):
+        bad.append('--joining-paused is for release only, on its own (not with --joining-on)')
     if not joining:
         bad += joining_off_problems(stamp)
     join_vals, join_env_bad = joining_env(os.environ) if joining else (None, [])
@@ -743,7 +755,7 @@ def prepare(cfg, step, restored=False, joining=False):
     if bad:
         raise SystemExit('Refused: ' + '; '.join(bad) + '. Nothing was uploaded.')
     site_ns, daypass_ns = namespace_id(cfg, SITE_NS_TITLE), namespace_id(cfg, DAYPASS_NS_TITLE)
-    binds = bindings(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals)
+    binds = bindings(build, site_ns, daypass_ns, db, joining=join_vals, leads=lead_vals, switches=switch_vals, paused=paused)
     bad = refusals(os.environ, index_html, binds, secrets, joining=joining)
     # The schedules this release sets must fit in the account's cron triggers, checked before anything is uploaded.
     counts = account_cron_counts(cfg)
@@ -758,7 +770,7 @@ def prepare(cfg, step, restored=False, joining=False):
     if lead_note:
         print(lead_note)
     return {'build': build, 'stamp': stamp, 'files': files, 'binds': binds, 'site_ns': site_ns, 'daypass_ns': daypass_ns, 'd1': db,
-            'joining': bool(joining)}
+            'joining': bool(joining), 'paused': bool(paused)}
 
 
 def crons(joining):
@@ -909,21 +921,55 @@ def stage():
                    f'within {MAX_AGE_HOURS} hours of the build.')
 
 
+def check_paused(base, build, read_settings, read=None):
+    """After a --joining-paused upload (2026-12-27): the Worker's JOIN_ENABLED reads back '' (plain text), the sign-up
+    API answers 404 (/api/join/plans?club=9554), and /api/join/version answers this build. Any difference stops."""
+    got_b = next((b for b in ((read_settings() or {}).get('bindings') or []) if b.get('name') == 'JOIN_ENABLED'), None)
+    if not got_b or got_b.get('type') != 'plain_text' or got_b.get('text') != '':
+        shown = None if not got_b else (got_b.get('text') if got_b.get('type') == 'plain_text' else f'<{got_b.get("type")}>')
+        raise SystemExit(f'the Worker\'s JOIN_ENABLED reads back as {shown!r}, not \'\': sign-ups may be open. '
+                         f'Stop them now (a person decides): {KILL_JOINING}')
+
+    def default_read(u):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u, headers={'user-agent': 'hype-live-deploy-check', 'cache-control': 'no-cache'}), timeout=15) as r:
+                return r.status, json.loads(r.read().decode('utf-8') or '{}')
+        except urllib.error.HTTPError as e:
+            return e.code, {}
+    read = read or default_read
+    status, _ = read(f'{base}/api/join/plans?club=9554')
+    if status != 404:
+        raise SystemExit(f'{base}/api/join/plans?club=9554 answered {status}, not 404: sign-ups may be open. '
+                         f'Stop them now (a person decides): {KILL_JOINING}')
+    status, body = read(f'{base}/api/join/version')
+    got = str((body or {}).get('build') or '')
+    if status != 200 or got != build:
+        raise SystemExit(f'{base}/api/join/version answered {status} with build {got or "none"}, not {build}.')
+    print(f'  joining paused: JOIN_ENABLED \'\', /api/join/plans 404, /api/join/version {build}')
+
+
 def release():
     need_go('release')
     restored = '--restored' in sys.argv
     joining = '--joining-on' in sys.argv
+    paused = '--joining-paused' in sys.argv
+    if joining and paused:
+        raise SystemExit('Refused: --joining-on and --joining-paused together. Nothing was uploaded.')
     cfg = settings()
-    ctx = prepare(cfg, 'release', restored=restored, joining=joining)
+    ctx = prepare(cfg, 'release', restored=restored, joining=joining or paused, paused=paused)
     print(f'Releasing build {ctx["build"]} to https://{DOMAIN}/' + (' (a kept release, put back)' if restored else '')
-          + (' with JOINING ON: the checkout, ABC writes and the 15-minute follow-up' if joining else ' with joining off'))
+          + (' with JOINING PAUSED: a joining-on build and its settings, JOIN_ENABLED empty (reopen: join-switch.py live restore)' if paused
+             else ' with JOINING ON: the checkout, ABC writes and the 15-minute follow-up' if joining else ' with joining off'))
     if not restored:
         keep_release(cfg, ctx, 'release')
     failed = upload(cfg, ctx)
+    read_settings = lambda: dp.api('GET', f'{cfg["api"]}/workers/scripts/{SCRIPT}/settings')
     run_checks([('check_new_worker', lambda: dp.check_new_worker(f'https://{DOMAIN}', ctx['build'])),
-                ('check_lead_from', lambda: check_lead_from(ctx['binds'], lambda: dp.api('GET', f'{cfg["api"]}/workers/scripts/{SCRIPT}/settings')))]
+                ('check_lead_from', lambda: check_lead_from(ctx['binds'], read_settings))]
                + ([('check_terms_version', lambda: check_terms_version(f'https://{DOMAIN}', ctx['stamp']['termsVersion']))]
-                  if joining else []), failed, joining=joining)
+                  if joining or paused else [])
+               + ([('check_paused', lambda: check_paused(f'https://{DOMAIN}', ctx['build'], read_settings))] if paused else []),
+               failed, joining=joining)   # paused: sign-ups are off, so no "ON without the follow-up" warning
     finish(failed, f'Live: https://{DOMAIN}/ (build {ctx["build"]}). Kept releases: {cfg["releases"]}.\n' + release_rollback_steps(cfg),
            joining=joining)
 
@@ -1116,7 +1162,9 @@ if __name__ == '__main__':
     step = sys.argv[1] if len(sys.argv) > 1 else ''
     if step not in steps:
         raise SystemExit('Usage: deploy-live.py stage | cutover --plan | cutover --jamal-said-go | release --jamal-said-go '
-                         '[--restored] [--joining-on] | restore <commit> | rollback --jamal-said-go')
+                         '[--restored] [--joining-on | --joining-paused] | restore <commit> | rollback --jamal-said-go')
     if '--joining-on' in sys.argv and step != 'release':
         raise SystemExit('--joining-on is for release only: stage and cutover go with joining off. Nothing changed.')
+    if '--joining-paused' in sys.argv and step != 'release':
+        raise SystemExit('--joining-paused is for release only: stage and cutover go with joining off. Nothing changed.')
     steps[step]()
