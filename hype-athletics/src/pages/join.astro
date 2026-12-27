@@ -571,10 +571,15 @@ const clubs = clubIds.map((id) => {
   }
   // What you pay and when, as a short timeline (Jamal, 2026-12-16: fewer words and numbers). Every number is ABC's.
   // Rows: [when, what, small print]. The yearly fee comes first when it falls before the first monthly payment.
+  // Front desk pass mode (2026-12-27, legal's reason: nothing is due today): "today" amounts say "at sign-up". One
+  // switch for every amount label on the plan cards, the chosen plan and the timeline; off, the words are as before.
+  const nowWord = () => (deskMode() ? 'at sign-up' : 'today');
+  const nowRow = (rows: string[][]) => (deskMode() ? rows.map((r, i) => (i === 0 && r[0] === 'Today' ? ['At sign-up', ...r.slice(1)] : r)) : rows);
+  const nowLine = (s: string) => (deskMode() ? s.replace(/^Due today:/, 'Due at sign-up:') : s);
   function payRows(p: Json) {
-    const om = oneMonthTerms(p); if (om) return om.rows;   // One Month pass: counsel's rows only (server/join-flow.mjs)
+    const om = oneMonthTerms(p); if (om) return nowRow(om.rows);   // One Month pass: counsel's rows only (server/join-flow.mjs)
     const d = firstDues(p); const n = nextPayments(p);
-    const rows: string[][] = [['Today', money(p.dueToday.total), '']];
+    const rows: string[][] = [[deskMode() ? 'At sign-up' : 'Today', money(p.dueToday.total), '']];
     if (n) {
       if (n.fee) rows.push([n.fee.on, `${money(n.fee.amount)} yearly fee`, n.fee.when ? n.fee.when : `then every ${n.fee.on}`]);   // June 1: counsel's words
       rows.push([n.firstDue, `${money(n.monthly)}, then every month`, '']);
@@ -588,7 +593,7 @@ const clubs = clubIds.map((id) => {
     const after = endOfTerm(p);
     // "Due today: $49 enrollment fee + $40 first month = $89" (HYPE's ask; counsel's words), from ABC's own lines.
     // It takes the place of the bare "Today $89" row; without ABC's parts the row stays as before.
-    const parts = oneMonthTerms(p) ? '' : dueTodayLine(p);
+    const parts = oneMonthTerms(p) ? '' : nowLine(dueTodayLine(p));
     const rows = parts ? payRows(p).slice(1) : payRows(p);
     return `${parts ? `<p class="due-parts"><b>${esc(parts)}</b></p>` : ''}<ol class="tl">${rows.map(([a, b, c], i) => `<li${i === 0 && !parts ? ' class="now"' : ''}><span class="tl-when">${esc(a)}</span><span class="tl-what">${esc(b)}${c ? `<small>${esc(c)}</small>` : ''}</span></li>`).join('')}</ol>${after ? `<p class="after">${esc(after)}</p>` : ''}`;
   }
@@ -743,7 +748,7 @@ const clubs = clubIds.map((id) => {
   function renderChosen() {
     const p = st.plan; const box = $('[data-chosen]'); if (!p) { box.innerHTML = ''; return; }
     box.innerHTML = `<div class="chosen-in"><span class="chosen-mark" aria-hidden="true"></span>
-      <p><b>${esc(planTitle(p))}</b><span class="muted small">${esc(clubInfo().name)} · ${money(p.dueToday.total)} today</span></p>
+      <p><b>${esc(planTitle(p))}</b><span class="muted small">${esc(clubInfo().name)} · ${money(p.dueToday.total)} ${nowWord()}</span></p>
       <button type="button" class="linkish small" data-change>Change</button></div>`;
     $('[data-change]', box).addEventListener('click', () => show('plan'));
     renderKeyTerms();

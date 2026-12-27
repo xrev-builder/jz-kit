@@ -61,6 +61,34 @@ test('front desk pass mode (2026-12-27): its labels, no tick, the key-terms rows
   assert.equal(/purchase|p\.code[^}]*events|firstName/.test(ev.slice(ev.indexOf('events:'))), false);
 });
 
+test('front desk pass mode: no "today" amount text remains; every "today" on the page is switched or never shown in this mode', () => {
+  // The switches (2026-12-27): plan cards and timeline, the chosen plan, the "Due today:" parts line, the summary and
+  // the phone bar.
+  assert.ok(PAGE.includes("const nowWord = () => (deskMode() ? 'at sign-up' : 'today');"));
+  assert.ok(PAGE.includes("const nowLine = (s: string) => (deskMode() ? s.replace(/^Due today:/, 'Due at sign-up:') : s);"));
+  assert.ok(PAGE.includes("const rows: string[][] = [[deskMode() ? 'At sign-up' : 'Today', money(p.dueToday.total), '']];"));
+  assert.ok(PAGE.includes('if (om) return nowRow(om.rows);'));
+  assert.ok(PAGE.includes("const parts = oneMonthTerms(p) ? '' : nowLine(dueTodayLine(p));"));
+  assert.ok(PAGE.includes('${money(p.dueToday.total)} ${nowWord()}</span></p>'));
+  assert.ok(PAGE.includes("const dueWord = deskMode() ? 'Due at sign-up' : 'Due today';"));
+  assert.ok(PAGE.includes("$('[data-mbar-due-label]').textContent = dueWord;"));
+  // Every other line with the word "today" (comments aside), and why it never shows in pass mode.
+  const ALLOWED = [
+    ['One card for today and every month', 'card step choice; the card step is hidden in pass mode (prepareDesk)'],
+    ['Card for today, checking or savings', 'card step choice; hidden in pass mode'],
+    ['data-mbar-due-label>Due today<', 'the markup default; renderSummary sets dueWord before the bar shows'],
+    ["const nowWord = ", 'the switch'], ["const nowRow = ", 'the switch'], ["const nowLine = ", 'the switch'],
+    ["deskMode() ? 'At sign-up' : 'Today'", 'the switch'], ["i === 0 && a === 'Today' ? ['At sign-up'", 'deskTerms'],
+    ["const dueWord = deskMode()", 'the switch'],
+    ["preparePay('today'", 'a phase name, not shown'], ["phase === 'today'", 'a phase name, not shown'], ["phase: 'today'", 'a phase name'],
+    ['card for today’s', 'card step; never in pass mode'], ['Paid today', 'the done screen of a card sale; a pass uses showPass'],
+  ];
+  const lines = PAGE.split('\n').filter((l) => /\btoday\b/i.test(l) && !/^\s*(\/\/|\/\*|\*)/.test(l));
+  for (const l of lines) assert.ok(ALLOWED.some(([s]) => l.includes(s)), `a "today" not handled in pass mode: ${l.trim().slice(0, 140)}`);
+  // Off: the words are as before (each switch keeps the old word when deskMode() is false).
+  assert.ok(PAGE.includes("deskMode() ? 'at sign-up' : 'today'") && PAGE.includes("deskMode() ? 'At sign-up' : 'Today'"));
+});
+
 test('no-card copy: with the step heading hidden, opening a step focuses the step itself, never nowhere', () => {
   const from = PAGE.indexOf('const h = $(`[data-step="${step}"] h2`);');
   assert.ok(from > 0, 'no step heading focus');
