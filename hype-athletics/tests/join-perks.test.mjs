@@ -14,12 +14,15 @@ const highlights = (gym) => {
 };
 
 test('/join/ step 1: three facts a gym, never the turf; each is in the site\'s own list, word for word', () => {
-  const left = /perks: l\.highlights\.filter\(\(h\) => h !== '([^']+)'\)\.slice\(0, 3\) \};/.exec(PAGE);
-  assert.ok(left, 'the one place that picks them');
-  assert.ok(highlights('dearborn-heights').includes(left[1]), 'the name left out is still the list\'s own words');
-  const shown = (gym) => highlights(gym).filter((h) => h !== left[1]).slice(0, 3);
-  assert.deepEqual(shown('dearborn-heights'), ['Eight basketball courts and an indoor track', 'Co-ed gym and women-only gym', 'Women-only group fitness']);
+  assert.ok(PAGE.includes('perks: l.highlights.filter((h) => !JOIN_PERKS[id] || JOIN_PERKS[id].includes(h)).slice(0, 3) };'), 'the one place that picks them');
+  const picks = /const JOIN_PERKS: Record<string, string\[\]> = \{ 'dearborn-heights': \[([^\]]*)\] \};/.exec(PAGE);
+  assert.ok(picks, 'only Dearborn Heights is picked by name');
+  const named = { 'dearborn-heights': [...picks[1].matchAll(/'([^']+)'/g)].map((m) => m[1]) };
+  const shown = (gym) => highlights(gym).filter((h) => !named[gym] || named[gym].includes(h)).slice(0, 3);
+  // A name that no longer matches the site's list would drop out here.
+  assert.deepEqual(shown('dearborn-heights'), ['Eight basketball courts and an indoor track', 'Co-ed gym and women-only gym', 'Steam rooms and saunas']);
   assert.deepEqual(shown('wayne'), ['Basketball and volleyball courts', 'Fitness floor and weight room', 'Indoor track']);
-  // Why: the tour marks the turf Programs and Rentable. If HYPE opens it to members, this fails and the line can return.
+  assert.match(SITE, /id: 'sauna', name: 'Steam rooms & saunas', location: 'dearborn-heights'[\s\S]{0,600}?access: \['Members'\]/);
+  // Why no turf: the tour marks it Programs and Rentable. If HYPE opens it to members, this fails and the line can return.
   assert.match(SITE, /id: 'turf', name: 'Indoor turf', location: 'dearborn-heights'[\s\S]{0,600}?access: \['Programs', 'Rentable'\]/);
 });

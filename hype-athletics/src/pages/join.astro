@@ -45,12 +45,14 @@ const termsVersionShown = await termsVersion();
 const turnstileKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? '';
 const clubIds = ['dearborn-heights', 'wayne'] as const;
 const clubNumbers: Record<string, string> = { 'dearborn-heights': '9554', wayne: '9553' };
+// Dearborn Heights' three are picked by name (Chief of Staff, 2026-12-27); a gym not named here shows its first three. Not
+// the indoor turf: it is for programs and rentals (src/data/site.ts facilities 'turf' access).
+const JOIN_PERKS: Record<string, string[]> = { 'dearborn-heights': ['Eight basketball courts and an indoor track', 'Co-ed gym and women-only gym', 'Steam rooms and saunas'] };
 const clubs = clubIds.map((id) => {
   const l = locations[id];
   return { number: clubNumbers[id], id, name: l.name, street: l.street, city: l.city, region: l.region, zip: l.zip, phone: l.phone, phoneHref: l.phoneHref, mapsUrl: l.mapsUrl, hours: l.hours ?? [],
-    // "What you get" on step 1: the site's own facts for this gym, unchanged, less what a membership doesn't include. The
-    // indoor turf is for programs and rentals (src/data/site.ts facilities 'turf' access), so it stays off this page.
-    perks: l.highlights.filter((h) => h !== 'Indoor turf soccer complex').slice(0, 3) };
+    // "What you get" on step 1: three of the site's own facts for this gym, word for word, all part of a membership.
+    perks: l.highlights.filter((h) => !JOIN_PERKS[id] || JOIN_PERKS[id].includes(h)).slice(0, 3) };
 });
 ---
 <Base title="Join HYPE" description="Join HYPE Athletics online: choose your gym and plan, see every price before you pay, and pay securely."
