@@ -54,7 +54,9 @@ repo: the source the build saw is checked against `git archive <commit>`.
                              paypage_not_ready) are shut. Needs join-migrate.sh first (pass_code). Release only, alone.
                              Off again: join-switch.py live off (sign-ups off), or a release with another mode.
   restore <commit>           Local only, changes nothing online: unpacks a kept release (releases/<commit>/dist.tar.gz
-                             into dist/, its stamp into .astro/). Then, with Jamal's go:
+                             into dist/, its stamp and share photo record into .astro/). A release kept before
+                             2026-12-27's fix has no share photo record: restore stops, changes nothing and prints how
+                             to make it (rebuild that commit first). Then, with Jamal's go:
                              HYPE_BUILD_ID=<commit> deploy-live.py release --restored --jamal-said-go
                              (--restored waives the 48-hour limit only when dist/ is exactly that kept release).
   rollback --jamal-said-go   Undo a cutover: detaches hypeathletics.org and www from the Worker and re-creates every
@@ -80,8 +82,8 @@ Refuses before any upload when:
   - the D1 tables and columns differ from deploy/join-schema.sql (checked before any KV namespace is made);
   - the staging hostname already has a DNS record that is not this Worker's own Custom Domain;
   - two KV namespaces share a production title.
-Every stage and release keeps dist/ (tarball), the stamp and the record in releases/<commit>/ (the HYPE client folder,
-outside the repo; the newest 3 are kept).
+Every stage and release keeps dist/ (tarball), the stamp, the share photo record and the record in releases/<commit>/
+(the HYPE client folder, outside the repo; the newest 3 are kept).
 
 Settings (environment; no defaults, because each is HYPE's account and the person running it chooses):
   CLOUDFLARE_API_TOKEN   its own token, entered by Jamal, scoped to HYPE's account and the hypeathletics.org zone:
@@ -116,6 +118,9 @@ _spec.loader.exec_module(dp)   # shared pieces only; nothing in it runs on impor
 
 ROOT, DIST = dp.ROOT, dp.DIST
 STAMP = os.path.join(ROOT, '.astro', 'build-stamp.json')   # integrations/build-stamp.mjs
+# The share photo record (integrations/og-images.mjs): the build's day and each page's share photo. The built-site tests
+# read it, so a release is kept with it and restore puts it back (Chief of Staff, 2026-12-27).
+OG_SOURCES = os.path.join(ROOT, '.astro', 'og-sources.json')
 SCHEMA = os.path.join(HERE, 'join-schema.sql')
 SCRIPT = 'hype-athletics-live'
 DOMAIN = 'hypeathletics.org'
@@ -846,10 +851,52 @@ def check_lead_from(binds, read):
     print(f'  LEAD_FROM reads back as bound: {got!r}')
 
 
+def og_problem(rec, stamp, files):
+    """Why rec can't be the share photo record of this release ('' when it can)."""
+    if not isinstance(rec, dict) or not isinstance(rec.get('pages'), dict) or not rec['pages'] \
+            or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(rec.get('buildDate') or '')):
+        return 'is missing, unreadable or incomplete'
+    day = (stamp or {}).get('buildDate')
+    if day and rec['buildDate'] != day:
+        return f'was made with the build day {rec["buildDate"]}, but the release was built with {day}'
+    extra = sorted(set(rec['pages']) - set(files or {}))
+    if extra:
+        return f'names {len(extra)} pages the release does not have (e.g. {extra[:3]})'
+    return ''
+
+
+def og_how_to(build, stamp, folder):
+    """How to make the share photo record of a kept release that has none (every release kept before 2026-12-27's fix)."""
+    stamp = stamp or {}
+    day = stamp.get('buildDate') or ''
+    if not day:   # built with no HYPE_BUILD_DATE: the day it was in Detroit when the build finished
+        try:
+            from zoneinfo import ZoneInfo
+            t = datetime.datetime.fromisoformat(str(stamp.get('builtAt')).replace('Z', '+00:00'))
+            day = t.astimezone(ZoneInfo('America/Detroit')).strftime('%Y-%m-%d')
+        except Exception:
+            day = '<the day it was built, YYYY-MM-DD>'
+    privacy = stamp.get('privacyDate') or '<its privacy date, YYYY-MM-DD>'
+    join = 'PUBLIC_JOIN_ONLINE=1 ' if stamp.get('joinOnline') is True else ''
+    return ('To make it, rebuild that commit first (only this one file is taken from the rebuild; the kept pages stay as they are):\n'
+            f'  1. In a separate clean checkout of {build}, with its node_modules:\n'
+            f'     HYPE_BUILD_ID={build} HYPE_BUILD_DATE={day} HYPE_PRIVACY_EFFECTIVE_DATE={privacy} {join}npm run build\n'
+            f'  2. Copy that checkout\'s .astro/og-sources.json to {os.path.join(folder, "og-sources.json")}\n'
+            f'  3. Run again: python3 deploy/deploy-live.py restore {build}')
+
+
 def keep_release(cfg, ctx, step):
-    """dist/ as a tarball, the stamp and the record, in the durable releases folder; the newest 3 are kept."""
+    """dist/ as a tarball, the stamp, the share photo record and the record, in the durable releases folder; the newest
+    3 are kept. A release that could not be restored later is refused here, before any upload."""
+    og = load_stamp(OG_SOURCES)
+    bad = og_problem(og, ctx['stamp'], ctx['files'])
+    if not bad and os.path.abspath(str(og.get('dist') or '')) != os.path.abspath(DIST):
+        bad = f'is from another build folder ({og.get("dist")})'
+    if bad:
+        raise SystemExit(f'Refused: .astro/og-sources.json {bad}, so this release could not be put back later. Build again. Nothing was uploaded.')
     folder = os.path.join(cfg['releases'], ctx['build'])
     os.makedirs(folder, exist_ok=True)
+    json.dump(og, open(os.path.join(folder, 'og-sources.json'), 'w'), indent=1)
     with tarfile.open(os.path.join(folder, 'dist.tar.gz'), 'w:gz') as tar:
         tar.add(DIST, arcname='dist')
     json.dump(ctx['stamp'], open(os.path.join(folder, 'build-stamp.json'), 'w'), indent=1, sort_keys=True)
@@ -1103,6 +1150,12 @@ def restore():
     tar_path, stamp_path = os.path.join(folder, 'dist.tar.gz'), os.path.join(folder, 'build-stamp.json')
     if not (os.path.isfile(tar_path) and os.path.isfile(stamp_path)):
         raise SystemExit(f'No kept release {build} in {releases_dir()}. Nothing changed.')
+    # Before anything is touched: without the share photo record the built-site tests would stop the release later.
+    stamp, og = load_stamp(stamp_path), load_stamp(os.path.join(folder, 'og-sources.json'))
+    bad = og_problem(og, stamp, (stamp or {}).get('files'))
+    if bad:
+        raise SystemExit(f'The kept release {build} can\'t be put back yet: its share photo record (og-sources.json) {bad}. '
+                         f'Nothing changed.\n{og_how_to(build, stamp, folder)}')
     if os.path.isdir(DIST):
         shutil.rmtree(DIST)
     os.makedirs(os.path.dirname(DIST), exist_ok=True)
@@ -1116,7 +1169,9 @@ def restore():
             tar.extractall(os.path.dirname(DIST))
     os.makedirs(os.path.dirname(STAMP), exist_ok=True)
     shutil.copyfile(stamp_path, STAMP)
-    print(f'Put back {build} into {DIST} and {STAMP}. Next, with Jamal\'s go:\n'
+    # The record names the dist/ folder it was built in, and the tests compare it: now it is this checkout's.
+    json.dump({**og, 'dist': DIST + os.sep}, open(OG_SOURCES, 'w'), indent=1)
+    print(f'Put back {build} into {DIST}, with {STAMP} and {OG_SOURCES}. Next, with Jamal\'s go:\n'
           f'  HYPE_BUILD_ID={build} python3 deploy/deploy-live.py release --restored --jamal-said-go')
 
 

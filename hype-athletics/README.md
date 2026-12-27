@@ -66,6 +66,12 @@ attaches hypeathletics.org and www, removes staging; any failure prints what was
 only), then `HYPE_BUILD_ID=<commit> ... release --restored --jamal-said-go`. To undo a cutover: `rollback --jamal-said-go`
 (tries every record, then prints what is still missing). Each stage and release is kept in the HYPE client folder's
 `releases/` (newest 3). Its docstring lists the settings, the token's scopes and every refusal.
+`restore` works in a clean checkout that was never built: it puts back dist/, `.astro/build-stamp.json` and
+`.astro/og-sources.json` (the share photo record the built-site tests read). **Releases kept before this fix (2026-12-27)
+don't have `og-sources.json` and need a rebuild of that commit first:** `restore` stops before changing anything and
+prints the exact build command and where to copy the one file. The kept pages are still the ones released. The built-site
+tests also compare the pages with the checkout's stored lists (`tests/fixtures/live-*.json`), so restore in a checkout
+whose lists were stored from that same release.
 Emergency fallback (restore re-runs today's live build tests on the old dist/): Cloudflare's own Worker rollback. Per
 Cloudflare's docs (Workers > Versions & deployments > Rollbacks, read 2026-12-19): it can go back to any of the 100
 most recently published versions, and versions older than 30 days may be deleted. To roll back in the dashboard:
