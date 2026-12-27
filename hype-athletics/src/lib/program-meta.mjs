@@ -1,5 +1,5 @@
 // A program page's meta description (counsel C-a, 2026-12-17). Search results show about 160 characters, and the
-// old plain cut at 160 fell inside prices ("$25" from "$250", "+ transaction fee at checko"). Rules:
+// old plain cut at 160 fell inside prices ("$25" from "$250"). Rules:
 //   - the fee line comes first after the title, so it survives;
 //   - pieces are kept whole or left out, never cut: each fact (fee line, ages, days, time, dates) is one piece, and
 //     the blurb is added a whole sentence at a time;

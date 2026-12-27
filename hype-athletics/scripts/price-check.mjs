@@ -28,7 +28,7 @@ const vite = await createServer({ logLevel: 'silent', server: { middlewareMode: 
 let programs;
 try { ({ programs } = await vite.ssrLoadModule('/src/data/programs.ts')); } finally { await vite.close(); }
 
-const { mismatch, unread, txFee } = priceMismatches(programs, byGym);
+const { mismatch, unread } = priceMismatches(programs, byGym);
 for (const [gym, t] of Object.entries(readAt)) console.log(`${gym}: read ${t}, ${byGym[gym].length} items`);
 console.log('');
 if (!mismatch.length) console.log('No price mismatches: every compared program matches LeagueApps.');
@@ -38,14 +38,9 @@ else {
     console.log(`- ${x.slug} (${x.gym}, LeagueApps ${x.id}): programs.ts ${x.hand ?? 'no fee'}${x.note ? ` [note: ${x.note}]` : ''}; LeagueApps ${x.leagueapps ?? 'none readable or free'}`);
   }
 }
-if (txFee.length) {
-  console.log('');
-  console.log(`${txFee.length} transaction-fee flag mismatch(es). Re-read the LeagueApps page and correct txFee in programs.ts:`);
-  for (const x of txFee) console.log(`- ${x.slug} (${x.gym}, LeagueApps ${x.id}): programs.ts txFee ${x.hand}; LeagueApps ${x.leagueapps}`);
-}
 if (unread.length) {
   console.log('');
   console.log(`${unread.length} program(s) with a LeagueApps link not in the read (past, private or skipped), so not compared:`);
   for (const x of unread) console.log(`- ${x.slug} (${x.gym}, LeagueApps ${x.id})`);
 }
-process.exit(mismatch.length || txFee.length ? 1 : 0);
+process.exit(mismatch.length ? 1 : 0);

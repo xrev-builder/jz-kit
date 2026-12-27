@@ -12,9 +12,8 @@ const sport = sportById[p.sport];
 // The label on each day ("Starts Dec 21" turns "In progress" on the start day by itself; server/dated.mjs).
 const stSegs = segs((d) => statusOn(p, d));
 const when = [p.days, p.time].filter(Boolean).join(' · ');
-// The price: amount (with a "/month" unit), the transaction-fee words beside it when flagged (never hidden, on any
-// screen), then the rest of the note (hidden on phones, as before). src/lib/fee-text.mjs.
-const fee = feeParts(p.fee, p.feeNote, p.txFee, p.frontDesk);
+// The price: amount (with a "/month" unit), then the rest of the note (hidden on phones). src/lib/fee-text.mjs.
+const fee = feeParts(p.fee, p.feeNote);
 const text = `${p.title} ${sport.name} ${loc.name} ${p.ages ?? ''} ${p.days ?? ''}`.toLowerCase();
 ---
 <article class="pc" data-sport={p.sport} data-loc={p.location} data-ages={bucketsFor(p).join(' ')} data-text={text}>
@@ -34,7 +33,7 @@ const text = `${p.title} ${sport.name} ${loc.name} ${p.ages ?? ''} ${p.days ?? '
   </ul>
   <div class="foot">
     <p class="fee">
-      {fee ? <><b class="mono">{fee.amount}</b>{fee.words && <span class="tx">{' ' + fee.words}</span>}{fee.rest && <span class="muted">{' · ' + fee.rest}</span>}</> : <span class="ask">Call for pricing</span>}
+      {fee ? <><b class="mono">{fee.amount}</b>{fee.rest && <span class="muted">{' · ' + fee.rest}</span>}</> : <span class="ask">Call for pricing</span>}
     </p>
     {p.url ? (
       <a href={p.url} class="btn btn-primary btn-sm reg" rel="noopener" target="_blank" data-track="program_register_click" data-program={p.slug} data-sport={p.sport} data-location={p.location} data-placement="card">
@@ -71,12 +70,9 @@ const text = `${p.title} ${sport.name} ${loc.name} ${p.ages ?? ''} ${p.days ?? '
   .fee { font-size: var(--t-13); min-width: 0; }
   .ask { color: var(--fg-2); font-size: var(--t-14); }
   .fee b { font-size: var(--t-21); font-weight: 500; color: var(--fg); }
-  .fee .tx { color: var(--fg-2); }
   @media (max-width: 599px) {
     .pc { padding: 20px; gap: 10px; }
     .fee .muted { display: none; }
-    /* The transaction-fee words on their own line under the amount, kept together (not split beside the button). */
-    .fee .tx { display: block; }
     .title { font-size: var(--t-21); }
   }
 </style>

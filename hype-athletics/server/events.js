@@ -28,9 +28,6 @@ export const FIELDS = {
   kind: ['type', 'programType'],
   price: ['price', 'cost'],
   free: ['free', 'isFree'],
-  // Whether the fee line adds "+ Transaction Fee" (counsel and CTO, 2026-12-17). Read only as a true/false value;
-  // anything else (missing, a number, text) gives no flag, so no note. UNVERIFIED like the rest.
-  txFee: ['hasTransactionFee', 'transactionFee'],
   state: ['state'],
   hidden: ['private', 'isPrivate', 'deleted'],
 };
@@ -43,7 +40,17 @@ export const FIELDS = {
 // and again when a saved list is served, so a list saved before this change cannot bring it back.
 export const HIDDEN_LA_IDS = Object.freeze(['5259743']);
 // String(): a saved list or a future parse that keeps the id as a number (5259743) is dropped the same (CTO, 2026-12-18).
-export const shown = (it) => Boolean(it) && !HIDDEN_LA_IDS.includes(String(it.id));
+export const shown = (it) => Boolean(it) && !HIDDEN_LA_IDS.includes(String(it.id)) && !CHECKOUT_FEE.test(String(it.title ?? ''));
+
+// Words about an extra fee for paying ("transaction fee", "processing fee at checkout", "plus fees"): never on the site
+// (Jamal, 2026-12-27: "dont say anything like this on the site again"). No fee field is read from LeagueApps, and a
+// listing whose own name says it is not shown. The built site is checked with the same rule (tests/build-share.test.mjs).
+// Not caught, on purpose: HYPE's own enrollment, yearly and annual fees. Kept here, not in the module the page bundles.
+export const CHECKOUT_FEE = new RegExp([
+  String.raw`\b(?:transaction|processing|convenience|handling|booking|checkout|service|platform|card)[\s-]+(?:fees?|charges?|surcharges?)\b`,
+  String.raw`\b(?:fees?|charges?|surcharges?)\s+(?:(?:may\s+)?(?:apply|applies|added|due)\s+)?(?:at|on|during)\s+(?:online\s+)?(?:checkout|registration)\b`,
+  String.raw`\bplus\s+(?:a\s+)?(?:fees?|surcharges?)\b`,
+].join('|'), 'i');
 
 // The response's list of programs: the body itself, or one of these fields.
 export const LIST_FIELDS = ['programs', 'results', 'data'];
@@ -111,10 +118,7 @@ export function parseProgram(raw) {
   if (!id || !kind || !KINDS.includes(kind) || !title || title.length > MAX_TITLE || !start || !price) return null;
   // "Free" is held (Chief of Staff for Jamal, 2026-12-17): a program LeagueApps marks free is listed with no price.
   const fee = price === 'Free' ? null : price;
-  // The transaction-fee flag: only a real boolean, and only beside a price. The page prints its own fixed words for
-  // it (src/lib/fee-text.mjs); nothing from the source is copied.
-  const txv = field(raw, FIELDS.txFee);
-  return checkItem({ id, kind, title, start, fee, ...(fee && typeof txv === 'boolean' ? { txFee: txv } : {}) });
+  return checkItem({ id, kind, title, start, fee });
 }
 
 // The program list in a response body, or null.

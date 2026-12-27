@@ -244,72 +244,70 @@ test('staff changes 2026-12-17: Premier Winter has no Register anywhere, removed
   if (existsSync(saad)) assert.ok(readShown(saad).includes('href="https://hypedearborn.leagueapps.com/events/5244188-saad-soccer-train--play-mondays"'), 'Saad Soccer Mondays does not link the exact address');
 });
 
-// The transaction-fee note (General Counsel, 2026-12-17): a flagged program's price reads "<amount> + transaction fee at
-// checkout" on its page, on every card and in its home row; an unflagged one (every Wayne program) never has the words.
-// The flags come from src/data/programs.ts, loaded the way the build loads it.
-const WORDS = '+ transaction fee at checkout';
+// A program price is just the price (Jamal, 2026-12-27: "get rid of 'transaction fee on checkout' and dont say anything
+// like this on the site again"; it replaces counsel's words of 2026-12-17). The programs come from src/data/programs.ts,
+// loaded the way the build loads it.
 const text = (h) => unesc(h.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ');
 async function loadPrograms() {
   const { createServer } = await import('vite');
   const vite = await createServer({ logLevel: 'silent', server: { middlewareMode: true }, appType: 'custom' });
   try { return (await vite.ssrLoadModule('/src/data/programs.ts')).programs; } finally { await vite.close(); }
 }
-test('transaction fee: flagged prices carry counsel\'s words on the page, cards and home row; no unflagged or Wayne price does', { skip }, async () => {
-  const { feeParts, feeLine, TX_FEE_WORDS_ONLINE } = await import('../src/lib/fee-text.mjs');
+test('program prices: the page, card, home row, JSON-LD and llms.txt show the price and its own note, nothing after it; both gyms', { skip }, async () => {
+  const { feeParts, feeLine } = await import('../src/lib/fee-text.mjs');
   const programs = await loadPrograms();
-  const desk = programs.filter((p) => p.frontDesk && p.txFee).map((p) => p.slug).sort();
-  assert.deepEqual(desk, ['tae-kwon-do-adults', 'tae-kwon-do-youth-mwf', 'tae-kwon-do-youth-tue-thu', 'youth-boxing'],
-    'counsel named the three Tae Kwon Do listings and Youth Boxing for the online-checkout words');
+  assert.ok(!programs.some((p) => 'txFee' in p), 'the old flag is back in programs.ts');
   const built = programs.filter((p) => existsSync(join(DIST, 'programs', p.slug, 'index.html')));
-  assert.ok(built.some((p) => p.txFee) && built.some((p) => p.location === 'wayne' && p.fee), 'sanity: flagged and Wayne priced programs are built');
-  assert.ok(!programs.some((p) => p.location === 'wayne' && p.txFee), 'a Wayne program is flagged (none of the 7 Wayne listings showed the marker)');
+  for (const gym of ['dearborn-heights', 'wayne']) assert.ok(built.some((p) => p.location === gym && p.fee), `sanity: a priced ${gym} program is built`);
   const index = readShown(join(DIST, 'programs', 'index.html'));
   const home = readShown(join(DIST, 'index.html'));
+  const llms = readFileSync(join(DIST, 'llms.txt'), 'utf8').split('\n');
   const cards = [...index.matchAll(/<article\b[^>]*class="pc[^"]*"[\s\S]*?<\/article>/g)].map((m) => m[0]);
-  const cardOf = (slug) => cards.find((c) => c.includes(`href="/programs/${slug}/"`));
-  const rowOf = (slug) => (home.match(new RegExp('<li[^>]*data-slug="' + slug + '"[\\s\\S]*?</li>')) || [])[0];
-  let rows = 0;
-  for (const p of built) {
+  for (const p of built.filter((x) => x.fee)) {
+    const f = feeParts(p.fee, p.feeNote);
+    const line = feeLine(p.fee, p.feeNote);
     const html = readShown(join(DIST, 'programs', p.slug, 'index.html'));
-    const own = text(html.split('You might also like')[0]);
-    const card = cardOf(p.slug);
-    const row = rowOf(p.slug);
-    const f = feeParts(p.fee, p.feeNote, p.txFee, p.frontDesk);
-    if (f && f.tx) {
-      const words = p.frontDesk ? TX_FEE_WORDS_ONLINE : WORDS;
-      const other = p.frontDesk ? WORDS : TX_FEE_WORDS_ONLINE;
-      const want = `${f.amount} ${words}`;
-      assert.ok(own.includes(want), `${p.slug}: its page does not show "${want}"`);
-      // The whole fee row, drop-in words included ("$40 drop-in + transaction fee").
-      assert.ok(own.includes(feeLine(p.fee, p.feeNote, p.txFee, p.frontDesk)), `${p.slug}: its fee row is not the full fee line`);
-      if (/\$\d[\d,.]* drop-in/.test(p.feeNote ?? '')) assert.match(own, /\$\d[\d,.]* drop-in \+ transaction fee/, `${p.slug}: drop-in without the words`);
-      for (const h of [own, card ?? '', row ?? '']) assert.ok(!text(h).includes(other), `${p.slug}: shows "${other}"`);
-      assert.ok(card && text(card).includes(want), `${p.slug}: its card does not show "${want}"`);
-      if (row) { rows++; assert.ok(text(row).includes(want), `${p.slug}: its home row does not show "${want}"`); }
-      // JSON-LD: the price stays the plain number.
-      const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
-      assert.ok(!ld.includes('transaction fee'), `${p.slug}: the JSON-LD carries the words`);
-      for (const m of ld.matchAll(/"price":"([^"]*)"/g)) assert.match(m[1], /^\d+(\.\d+)?$/, `${p.slug}: JSON-LD price "${m[1]}"`);
-    } else {
-      assert.ok(!own.includes('transaction fee'), `${p.slug}: unflagged, but its page shows the words`);
-      if (card) assert.ok(!text(card).includes('transaction fee'), `${p.slug}: unflagged, but its card shows the words`);
-      if (row) assert.ok(!text(row).includes('transaction fee'), `${p.slug}: unflagged, but its home row shows the words`);
+    const dd = (html.match(/<dt[^>]*>Fee<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/) || [])[1];
+    assert.equal(text(dd ?? '').trim(), line, `${p.slug}: the Fee row on its page`);
+    // The same on its card and, when it has one, its home row: the amount, then only its own note.
+    const card = cards.find((c) => c.includes(`href="/programs/${p.slug}/"`));
+    assert.ok(card, `${p.slug}: no card`);
+    assert.equal(text((card.match(/<p class="fee"[^>]*>([\s\S]*?)<\/p>/) || [])[1] ?? '').trim(), line, `${p.slug}: the price on its card`);
+    const row = (home.match(new RegExp('<li[^>]*data-slug="' + p.slug + '"[\\s\\S]*?</li>')) || [])[0];
+    if (row) {
+      assert.equal(text((row.match(/<span class="ne-datefee"[^>]*>([\s\S]*?)<\/span>/) || [])[1] ?? '').trim(), f.amount, `${p.slug}: the price on its home row`);
+      assert.ok(text(row).includes(line), `${p.slug}: its home row does not show "${line}"`);
     }
+    for (const m of html.matchAll(/"price":"([^"]*)"/g)) assert.match(m[1], /^\d+(\.\d+)?$/, `${p.slug}: JSON-LD price "${m[1]}"`);
+    const l = llms.find((x) => x.includes(`/programs/${p.slug}/`)) ?? '';
+    assert.ok(l.includes(`${line}. https://`), `${p.slug}: its llms.txt line "${l}"`);
   }
-  // Wayne, wherever its prices show: no card, row or llms.txt line for a Wayne program has the words.
-  // On every day the pages will show, not only the build day (tests/built-page.mjs).
-  const everyCard = [...readShipped(join(DIST, 'programs', 'index.html')).matchAll(/<article\b[^>]*class="pc[^"]*"[\s\S]*?<\/article>/g)].map((m) => m[0]);
-  for (const c of everyCard.filter((c) => /data-loc="wayne"/.test(c))) assert.ok(!text(c).includes('transaction fee'), 'a Wayne card shows the words');
-  for (const m of readShipped(join(DIST, 'index.html')).matchAll(/<li[^>]*data-loc="wayne"[\s\S]*?<\/li>/g)) assert.ok(!text(m[0]).includes('transaction fee'), 'a Wayne home row shows the words');
-  const llms = join(DIST, 'llms.txt');
-  if (existsSync(llms)) {
-    for (const line of readFileSync(llms, 'utf8').split('\n').filter((l) => l.includes(', Wayne)'))) assert.ok(!line.includes('transaction fee'), 'llms.txt: a Wayne price has the words');
-    const lt = readFileSync(llms, 'utf8');
-    assert.ok(lt.includes(WORDS), 'llms.txt: no flagged price has the words');
-    // Every built flagged program's full fee line is in llms.txt, with the wording for its kind.
-    for (const p of built.filter((p) => p.txFee && p.fee)) assert.ok(lt.includes(feeLine(p.fee, p.feeNote, p.txFee, p.frontDesk)), `llms.txt: ${p.slug} fee line`);
+});
+
+// This test is one of those the deploy runs before any upload (deploy/deploy-preview.py BUILD_TESTS), so a build that
+// says such words cannot be released. The rule is server/events.js CHECKOUT_FEE, the same one the LeagueApps reader uses.
+test('no built file says anything about an extra fee when paying: pages, later days\' parts, meta, JSON-LD, llms.txt, scripts', { skip }, async () => {
+  const { CHECKOUT_FEE } = await import('../server/events.js');
+  // HYPE's own membership terms, on the policies page only (Jamal's order is about program and event prices).
+  const POLICY = 'A $3 processing fee applies to credit card transactions.';
+  // "$125 + any fee": HYPE's enrollment and yearly membership fees are its own terms and are left alone.
+  const ADDED = /\$\d[\d.,]*(?:\/[a-z]+)?\s*\+\s*(?!(?:an?\s+|the\s+)?(?:one-time\s+)?(?:enrollment|yearly|annual))[a-z][a-z -]{0,30}\bfees?\b/i;
+  const files = allFiles(DIST).filter((f) => /\.(html|js|mjs|json|xml|txt|webmanifest)$/.test(f));
+  assert.ok(files.length > 100, `${DIST}/ is missing or empty: build first`);
+  const bad = [];
+  let policy = 0;
+  for (const f of files) {
+    const where = relative(DIST, f).split(sep).join('/');
+    let body = readShipped(f);   // every later day's part read back too
+    if (where === 'policies-2/index.html') { policy = body.split(POLICY).length - 1; body = body.split(POLICY).join(''); }
+    const html = f.endsWith('.html');
+    // The file as it is (meta, JSON-LD and attributes included), then what a visitor reads once tags are gone.
+    const views = html ? [unesc(body).replace(/&nbsp;|\u00a0/g, ' '), text(body).replace(/\u00a0/g, ' ')] : [body];
+    for (const v of views) { const m = v.match(CHECKOUT_FEE); if (m) bad.push(`${where}: "${m[0]}"`); }
+    if (!/\.m?js$/.test(f)) { const m = views[views.length - 1].match(ADDED); if (m) bad.push(`${where}: "${m[0]}"`); }
   }
-  assert.ok(rows > 0, 'no flagged program in the home rows to check');
+  assert.deepEqual([...new Set(bad)], []);
+  assert.ok(policy >= 1, 'the policies page lost HYPE\'s own processing fee line');
 });
 
 // Meta descriptions (counsel C-a, 2026-12-17): never cut inside a piece. The description is the title sentence, then
@@ -331,7 +329,7 @@ test('meta description on every program page: whole pieces only, fee line whole 
     assert.ok(d && d.length <= 160, `${p.slug}: description missing or over 160 (${d?.length})`);
     const head = `${p.title} at HYPE Athletics ${locations[p.location].name}.`;
     assert.ok(d.startsWith(head), `${p.slug}: description does not start with its title sentence`);
-    const fee = feeLine(p.fee, p.feeNote, p.txFee, p.frontDesk);
+    const fee = feeLine(p.fee, p.feeNote);
     const facts = [fee, p.ages, p.days, p.time, p.dates].filter(Boolean);
     const after = d.slice(head.length);
     const kept = facts.filter((x) => after.includes(x));
@@ -351,9 +349,9 @@ test('meta description on every program page: whole pieces only, fee line whole 
   assert.equal(n, current.length, `${n} program pages checked, ${current.length} programs current on ${day}`);
 });
 
-// Preview home rows carry what the browser needs to rebuild a price when only the flag flips (CTO, 2026-12-17): the
-// hand-kept fee, flag, front-desk mark and fee note, exactly as programs.ts has them. Live rows carry none of these.
-test('home rows: preview rows carry data-fee, data-tx, data-desk and data-note from programs.ts; live rows none', { skip }, async () => {
+// Preview home rows carry the hand-kept price, so the browser can tell when LeagueApps' differs (CTO, 2026-12-17). Live
+// rows carry none, and the marks the old fee words needed are gone from both.
+test('home rows: preview rows carry data-fee from programs.ts; live rows none; no old fee marks on either', { skip }, async () => {
   const programs = await loadPrograms();
   const home = readShipped(join(DIST, 'index.html'));   // each row in every form it will take
   const rows = [...home.matchAll(/<li\b[^>]*data-slug="([^"]+)"[^>]*>/g)];
@@ -363,14 +361,8 @@ test('home rows: preview rows carry data-fee, data-tx, data-desk and data-note f
   for (const [tag, slug] of rows) {
     const p = programs.find((x) => x.slug === slug);
     if (!p) continue;
-    if (MODE === 'preview') {
-      assert.equal(attr(tag, 'data-fee'), p.fee ?? '', `${slug}: data-fee`);
-      assert.equal(attr(tag, 'data-tx'), p.txFee ? '1' : '', `${slug}: data-tx`);
-      assert.equal(attr(tag, 'data-desk'), p.frontDesk ? '1' : undefined, `${slug}: data-desk`);
-      assert.equal(attr(tag, 'data-note'), p.feeNote || undefined, `${slug}: data-note`);
-    } else {
-      for (const k of ['data-fee', 'data-tx', 'data-desk', 'data-note']) assert.equal(attr(tag, k), undefined, `${slug}: live row has ${k}`);
-    }
+    assert.equal(attr(tag, 'data-fee'), MODE === 'preview' ? p.fee ?? '' : undefined, `${slug}: data-fee`);
+    for (const k of ['data-tx', 'data-desk', 'data-note']) assert.equal(attr(tag, k), undefined, `${slug}: ${k}`);
   }
 });
 

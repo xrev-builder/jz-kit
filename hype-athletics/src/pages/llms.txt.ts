@@ -29,7 +29,7 @@ export const GET: APIRoute = () => {
   L.push(`- Insurance and employer fitness programs accepted: ${membership.insurance.join(', ')}. Coverage finder and eligibility help: https://hypeathletics.org/insurance/`);
   L.push('', '## Programs currently listed', 'Register online via the program page or at the front desk. Full list: https://hypeathletics.org/programs/');
   for (const p of currentPrograms) {
-    const bits = [p.ages, p.days, p.time, p.dates ?? (p.ongoing ? 'ongoing' : ''), feeLine(p.fee, p.feeNote, p.txFee, p.frontDesk)].filter(Boolean).join('; ');
+    const bits = [p.ages, p.days, p.time, p.dates ?? (p.ongoing ? 'ongoing' : ''), feeLine(p.fee, p.feeNote)].filter(Boolean).join('; ');
     L.push(`- ${p.title} (${sports.find((s) => s.id === p.sport)!.name}, ${locations[p.location].name}): ${bits || `details not published, call ${locations[p.location].phone}`}. https://hypeathletics.org/programs/${p.slug}/`);
     lineDays(L.length - 1, when((d) => isCurrentOn(p, d)));
   }

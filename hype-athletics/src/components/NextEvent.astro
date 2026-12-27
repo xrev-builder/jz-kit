@@ -196,15 +196,13 @@ const countParts = segs((d) => currentOn(d).length);
           const { p, loc, sport, range, pics, bigPics, ages, sportWord, short, when } = itemBySlug.get(entry.slug)!;
           const key = v.key;
           const ph = key ? meta(key) : null;
-          const fee = feeParts(p.fee, p.feeNote, p.txFee, p.frontDesk);   // src/lib/fee-text.mjs
+          const fee = feeParts(p.fee, p.feeNote);   // src/lib/fee-text.mjs
           return (
             <li class:list={['ne', v.big ? 'is-big' : 'is-row', ph ? 'has-pic' : 'no-pic']}
               data-start={p.start} data-featured={p.featured ? '1' : undefined} data-ages={ages}
               data-slug={p.slug} data-sport={p.sport} data-loc={p.location} data-range={range ? range.join('-') : ''}
               data-pics={pics.join(' ')} data-pics-big={bigPics.join(' ')} data-pic={key ?? ''} hidden={!v.shown}
-              data-la-id={autoEvents ? (laIdFor(p, p.location) ?? undefined) : undefined} data-fee={autoEvents ? (p.fee ?? '') : undefined}
-              data-tx={autoEvents ? (p.txFee ? '1' : '') : undefined} data-desk={autoEvents && p.frontDesk ? '1' : undefined}
-              data-note={autoEvents && p.feeNote ? p.feeNote : undefined}>
+              data-la-id={autoEvents ? (laIdFor(p, p.location) ?? undefined) : undefined} data-fee={autoEvents ? (p.fee ?? '') : undefined}>
               <div class="ne-media" data-ne-media>
                 {ph ? (
                   <>
@@ -216,14 +214,14 @@ const countParts = segs((d) => currentOn(d).length);
                 )}
               </div>
               <div class="ne-body">
-                <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span>{fee && <span class="ne-datefee">{fee.amount}{fee.words && <span class="ne-tx">{' ' + fee.words}</span>}</span>}</p>
+                <p class="ne-date"><Icon name="CalendarDays" size={14} /><span class="ne-full">{p.dates ?? short}</span><span class="ne-short">{short}</span>{fee && <span class="ne-datefee">{fee.amount}</span>}</p>
                 <h3 class="ne-title"><a href={`/programs/${p.slug}/`}>{p.title}</a></h3>
                 <p class="ne-meta small">
                   {sportWord && <span class="ne-sport">{sportWord}</span>}
                   {p.ages && <span class="ne-agetext">{p.ages}</span>}
                   <span class="ne-loc">{loc.short}</span>
                   {when && <span class="ne-when">{when}</span>}
-                  {fee && <span class="ne-fee">{fee.amount}{fee.words && <span class="ne-tx">{' ' + fee.words}</span>}{fee.rest && <span class="ne-feenote">{' · ' + fee.rest}</span>}</span>}
+                  {fee && <span class="ne-fee">{fee.amount}{fee.rest && <span class="ne-feenote">{' · ' + fee.rest}</span>}</span>}
                 </p>
                 {p.blurb && <p class="ne-blurb">{p.blurb}</p>}
                 <div class="ne-actions">
@@ -266,7 +264,6 @@ const countParts = segs((d) => currentOn(d).length);
   // exact host.
   import { assign, candidates, bigCandidates } from '../lib/program-photos.mjs';
   import { checkEvents, laLink, mergeEvents } from '../lib/events-shape.mjs';
-  import { TX_FEE_WORDS, txWords, feeParts } from '../lib/fee-text.mjs';
   const SHOW = 5;
   document.querySelectorAll<HTMLElement>('[data-next-event]').forEach((root) => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
@@ -340,15 +337,7 @@ const countParts = segs((d) => currentOn(d).length);
         cid.forEach((n) => e.setAttribute(n, ''));
         return e;
       };
-      // A price span: the amount, then the page's own transaction-fee words when the flag is set (counsel, 2026-12-17;
-      // src/lib/fee-text.mjs). The words never come from LeagueApps. Reader rows carry no front-desk mark, so they use
-      // the plain words; hand-kept rows pick by their own mark (data-desk).
-      const priceSpan = (cls: string, fee: string, tx: boolean, words: string = TX_FEE_WORDS) => {
-        const s = el('span', cls, fee);
-        if (tx) s.append(el('span', 'ne-tx', ` ${words}`));
-        return s;
-      };
-      const build = (it: { id: string; kind: string; title: string; start: string; fee: string | null; txFee?: boolean }, gym: string) => {
+      const build = (it: { id: string; kind: string; title: string; start: string; fee: string | null }, gym: string) => {
         const href = laLink(gym, it.kind, it.id);
         if (!href) return null;
         const short = new Date(it.start + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -366,15 +355,15 @@ const countParts = segs((d) => currentOn(d).length);
         const date = el('p', 'ne-date');
         if (icon) date.append(icon.cloneNode(true));
         date.append(el('span', 'ne-full', short), el('span', 'ne-short', short));
-        // No price known: nothing in its place. The note only when the item carries the checked flag (no gym fallback).
-        if (it.fee) date.append(priceSpan('ne-datefee', it.fee, it.txFee === true));
+        // No price known: nothing in its place. A price is just the price (Jamal, 2026-12-27).
+        if (it.fee) date.append(el('span', 'ne-datefee', it.fee));
         const h3 = el('h3', 'ne-title');
         const a = el('a', undefined, it.title) as HTMLAnchorElement;
         a.href = href; a.target = '_blank'; a.rel = 'noopener';
         h3.append(a);
         const meta = el('p', 'ne-meta small');
         meta.append(el('span', 'ne-loc', names[gym] ?? ''));
-        if (it.fee) meta.append(priceSpan('ne-fee', it.fee, it.txFee === true));
+        if (it.fee) meta.append(el('span', 'ne-fee', it.fee));
         const reg = el('a', 'btn btn-primary', 'Register') as HTMLAnchorElement;
         reg.href = href; reg.target = '_blank'; reg.rel = 'noopener';
         Object.assign(reg.dataset, { track: 'program_register_click', program: `la-${it.id}`, location: gym, placement: 'next_event' });
@@ -390,33 +379,16 @@ const countParts = segs((d) => currentOn(d).length);
       // with only their price set from LeagueApps; unmatched reader items are added; nothing hand-kept is removed.
       let known: Record<string, string[]> = {};
       try { known = JSON.parse(root.dataset.laKnown || '{}'); } catch { known = {}; }
-      const hand = all.map((li) => ({ gym: li.dataset.loc ?? '', id: li.dataset.laId || null, fee: li.dataset.fee || null, tx: li.dataset.tx === '1' }));
+      const hand = all.map((li) => ({ gym: li.dataset.loc ?? '', id: li.dataset.laId || null, fee: li.dataset.fee || null }));
       const plan = mergeEvents(hand, known, byGym);
-      for (const { index, fee, tx } of plan.price) {
+      for (const { index, fee } of plan.price) {
         const li = all[index];
-        const words = txWords(li.dataset.desk === '1');
-        if (fee && fee === (li.dataset.fee || null)) {
-          // Same price, only the transaction-fee flag changes: rebuild both price spans from feeParts with the row's own
-          // fee note (data-note), so every piece that depends on the flag follows it, the drop-in words included
-          // (CTO, 2026-12-17). Nothing is kept from the old spans.
-          const f = feeParts(fee, li.dataset.note, tx, li.dataset.desk === '1');
-          li.querySelectorAll('.ne-datefee, .ne-fee').forEach((x) => x.remove());
-          if (f) {
-            const d = priceSpan('ne-datefee', f.amount, f.tx, f.words);
-            const m = priceSpan('ne-fee', f.amount, f.tx, f.words);
-            if (f.rest) m.append(el('span', 'ne-feenote', ` · ${f.rest}`));
-            li.querySelector('.ne-date')?.append(d);
-            li.querySelector('.ne-meta')?.append(m);
-          }
-        } else {
-          li.querySelectorAll('.ne-datefee, .ne-fee').forEach((x) => x.remove());   // the hand-typed price and its note go
-          if (fee) {
-            li.querySelector('.ne-date')?.append(priceSpan('ne-datefee', fee, tx, words));
-            li.querySelector('.ne-meta')?.append(priceSpan('ne-fee', fee, tx, words));
-          }
+        li.querySelectorAll('.ne-datefee, .ne-fee').forEach((x) => x.remove());   // the hand-typed price and its note go
+        if (fee) {
+          li.querySelector('.ne-date')?.append(el('span', 'ne-datefee', fee));
+          li.querySelector('.ne-meta')?.append(el('span', 'ne-fee', fee));
         }
         li.dataset.fee = fee ?? '';
-        li.dataset.tx = tx ? '1' : '';
       }
       for (const { gym, item } of plan.add) { const li = build(item, gym); if (li) ol.append(li); }
       if (!plan.price.length && !plan.add.length) return;
@@ -455,7 +427,6 @@ const countParts = segs((d) => currentOn(d).length);
   .ne-meta > span + span::before { content: '·'; margin: 0 8px; color: var(--fg-3); font-weight: 400; }
   .ne-fee { color: var(--fg); font-weight: 600; }
   .ne-feenote { font-weight: 400; color: var(--fg-3); }
-  .ne-tx { font-weight: 400; color: var(--fg-2); }   /* the transaction-fee words: beside the price, never hidden */
   .ne-blurb { margin: 0; color: var(--fg-2); max-width: 62ch; }
   /* Coming-soon rows (src/data/site.ts events): the label in the meta line, the note always shown (it is the card's
      registration line, never hidden like the blurb). */
@@ -513,8 +484,7 @@ const countParts = segs((d) => currentOn(d).length);
     .ne.is-row .ne-thumb { width: 96px; margin: 10px 0 10px 10px; }
     /* Row order on phones: date, title, ages · gym, price. CSS only: the date line's box steps aside (display:
        contents), so its icon, date and price become cells of this grid; the price takes its own full-width last row,
-       left-aligned, and its words wrap under the amount, never cut (they must always show in full). Every row is
-       laid out the same, flagged or not; rows with no price simply have no fourth line. Reading order is unchanged. */
+       left-aligned. Every row is laid out the same; rows with no price simply have no fourth line. Reading order is unchanged. */
     .ne.is-row .ne-body { grid-template-columns: auto minmax(0, 1fr); gap: 3px 6px; padding: 8px 12px; }
     .ne.is-row .ne-actions { display: none; }
     .ne.is-row .ne-date { display: contents; font-size: var(--t-13); }

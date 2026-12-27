@@ -34,8 +34,7 @@ const seoTitle = seoTitleOn(BUILD_DAY);
 // The page's own days, for the build to list (a marker the build removes; integrations/strip-comments.mjs).
 const pageDays = when((d) => currentOn(d).some((x) => x.slug === p.slug)) ?? '~';
 const tbd = 'Call for details';
-// src/lib/fee-text.mjs: with the transaction-fee words if flagged (online-checkout wording for front-desk programs).
-const fee = feeLine(p.fee, p.feeNote, p.txFee, p.frontDesk);
+const fee = feeLine(p.fee, p.feeNote);   // src/lib/fee-text.mjs
 const facts = [
   ['Who', p.ages ?? tbd],
   ['Days', p.days ?? (p.ongoing ? 'Ask the front desk' : tbd)],
@@ -45,7 +44,7 @@ const facts = [
   ['Fee', fee ?? tbd],
 ];
 const name = `${p.title}${p.ages ? ` (${p.ages})` : ''}`;
-// Fee line first, whole pieces only, never cut inside a price, date or the fee words (src/lib/program-meta.mjs).
+// Fee line first, whole pieces only, never cut inside a price or date (src/lib/program-meta.mjs).
 const desc = metaDescription(`${p.title} at HYPE Athletics ${loc.name}.`, [fee, p.ages, p.days, p.time, p.dates], p.blurb);
 // The date of the read that set the schedule and fee shown (counsel C-d, 2026-12-17; programs.ts `readOn`).
 const readOn = new Date(`${programReadOn(p)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -53,8 +52,7 @@ const readOn = new Date(`${programReadOn(p)}T12:00:00Z`).toLocaleDateString('en-
 const pagePhoto = p.photo ?? sport.photo;
 const pageAlt = p.photo ? (p.photoAlt ?? '') : '';
 const place = { '@type': 'Place', name: loc.fullName, address: { '@type': 'PostalAddress', streetAddress: loc.street, addressLocality: loc.city, addressRegion: loc.region, postalCode: loc.zip, addressCountry: 'US' } };
-// The JSON-LD price stays the plain number (schema.org price is a number); the transaction-fee words are not added
-// to it (counsel, 2026-12-17).
+// The JSON-LD price is the plain number (schema.org price is a number).
 // Only an exact fee ("$58") is published as a price. "From $58" or "Call for pricing" is not.
 // Registration off (registerOff): no offer at all.
 const offer = p.registerOff ? undefined : p.fee && /^\$\d/.test(p.fee) ? { '@type': 'Offer', price: p.fee.replace(/[^\d.]/g, ''), priceCurrency: 'USD', url: `https://hypeathletics.org/programs/${p.slug}/` }

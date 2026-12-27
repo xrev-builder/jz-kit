@@ -4,11 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseProgram, priceText, cleanText, startDay, readSite, runEvents, serveEvents, programList,
-  TIMEOUT_MS, STALE_MS, EVENTS_CRON, LA_API, HIDDEN_LA_IDS, shown,
+  TIMEOUT_MS, STALE_MS, EVENTS_CRON, LA_API, HIDDEN_LA_IDS, shown, CHECKOUT_FEE,
 } from '../server/events.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { SITES, laLink, checkEvents, checkItem, MAX_ITEMS, laIdOf, laIdFor, mergeEvents, priceMismatches } from '../server/events-shape.mjs';
-import { TX_FEE_WORDS, TX_FEE_WORDS_ONLINE, feeLine, feeParts } from '../src/lib/fee-text.mjs';
+import { feeLine, feeParts } from '../src/lib/fee-text.mjs';
 import { metaDescription, META_MAX } from '../src/lib/program-meta.mjs';
 
 const NOW = new Date('2026-12-17T15:00:00Z');     // 10 AM in Detroit
@@ -260,7 +260,7 @@ test('merge: a registration-off program known by its laId is neither added back 
   const known = { 'dearborn-heights': programs.map((p) => laIdFor(p, 'dearborn-heights')).filter(Boolean), wayne: [] };
   assert.deepEqual(known['dearborn-heights'], ['5184588', '5063232', '5184653']);
   // Closed programs are not shown as rows; the open one is.
-  const hand = [{ gym: 'dearborn-heights', id: '5184653', fee: '$100', tx: false }];
+  const hand = [{ gym: 'dearborn-heights', id: '5184653', fee: '$100' }];
   const plan = mergeEvents(hand, known, { 'dearborn-heights': [it('5184588', '$60'), it('5063232', '$250'), it('5184653', '$100'), it('5999999', '$5')], wayne: [] });
   assert.deepEqual(plan.add.map((x) => x.item.id), ['5999999'], 'only the unknown item is added');
   assert.deepEqual(plan.price, [], 'no closed program is priced');
@@ -284,13 +284,13 @@ test('merge: a match keeps the hand-kept item and only its price follows LeagueA
   const byGym = { 'dearborn-heights': [it('100', '$125'), it('200', '$110'), it('300', null), it('400', null), it('600', '$5'), it('700', '$9')], wayne: null };
   const plan = mergeEvents(hand, known, byGym);
   // Prices: only where the shown price changes; the reader's exact price, or none. Never the hand-typed one kept.
-  assert.deepEqual(plan.price, [{ index: 1, fee: '$110', tx: false }, { index: 2, fee: null, tx: false }]);
+  assert.deepEqual(plan.price, [{ index: 1, fee: '$110' }, { index: 2, fee: null }]);
   // Added: only 700. 600 is a hand-kept program not shown here, so it is not added twice; Wayne is untouched.
   assert.deepEqual(plan.add.map((x) => [x.gym, x.item.id]), [['dearborn-heights', '700']]);
   // Nothing hand-kept is ever removed: the plan has no removals at all.
   assert.deepEqual(Object.keys(plan).sort(), ['add', 'price']);
   // Daddy & Daughter: once LeagueApps carries a real price, that price shows.
-  assert.deepEqual(mergeEvents(hand, known, { 'dearborn-heights': [it('400', '$35')] }).price, [{ index: 3, fee: '$35', tx: false }]);
+  assert.deepEqual(mergeEvents(hand, known, { 'dearborn-heights': [it('400', '$35')] }).price, [{ index: 3, fee: '$35' }]);
   // A gym that comes back null changes nothing; an empty list adds nothing and removes nothing.
   assert.deepEqual(mergeEvents(hand, known, { 'dearborn-heights': null, wayne: null }), { price: [], add: [] });
   assert.deepEqual(mergeEvents(hand, known, { 'dearborn-heights': [], wayne: [] }), { price: [], add: [] });
@@ -331,62 +331,46 @@ test('price check: lists every hand fee that differs from LeagueApps, with its n
   const withWayne = { ...byGym, wayne: [it('5000800', '$50')] };
   assert.deepEqual(priceMismatches(programs, withWayne).mismatch.map((x) => [x.slug, x.hand, x.leagueapps]).slice(-1), [['wayne-unread-gym', '$45', '$50']]);
   // The same id on the other gym's host never matches: a Wayne program with a Dearborn Heights link has no id.
-  assert.deepEqual(priceMismatches([{ slug: 'x', location: 'wayne', url: DHU + '5000800-b', fee: '$1' }], withWayne), { mismatch: [], unread: [], txFee: [] });
+  assert.deepEqual(priceMismatches([{ slug: 'x', location: 'wayne', url: DHU + '5000800-b', fee: '$1' }], withWayne), { mismatch: [], unread: [] });
 });
 
-// The transaction-fee note (counsel and CTO, 2026-12-17).
-test('fee text: counsel\'s exact words beside the amount, a "/month" unit kept with the amount, the rest after', () => {
-  assert.equal(TX_FEE_WORDS, '+ transaction fee at checkout');
-  assert.equal(feeLine('$125', undefined, true), '$125 + transaction fee at checkout');
-  assert.equal(feeLine('$125', undefined, false), '$125');
-  assert.equal(feeLine('$125'), '$125', 'no flag, no note');
-  assert.equal(feeLine('$80', '/month · uniform extra', true), '$80/month + transaction fee at checkout · uniform extra');
-  assert.equal(feeLine('$80', '/month', true), '$80/month + transaction fee at checkout');
-  assert.equal(feeLine('$175', '$25 sibling discount', false), '$175 · $25 sibling discount');
-  assert.equal(feeLine(undefined, '/month', true), null);
-  assert.equal(feeLine('$80', '/month', 'yes'), '$80/month', 'only a real true sets the note');
-  assert.deepEqual(feeParts('$80', '/month · uniform extra', true),
-    { amount: '$80/month', tx: true, words: '+ transaction fee at checkout', rest: 'uniform extra' });
-  assert.deepEqual(feeParts('$80', '/month', false), { amount: '$80/month', tx: false, words: '', rest: '' });
+// A price is just the price (Jamal, 2026-12-27: "get rid of 'transaction fee on checkout' and dont say anything like
+// this on the site again").
+test('fee text: the price and its own note only; a "/month" unit kept with the amount, the rest after', () => {
+  assert.equal(feeLine('$125'), '$125');
+  assert.equal(feeLine('$80', '/month · uniform extra'), '$80/month · uniform extra');
+  assert.equal(feeLine('$250', '12 sessions · $40 drop-in'), '$250 · 12 sessions · $40 drop-in');
+  assert.equal(feeLine('$175', '$25 sibling discount'), '$175 · $25 sibling discount');
+  assert.equal(feeLine(undefined, '/month'), null);
+  // The old flags, passed by mistake, add nothing.
+  assert.equal(feeLine('$125', undefined, true, true), '$125');
+  assert.deepEqual(feeParts('$80', '/month · uniform extra'), { amount: '$80/month', rest: 'uniform extra' });
+  assert.deepEqual(feeParts('$80', '/month'), { amount: '$80/month', rest: '' });
 });
 
-test('fee text: front-desk programs say "at online checkout"; the flag still decides whether any words show', () => {
-  assert.equal(TX_FEE_WORDS_ONLINE, '+ transaction fee at online checkout');
-  assert.equal(feeLine('$80', '/month · uniform extra', true, true), '$80/month + transaction fee at online checkout · uniform extra');
-  assert.equal(feeLine('$95', '/month', true, true), '$95/month + transaction fee at online checkout');
-  assert.equal(feeLine('$95', '/month', false, true), '$95/month', 'front desk without the flag: no words');
-  assert.equal(feeLine('$100', undefined, true, false), '$100 + transaction fee at checkout');
-  assert.equal(feeLine('$100', undefined, true, 'yes'), '$100 + transaction fee at checkout', 'only a real true is front desk');
+test('the rule for words about an extra fee when paying: what it catches, and HYPE\'s own fees it leaves alone', () => {
+  for (const s of ['$125 + transaction fee at checkout', '$40 drop-in + Transaction Fee', '$80/month + transaction fee at online checkout', 'a processing fee at checkout',
+    'fee at checkout', 'fees apply at checkout', 'a fee may apply at online checkout', 'convenience fee', 'service charge', 'card surcharge', '$100 plus fees', 'transaction-fee']) assert.ok(CHECKOUT_FEE.test(s), s);
+  for (const s of ['$125', '$250 · 12 sessions · $40 drop-in', '$58/month · $25 annual fee', 'An enrollment fee applies when you join.', '$40 yearly fee each June 1.',
+    'Schedule and fee as listed on Dec 17, 2026.', '$49 enrollment fee + $40 first month = $89', 'Nothing is charged online.']) assert.equal(CHECKOUT_FEE.test(s), false, s);
 });
 
-test('fee text: a drop-in amount in a flagged note takes "+ transaction fee"; other note parts never do', () => {
-  assert.equal(feeLine('$250', '12 sessions · $40 drop-in', true),
-    '$250 + transaction fee at checkout · 12 sessions · $40 drop-in + transaction fee');
-  assert.equal(feeLine('$250', 'winter pass · $40 drop-in', true),
-    '$250 + transaction fee at checkout · winter pass · $40 drop-in + transaction fee');
-  assert.equal(feeLine('$250', '12 sessions · $40 drop-in', false), '$250 · 12 sessions · $40 drop-in', 'no flag: drop-in unchanged');
-  assert.equal(feeLine('$360', 'package · first session free', true), '$360 + transaction fee at checkout · package · first session free');
-  assert.equal(feeLine('$175', '$25 sibling discount', true), '$175 + transaction fee at checkout · $25 sibling discount', 'only drop-in amounts');
-});
-
-// The home block rebuilds a row's price from feeParts with the row's own note when only the flag flips (CTO,
-// 2026-12-17), so no piece that depends on the flag can be left behind.
-test('fee text: a flag flip on the same price leaves no fee words anywhere, drop-in included; and back again', () => {
-  const NOTE = '12 sessions · $40 drop-in';
-  const off = feeParts('$250', NOTE, false);
-  assert.ok(![off.amount, off.words, off.rest].join(' ').includes('transaction fee'), 'flag off: no words in any piece');
-  assert.equal(off.rest, NOTE, 'flag off: the note exactly as kept by hand');
-  const on = feeParts('$250', NOTE, true);
-  assert.equal(on.words, TX_FEE_WORDS);
-  assert.equal(on.rest, '12 sessions · $40 drop-in + transaction fee');
-  // Front desk, flipped on and off: the right words or none.
-  assert.equal(feeParts('$80', '/month · uniform extra', true, true).words, TX_FEE_WORDS_ONLINE);
-  assert.equal(feeParts('$80', '/month · uniform extra', false, true).words, '');
+test('source: no page, component or data file has such words, except the policies page\'s own lines; the old flag is gone', () => {
+  const root = new URL('../src/', import.meta.url);
+  const files = readdirSync(root, { recursive: true }).map(String).filter((f) => /\.(astro|ts|mjs|js|css)$/.test(f));
+  assert.ok(files.length > 60, `${files.length} files`);
+  for (const f of files) {
+    const src = readFileSync(new URL(f.split('\\').join('/').split('/').map(encodeURIComponent).join('/'), root), 'utf8');
+    assert.equal(/txFee|TX_FEE|txWords/.test(src), false, `${f}: the old flag`);
+    if (f.endsWith('policies-2.astro')) continue;   // HYPE's own membership terms ("A $3 processing fee applies ...")
+    const hit = src.match(CHECKOUT_FEE);
+    assert.equal(hit, null, `${f}: "${hit && hit[0]}"`);
+  }
 });
 
 test('meta description: whole pieces only, fee line first, at most 160 characters', () => {
   const head = 'Saad Soccer Train & Play Mondays at HYPE Athletics Dearborn Heights.';
-  const fee = '$250 + transaction fee at checkout · 12 sessions · $40 drop-in + transaction fee';
+  const fee = '$250 · 12 sessions · $40 drop-in';
   const facts = [fee, 'Ages 4–7 · 8–12', 'Mondays', '5–6 PM (4–7) · 6–7 PM (8–12)', 'Nov 30, 2026 – Mar 1, 2027'];
   const d = metaDescription(head, facts, 'Elite soccer training. 12 training sessions.');
   assert.ok(d.length <= META_MAX, d);
@@ -402,59 +386,25 @@ test('meta description: whole pieces only, fee line first, at most 160 character
   assert.equal(metaDescription('A.', [null, '', undefined], ''), 'A.');
 });
 
-test('reader transaction-fee flag: read only as a real boolean beside a price; checked; never text from the source', () => {
-  assert.equal(parseProgram(raw({ hasTransactionFee: true })).txFee, true);
-  assert.equal(parseProgram(raw({ transactionFee: false })).txFee, false);
-  for (const v of ['true', 1, 2.5, '+ Transaction Fee', null, {}]) assert.ok(!('txFee' in parseProgram(raw({ hasTransactionFee: v }))), `took ${JSON.stringify(v)}`);
-  assert.ok(!('txFee' in parseProgram(raw())), 'no field, no flag');
-  assert.ok(!('txFee' in (parseProgram(raw({ free: true, hasTransactionFee: true })) || {})), 'no price, no flag');
+test('reader: LeagueApps\' fee flag is never read; a list saved with the old flag still shows, without it; a listing named with such words is not shown', async () => {
+  for (const o of [{ hasTransactionFee: true }, { transactionFee: true }, { transactionFee: '+ Transaction Fee' }]) assert.deepEqual(parseProgram(raw(o)), parseProgram(raw()));
+  assert.deepEqual(Object.keys(parseProgram(raw())).sort(), ['fee', 'id', 'kind', 'start', 'title']);
   const good = { id: '5114207', kind: 'camps', title: 'Camp', start: '2026-12-21', fee: '$100' };
-  assert.deepEqual(checkItem({ ...good, txFee: true }), { ...good, txFee: true });
-  assert.deepEqual(checkItem(good), good, 'the flag stays optional');
-  assert.equal(checkItem({ ...good, txFee: 'yes' }), null);
-  assert.equal(checkItem({ ...good, fee: null, txFee: true }), null);
+  assert.deepEqual(checkItem({ ...good, txFee: true }), good, 'saved before 2026-12-27');
+  // Read: a new listing whose own name says it is left out, and it is not a parse failure.
+  const named = raw({ programId: 8, name: 'Camp (+ Transaction Fee)', startTime: '2027-01-05' });
+  const r = await readSite({ LEAGUEAPPS_KEY_55429: 'k' }, SITES[0], { fetchImpl: ok([named, raw({ programId: 7, startTime: '2027-01-05', hasTransactionFee: true })]), now: NOW });
+  assert.deepEqual([r.items.map((x) => x.id), r.skipped], [['7'], 0]);
+  // Serve: the same for a list saved earlier; nothing in the reply says it.
+  const e = env({ LEAGUEAPPS_KEY_55429: 'k', EVENTS: kv({ 'site:55429': { readAt: new Date(+NOW - 3600e3).toISOString(), items: [
+    { ...good, id: '8', title: 'Camp plus processing fee' }, { ...good, txFee: true }] } }) });
+  const text = await (await serveEvents(get(), e, { now: NOW })).text();
+  assert.deepEqual(JSON.parse(text).sites['dearborn-heights'], [good]);
+  assert.equal(/fee(?!":)/i.test(text), false, text);
 });
 
-test('merge: the reader\'s flag decides the note on a match when it has one; otherwise the hand-kept flag stays', () => {
-  const it = (id, fee, txFee) => ({ id, kind: 'camps', title: 'T' + id, start: '2027-01-10', fee, ...(txFee === undefined ? {} : { txFee }) });
-  const hand = [
-    { gym: 'dearborn-heights', id: '5000001', fee: '$100', tx: true },
-    { gym: 'dearborn-heights', id: '5000002', fee: '$100', tx: true },
-    { gym: 'dearborn-heights', id: '5000003', fee: '$100', tx: false },
-    { gym: 'dearborn-heights', id: '5000004', fee: '$100', tx: true },
-    { gym: 'dearborn-heights', id: '5000005', fee: '$100', tx: true },
-  ];
-  const plan = mergeEvents(hand, {}, { 'dearborn-heights': [
-    it('5000001', '$100'),           // no flag from the reader: the hand flag stays, nothing changes
-    it('5000002', '$100', false),    // the reader says no fee line marker: the note goes
-    it('5000003', '$100', true),     // the reader says it has one: the note comes
-    it('5000004', '$120'),           // new price, no reader flag: the hand flag carries over
-    it('5000005', null),             // no price: no note
-  ] });
-  assert.deepEqual(plan.price, [
-    { index: 1, fee: '$100', tx: false },
-    { index: 2, fee: '$100', tx: true },
-    { index: 3, fee: '$120', tx: true },
-    { index: 4, fee: null, tx: false },
-  ]);
-  // A bare row carries its own flag only; there is no gym fallback.
-  const add = mergeEvents([], {}, { 'dearborn-heights': [it('5000009', '$50')] }).add;
-  assert.ok(!('txFee' in add[0].item));
-});
-
-test('price check: lists programs whose transaction-fee flag differs from the reader\'s', () => {
-  const U = 'https://hypedearborn.leagueapps.com/camps/';
-  const it = (id, fee, txFee) => ({ id, kind: 'camps', title: 'T', start: '2027-01-10', fee, ...(txFee === undefined ? {} : { txFee }) });
-  const programs = [
-    { slug: 'a', location: 'dearborn-heights', url: U + '5000001-a', fee: '$100', txFee: true },
-    { slug: 'b', location: 'dearborn-heights', url: U + '5000002-b', fee: '$100', txFee: true },
-    { slug: 'c', location: 'dearborn-heights', url: U + '5000003-c', fee: '$100' },
-    { slug: 'd', location: 'dearborn-heights', url: U + '5000004-d', fee: '$100', txFee: true },
-  ];
-  const r = priceMismatches(programs, { 'dearborn-heights': [it('5000001', '$100', true), it('5000002', '$100', false), it('5000003', '$100', true), it('5000004', '$100')] });
-  assert.deepEqual(r.txFee, [
-    { slug: 'b', gym: 'dearborn-heights', id: '5000002', hand: true, leagueapps: false },
-    { slug: 'c', gym: 'dearborn-heights', id: '5000003', hand: false, leagueapps: true },
-  ]);
-  assert.deepEqual(r.mismatch, []);
+test('merge: only a different price changes a row; an old flag on either side changes nothing', () => {
+  const it = (id, fee, extra = {}) => ({ id, kind: 'camps', title: 'T' + id, start: '2027-01-10', fee, ...extra });
+  const hand = [{ gym: 'dearborn-heights', id: '5000001', fee: '$100', tx: true }, { gym: 'dearborn-heights', id: '5000002', fee: '$100' }];
+  assert.deepEqual(mergeEvents(hand, {}, { 'dearborn-heights': [it('5000001', '$100', { txFee: false }), it('5000002', '$120', { txFee: true })] }).price, [{ index: 1, fee: '$120' }]);
 });
