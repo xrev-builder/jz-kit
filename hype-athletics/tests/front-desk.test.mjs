@@ -14,6 +14,7 @@ import {
 } from '../src/lib/front-desk.mjs';
 import { checkPrices } from '../server/join-flow.mjs';
 import { handleJoin } from '../server/join.js';
+import { readShipped } from './built-page.mjs';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const SITE = read('../src/data/site.ts');
@@ -407,7 +408,7 @@ test('front desk: /join/ looks the same picked or not (not error red), and the b
 const MODE = process.env.HYPE_BUILD; const DIST = process.env.HYPE_DIST || 'dist';
 test('built site: no "coming soon" in /join/ or any script', { skip: !MODE && 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' }, () => {
   const page = join(DIST, 'join', 'index.html');
-  if (existsSync(page)) assert.ok(!/coming soon/i.test(readFileSync(page, 'utf8')), 'dist/join/index.html');
+  if (existsSync(page)) assert.ok(!/coming soon/i.test(readShipped(page)), 'dist/join/index.html');
   const astro = join(DIST, '_astro');
   assert.ok(existsSync(astro), `${astro} is missing: build first`);
   for (const f of readdirSync(astro).filter((n) => n.endsWith('.js'))) {

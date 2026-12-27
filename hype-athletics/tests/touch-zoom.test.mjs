@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { readShipped } from './built-page.mjs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -84,10 +85,10 @@ test('built site: no page limits zoom, and the CSS turns off double-tap zoom', {
   const pages = all.filter((p) => p.endsWith('.html'));
   assert.ok(pages.length > 10, `only ${pages.length} pages built`);
   for (const p of pages) {
-    const m = (readFileSync(p, 'utf8').match(/<meta[^>]*name="viewport"[^>]*>/) || [])[0];
+    const m = (readShipped(p).match(/<meta[^>]*name="viewport"[^>]*>/) || [])[0];
     if (m) assert.ok(!/maximum-scale|user-scalable/i.test(m), `${p}: ${m}`);
   }
-  const css = all.filter((p) => p.endsWith('.css')).map((p) => readFileSync(p, 'utf8')).join('\n')
-    + pages.filter((p) => existsSync(p)).map((p) => (readFileSync(p, 'utf8').match(/<style[^>]*>[\s\S]*?<\/style>/g) || []).join('')).join('');
+  const css = all.filter((p) => p.endsWith('.css')).map((p) => readShipped(p)).join('\n')
+    + pages.filter((p) => existsSync(p)).map((p) => (readShipped(p).match(/<style[^>]*>[\s\S]*?<\/style>/g) || []).join('')).join('');
   assert.match(css, /touch-action:\s*manipulation/);
 });

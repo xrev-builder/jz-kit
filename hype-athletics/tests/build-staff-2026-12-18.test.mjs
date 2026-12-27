@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { readShown, readShipped } from './built-page.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -20,7 +21,8 @@ function allFiles(dir) {
   return out;
 }
 const rel = (f) => relative(DIST, f).split(sep).join('/');
-const read = (p) => readFileSync(join(DIST, p), 'utf8');
+const read = (p) => readShown(join(DIST, p));            // as shown on the build day
+const readEvery = (p) => readShipped(join(DIST, p));   // with every later day's parts read back, for "never" checks
 const htmlPages = () => allFiles(DIST).filter((f) => f.endsWith('.html'));
 const isStub = (html) => /http-equiv="refresh"/i.test(html);
 const ogRecord = () => JSON.parse(readFileSync(new URL('../.astro/og-sources.json', import.meta.url), 'utf8'));
@@ -33,7 +35,7 @@ test('Discover Works: the new name everywhere, the old name nowhere, /summer-dis
   const page = read('discover-works/index.html');
   assert.match(page, /<h1[^>]*>[\s\S]*?Discover Works[\s\S]*?<\/h1>/);
   for (const fact of ['The 2026 program', 'Where it ran in 2026', 'Incoming 1–10', '5 weeks']) assert.ok(page.includes(fact), `the 2026 fact "${fact}" is gone`);
-  const old = allFiles(DIST).filter((f) => /\.(html|txt|xml|json|js)$/.test(f) && readFileSync(f, 'utf8').includes('Summer Discovery')).map(rel);
+  const old = allFiles(DIST).filter((f) => /\.(html|txt|xml|json|js)$/.test(f) && readShipped(f).includes('Summer Discovery')).map(rel);
   assert.deepEqual(old, [], 'the old name is still shown');
   // The old page is a forward now, never a page of its own; the old Wayne address skips straight to the new one.
   const stub = join(DIST, 'summer-discovery', 'index.html');
@@ -43,10 +45,10 @@ test('Discover Works: the new name everywhere, the old name nowhere, /summer-dis
     assert.deepEqual(redirects.find((r) => r[0] === from)?.slice(1), ['/discover-works/', '301'], from);
   }
   for (const f of allFiles(DIST).filter((x) => /sitemap[^/]*\.xml$/.test(x))) {
-    const t = readFileSync(f, 'utf8');
+    const t = readShipped(f);
     assert.ok(!t.includes('/summer-discovery'), `${rel(f)} lists the old address`);
   }
-  const map = allFiles(DIST).filter((x) => /sitemap[^/]*\.xml$/.test(x)).map((f) => readFileSync(f, 'utf8')).join(' ');
+  const map = allFiles(DIST).filter((x) => /sitemap[^/]*\.xml$/.test(x)).map((f) => readShipped(f)).join(' ');
   assert.ok(map.includes('/discover-works/'), 'the sitemap does not list /discover-works/');
 });
 
@@ -56,7 +58,7 @@ test('Discover Works logo: on its own page only, as sent, with no claimed relati
   assert.ok(LOGO.test(page), 'the logo is not on /discover-works/');
   assert.match(page, /<img [^>]*alt="Discover Works logo"/);
   assert.ok(!CLAIM.test(page.replace(/<[^>]*>/g, ' ')), 'a relationship claim on the page');
-  const elsewhere = htmlPages().filter((f) => rel(f) !== 'discover-works/index.html' && LOGO.test(readFileSync(f, 'utf8'))).map(rel);
+  const elsewhere = htmlPages().filter((f) => rel(f) !== 'discover-works/index.html' && LOGO.test(readShipped(f))).map(rel);
   assert.deepEqual(elsewhere, [], 'the logo is on another page');
   const shared = Object.entries(ogRecord().pages).filter(([, v]) => /logo/.test(v.key));
   assert.deepEqual(shared, [], 'a logo became a share image');
@@ -87,8 +89,8 @@ test('holiday hours: each gym\'s lines exactly as the flyers, none past the buil
     assert.deepEqual(got, want, `${g}: lines`);
   }
   // On a real-site build while unconfirmed, no Dearborn Heights holiday time is anywhere on the page.
-  if (MODE === 'live' && !confirmed) assert.ok(!/Open until 3:00 PM|Open 8 AM to 4 PM/.test(html), 'Dearborn Heights holiday hours on the real site before HYPE confirmed them');
-  assert.ok(!/December 13|Dec 13/.test(html), 'the past Sunday Dec 13 line');
+  if (MODE === 'live' && !confirmed) assert.ok(!/Open until 3:00 PM|Open 8 AM to 4 PM/.test(readEvery('facility-updates/index.html')), 'Dearborn Heights holiday hours on the real site before HYPE confirmed them');
+  assert.ok(!/December 13|Dec 13/.test(readEvery('facility-updates/index.html')), 'the past Sunday Dec 13 line');
 });
 
 // 4. Events is its own top-level tab, no longer under About (staff: "Events needs to be in it's own tab at the top").
@@ -141,7 +143,7 @@ test('Wolves HYPE Soccer logo: on its own page only (test site; none on the real
   }
   assert.match(page, /<h1[^>]*>[\s\S]*?Wolves HYPE Soccer[\s\S]*?<\/h1>/);
   assert.ok(!CLAIM.test(page.replace(/<[^>]*>/g, ' ')), 'a relationship claim on the page');
-  const elsewhere = htmlPages().filter((f) => rel(f) !== 'hype-wolves-soccer/index.html' && LOGO.test(readFileSync(f, 'utf8'))).map(rel);
+  const elsewhere = htmlPages().filter((f) => rel(f) !== 'hype-wolves-soccer/index.html' && LOGO.test(readShipped(f))).map(rel);
   assert.deepEqual(elsewhere, [], 'the logo is on another page');
 });
 
@@ -152,10 +154,10 @@ test('events out of programs: /family-events/ forwards to /events/; no page link
   assert.deepEqual(r?.slice(1), ['/events/', '301']);
   const stub = join(DIST, 'family-events', 'index.html');
   assert.ok(existsSync(stub) && isStub(readFileSync(stub, 'utf8')) && readFileSync(stub, 'utf8').includes('/events/'), '/family-events/ is not a forward to /events/');
-  const linking = htmlPages().filter((f) => !isStub(readFileSync(f, 'utf8')) && /href="\/family-events\/"/.test(readFileSync(f, 'utf8'))).map(rel);
+  const linking = htmlPages().filter((f) => !isStub(readShipped(f)) && /href="\/family-events\/"/.test(readShipped(f))).map(rel);
   assert.deepEqual(linking, []);
-  assert.ok(!/value="family-events"/.test(read('programs/index.html')), 'Family Events is a choice in the programs filter');
-  for (const f of allFiles(DIST).filter((x) => /sitemap[^/]*\.xml$/.test(x))) assert.ok(!readFileSync(f, 'utf8').includes('/family-events/'), `${rel(f)} lists /family-events/`);
+  assert.ok(!/value="family-events"/.test(readEvery('programs/index.html')), 'Family Events is a choice in the programs filter');
+  for (const f of allFiles(DIST).filter((x) => /sitemap[^/]*\.xml$/.test(x))) assert.ok(!readShipped(f).includes('/family-events/'), `${rel(f)} lists /family-events/`);
 });
 
 // Jamal, 2026-12-18: "there should be an adult section under programs for any adult leagues etc." The Programs menu:
@@ -186,9 +188,12 @@ test('menu: Programs has the groups Youth sports, Teams & camps, Adults, Trainin
   // Counsel, 2026-12-18: the Tae Kwon Do 17+ class is never called "adults-only" or "18+" anywhere a visitor reads.
   const words = (h) => h.replace(/<(script|style|template)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]*>/g, ' ');
   const NEVER = /adults[ -]only|\b18\s*\+/i;
-  assert.ok(!NEVER.test(words(block)), 'the Programs menu calls a program adults-only or 18+');
-  assert.ok(!NEVER.test(words(read('programs/index.html'))), '/programs/ calls a program adults-only or 18+');
-  if (existsSync(join(DIST, 'programs', 'tae-kwon-do-adults', 'index.html'))) assert.ok(!NEVER.test(words(read('programs/tae-kwon-do-adults/index.html'))), 'the Tae Kwon Do 17+ page says adults-only or 18+');
+  // On every day the pages will show: the whole header with each later day's menus, and both pages.
+  const everyHeader = (readEvery('index.html').match(/<header\b[\s\S]*?<\/header>/) || [''])[0];
+  assert.ok(everyHeader.includes('Programs'), 'no header to check');
+  assert.ok(!NEVER.test(words(everyHeader)), 'the Programs menu calls a program adults-only or 18+');
+  assert.ok(!NEVER.test(words(readEvery('programs/index.html'))), '/programs/ calls a program adults-only or 18+');
+  if (existsSync(join(DIST, 'programs', 'tae-kwon-do-adults', 'index.html'))) assert.ok(!NEVER.test(words(readEvery('programs/tae-kwon-do-adults/index.html'))), 'the Tae Kwon Do 17+ page says adults-only or 18+');
 });
 
 // Chief of Staff, 2026-12-18: the four-group Programs panel (1014 px) hung from its button ran past the right edge at
@@ -211,7 +216,7 @@ test('menu: every dropdown with 3 or more groups is centred under the header bar
     if (wide) assert.ok(width <= DESKTOP_MIN - 32, `${name}: ${width} px panel is wider than ${DESKTOP_MIN} px less margins`);
   }
   // The centring rule is in the built stylesheet.
-  const css = allFiles(DIST).filter((f) => f.endsWith('.css')).map((f) => readFileSync(f, 'utf8')).join('\n');
+  const css = allFiles(DIST).filter((f) => f.endsWith('.css')).map((f) => readShipped(f)).join('\n');
   // (Scoped: each class may carry its data-astro-cid attribute.) Centred by left and right 0 with auto margins at its
   // content width; never by left 50% (which capped the width at half the bar, 2026-12-18).
   const rule = (css.match(/\.wide[^{}]*>[^{}]*\.menu[^{}]*\{([^}]*)\}/) || [])[1];

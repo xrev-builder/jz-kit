@@ -9,6 +9,7 @@ import { join, resolve, relative, sep } from 'node:path';
 import { photoByKey, allowed, HELD } from '../src/lib/program-photos.mjs';
 import { joinOnlineOf, liveFixture } from './build-stamp-of.mjs';
 import { programPagesOf } from './build-programs-of.mjs';
+import { readShown, readShipped } from './built-page.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -35,9 +36,12 @@ function htmlFiles(dir) {
 const page = (p) => {
   const f = join(DIST, p);
   assert.ok(existsSync(f), `${f} is missing: build first`);
-  return readFileSync(f, 'utf8');
+  return readShown(f);
 };
 const home = () => page('index.html');
+// The home page with every later day's parts read back in place (tests/built-page.mjs): for counsel's photo rules, which
+// hold on every day the page will show, not only on the build day.
+const homeAllDays = () => readShipped(join(DIST, 'index.html'));
 const section = (html) => {
   const m = html.match(/<section\b[^>]*\sdata-next-event\b[^>]*>/);
   assert.ok(m, 'the Next at HYPE section is missing');
@@ -68,8 +72,8 @@ const progOf = (li) => {
 
 test('home: one upcoming-programs section; the old "Registering now" section and its program cards are gone', { skip }, () => {
   const html = home();
-  assert.ok(!/Registering now/.test(html), '"Registering now" is still on the home page');
-  assert.ok(!/<article class="pc"/.test(html), 'program cards are still on the home page');
+  assert.ok(!/Registering now/.test(homeAllDays()), '"Registering now" is still on the home page');
+  assert.ok(!/<article class="pc"/.test(homeAllDays()), 'program cards are still on the home page');
   // Count section tags, not the bare attribute name (the page script also names the selector).
   assert.equal((html.match(/<section\b[^>]*\sdata-next-event\b/g) || []).length, 1, 'not exactly one Next at HYPE section');
   for (const w of ['Coming up', 'Next at HYPE']) assert.ok(section(html).includes(w), `missing "${w}"`);
@@ -98,8 +102,9 @@ test('home: at most five items show at build time; exactly one is the big card, 
 test('home: every photo is on the on-site list, lazy, with real alt text, and never from another host', { skip }, () => {
   const ok = onSite();
   assert.ok(ok.size > 15, 'could not read the on-site photo list');
-  const sec = section(home());
-  const imgs = sec.match(/<img\s[^>]*>/g) || [];
+  assert.ok(/<img\s/.test(section(home())), 'no photos in the section on the build day');
+  const sec = section(homeAllDays());
+  const imgs =sec.match(/<img\s[^>]*>/g) || [];
   assert.ok(imgs.length > 0, 'no photos in the section');
   for (const img of imgs) {
     const key = imgKey(img);
@@ -115,7 +120,8 @@ test('home: every photo is on the on-site list, lazy, with real alt text, and ne
 });
 
 test('home: no item may ever be paired with a photo against counsel\'s rules (age group, sport, named team, gym)', { skip }, () => {
-  const sec = section(home());
+  const sec = section(homeAllDays());
+  assert.ok(programItems(sec).length > 0, 'no program items to check');
   // A coming-soon row may use only its own event's photo, which must be on the on-site list.
   for (const li of items(sec).filter(isSoon)) {
     const pics = (liAttr(li, 'data-pics') || '').split(' ').filter(Boolean);
@@ -142,7 +148,7 @@ test('home: no item may ever be paired with a photo against counsel\'s rules (ag
 });
 
 test('home: the big card shows only a photo allowed on the big card (never a rows-only photo)', { skip }, () => {
-  for (const li of items(section(home()))) {
+  for (const li of items(section(homeAllDays()))) {
     const all = (liAttr(li, 'data-pics') || '').split(' ').filter(Boolean);
     const big = (liAttr(li, 'data-pics-big') || '').split(' ').filter(Boolean);
     // The camp stills are allowed on the big card (they were chosen for it).
@@ -257,7 +263,7 @@ test('live build: every page\'s share photo matches the stored last-release reco
 test('share images: no share image is made from an on-site-only or held photo; the four sport pages and their program pages use the fallback', { skip }, async () => {
   const rec = ogRecord();
   // The record covers exactly the built pages that have a share image (so it is this build's record).
-  const withOg = htmlFiles(DIST).filter((p) => /<meta property="og:image"/.test(readFileSync(p, 'utf8'))).map((p) => relative(DIST, p).split(sep).join('/')).sort();
+  const withOg = htmlFiles(DIST).filter((p) => /<meta property="og:image"/.test(readShown(p))).map((p) => relative(DIST, p).split(sep).join('/')).sort();
   assert.deepEqual(Object.keys(rec.pages).sort(), withOg, 'the record does not match this build');
   const src = readFileSync(new URL('../src/data/share-photos.ts', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
   const fallback = (src.match(/SHARE_FALLBACK = '([a-z0-9-]+)'/) || [])[1];
@@ -283,7 +289,7 @@ test('share images: no share image is made from an on-site-only or held photo; t
   assert.deepEqual(progPages.map((p) => p.split('/')[1]).sort(), current, `the program pages with a share image are not the programs current on ${day}`);
   // Per-gym fallback (CTO): a program page never shares the other gym's court photo. The page's gym is read from its
   // own Register button (data-location, placement "detail").
-  const gymOf = (p) => (readFileSync(join(DIST, p), 'utf8').match(/<a [^>]*data-location="([a-z-]+)"[^>]*data-placement="detail"/) || [])[1];
+  const gymOf = (p) => (readShown(join(DIST, p)).match(/<a [^>]*data-location="([a-z-]+)"[^>]*data-placement="detail"/) || [])[1];
   let wayne = 0;
   for (const p of progPages) {
     const gym = gymOf(p);

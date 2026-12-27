@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import { isLive } from '../src/data/media-approvals.mjs';
 import { HOME_MEDIA } from '../src/data/home-media.mjs';
 import { programPagesOf } from './build-programs-of.mjs';
+import { readShown, readShipped } from './built-page.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -36,13 +37,13 @@ test('every real built page has its share image, alt text, Twitter card and the 
   assert.ok(existsSync(DIST), `${DIST}/ is missing: build first`);
   const files = htmlFiles(DIST);
   const stubs = [], real = [];
-  for (const f of files) (isStub(readFileSync(f, 'utf8')) ? stubs : real).push(f);
+  for (const f of files) (isStub(readShipped(f)) ? stubs : real).push(f);
   assert.ok(real.length >= 60, `only ${real.length} real pages`);
   console.log(`redirect stubs (${stubs.length}): ${stubs.map((f) => '/' + relative(DIST, f)).join(' ')}`);
   const seen = new Map();
   for (const f of real) {
-    const html = readFileSync(f, 'utf8');
-    const where = '/' + relative(DIST, f);
+    const html = readShown(f);
+    const where ='/' + relative(DIST, f);
     assert.ok(!html.includes('name="hype-og"'), `${where}: the build marker was not removed`);
     const img = meta(html, 'og:image');
     assert.ok(img, `${where}: no og:image`);
@@ -69,7 +70,7 @@ test('every real built page has its share image, alt text, Twitter card and the 
   }
   // The join and membership pages carry their own joining image (/join/ is only a redirect on a live build today).
   for (const page of ['join/index.html', 'membership/index.html']) {
-    const html = readFileSync(join(DIST, page), 'utf8');
+    const html = readShown(join(DIST, page));
     if (page === 'join/index.html' && isStub(html)) { assert.equal(MODE, 'live'); continue; }
     assert.match(meta(html, 'og:image:alt'), /Join HYPE/, page);
   }
@@ -147,11 +148,11 @@ test('Daddy Daughter Dance: a coming-soon event with the passed wording and noth
   assert.ok(!existsSync(join(DIST, 'programs', 'daddy-daughter-dance-2027')), 'the old program page is still built');
   const redirects = readFileSync(join(DIST, '_redirects'), 'utf8').split('\n').filter((l) => /daddy/i.test(l) && !l.startsWith('#'));
   assert.deepEqual(redirects.map((l) => l.trim().split(/\s+/).slice(1)), [['/events/', '301'], ['/events/', '301']]);
-  for (const f of allFiles(DIST).filter((x) => /sitemap.*\.xml$/.test(x))) assert.ok(!/daddy/i.test(readFileSync(f, 'utf8')), `${f} lists a dance page`);
+  for (const f of allFiles(DIST).filter((x) => /sitemap.*\.xml$/.test(x))) assert.ok(!/daddy/i.test(readShipped(f)), `${f} lists a dance page`);
   if (!ahead) return;
 
   // The Events page card: label, title, date, note and photo, and nothing more.
-  const ev = readFileSync(join(DIST, 'events', 'index.html'), 'utf8');
+  const ev = readShown(join(DIST, 'events', 'index.html'));
   const card = ev.split('<article').find((a) => a.includes(DD_TITLE));
   assert.ok(card, 'no dance card on /events/');
   const cardText = visibleText('<article' + card.split('</article>')[0]);
@@ -160,13 +161,13 @@ test('Daddy Daughter Dance: a coming-soon event with the passed wording and noth
   neverSaid('/events/ card values', attrValues(card.split('</article>')[0]).join(' | '));
   assert.ok(card.includes(`alt="${DD_ALT}"`), 'the card photo is not the dance photo with counsel\'s alt');
   assert.ok(!COOK.test(cardText), 'cooking wording on the card');
-  // JSON-LD: the dance is left out (no confirmed place, no offer). Meta: the page's own meta never names the dance.
-  const ld = [...ev.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
+  // JSON-LD: the dance is left out (no confirmed place, no offer), on every day. Meta: the page's own never names it.
+  const ld = [...readShipped(join(DIST, 'events', 'index.html')).matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
   assert.ok(!/Daddy/i.test(ld), 'the dance is in the JSON-LD');
   for (const k of ['description', 'og:description', 'twitter:description', 'og:image:alt', 'og:title']) assert.ok(!/Daddy/i.test(meta(ev, k) ?? ''), `${k} names the dance`);
 
   // The home "Next at HYPE" row: no Register button, no gym, the only link /events/.
-  const home = readFileSync(join(DIST, 'index.html'), 'utf8');
+  const home = readShown(join(DIST, 'index.html'));
   const li = (home.match(new RegExp('<li[^>]*data-slug="' + DD_SLUG + '"[\\s\\S]*?</li>')) || [])[0];
   assert.ok(li, 'no coming-soon row for the dance on the home page');
   const liText = visibleText(li);
@@ -188,7 +189,8 @@ test('Daddy Daughter Dance: a coming-soon event with the passed wording and noth
 
 // Counsel's word edits and the menus (General Counsel, 2026-12-17).
 test('counsel 2026-12-17: a sport with nothing open is in no menu or sport list but its page still builds; the wording edits', { skip }, () => {
-  const all = htmlFiles(DIST).map((f) => [f, readFileSync(f, 'utf8')]);
+  // As shown on the build day: a page also holds the menus and the "Nothing open" line of later days (tests/built-page.mjs).
+  const all = htmlFiles(DIST).map((f) => [f, readShown(f)]);
   // A sport page that shows "Nothing open right now" has nothing open; no menu, footer or "More at HYPE" list links it.
   const empty = all.filter(([, h]) => h.includes('Nothing open right now')).map(([f]) => relative(DIST, f).split(sep)[0]);
   for (const s of empty) {
@@ -198,14 +200,14 @@ test('counsel 2026-12-17: a sport with nothing open is in no menu or sport list 
     }
   }
   // Sports with something open stay in the menu (basketball always has programs).
-  assert.ok(/<header\b[\s\S]*?href="\/basketball\/"[\s\S]*?<\/header>/.test(readFileSync(join(DIST, 'index.html'), 'utf8')), 'basketball fell out of the menu');
-  for (const [f, html] of all) assert.ok(!html.includes('Next season is coming'), relative(DIST, f) + ': the old empty-page heading');
-  const pol = readFileSync(join(DIST, 'policies-2', 'index.html'), 'utf8');
+  assert.ok(/<header\b[\s\S]*?href="\/basketball\/"[\s\S]*?<\/header>/.test(readShown(join(DIST, 'index.html'))), 'basketball fell out of the menu');
+  for (const [f] of all) assert.ok(!readShipped(f).includes('Next season is coming'), relative(DIST, f) + ': the old empty-page heading');
+  const pol = readShown(join(DIST, 'policies-2', 'index.html'));
   assert.ok(pol.includes('No phones, bags or belongings on the courts or bleachers.') && !/Keep belongings with you|locker/i.test(pol), 'the policies belongings line');
   const foot = join(DIST, 'football', 'index.html');
   assert.ok(existsSync(foot), '/football/ must stay reachable by its address');
-  assert.ok(readFileSync(foot, 'utf8').includes('When it runs, football training at HYPE covers position-specific skills, game strategy and technique in a safe, structured setting.'), 'the football lede');
-  const tr = readFileSync(join(DIST, 'our-trainers', 'index.html'), 'utf8');
+  assert.ok(readShown(foot).includes('When it runs, football training at HYPE covers position-specific skills, game strategy and technique in a safe, structured setting.'), 'the football lede');
+  const tr = readShown(join(DIST, 'our-trainers', 'index.html'));
   assert.ok(!/trainers in Dearborn Heights and Wayne/.test(tr), 'the trainers page still names Wayne');
 });
 
@@ -214,7 +216,7 @@ test('counsel 2026-12-17: a sport with nothing open is in no menu or sport list 
 // listing links to exactly the address staff gave, over https.
 test('staff changes 2026-12-17: Premier Winter has no Register anywhere, removed programs are gone, Saad Soccer Mondays links exactly', { skip }, () => {
   const PREMIER = 'premier-winter-league-2026-27';
-  const all = htmlFiles(DIST).map((f) => [f, readFileSync(f, 'utf8')]);
+  const all = htmlFiles(DIST).map((f) => [f, readShipped(f)]);
   // No page links (or names in any other way) its closed registration. The one exception: the home block's
   // data-la-known list on preview builds, which carries the bare id as data so the reader never adds it back (CTO,
   // 2026-12-17). That attribute is not a link; it is removed before the check, and only on preview builds.
@@ -228,7 +230,7 @@ test('staff changes 2026-12-17: Premier Winter has no Register anywhere, removed
   }
   const page = join(DIST, 'programs', PREMIER, 'index.html');
   if (existsSync(page)) {   // built while the league runs (to Jan 30, 2027)
-    const html = readFileSync(page, 'utf8');
+    const html = readShipped(page);
     // (The related-program cards lower down may be other programs' "Front desk" cards; only this page's own lines count.)
     assert.ok(!/front desk, or call us/.test(html) && !/to confirm before you come/.test(html), 'the Premier Winter page claims front-desk registration');
     const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
@@ -239,7 +241,7 @@ test('staff changes 2026-12-17: Premier Winter has no Register anywhere, removed
     for (const [f, html] of all) assert.ok(!html.includes('/programs/' + s + '/'), relative(DIST, f) + ' links removed ' + s);
   }
   const saad = join(DIST, 'programs', 'saad-soccer-train-and-play-mondays', 'index.html');
-  if (existsSync(saad)) assert.ok(readFileSync(saad, 'utf8').includes('href="https://hypedearborn.leagueapps.com/events/5244188-saad-soccer-train--play-mondays"'), 'Saad Soccer Mondays does not link the exact address');
+  if (existsSync(saad)) assert.ok(readShown(saad).includes('href="https://hypedearborn.leagueapps.com/events/5244188-saad-soccer-train--play-mondays"'), 'Saad Soccer Mondays does not link the exact address');
 });
 
 // The transaction-fee note (General Counsel, 2026-12-17): a flagged program's price reads "<amount> + transaction fee at
@@ -261,14 +263,14 @@ test('transaction fee: flagged prices carry counsel\'s words on the page, cards 
   const built = programs.filter((p) => existsSync(join(DIST, 'programs', p.slug, 'index.html')));
   assert.ok(built.some((p) => p.txFee) && built.some((p) => p.location === 'wayne' && p.fee), 'sanity: flagged and Wayne priced programs are built');
   assert.ok(!programs.some((p) => p.location === 'wayne' && p.txFee), 'a Wayne program is flagged (none of the 7 Wayne listings showed the marker)');
-  const index = readFileSync(join(DIST, 'programs', 'index.html'), 'utf8');
-  const home = readFileSync(join(DIST, 'index.html'), 'utf8');
+  const index = readShown(join(DIST, 'programs', 'index.html'));
+  const home = readShown(join(DIST, 'index.html'));
   const cards = [...index.matchAll(/<article\b[^>]*class="pc[^"]*"[\s\S]*?<\/article>/g)].map((m) => m[0]);
   const cardOf = (slug) => cards.find((c) => c.includes(`href="/programs/${slug}/"`));
   const rowOf = (slug) => (home.match(new RegExp('<li[^>]*data-slug="' + slug + '"[\\s\\S]*?</li>')) || [])[0];
   let rows = 0;
   for (const p of built) {
-    const html = readFileSync(join(DIST, 'programs', p.slug, 'index.html'), 'utf8');
+    const html = readShown(join(DIST, 'programs', p.slug, 'index.html'));
     const own = text(html.split('You might also like')[0]);
     const card = cardOf(p.slug);
     const row = rowOf(p.slug);
@@ -295,8 +297,10 @@ test('transaction fee: flagged prices carry counsel\'s words on the page, cards 
     }
   }
   // Wayne, wherever its prices show: no card, row or llms.txt line for a Wayne program has the words.
-  for (const c of cards.filter((c) => /data-loc="wayne"/.test(c))) assert.ok(!text(c).includes('transaction fee'), 'a Wayne card shows the words');
-  for (const m of home.matchAll(/<li[^>]*data-loc="wayne"[\s\S]*?<\/li>/g)) assert.ok(!text(m[0]).includes('transaction fee'), 'a Wayne home row shows the words');
+  // On every day the pages will show, not only the build day (tests/built-page.mjs).
+  const everyCard = [...readShipped(join(DIST, 'programs', 'index.html')).matchAll(/<article\b[^>]*class="pc[^"]*"[\s\S]*?<\/article>/g)].map((m) => m[0]);
+  for (const c of everyCard.filter((c) => /data-loc="wayne"/.test(c))) assert.ok(!text(c).includes('transaction fee'), 'a Wayne card shows the words');
+  for (const m of readShipped(join(DIST, 'index.html')).matchAll(/<li[^>]*data-loc="wayne"[\s\S]*?<\/li>/g)) assert.ok(!text(m[0]).includes('transaction fee'), 'a Wayne home row shows the words');
   const llms = join(DIST, 'llms.txt');
   if (existsSync(llms)) {
     for (const line of readFileSync(llms, 'utf8').split('\n').filter((l) => l.includes(', Wayne)'))) assert.ok(!line.includes('transaction fee'), 'llms.txt: a Wayne price has the words');
@@ -323,7 +327,7 @@ test('meta description on every program page: whole pieces only, fee line whole 
     const f = join(DIST, 'programs', p.slug, 'index.html');
     if (!existsSync(f)) continue;
     n++;
-    const d = meta(readFileSync(f, 'utf8'), 'description');
+    const d = meta(readShown(f), 'description');
     assert.ok(d && d.length <= 160, `${p.slug}: description missing or over 160 (${d?.length})`);
     const head = `${p.title} at HYPE Athletics ${locations[p.location].name}.`;
     assert.ok(d.startsWith(head), `${p.slug}: description does not start with its title sentence`);
@@ -351,7 +355,7 @@ test('meta description on every program page: whole pieces only, fee line whole 
 // hand-kept fee, flag, front-desk mark and fee note, exactly as programs.ts has them. Live rows carry none of these.
 test('home rows: preview rows carry data-fee, data-tx, data-desk and data-note from programs.ts; live rows none', { skip }, async () => {
   const programs = await loadPrograms();
-  const home = readFileSync(join(DIST, 'index.html'), 'utf8');
+  const home = readShipped(join(DIST, 'index.html'));   // each row in every form it will take
   const rows = [...home.matchAll(/<li\b[^>]*data-slug="([^"]+)"[^>]*>/g)];
   assert.ok(rows.length > 0, 'no home rows');
   // An attribute's value; '' when written with no value; undefined when absent.
@@ -381,7 +385,7 @@ test('registration-off programs: each has a laId and no link; preview known list
     assert.match(p.laId ?? '', /^\d{4,12}$/, `${p.slug}: registration-off without its LeagueApps id`);
   }
   assert.ok(!programs.some((p) => p.laId && !p.registerOff), 'a laId on a program that is not registration-off');
-  const home = readFileSync(join(DIST, 'index.html'), 'utf8');
+  const home = readShipped(join(DIST, 'index.html'));
   const attr = (home.match(/\sdata-la-known="([^"]*)"/) || [])[1];
   if (MODE === 'preview') {
     assert.ok(attr, 'preview home has no data-la-known');
@@ -392,7 +396,7 @@ test('registration-off programs: each has a laId and no link; preview known list
   } else {
     assert.equal(attr, undefined, 'live home carries data-la-known');
     for (const f of htmlFiles(DIST)) {
-      const html = readFileSync(f, 'utf8');
+      const html = readShipped(f);
       for (const p of off) assert.ok(!html.includes(p.laId), `${relative(DIST, f)}: carries ${p.slug}'s LeagueApps id`);
     }
   }
@@ -407,7 +411,7 @@ test('program pages: "as listed on" is Dec 17, 2026 for every program read that 
     if (!existsSync(f)) continue;
     n++;
     const want = p.readOn === '2026-12-17' ? 'Dec 17, 2026' : 'Nov 18, 2026';
-    assert.ok(text(readFileSync(f, 'utf8')).includes(`Schedule and fee as listed on ${want}.`), `${p.slug}: not "as listed on ${want}"`);
+    assert.ok(text(readShown(f)).includes(`Schedule and fee as listed on ${want}.`), `${p.slug}: not "as listed on ${want}"`);
     if (p.url && /\.leagueapps\.com\//.test(p.url)) assert.equal(p.readOn, '2026-12-17', `${p.slug}: a LeagueApps program not marked read on Dec 17`);
   }
   const { day, current } = await programPagesOf(DIST);
@@ -424,8 +428,8 @@ test('program pages: every current program is built; every ended one is gone (40
   assert.deepEqual(built, current, `the built program pages are not the programs current on ${day}`);
   t.diagnostic(`build day ${day}: ${current.length} program pages built; ${ended.length} ended and gone: ${ended.join(', ') || 'none'}`);
   const redirects = Object.fromEntries(readFileSync(join(DIST, '_redirects'), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => l.split(/\s+/)).map(([from, to]) => [from, to]));
-  const sitemap = allFiles(DIST).filter((f) => /sitemap.*\.xml$/.test(f)).map((f) => readFileSync(f, 'utf8')).join('\n');
-  const pages = htmlFiles(DIST).map((f) => [relative(DIST, f), readFileSync(f, 'utf8')]);
+  const sitemap = allFiles(DIST).filter((f) => /sitemap.*\.xml$/.test(f)).map((f) => readShipped(f)).join('\n');
+  const pages = htmlFiles(DIST).map((f) => [relative(DIST, f), readShipped(f)]);
   for (const slug of ended) {
     const path = `/programs/${slug}/`;
     assert.equal(existsSync(join(DIST, 'programs', slug)), false, `${slug}: ended before ${day} but its page is built`);
@@ -442,7 +446,7 @@ test('program pages: every current program is built; every ended one is gone (40
 // no Register button anywhere for it, and no open-registration wording; the listing stays.
 test('Fundamental Basketball Clinic: registration closed, so no Register for it anywhere; its listing stays', { skip }, () => {
   const SLUG = 'fundamental-basketball-clinic-winter-2027';
-  const all = htmlFiles(DIST).map((f) => [f, readFileSync(f, 'utf8')]);
+  const all = htmlFiles(DIST).map((f) => [f, readShipped(f)]);
   for (const [f, html] of all) {
     const own = [...html.matchAll(/<[a-z]+\b[^>]*>/g)].map((m) => m[0]).filter((t) => t.includes(`data-program="${SLUG}"`));
     assert.ok(!own.some((t) => t.includes('program_register_click')), relative(DIST, f) + ': a Register button for the Fundamental Clinic');
@@ -450,10 +454,11 @@ test('Fundamental Basketball Clinic: registration closed, so no Register for it 
   }
   const page = join(DIST, 'programs', SLUG, 'index.html');
   if (!existsSync(page)) return;   // built until it ends (Mar 3, 2027)
-  const html = readFileSync(page, 'utf8');
-  const own = text(html.split('You might also like')[0]);
+  const html = readShipped(page);
+  const ownOf = (h) => text(h.split('You might also like')[0]);
+  const own = ownOf(readShown(page));
   assert.ok(own.includes('Fundamental Basketball Clinic') && own.includes('$60'), 'the listing or its fee is gone');
-  assert.ok(!/Register now|View & register|registration page|front desk, or call us|to confirm before you come/i.test(own), 'open-registration wording on its page');
+  assert.ok(!/Register now|View & register|registration page|front desk, or call us|to confirm before you come/i.test(ownOf(html)), 'open-registration wording on its page');
   const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => m[1]).join(' ');
   assert.ok(!/"offers"/.test(ld), 'its JSON-LD carries an offer');
 });
@@ -464,7 +469,7 @@ test('Fundamental Basketball Clinic: registration closed, so no Register for it 
 test('either build: no served file says "Stock photo" or has a photo label (data-photonote, .photonote)', { skip }, () => {
   const files = allFiles(DIST).filter((f) => /\.(html|js|mjs|css|json|xml|txt)$/.test(f));
   assert.ok(files.length > 50, `${DIST}/ is missing or empty: build first`);
-  const hits = files.filter((f) => /stock photo|data-photonote|\.photonote\b/i.test(readFileSync(f, 'utf8')))
+  const hits = files.filter((f) => /stock photo|data-photonote|\.photonote\b/i.test(readShipped(f)))
     .map((f) => relative(DIST, f).split(sep).join('/'));
   assert.deepEqual(hits, []);
 });
@@ -477,7 +482,7 @@ test('facility tour: the side list lets long labels wrap inside their buttons fr
   const pages = ['index.html', 'facilities/index.html', 'membership/index.html'].filter((p) => existsSync(join(DIST, p)));
   assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
   for (const p of pages) {
-    const html = readFileSync(join(DIST, p), 'utf8');
+    const html = readShown(join(DIST, p));
     const css = [...[...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map((m) => readFileSync(join(DIST, m[1]), 'utf8')),
       ...[...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1])].join('\n');
     const block = (css.match(/@media\s*\(min-width:\s*1100px\)\s*\{((?:[^{}]*\{[^{}]*\})*?[^{}]*\.list[^{}]*button[^{}]*\{[^}]*white-space:\s*normal[^}]*\})/) || [])[1];
@@ -494,7 +499,7 @@ test('facility tour: no photo carries a label; the stock photo\'s alt says nothi
   assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
   let stock = 0, studio = 0, courts = 0, sauna = 0;
   for (const p of pages) {
-    const html = readFileSync(join(DIST, p), 'utf8');
+    const html = readShown(join(DIST, p));
     const slides = [...html.matchAll(/<figure[^>]*data-slide="([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/figure>/g)];
     assert.ok(slides.length >= 10, `${p}: only ${slides.length} tour slides`);
     for (const [, id, body] of slides) {
@@ -553,7 +558,7 @@ test('facility tour: the women-only gym slide has its poster, its clip (no src a
   assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
   let found = 0;
   for (const p of pages) {
-    const html = readFileSync(join(DIST, p), 'utf8');
+    const html = readShown(join(DIST, p));
     for (const [, id, body] of html.matchAll(/<figure[^>]*data-slide="([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/figure>/g)) {
       if (id !== 'womens-gym') {
         // The home page's (page B's) courts, turf, studio, fitness and strength slides play their own clips (2026-12-18;
@@ -588,7 +593,7 @@ test('facility tour: the women-only gym slide has its poster, its clip (no src a
   // Used nowhere else, and never a share image.
   const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
   for (const f of walk(DIST).filter((x) => x.endsWith('.html'))) {
-    const html = readFileSync(f, 'utf8');
+    const html = readShipped(f);
     const rel = relative(DIST, f).split(sep).join('/');
     for (const m of html.matchAll(/<meta[^>]*(?:og:image|twitter:image)[^>]*>/g)) assert.ok(!/womens-gym/.test(m[0]), `${rel}: share image uses the women's gym`);
     if (pages.includes(rel)) continue;
@@ -606,7 +611,7 @@ test('either build: the sauna, tutoring and studio pictures appear only where co
   const bad = [];
   let seen = 0;
   for (const f of walk(DIST).filter((x) => x.endsWith('.html'))) {
-    const html = readFileSync(f, 'utf8');
+    const html = readShipped(f);
     for (const [key, slides] of Object.entries(LIMITS)) {
       if (!html.includes(`/${key}.`) && !html.includes(`/${key}_`)) continue;
       let rest = html;
@@ -627,7 +632,7 @@ test('real-site build: the women-only gym slide has no photo, clip or button; ne
   assert.ok(pages.length >= 2, `the tour pages were not built: ${pages}`);
   let found = 0;
   for (const p of pages) {
-    const html = readFileSync(join(DIST, p), 'utf8');
+    const html = readShown(join(DIST, p));
     for (const [, id, body] of html.matchAll(/<figure[^>]*data-slide="([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/figure>/g)) {
       // A tour slide has a clip exactly when the home page's set gives it one and that clip is live in the ledger;
       // never on /facilities/ or /membership/, never on the women-only gym slide.
@@ -648,7 +653,7 @@ test('real-site build: the women-only gym slide has no photo, clip or button; ne
   assert.ok(!all.includes('video/womens-gym.mp4'), 'dist/video/womens-gym.mp4 is in the real-site build');
   assert.deepEqual(all.filter((f) => /dh-womens-gym/.test(f)), [], 'a built copy of the still is in the real-site build');
   for (const f of all.filter((x) => /\.(html|js|mjs|css|json|xml|txt)$/.test(x))) {
-    assert.ok(!/womens-gym\.mp4|dh-womens-gym/.test(readFileSync(join(DIST, f), 'utf8')), `${f}: names the test-site-only clip or still`);
+    assert.ok(!/womens-gym\.mp4|dh-womens-gym/.test(readShipped(join(DIST, f))), `${f}: names the test-site-only clip or still`);
   }
 });
 
@@ -671,7 +676,7 @@ test('facility tour: one slide per tour has real image sources at build; the res
   };
   const realSrc = /<(?:img|source) [^>]*?(?<![\w-])(?:src|srcset)="/;
   for (const p of pages) {
-    const html = readFileSync(join(DIST, p), 'utf8');
+    const html = readShown(join(DIST, p));
     const tours = html.split(/<div class="tour[^"]*"[^>]*data-tour/).slice(1);
     assert.equal(tours.length, 1, `${p}: ${tours.length} tours`);
     const panels = tours[0].split(/<div class="panel[^"]*"[^>]*data-panel="/).slice(1);
@@ -720,7 +725,7 @@ test('facility tour: the built CSS hides a held (no src) or failed (img-failed) 
   const pages = ['index.html', 'facilities/index.html'].filter((p) => existsSync(join(DIST, p)));
   const css = [
     ...readdirSync(astroDir).filter((n) => n.endsWith('.css')).map((n) => readFileSync(join(astroDir, n), 'utf8')),
-    ...pages.flatMap((p) => [...readFileSync(join(DIST, p), 'utf8').matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1])),
+    ...pages.flatMap((p) => [...readShown(join(DIST, p)).matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1])),
   ].join('\n');
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].split(',').map((s) => s.trim()), body: m[2] }));
   const hides = (want) => rules.some((r) => /visibility:\s*hidden/.test(r.body)

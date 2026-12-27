@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, relative, dirname, resolve } from 'node:path';
 import { cspAllowsTurnstile, headersFor, FORM_PAGES } from './csp.mjs';
+import { readShown, readShipped } from './built-page.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = resolve(process.env.HYPE_DIST || 'dist');
@@ -44,7 +45,7 @@ function pageCode(file, html) {
 }
 const pages = () => {
   assert.ok(existsSync(DIST), `${DIST} is missing: build first`);
-  return htmlFiles(DIST).map((f) => { const html = readFileSync(f, 'utf8'); return { f: relative(DIST, f), html, code: pageCode(f, html) }; });
+  return htmlFiles(DIST).map((f) => { const html = readShown(f); return { f: relative(DIST, f), html, code: pageCode(f, html) }; });
 };
 const widgetKey = (html) => (/<div class="cf-turnstile" data-sitekey="([^"]*)"/.exec(html) || [])[1];
 const API = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
@@ -58,7 +59,7 @@ test('every built page that posts to the lead endpoint carries the spam check an
   const join = all.find((p) => p.f === 'join/index.html');
   const want = ['facilities/index.html', 'insurance/index.html', 'rentals/index.html', ...(join && join.html.includes('data-ny-form') ? ['join/index.html'] : [])];
   if (MODE === 'preview') assert.ok(want.includes('join/index.html'), 'the test site builds the waitlist form');
-  if (MODE === 'live') assert.equal(join ? join.html.includes('cf-turnstile') : false, false, 'the real site /join/ has no waitlist spam check');
+  if (MODE === 'live') assert.equal(join ? readShipped(resolve(DIST, join.f)).includes('cf-turnstile') : false, false, 'the real site /join/ has no waitlist spam check');
   assert.deepEqual(lead.map((p) => p.f).sort(), want.sort());
   for (const p of lead) assert.ok(p.code.includes('cf-turnstile-response'), `${p.f}: the code that posts sends the token`);
   const keys = lead.map((p) => widgetKey(p.html));

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { readShown } from './built-page.mjs';
 import { shareImageKey, photoGym, LOGO_SHARE, WAYNE_LOGO_SHARE } from '../src/lib/share-logo.mjs';
 
 const MODE = process.env.HYPE_BUILD;
@@ -38,7 +39,7 @@ test('built site: Wayne program pages never share a Dearborn Heights photo on th
   const f = new URL('../.astro/og-sources.json', import.meta.url);
   assert.ok(existsSync(f), '.astro/og-sources.json is missing: build first');
   const rec = JSON.parse(readFileSync(f, 'utf8'));
-  const gymOf = (p) => (readFileSync(join(DIST, p), 'utf8').match(/<a [^>]*data-location="([a-z-]+)"[^>]*data-placement="detail"/) || [])[1];
+  const gymOf = (p) => (readShown(join(DIST, p)).match(/<a [^>]*data-location="([a-z-]+)"[^>]*data-placement="detail"/) || [])[1];
   for (const [p, { key }] of Object.entries(rec.pages)) {
     if (MODE === 'preview') assert.notEqual(key, 'logo', `${p}: the logo card on the test site`);
     if (MODE === 'live' && p.startsWith('programs/') && gymOf(p) === 'wayne') assert.notEqual(photoGym(key), 'dearborn-heights', `${p}: shares ${key}`);

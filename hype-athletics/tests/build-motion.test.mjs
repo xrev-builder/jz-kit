@@ -3,13 +3,14 @@
 //   HYPE_BUILD=preview|live node --test tests/build-motion.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readdirSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { readShown, readShipped } from './built-page.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
 const skip = !MODE ? 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' : false;
-const read = (p) => readFileSync(join(DIST, p), 'utf8');
+const read = (p) => readShown(join(DIST, p));
 
 test('either build: the phone hero video is held (no autoplay, no source, data-src) with exactly one pause control, hidden until it plays', { skip }, () => {
   // Page B is the home page (2026-12-18); /home-b/ is no longer built.
@@ -39,7 +40,7 @@ test('either build: hero-mobile.mp4 is named only by the home page\'s phone hero
   const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
   const bad = [];
   for (const f of walk(DIST).filter((x) => /\.(html|js|mjs|css|json|xml|txt)$/.test(x))) {
-    let t = readFileSync(f, 'utf8');
+    let t = readShipped(f);
     if (!t.includes('hero-mobile.mp4')) continue;
     if (relative(DIST, f) === 'index.html') t = t.replace(/<video\b[^>]*data-hero-phone[^>]*>/, '');
     if (t.includes('hero-mobile.mp4')) bad.push(relative(DIST, f));

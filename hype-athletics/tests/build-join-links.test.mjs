@@ -8,6 +8,7 @@ import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { joinOnlineOf, liveFixture } from './build-stamp-of.mjs';
+import { readShown, readShipped } from './built-page.mjs';
 
 const MODE = process.env.HYPE_BUILD;               // 'preview' | 'live' | undefined
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -24,7 +25,8 @@ function htmlFiles(dir) {
 }
 const pages = () => {
   assert.ok(existsSync(DIST), `${DIST}/ is missing: build first`);
-  return htmlFiles(DIST).map((f) => ({ f, html: readFileSync(f, 'utf8') }));
+  // html: what the page shows on its build day; every: with every later day's parts read back (tests/built-page.mjs).
+  return htmlFiles(DIST).map((f) => ({ f, html: readShown(f), every: readShipped(f) }));
 };
 // Every <a ...> opening tag in a page.
 const anchors = (html) => html.match(/<a\s[^>]*>/g) || [];
@@ -39,15 +41,15 @@ const isJoinClick = (tag) => attr(tag, 'data-track') === 'join_click';
 // which: tests/build-stamp-of.mjs, never a test-only setting).
 function checkoutJoinButtons(all) {
   let joins = 0;
-  for (const { f, html } of all) {
+  for (const { f, html, every } of all) {
     // No ABC sign-up link anywhere (any signup.myiclubonline.com address); the member login below stays.
-    assert.ok(!html.includes('signup.myiclubonline.com'), `${f} still links ABC's sign-up page`);
-    for (const tag of anchors(html)) {
+    assert.ok(!every.includes('signup.myiclubonline.com'), `${f} still links ABC's sign-up page`);
+    joins += anchors(html).filter((t) => isJoinClick(t) && attr(t, 'href') !== '#plans').length;
+    for (const tag of anchors(every)) {
       const href = attr(tag, 'href') || '';
       assert.ok(!href.startsWith('/membership/#plans'), `${f}: ${tag}`);
       if (!isJoinClick(tag)) continue;
       if (href === '#plans') { assert.match(tag, /data-placement="hero"/); continue; }   // home "See plans" (day pass on) scrolls to its own picker
-      joins++;
       assert.equal(unesc(href).includes('#'), false, `${f}: a join_click link carries a hash: ${tag}`);
       assert.match(unesc(href), /^\/join\/(\?club=(dearborn-heights|wayne)(&who=(me|couple|family|senior(&partner=1)?))?)?$/, `${f}: ${tag}`);
       assert.equal(attr(tag, 'target'), undefined, `${f}: join opens in the same tab`);
@@ -88,7 +90,7 @@ test('preview build: every join button opens /join/ in the same tab; nothing poi
 // joinOrigin: where /join/ really is on this build (counsel): the test site on a preview build, hypeathletics.org on a
 // joining-on live build.
 function checkoutNoTypedPrices(all, joinOrigin) {
-  for (const { f, html } of all) {
+  for (const { f, every: html } of all) {
     // Membership prices were written "$25/mo" and "$29<small>/mo</small>"; program fees ("$80/month") are not plans.
     assert.ok(!/\$\d+(\.\d{2})?(<small>)?\/mo(?!nth)/.test(html), `${f}: a "/mo" price is typed into the page`);
     assert.ok(!/a month by bank draft/.test(html), `${f}: typed price sentence`);
@@ -126,7 +128,7 @@ test('live build: membership prices are the typed tables when the checkout is of
   if (liveJoinOn()) { checkoutNoTypedPrices(all, 'https://hypeathletics.org'); return; }
   const wayne = all.find((p) => p.f === join(DIST, 'wayne/index.html')).html;
   assert.ok(wayne.includes('$25/mo') && wayne.includes('Bank draft (EFT)'));
-  assert.ok(!all.some(({ html }) => html.includes('data-abc-p')), 'no ABC price tools on the live build');
+  assert.ok(!all.some(({ every }) => every.includes('data-abc-p')), 'no ABC price tools on the live build');
 });
 
 // CTO, 2026-12-17: the live build may carry the join tools' unused CSS and script files, but no live page may use them.
@@ -142,14 +144,14 @@ test('live build: no page references the ABC price tools when the checkout is of
     }
     return;
   }
-  for (const { f, html } of all) {
+  for (const { f, every: html } of all) {
     for (const name of ['AbcPlanPicker', 'AbcPriceFill', 'join-prices']) assert.ok(!html.includes(name), `${f} references ${name}`);
   }
   // The picker's scoped id, read from the built CSS: the rule for its fee line (.fees) exists only in AbcPlanPicker.
   const astroDir = join(DIST, '_astro');
   const css = readdirSync(astroDir).filter((n) => n.endsWith('.css')).map((n) => readFileSync(join(astroDir, n), 'utf8')).join('\n');
   const cids = new Set([...css.matchAll(/\.fees\[data-astro-cid-([a-z0-9]+)\]/g)].map((m) => m[1]));
-  for (const cid of cids) for (const { f, html } of all) assert.ok(!html.includes(`data-astro-cid-${cid}`), `${f} uses the picker's styles (${cid})`);
+  for (const cid of cids) for (const { f, every: html } of all) assert.ok(!html.includes(`data-astro-cid-${cid}`), `${f} uses the picker's styles (${cid})`);
 });
 
 // CTO (c): every live page equals the last release apart from asset hashes. The stored manifest is
@@ -165,7 +167,8 @@ test('live build: no page references the ABC price tools when the checkout is of
 // "/_astro/index.Ce-d6Jwn.css" -> "/_astro/index.css"; "/_astro/join.astro_astro_type_script_index_0_lang.dIownYf4.js"
 // -> "/_astro/join.astro_astro_type_script_index_0_lang.js": the last dotted segment before the extension is the hash.
 const normalize = (html) => html.replace(/(\/_astro\/[^"'\s)<>]*?)\.[A-Za-z0-9_-]+\.(css|js|mjs|jpe?g|png|webp|avif|svg|woff2?)\b/g, '$1.$2');
-const pageHashes = () => Object.fromEntries(pages().map(({ f, html }) => [f.slice(DIST.length + 1), createHash('sha256').update(normalize(html)).digest('hex')]).sort(([a], [b]) => (a < b ? -1 : 1)));
+// The hashes are of the files as they are (later days' parts and markers included), so any change to them shows here.
+const pageHashes = () => Object.fromEntries(pages().map(({ f }) => [f.slice(DIST.length + 1), createHash('sha256').update(normalize(readFileSync(f, 'utf8'))).digest('hex')]).sort(([a], [b]) => (a < b ? -1 : 1)));
 // Unskippable on a live check (CTO): no stored manifest is a failure, not a skip. The deploy check also refuses to run
 // with HYPE_WRITE_LIVE_MANIFEST set (deploy/deploy-preview.py check_build).
 // The build date (CTO, 2026-12-17): page content depends on the day a build is made (finished programs drop off,
@@ -218,7 +221,7 @@ test('live build: join buttons keep their old targets when the checkout is off, 
     'https://signup.myiclubonline.com/iclub/signup/home.htm#plans?clubNumber=9554',
     'https://signup.myiclubonline.com/iclub/signup/home.htm#plans?clubNumber=9553',
   ]]);
-  for (const { f, html } of all) {
+  for (const { f, every: html } of all) {
     for (const tag of anchors(html)) {
       const href = attr(tag, 'href') || '';
       assert.ok(!href.startsWith('/join/'), `${f}: no page links /join/ while the checkout is off: ${tag}`);

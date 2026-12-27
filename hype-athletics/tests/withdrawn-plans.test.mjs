@@ -13,6 +13,7 @@ import {
   clubAllows, sellablePlan, normalizePlan, priceOff,
 } from '../server/abc.js';
 import { whoOf, whoWord, whoChoices, offerFor, WHO } from '../server/join-flow.mjs';
+import { readShipped } from './built-page.mjs';
 
 const VET_ID = '47ef7942120d4c12812bfcfdcb4afb63';
 const READ = JSON.parse(readFileSync(new URL('./fixtures/abc-allowed-plans-2026-12-17T1939.json', import.meta.url), 'utf8')).results;
@@ -76,7 +77,7 @@ test('built site: no page or file says Veteran or shows a veteran price', { skip
   const text = files(DIST).filter((f) => /\.(html|js|mjs|css|txt|xml|json|svg|webmanifest)$/.test(f));
   assert.ok(text.some((f) => f === join(DIST, 'index.html')), `no index.html in ${DIST}/`);
   for (const f of text) {
-    let body = readFileSync(f, 'utf8');
+    let body = readShipped(f);
     for (const [file, sentence] of ALLOW) if (f === join(DIST, file)) body = body.split(sentence).join('');
     assert.doesNotMatch(body, /veteran|data-vet\b|data-unvet/i, f);
   }

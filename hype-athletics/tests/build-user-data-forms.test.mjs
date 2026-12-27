@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { readShipped } from './built-page.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -28,7 +29,7 @@ test('built pages: every form with an email or tel input is data-user-data="help
   assert.ok(existsSync(DIST), `${DIST}/ is missing: build first`);
   let helper = 0;
   for (const f of files(DIST, ['.html'])) {
-    const html = readFileSync(f, 'utf8');
+    const html = readShipped(f);
     for (const m of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/g)) {
       if (!/<input\b[^>]*\btype="(email|tel)"/.test(m[2])) continue;
       const v = (m[1].match(/\sdata-user-data="([^"]*)"/) || [])[1];

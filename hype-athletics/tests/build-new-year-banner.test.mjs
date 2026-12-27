@@ -4,8 +4,9 @@
 // Without HYPE_BUILD (plain `npm test`) these tests are skipped, because dist/ may be stale or missing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { readShown, readShipped } from './built-page.mjs';
 import { NEW_YEAR_BANNER as B } from '../src/data/new-year-banner.mjs';
 
 const MODE = process.env.HYPE_BUILD;
@@ -24,7 +25,7 @@ test('real-site build, banner off: no page, script or stylesheet carries any tra
   const all = files(DIST, ['.html', '.css', '.js', '.mjs', '.txt', '.xml']);
   assert.ok(all.some((f) => f.endsWith(join(DIST, 'index.html'))));
   for (const f of all) {
-    const text = readFileSync(f, 'utf8');
+    const text = readShipped(f);
     for (const t of TRACES) assert.equal(text.includes(t), false, `${f} carries "${t}"`);
   }
 });
@@ -32,7 +33,7 @@ test('real-site build, banner off: no page, script or stylesheet carries any tra
 test('test-site build: the banner is on the home page only, built hidden, with the reviewer\'s words and the Dearborn Heights checkout', { skip: skip || (MODE !== 'preview' && 'preview only') }, () => {
   assert.ok(existsSync(DIST), `${DIST}/ is missing: build first`);
   const pages = files(DIST, ['.html']);
-  const home = readFileSync(join(DIST, 'index.html'), 'utf8');
+  const home = readShown(join(DIST, 'index.html'));
   const tag = (home.match(/<section class="ny-banner"[^>]*>/) || [])[0] || '';
   assert.ok(tag, 'no banner on the home page');
   assert.match(tag, /\shidden(\s|>)/);
@@ -45,14 +46,15 @@ test('test-site build: the banner is on the home page only, built hidden, with t
   // Waitlist for now: the /join/ block's line and button words, not the offer line or the checkout label.
   const SOON = 'Not open yet. Join the waitlist and we’ll email you when it opens.';
   for (const w of [B.eyebrow, SOON, ...B.items, B.small, 'Join the waitlist']) assert.ok(home.includes(w) || home.includes(esc(w)), w);
-  assert.equal(home.includes(B.line) || home.includes(esc(B.line)), false, B.line);
+  const homeAll = readShipped(join(DIST, 'index.html'));   // on any later day either
+  assert.equal(homeAll.includes(B.line) || homeAll.includes(esc(B.line)), false, B.line);
   assert.equal(btn.includes(B.button.label), false);   // (the same words may be on other home buttons, so only this one)
   assert.ok(home.slice(home.indexOf(btn), home.indexOf('</a>', home.indexOf(btn))).includes('Join the waitlist'));
   // The block the button goes to is on the test site's /join/.
-  assert.ok(readFileSync(join(DIST, 'join', 'index.html'), 'utf8').includes('id="join-waitlist"'));
+  assert.ok(readShown(join(DIST, 'join', 'index.html')).includes('id="join-waitlist"'));
   assert.ok(home.includes('href="tel:+13134360043"'));
   // Three plan tiles, each with the reviewer's whole line for screen readers.
   assert.equal((home.match(/<li class="ny-plan"/g) || []).length, 3);
   for (const item of B.items) assert.ok(home.includes(`<span class="sr-only">${item}</span>`), item);
-  for (const f of pages.filter((p) => p !== join(DIST, 'index.html'))) assert.equal(readFileSync(f, 'utf8').includes('data-ny-banner'), false, f);
+  for (const f of pages.filter((p) => p !== join(DIST, 'index.html'))) assert.equal(readShipped(f).includes('data-ny-banner'), false, f);
 });

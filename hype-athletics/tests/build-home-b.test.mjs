@@ -11,6 +11,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { isLive } from '../src/data/media-approvals.mjs';
+import { readShown, readShipped } from './built-page.mjs';
 
 const MODE = process.env.HYPE_BUILD;
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -57,14 +58,15 @@ test('either build: the uncropped originals are in no file (name or md5); /home-
   const bad = [];
   for (const f of files) {
     const raw = readFileSync(f);
-    const md5 = createHash('md5').update(raw).digest('hex');
+    const md5 = createHash('md5').update(raw).digest('hex');   // the bytes as they are
+    const words = TEXT.test(f) ? readShipped(f) : '';          // the names: later days' parts read back too
     for (const [name, sum] of Object.entries(UNCROPPED)) {
       if (md5 === sum) bad.push(`${rel(f)}: a copy of ${name}.jpg`);
-      if (rel(f).includes(name) || (TEXT.test(f) && raw.includes(name))) bad.push(`${rel(f)}: names ${name}`);
+      if (rel(f).includes(name) || words.includes(name)) bad.push(`${rel(f)}: names ${name}`);
     }
   }
   assert.deepEqual(bad, []);
-  for (const f of files.filter((x) => /sitemap[^/]*\.xml$/.test(x))) assert.ok(!readFileSync(f, 'utf8').includes('home-b'), `${rel(f)} lists /home-b/`);
+  for (const f of files.filter((x) => /sitemap[^/]*\.xml$/.test(x))) assert.ok(!readShipped(f).includes('home-b'), `${rel(f)} lists /home-b/`);
   if (existsSync(join(DIST, 'llms.txt'))) assert.ok(!readFileSync(join(DIST, 'llms.txt'), 'utf8').includes('home-b'), 'llms.txt names /home-b/');
   const rec = JSON.parse(readFileSync(new URL('../.astro/og-sources.json', import.meta.url), 'utf8'));
   // Also the clips' stills, the hero wall's included (counsel, 2026-12-18 14:36: the hero never becomes the share image).
@@ -76,7 +78,7 @@ test('either build: the uncropped originals are in no file (name or md5); /home-
 // Page B is the home page (Jamal, 2026-12-18); /home-b/ is gone (it forwards to / on the test site).
 const HOME = 'index.html';
 test('test-site build: the home page has page B\'s photos with counsel\'s alt text; no other page uses them', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
-  const html = readFileSync(join(DIST, HOME), 'utf8');
+  const html = readShown(join(DIST, HOME));
   for (const k of SHOWN_KEYS) assert.ok(usesKey(html, k), `the home page does not use ${k}`);
   assert.ok(!usesKey(html, 'dh-cardio-people'), 'the home page still shows dh-cardio-people');
   for (const a of ALTS) assert.ok(html.includes(`alt="${a}"`), `the home page lacks the alt "${a}"`);
@@ -93,7 +95,7 @@ test('test-site build: the home page has page B\'s photos with counsel\'s alt te
   for (const old of ['dh-courts-flags-wide', 'dh-fitness', 'dh-gym', 'wayne-courts', 'dh-soccer-field']) assert.ok(!usesKey(tour, old), `the tour still uses ${old}`);
   // No other page uses any of them, nor the clips (/facilities/, every other page and script).
   const others = allFiles(DIST).filter((f) => TEXT.test(f) && rel(f) !== HOME);
-  const hits = others.flatMap((f) => { const t = readFileSync(f, 'utf8'); return [...KEYS, ...MEDIA, ...CLIPS].filter((k) => usesKey(t, k) || t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
+  const hits = others.flatMap((f) => { const t = readShipped(f); return [...KEYS, ...MEDIA, ...CLIPS].filter((k) => usesKey(t, k) || t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
   assert.deepEqual(hits, []);
 });
 
@@ -108,7 +110,7 @@ const slideOf = (html, id) => {
   return html.slice(i, html.indexOf('</figure>', i));
 };
 test('test-site build: the home page\'s courts, turf and martial arts studio slides play their clips over their stills, as the women-only gym slide does; /facilities/ does not', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
-  const b = readFileSync(join(DIST, HOME), 'utf8');
+  const b = readShown(join(DIST, HOME));
   for (const [id, clip, still, alt, maxW = 1080] of [
     ['courts', 'dh-courts-clip.mp4', 'dh-courts-camp-wide', 'A line of kids holding basketballs on a court at HYPE Dearborn Heights'],
     ['turf', 'dh-turf-clip.mp4', 'dh-turf-camp-wide', 'Kids playing soccer on the indoor turf at HYPE Dearborn Heights'],
@@ -137,7 +139,7 @@ test('test-site build: the home page\'s courts, turf and martial arts studio sli
   // An unswapped slide keeps its own clip (the women-only gym).
   assert.match(slideOf(b, 'womens-gym'), /data-src="\/video\/womens-gym\.mp4"/);
   // /facilities/ keeps the studio's still alone; no page but page B names a page B clip.
-  if (existsSync(join(DIST, 'facilities', 'index.html'))) assert.ok(!/<video\b/.test(slideOf(readFileSync(join(DIST, 'facilities', 'index.html'), 'utf8'), 'studio')), '/facilities/ studio slide has a clip');
+  if (existsSync(join(DIST, 'facilities', 'index.html'))) assert.ok(!/<video\b/.test(slideOf(readShipped(join(DIST, 'facilities', 'index.html')), 'studio')), '/facilities/ studio slide has a clip');
   // Counsel's condition for the martial arts clip (2026-12-17): the instructor is named nowhere on that slide. The slide
   // text names no person; this pins the coach's surname out of it.
   assert.ok(!/Zriek/i.test(slideOf(b, 'studio')), 'the instructor is named on the studio slide');
@@ -156,7 +158,7 @@ test('test-site build: the home page\'s courts, turf and martial arts studio sli
 // martial arts footage or still. Either build, the whole home page, markup and templates included (a hidden "Next at
 // HYPE" row counts).
 test('either build: the home page names the martial arts instructor nowhere', { skip }, () => {
-  assert.ok(!/Zriek/i.test(readFileSync(join(DIST, HOME), 'utf8')), 'the home page names the instructor');
+  assert.ok(!/Zriek/i.test(readShipped(join(DIST, HOME))), 'the home page names the instructor');
 });
 
 // Each camp still goes first only on its own gym's camp cards on page B (counsel: a Wayne-only card never shows the
@@ -171,7 +173,7 @@ const CAMP_STILLS = [
 const liOf = (html, slug) => (html.match(new RegExp(`<li\\b[^>]*data-slug="${slug}"[^>]*>`)) || [])[0];
 for (const c of CAMP_STILLS) {
   test(`test-site build: the home page's ${c.gym} Winter Break Basketball Camp card(s) get ${c.key} first; the other gym's camp never shows it`, { skip: skip || (MODE !== 'preview' && 'test-site build only') }, (t) => {
-    const b = readFileSync(join(DIST, HOME), 'utf8');
+    const b = readShown(join(DIST, HOME));
     const mine = c.mine.filter((s) => liOf(b, s));
     if (!mine.length) { t.skip(`every ${c.gym} camp session had started by the build day, so no card to check`); return; }
     for (const s of mine) {
@@ -200,7 +202,7 @@ const WALL = [
 const wallOf = (html) => (html.match(/<div\b[^>]*data-hero-wall[^>]*>[\s\S]*?<button\b[^>]*data-hero-wall-toggle[\s\S]*?<\/button>\s*<\/div>/) || [''])[0];
 
 test('test-site build: the home page\'s hero has the wall: three held clips over their stills with their labels, one pause button, the first still eager; no other page has it', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
-  const b = readFileSync(join(DIST, HOME), 'utf8');
+  const b = readShown(join(DIST, HOME));
   const wall = wallOf(b);
   assert.ok(wall, 'the home page has no hero wall');
   // Inside the hero section.
@@ -256,7 +258,7 @@ test('test-site build: the home page\'s hero has the wall: three held clips over
   assert.equal(visibleText(wall).replace(/\s+/g, ' ').trim(), WALL.map((w) => w[0]).join(' '));
   // The hero is keyed for the wall layout; no other page has a wall.
   assert.match(hero, /^<section\b[^>]*\sdata-wall(=""|\s|>)/, 'the hero is not marked data-wall');
-  const others = allFiles(DIST).filter((f) => f.endsWith('.html') && rel(f) !== HOME && readFileSync(f, 'utf8').includes('data-hero-wall')).map(rel);
+  const others = allFiles(DIST).filter((f) => f.endsWith('.html') && rel(f) !== HOME && readShipped(f).includes('data-hero-wall')).map(rel);
   assert.deepEqual(others, []);
 });
 
@@ -266,7 +268,7 @@ const TALL = { courts: '0.5625', turf: '0.5625', studio: '0.5625', 'womens-gym':
 const WIDE = ['fitness', 'strength', 'machines', 'kids', 'wayne-courts', 'wayne-fitness', 'wayne-hall'];
 
 test('test-site build: the home page\'s tall tour slides carry the desktop card layout (shape, blurred backdrop, card-sized sizes); wide slides and /facilities/ do not', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
-  const b = readFileSync(join(DIST, HOME), 'utf8');
+  const b = readShown(join(DIST, HOME));
   for (const [id, ar] of Object.entries(TALL)) {
     const s = slideOf(b, id);
     const tag = s.slice(0, s.indexOf('>'));
@@ -284,7 +286,7 @@ test('test-site build: the home page\'s tall tour slides carry the desktop card 
   for (const id of WIDE) assert.ok(!/data-tall|tall-bd/.test(slideOf(b, id)), `${id}: a wide slide marked tall`);
   // /facilities/ (no swap) has none.
   if (existsSync(join(DIST, 'facilities', 'index.html'))) {
-    assert.ok(!/data-tall|tall-bd/.test(readFileSync(join(DIST, 'facilities', 'index.html'), 'utf8')), '/facilities/ has a tall slide');
+    assert.ok(!/data-tall|tall-bd/.test(readShipped(join(DIST, 'facilities', 'index.html'))), '/facilities/ has a tall slide');
   }
 });
 
@@ -296,37 +298,37 @@ const cssOf = (html) => {
 };
 test('test-site build: the desktop layout rules (cards in the content width, the story headline) reach the home page, and not /facilities/', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
   for (const p of [HOME]) {
-    const html = readFileSync(join(DIST, p), 'utf8');
+    const html = readShown(join(DIST, p));
     const css = cssOf(html);
     assert.match(css, /\.split\.split\.split\{[^}]*var\(--max\)/, `${p} lacks the split card rule`);
     assert.match(css, /\.quote\.quote\{[^}]*4\.6vw/, `${p} lacks the story headline rule`);
   }
   if (existsSync(join(DIST, 'facilities', 'index.html'))) {
-    const css = cssOf(readFileSync(join(DIST, 'facilities', 'index.html'), 'utf8'));
+    const css = cssOf(readShipped(join(DIST, 'facilities', 'index.html')));
     assert.ok(!/\.split\.split\.split|\.quote\.quote|\.tour\.tour|data-hero-wall/.test(css), '/facilities/ carries the home page\'s desktop rules');
   }
 });
 
 test('test-site build: /home-b/ is not built, it answers 301 to / (dist/_redirects); no strip, no page links /home-b/', { skip: skip || (MODE !== 'preview' && 'test-site build only') }, () => {
-  const a = readFileSync(join(DIST, HOME), 'utf8');
+  const a = readShown(join(DIST, HOME));
   assert.ok(!existsSync(join(DIST, 'home-b')), '/home-b/ was built');
   const redirects = readFileSync(join(DIST, '_redirects'), 'utf8');
   assert.match(redirects, /^\/home-b\/\s+\/\s+301$/m);
   assert.match(redirects, /^\/home-b\s+\/\s+301$/m);
   assert.ok(wallOf(a), 'the home page has no wall');
   assert.ok(!/Home page A|Home page B|aria-label="Home page versions"/.test(a), 'the comparison strip is still there');
-  const linking = allFiles(DIST).filter((f) => f.endsWith('.html') && readFileSync(f, 'utf8').includes('/home-b/')).map(rel);
+  const linking = allFiles(DIST).filter((f) => f.endsWith('.html') && readShipped(f).includes('/home-b/')).map(rel);
   assert.deepEqual(linking, []);
 });
 
 // The real site, while every ledger entry is 'test' (src/data/media-approvals.mjs): today's photos in every slot, no
 // wall, no tall slide in the markup. Its desktop layout pass (HomeDesk) applies on both sites (CTO, 2026-12-18).
 test('real-site build: the home page carries the desktop layout rules (split cards, story headline); /facilities/ does not', { skip: skip || (MODE !== 'live' && 'real-site build only') }, () => {
-  const css = cssOf(readFileSync(join(DIST, 'index.html'), 'utf8'));
+  const css = cssOf(readShown(join(DIST, 'index.html')));
   assert.match(css, /\.split\.split\.split\{[^}]*var\(--max\)/, 'the home page lacks the split card rule');
   assert.match(css, /\.quote\.quote\{[^}]*4\.6vw/, 'the home page lacks the story headline rule');
   if (existsSync(join(DIST, 'facilities', 'index.html'))) {
-    assert.ok(!/\.split\.split\.split|\.quote\.quote/.test(cssOf(readFileSync(join(DIST, 'facilities', 'index.html'), 'utf8'))), '/facilities/ carries the home page\'s desktop rules');
+    assert.ok(!/\.split\.split\.split|\.quote\.quote/.test(cssOf(readShipped(join(DIST, 'facilities', 'index.html')))), '/facilities/ carries the home page\'s desktop rules');
   }
 });
 // The real site follows the media ledger (src/data/media-approvals.mjs): these, and only these, are present. Read from
@@ -343,30 +345,30 @@ test('real-site build: no /home-b/ and no strip; held page B media in no file (n
   assert.deepEqual(files.map(rel).filter((p) => HELD.some((k) => p.split('/').pop().startsWith(`${base(k)}.`) || p.split('/').pop().startsWith(`${base(k)}_`))), []);
   const sums = HELD.map((k) => createHash('md5').update(readFileSync(new URL(mediaFile(k), import.meta.url))).digest('hex'));
   assert.deepEqual(files.filter((f) => sums.includes(createHash('md5').update(readFileSync(f)).digest('hex'))).map(rel), []);
-  const named = files.filter((f) => TEXT.test(f)).flatMap((f) => { const t = readFileSync(f, 'utf8'); return [...HELD, 'home-b', 'Home page A', 'Home page B'].filter((k) => t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
+  const named = files.filter((f) => TEXT.test(f)).flatMap((f) => { const t = readShipped(f); return [...HELD, 'home-b', 'Home page A', 'Home page B'].filter((k) => t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
   assert.deepEqual(named, []);
   // Live items: on the home page only (no other page, counsel: on-site, the home page).
-  const elsewhere = files.filter((f) => f.endsWith('.html') && rel(f) !== HOME).flatMap((f) => { const t = readFileSync(f, 'utf8'); return LIVE.filter((k) => usesKey(t, k) || t.includes(`/video/${k}`)).map((k) => `${rel(f)}: ${k}`); });
+  const elsewhere = files.filter((f) => f.endsWith('.html') && rel(f) !== HOME).flatMap((f) => { const t = readShipped(f); return LIVE.filter((k) => usesKey(t, k) || t.includes(`/video/${k}`)).map((k) => `${rel(f)}: ${k}`); });
   assert.deepEqual(elsewhere, []);
   // Every live clip ships byte for byte (the page asks for it by data-src).
   for (const c of LIVE.filter((k) => k.endsWith('.mp4'))) {
     assert.ok(existsSync(join(DIST, 'video', c)), `dist/video/${c} missing`);
     assert.equal(createHash('md5').update(readFileSync(join(DIST, 'video', c))).digest('hex'), createHash('md5').update(readFileSync(new URL(mediaFile(c), import.meta.url))).digest('hex'), c);
   }
-  assert.ok(!files.some((f) => f.endsWith('.html') && readFileSync(f, 'utf8').includes(' data-home-desk')), 'a desktop-pass key in the markup');
+  assert.ok(!files.some((f) => f.endsWith('.html') && readShipped(f).includes(' data-home-desk')), 'a desktop-pass key in the markup');
 });
 
 // The hero wall: on the real home page only when all three panels' stills and clips are live (with the background when
 // it is live), never half filled; no other page ever.
 const WALL_ITEMS = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-courts-clip-hero-540.mp4', 'dh-turf-clip-hero-540.mp4', 'dh-martial-arts-clip-hero-540.mp4'];
 test('real-site build: the home page has the hero wall exactly when all its media are live; no other page has one', { skip: skip || (MODE !== 'live' && 'real-site build only') }, () => {
-  const a = readFileSync(join(DIST, HOME), 'utf8');
+  const a = readShown(join(DIST, HOME));
   const wallLive = WALL_ITEMS.every((k) => isLive(k));
   assert.equal(Boolean(wallOf(a)), wallLive, wallLive ? 'the wall is missing' : 'a wall with held media');
   assert.equal(/<section\b[^>]*class="hero"[^>]*\sdata-wall(=""|\s|>)/.test(a), wallLive, 'the hero data-wall key');
   assert.equal(/data-hero-bg/.test(a), wallLive && isLive('dh-strength-floor-hero-background'), 'the hero background');
   if (wallLive) assert.equal((wallOf(a).match(/<figure\b/g) || []).length, 3, 'a wall that is not three panels');
-  const others = allFiles(DIST).filter((f) => f.endsWith('.html') && rel(f) !== HOME).flatMap((f) => { const t = readFileSync(f, 'utf8'); return ['data-hero-wall', 'data-hero-bg', ' data-wall'].filter((k) => t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
+  const others = allFiles(DIST).filter((f) => f.endsWith('.html') && rel(f) !== HOME).flatMap((f) => { const t = readShipped(f); return ['data-hero-wall', 'data-hero-bg', ' data-wall'].filter((k) => t.includes(k)).map((k) => `${rel(f)}: ${k}`); });
   assert.deepEqual(others, []);
 });
 
@@ -377,7 +379,7 @@ test('real-site build: the home page has the hero wall exactly when all its medi
 const TOUR_ITEMS = ['dh-courts-camp-wide', 'dh-turf-camp-wide', 'dh-cardio-clip-still', 'dh-strength-turf-clip-still', 'wayne-gym-people',
   'dh-courts-clip.mp4', 'dh-turf-clip.mp4', 'dh-martial-arts-clip.mp4', 'dh-cardio-clip.mp4', 'dh-strength-turf-clip.mp4'];
 test('real-site build: tall tour slides on the home page exactly when a tour item is live (sauna, café, studio, Wayne track among them); none on /facilities/ or any other page', { skip: skip || (MODE !== 'live' && 'real-site build only') }, () => {
-  const a = readFileSync(join(DIST, HOME), 'utf8');
+  const a = readShown(join(DIST, HOME));
   const tourLive = TOUR_ITEMS.some((k) => isLive(k));
   if (!tourLive) {
     assert.ok(!/ data-tall|class="tall-bd"/.test(a), 'tall marks on the home tour with no tour item live');
@@ -389,7 +391,7 @@ test('real-site build: tall tour slides on the home page exactly when a tour ite
     }
     for (const id of WIDE) assert.ok(!/data-tall|tall-bd/.test(slideOf(a, id)), `${id}: a wide slide marked tall`);
   }
-  const others = allFiles(DIST).filter((f) => f.endsWith('.html') && rel(f) !== HOME && /\sdata-tall|class="tall-bd"/.test(readFileSync(f, 'utf8'))).map(rel);
+  const others = allFiles(DIST).filter((f) => f.endsWith('.html') && rel(f) !== HOME && /\sdata-tall|class="tall-bd"/.test(readShipped(f))).map(rel);
   assert.deepEqual(others, [], 'tall marks off the home page');
-  if (existsSync(join(DIST, 'facilities', 'index.html'))) assert.ok(!/\sdata-tall|class="tall-bd"/.test(readFileSync(join(DIST, 'facilities', 'index.html'), 'utf8')), '/facilities/ has a tall slide');
+  if (existsSync(join(DIST, 'facilities', 'index.html'))) assert.ok(!/\sdata-tall|class="tall-bd"/.test(readShipped(join(DIST, 'facilities', 'index.html'))), '/facilities/ has a tall slide');
 });
