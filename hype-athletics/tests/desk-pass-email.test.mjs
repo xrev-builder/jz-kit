@@ -53,7 +53,10 @@ test('pass email, Couple and Family: the others by name, never an age; a Family 
   const fam = { ...ARGS, others, family: true };
   for (const s of [deskPassEmailText(fam), visible(deskPassEmailHtml(fam, {}))]) {
     assert.ok(s.includes('Ann Smith, Sam Jones') && s.includes(FAMILY_BRING_LINE), s);
-    assert.equal(/age 9|child|adult,/.test(s), false);
+    // Nobody's age, and nobody called an adult or a child: checked on the email without the what-to-bring line, whose own
+    // words are "each adult" and "each child".
+    const rest = s.replace(FAMILY_BRING_LINE, '');
+    assert.equal(/\bage\b|child|adult|\b(35|9)\b/i.test(rest), false, rest);
     assert.equal(s.includes('Bring a photo ID.'), false);
   }
 });

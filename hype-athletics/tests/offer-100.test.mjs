@@ -255,6 +255,18 @@ test('one per person; a database error is closed, never a pass; after January 10
   assert.deepEqual([(await pass(over, 'individual', 5, { plan })).d.error, await get(over, 'offer')], ['plan_unavailable', { state: 'ended' }]);
 });
 
+test('/offer, the new route: GET only, 30 seconds of cache and only the state in it; every other route\'s answer stays uncached as before', async () => {
+  const env = ENV(new Db());
+  const raw = (action, init) => handleJoin(new Request(`${HOST}/api/join/${action}${action === 'plans' ? '?club=9554' : ''}`, init), env, action);
+  const o = await raw('offer');
+  assert.deepEqual([o.status, o.headers.get('cache-control'), o.headers.get('x-abc-calls'), Object.keys(await o.json())], [200, 'public, max-age=30', '0', ['state']]);
+  assert.equal((await raw('offer', { method: 'POST', body: '{}' })).status, 405);
+  const POST = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ club: '9554' }) };
+  for (const [action, init] of [['version'], ['plans'], ['paypage', POST], ['agreement', POST], ['prospect', POST]]) assert.equal((await raw(action, init)).headers.get('cache-control'), 'no-store', action);
+  // Switched off, the route is not there at all.
+  assert.equal((await handleJoin(new Request(`${HOST}/api/join/offer`), { ...env, JOIN_ENABLED: '' }, 'offer')).status, 404);
+});
+
 test('the banner\'s question never calls ABC and says nothing about how many are left; off without a saved plan list', async () => {
   const db = new Db(40); const env = ENV(db);
   assert.deepEqual(await get(env, 'offer'), { state: 'off' });

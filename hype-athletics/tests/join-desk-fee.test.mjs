@@ -38,14 +38,15 @@ for (const [gym, label, p, hasFee] of CASES) {
     if (hasFee) {
       assert.equal(deskFeeLine(p), '');
       assert.deepEqual(desk, card);   // today's line, nothing added
-      assert.equal(words(desk).includes(DESK_NO_FEE_LINE), false);
     } else {
       assert.equal(deskFeeLine(p), DESK_NO_FEE_LINE);
       assert.deepEqual(desk.rows, card.rows);
       assert.equal(desk.items.filter((t) => t === DESK_NO_FEE_LINE).length, 1);
       assert.deepEqual(desk.items.filter((t) => t !== DESK_NO_FEE_LINE), card.items);
-      assert.equal(words(desk).match(/yearly fee/g).length, 1, 'never two fee lines');
     }
+    // The rule: one yearly fee line on every plan, never two. (Since 2026-12-27 legal's line is the same sentence as a
+    // June 1 fee from ABC, so which of the two it is can't be told from the words: deskFeeLine above says it.)
+    assert.equal(words(desk).match(/yearly fee/g).length, 1, 'never two fee lines');
     // Never in "Due at sign-up": the amount and its parts don't move.
     assert.equal(dueTodayLine(p).includes('yearly fee'), false);
     assert.equal(desk.rows[0][1], card.rows[0][1]);
