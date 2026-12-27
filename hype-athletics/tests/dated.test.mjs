@@ -359,13 +359,17 @@ test('CPU: the fold of the home and programs pages, logged (first call, warm, an
     const day = '2027-03-01';   // far ahead: most parts change
     const t00 = performance.now(); fold(html, day); const cold = performance.now() - t00;   // first call in this process
     const runs = 20;
-    const t0 = performance.now();
-    for (let i = 0; i < runs; i++) fold(html, day);
-    const ms = (performance.now() - t0) / runs;
+    // The median of 9 rounds (CTO, 2026-12-27): one round slowed by a busy PC doesn't decide, a slow fold still fails.
+    const rounds = Array.from({ length: 9 }, () => {
+      const t0 = performance.now();
+      for (let i = 0; i < runs; i++) fold(html, day);
+      return (performance.now() - t0) / runs;
+    }).sort((a, b) => a - b);
+    const ms = rounds[4];
     const t1 = performance.now();
     for (let i = 0; i < runs; i++) foldRef(html, day);
     const ref = (performance.now() - t1) / runs;
-    console.log(`dated fold ${f}: ${(html.length / 1024).toFixed(0)} KB, ${cold.toFixed(2)} ms first, ${ms.toFixed(2)} ms warm (reference ${ref.toFixed(2)} ms)`);
+    console.log(`dated fold ${f}: ${(html.length / 1024).toFixed(0)} KB, ${cold.toFixed(2)} ms first, ${ms.toFixed(2)} ms warm, median of 9 (${rounds[0].toFixed(2)} to ${rounds[8].toFixed(2)}) (reference ${ref.toFixed(2)} ms)`);
     // The CTO's limit: 2 ms a page (the free plan cuts a request at 10 ms, and the fail-safe can't catch that).
     assert.ok(ms < 2, `${f}: ${ms.toFixed(2)} ms warm, over the 2 ms limit`);
   }
