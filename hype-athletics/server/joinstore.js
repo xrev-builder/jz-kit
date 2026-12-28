@@ -394,6 +394,7 @@ export const DESK_ABC_LINE = Object.freeze({
   failed: 'no, ABC did not take it: add them by hand',
   cap: 'no, ABC did not take it: add them by hand',
   timeout: 'unknown, ABC did not answer: check ABC before adding them',
+  no_id: 'unknown, ABC gave no record number: check ABC before adding them',
   off: 'not tried (test site)',
 });
 // Everyone else on the pass (Jamal, 2026-12-27), one line each: "Ann Jones, adult" or "Sam Jones, child, age 9"; on a

@@ -32,7 +32,7 @@
 
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, validateMember, normalizeTransactionId,
-  payPageUrl, buildAgreementBody, validateSecondaries, promoState, promoSellable, offerWords, slotCutoff, promoOn, promoOver, detroitDate, agreementOutcome, buildProspectBody, definiteRefusal,
+  payPageUrl, buildAgreementBody, validateSecondaries, promoState, promoSellable, offerWords, slotCutoff, promoOn, promoOver, detroitDate, agreementOutcome, buildProspectBody, prospectOutcome, abcSaidYes, definiteRefusal,
   AgreementInputError, PAY_TYPE_CARD, PAY_TYPE_BANK, hasRecurring, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
@@ -348,7 +348,7 @@ export function setPassEmailWaitForTests(ms) { passEmailWaitMs = Number.isIntege
 // The ABC prospect for a pass, then one note with the plan and amount (POST /prospects/{id}/notes, body
 // { note: { text } }, ABC's "Add Prospect Notes"). No code anywhere a person reads (Jamal, 2026-12-27: "They can just go
 // in there and be like, I signed up online. Great, what's your name?"). Each call on the cap, at most 8 seconds, never
-// retried. Returns noted, added, failed, cap or timeout; saved on the row when the row exists. Never throws.
+// retried. Returns noted, added, no_id, failed, cap or timeout; saved on the row when the row exists. Never throws.
 async function deskProspect(env, club, tx, member, campaignId, { planName, due }, rowSaved) {
   let res = { state: 'failed', http: null, id: '' };
   // ABC takes plain letters only: the name converted here, for ABC alone. A name that can't be (another alphabet) is not
@@ -358,16 +358,14 @@ async function deskProspect(env, club, tx, member, campaignId, { planName, due }
     if (!plain.firstName || !plain.lastName) throw new Error('name');
     await abcBudget(env);
     const r = await abcPost(env, club, '/prospects', buildProspectBody({ member: plain, campaignId }), NOTE_TIMEOUT_MS);
-    const out = (r && r.body && r.body.result) || {};
-    const id = out.prospectId || out.memberId || (Array.isArray(out.prospects) && out.prospects[0] && (out.prospects[0].prospectId || out.prospects[0].memberId)) || '';
-    res = { state: r && r.ok ? 'added' : r && r.timedOut ? 'timeout' : 'failed', http: r && Number.isInteger(r.http) ? r.http : null, id: String(id || '') };
+    res = prospectOutcome(r);
   } catch (e) { res = { state: e instanceof CapReached ? 'cap' : 'failed', http: null, id: '' }; }
   let note = '';
-  if (res.state === 'added' && /^[0-9a-f]{32}$/i.test(res.id)) {
+  if (res.state === 'added') {
     try {
       await abcBudget(env);
       const n = await abcPost(env, club, `/prospects/${res.id}/notes`, { note: { text: `Signed up online. Plan: ${planName}. ${(member.others || []).length ? `Also on it: ${member.others.map((p) => nameForAbc(fullName(p)) || fullName(p)).join(', ')}. ` : ''}Due at sign-up, as shown online: ${due}. Nothing was charged online.` } }, NOTE_TIMEOUT_MS);
-      note = n && n.ok ? 'added' : n && n.timedOut ? 'timeout' : 'failed';
+      note = abcSaidYes(n) ? 'added' : n && n.timedOut ? 'timeout' : 'failed';
     } catch (e) { note = e instanceof CapReached ? 'cap' : 'failed'; }
     if (note === 'added') res = { ...res, state: 'noted' };
   }

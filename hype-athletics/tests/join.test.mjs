@@ -2938,11 +2938,26 @@ test('front desk pass email (DESK_PASS_EMAIL): off unless exactly "true"; on, on
   assert.match(readFileSync(new URL('../server/joinstore.js', import.meta.url), 'utf8'), /WHERE state = 'created' AND COALESCE\(confirm_sent, 0\) = 0/);
 });
 
+test('prospect date: the Detroit day, never tomorrow for an evening sign-up; ABC\'s memberId is read as the id', async () => {
+  const { buildProspectBody, prospectOutcome } = await import('../server/abc.js');
+  const real = Date;
+  try {
+    globalThis.Date = class extends real { constructor(...a) { super(...(a.length ? a : ['2027-01-01T01:30:00Z'])); } };   // 8:30 PM on Dec 31 in Detroit
+    assert.equal(buildProspectBody({ member: MEMBER }).prospects[0].prospect.agreement.beginDate, '2026-12-31');
+  } finally { globalThis.Date = real; }
+  assert.deepEqual(prospectOutcome({ ok: true, http: 200, body: { status: { message: 'success' }, result: { memberId: DESK_PID } } }), { state: 'added', http: 200, id: DESK_PID });
+  assert.equal(prospectOutcome(null).state, 'failed');
+});
+
 test('front desk pass: ABC failing, not answering, the note failing, or the cap never stop the pass; the alert says which', async () => {
   const cases = [
     ['prospect 502', { prospect: { status: 502, body: {} } }, 1, 'failed', 'no, ABC did not take it: add them by hand'],
     ['note 500', { note: { status: 500, body: {} } }, 2, 'added', 'yes, but the note with the plan and amount did not save'],
-    ['no prospect id', { prospect: { status: { message: 'success' }, result: {} } }, 1, 'added', 'yes, but the note with the plan and amount did not save'],
+    // ABC's own words decide, not the HTTP status (CTO, 2026-12-28).
+    ['200 with an error', { prospect: { status: { message: 'Invalid request', messageCode: '0100' }, result: { memberId: DESK_PID } } }, 1, 'failed', 'no, ABC did not take it: add them by hand'],
+    ['200 with no id', { prospect: { status: { message: 'success' }, result: {} } }, 1, 'no_id', 'unknown, ABC gave no record number: check ABC before adding them'],
+    ['200 with a bad id', { prospect: { status: { message: 'success' }, result: { memberId: '123' } } }, 1, 'no_id', 'unknown, ABC gave no record number: check ABC before adding them'],
+    ['the note: 200 with an error', { note: { status: { message: 'Invalid request' } } }, 2, 'added', 'yes, but the note with the plan and amount did not save'],
   ];
   for (const [label, r, posts, state, line] of cases) {
     const env = DESK();
@@ -3061,10 +3076,11 @@ test('front desk pass: the row not saved, the pass shows only if staff got the e
     else assert.deepEqual(d, { error: 'not_saved' }, label);
   }
   // Saved: unchanged, the work goes to waitUntil after the reply.
-  const env = DESK(); let handed = 0;
+  const env = DESK(); let handed = 0; const later = [];
   calls = []; mockAbc(deskRoutes());
-  const ok = await handleJoin(req('/api/join/prospect', deskBody()), env, 'prospect', { waitUntil: (p) => { handed++; return p; } });
+  const ok = await handleJoin(req('/api/join/prospect', deskBody()), env, 'prospect', { waitUntil: (p) => { handed++; later.push(p); } });
   assert.equal(ok.status, 200); assert.equal(handed, 1);
+  await Promise.all(later);   // finished here, or its email lands in a later test's calls
 });
 
 test('release probes in front desk pass mode: agreement and Pay Page answer 503 with no row, lock, Turnstile or ABC call', async () => {

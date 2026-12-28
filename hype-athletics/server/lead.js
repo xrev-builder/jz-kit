@@ -32,7 +32,7 @@
 // With no key and no webhook the endpoint answers 503 and the form shows call/email buttons instead.
 
 import { bump, bumpBelow, readCounter, visitorKey, replyToFor, staffEmailHtml, phonePretty, phoneTel, mailHref } from './joinstore.js';
-import { abcPost, buildProspectBody, campaignFor, detroitDate } from './abc.js';
+import { abcPost, buildProspectBody, prospectOutcome, campaignFor, detroitDate } from './abc.js';
 import { nameForAbc } from './join-flow.mjs';
 
 // Leads per visitor (CTO, 2026-12-18): at most this many an hour, and this many in any 24 hours. Over either: 429,
@@ -298,13 +298,7 @@ async function tourProspect(env, lead, src, adult, now) {
   const phone = digits(lead.phone).replace(/^1(?=\d{10}$)/, '');
   const r = await abcPost(env, club, '/prospects', buildProspectBody({ member: { firstName, lastName, email: lead.email, cellPhone: phone },
     campaignId: campaignFor(src, env).campaignId, note: tourNote(lead, src), today: new Date(`${day}T12:00:00Z`) }), TOUR_ABC_TIMEOUT_MS);
-  const http = Number.isInteger(r.http) ? r.http : null;
-  // A 200 can still carry an error (server/abc.js abcGet): only ABC's own "success" counts.
-  const said = String((r.body && r.body.status && r.body.status.message) || '').toLowerCase();
-  if (!r.ok || (said && said !== 'success')) return { state: r.timedOut ? 'timeout' : 'failed', http };
-  const out = (r.body && r.body.result) || {};
-  const id = String(out.memberId || out.prospectId || '');   // the spec's Result has memberId
-  return /^[0-9a-f]{32}$/i.test(id) ? { state: 'added', http, id } : { state: 'no_id', http };
+  return prospectOutcome(r);
 }
 // Never throws. Logs the gym, the state and the HTTP status only.
 async function sendTourToAbc(env, id, lead, src, adult, now = new Date()) {

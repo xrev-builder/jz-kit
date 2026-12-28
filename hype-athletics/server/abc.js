@@ -1224,13 +1224,30 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, 
 // (ProspectPersonalRestBody), beginDate and campaignId under `agreement` (ProspectAgreementRestBody), note.text beside
 // them (ProspectDetails). campaignId used to sit beside `agreement`, where the spec has no such field. Not yet proven
 // by a real create at any club.
-export function buildProspectBody({ member, campaignId, note = '', today = new Date() }) {
+// today: the Detroit date when not given, so an evening sign-up isn't dated tomorrow (CTO, 2026-12-28).
+export function buildProspectBody({ member, campaignId, note = '', today = new Date(`${detroitDate()}T12:00:00Z`) }) {
   const personal = { firstName: member.firstName, lastName: member.lastName, sendEmail: 'false' };
   if (member.email) personal.email = member.email;
   if (member.cellPhone) personal.mobilePhone = member.cellPhone;
   const agreement = { beginDate: today.toISOString().slice(0, 10) };
   if (campaignId) agreement.campaignId = String(campaignId);
   return { prospects: [{ prospect: { personal, agreement, ...(note ? { note: { text: String(note) } } : {}) } }] };
+}
+
+// What ABC really said to a POST /prospects (CTO, 2026-12-28), the one reading for a pass and a tour request. A 200 can
+// carry an error, so only ABC's own "success" counts (or no message at all), and only with a valid id is the person there:
+// added; no_id (yes, but no id to find them by: staff look before adding); timeout; failed.
+export const abcSaidYes = (r) => {
+  const said = String((r && r.body && r.body.status && r.body.status.message) || '').toLowerCase();
+  return Boolean(r && r.ok) && (!said || said === 'success');
+};
+export function prospectOutcome(r) {
+  const http = r && Number.isInteger(r.http) ? r.http : null;
+  if (!abcSaidYes(r)) return { state: r && r.timedOut ? 'timeout' : 'failed', http, id: '' };
+  const out = (r.body && r.body.result) || {};
+  const one = (Array.isArray(out.prospects) && out.prospects[0]) || {};
+  const id = String(out.memberId || out.prospectId || one.memberId || one.prospectId || '');   // the spec's Result has memberId
+  return /^[0-9a-f]{32}$/i.test(id) ? { state: 'added', http, id } : { state: 'no_id', http, id: '' };
 }
 
 // ---------------------------------------------------------------- Sample data (preview without ABC keys)
