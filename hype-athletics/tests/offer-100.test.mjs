@@ -8,7 +8,7 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startOfferPass, offerTaken, deskPassEmailText, deskPassAlertLines } from '../server/joinstore.js';
+import { startOfferPass, offerTaken, offerSpot, offerCountLine, deskPassEmailText, deskPassAlertLines } from '../server/joinstore.js';
 import { PAY_LINE } from '../server/join-flow.mjs';
 import { handleJoin } from '../server/join.js';
 import { NEW_YEAR_2027, offerWords } from '../server/abc.js';
@@ -226,6 +226,36 @@ test('when it starts: legal\'s one sentence on the offer, the pass and the custo
   assert.ok(page.includes("$('[data-ny-pay]').textContent = open ? w.payLine : '';"));
   assert.equal(/startLine|offerStart|data-pass-start|can start/.test(page), false);
   assert.equal(page.includes('membership starts when you pay'), false, 'the words have one place');
+});
+
+test('the count (2026-12-28): the staff email says which spot; one more email at 80 and at the last spot, and at no other', async () => {
+  const mails = () => calls.filter((c) => c.url.includes('api.resend.com')).map((c) => JSON.parse(c.body));
+  for (const [taken, alert] of [[0, ''], [78, ''], [79, 'Get ready to pause the ads'], [80, ''], [98, ''], [99, 'Pause the New Year ads and switch the offer off']]) {
+    assert.equal((await pass(ENV(new Db(taken)), 'individual', 500 + taken)).status, 200);
+    const [staff, count, ...rest] = mails();
+    assert.ok(staff.text.includes(`\nNew Year spot ${taken + 1} of ${LIMIT}\n`) && staff.html.includes(`New Year spot ${taken + 1} of ${LIMIT}`), staff.text);
+    assert.equal(rest.length, 0);
+    if (!alert) { assert.equal(count, undefined, String(taken)); continue; }
+    assert.deepEqual([count.subject, count.to, count.text], [`[TEST] ${alert}`, ['staff@example.com'], `${alert}\n${taken + 1} of ${LIMIT} New Year spots are taken.`]);
+    assert.equal(/Mary|Jones|@example/.test(count.text + count.html), false, 'nobody\'s details');
+  }
+  assert.deepEqual([0, 79, 81, 100].map((n) => offerCountLine(n, 0)), ['', '', '', '']);
+  // A pass that is not the offer's says nothing about spots.
+  const args = { clubName: 'Wayne', planName: 'Individual', due: '$1', member: { firstName: 'M', lastName: 'J' }, submitted: 'x', abc: 'off' };
+  assert.equal(deskPassAlertLines(args).join('\n').includes('spot'), false);
+});
+
+test('the spot number, in a real SQLite: the order taken, not the time or the id; another offer apart; none is 0', { skip: noPy }, async () => {
+  let sent; const db = { prepare: (sql) => ({ bind: (...a) => ({ first: async () => { sent = [sql, a]; return { n: 3 }; } }) }) };
+  assert.equal(await offerSpot(db, 'ny2027', 'b'), 3);
+  assert.equal(await offerSpot({ prepare: () => ({ bind: () => ({ first: async () => null }) }) }, 'ny2027', 'b'), 0);
+  const [sql] = sent;
+  const code = ['import json, sqlite3, sys', 'schema, sql = json.load(sys.stdin)', 'db = sqlite3.connect(":memory:"); db.executescript(schema)',
+    'for o, t in [("ny2027", "z"), ("other", "q"), ("ny2027", "a"), ("ny2027", "m")]: db.execute("INSERT INTO offer_slots (offer, tx, email_hash, phone_hash, taken_at) VALUES (?, ?, ?, ?, ?)", (o, t, t, t, "2026-12-28"))',
+    'print(json.dumps([db.execute(sql, ("ny2027", t, "")).fetchone()[0] for t in ["z", "a", "m", "none"]]))'].join('\n');
+  const r = spawnSync('python3', ['-c', code], { input: JSON.stringify([SCHEMA, sql]), encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), [1, 2, 3, 0]);
 });
 
 test('full: the page, the banner and the pass all say so; nothing is saved or sent; the regular plans stay', async () => {

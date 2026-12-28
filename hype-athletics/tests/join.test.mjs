@@ -2629,7 +2629,8 @@ test('refused to prospect, ON: one POST /prospects on a definite refusal with on
     assert.equal(p.personal.sendEmail, 'false');
     assert.deepEqual([p.personal.firstName, p.personal.lastName, p.personal.email], [MEMBER.firstName, MEMBER.lastName, MEMBER.email]);
     // Exactly what the prospect endpoint's builder makes for this person: no card data, no Pay Page id.
-    assert.deepEqual(body, buildProspectBody({ member: { ...MEMBER, ...p.personal, cellPhone: p.personal.mobilePhone }, campaignId: p.campaignId, today: new Date(p.agreement.beginDate + 'T12:00:00Z') }));
+    assert.deepEqual(body, buildProspectBody({ member: { ...MEMBER, ...p.personal, cellPhone: p.personal.mobilePhone }, campaignId: p.agreement.campaignId, today: new Date(p.agreement.beginDate + 'T12:00:00Z') }));
+    assert.equal('campaignId' in p, false, 'ABC\'s spec has campaignId under agreement only (2026-12-28)');
     for (const bad of [TX, TX32, 'payPage', 'transaction', 'creditCard', 'birthday']) assert.equal(o.prospects[0].body.includes(bad), false, `${code}: ${bad}`);
     assert.deepEqual([o.row.state, o.row.prospect_state, o.row.prospect_http, o.row.prospect_id], ['error', 'added', 200, PROSPECT_ID], code);
     assert.match(o.alert, /In ABC as a prospect: yes\. Check ABC for any charge before contacting the person\./);
@@ -2865,7 +2866,7 @@ test('front desk pass, Meta: one CompleteRegistration per new pass, hashed, no v
   await skip('said no', 'skipped:denied', M(), adult({ page: { ...PAGE_DATA, consent_ad_user_data: 'denied' } }));
   await skip('under 18', 'skipped:minor', M(), adult({ member: { ...MEMBER, birthday: `${new Date().getFullYear() - 17}-01-01` } }));
   await skip('no date of birth', 'skipped:minor', M(), adult({ member: MEMBER }));
-  await skip('someone else on the plan', 'skipped:minor', M(), adult({ others: 1 }));
+  await skip('the page says someone else, but sent nobody', 'skipped:minor', M(), adult({ others: 1 }));
   await skip('an older page that does not say', 'skipped:minor', M(), adult({ others: undefined }));
 
   // Meta refuses or the network fails: the pass, the staff alert and the row stand.
@@ -2878,7 +2879,13 @@ test('front desk pass, Meta: one CompleteRegistration per new pass, hashed, no v
   assert.equal((await deskRun(unsaved, adult(), withMeta())).d.state, 'pass');
   assert.equal(graph().length, 0);
   const js = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
-  assert.match(js, /minor: age === null \|\| age < 18 \|\| body\.others !== 0, insurance: isInsurancePlan\(club, listed\),/);
+  assert.match(js, /minor: passHasMinorOrUnknown\(ages, body\.others\), insurance: isInsurancePlan\(club, listed\),/);
+  // Everyone's age known and 18 or over (2026-12-28); a child, an unknown age or a count that disagrees sends nothing.
+  const { passHasMinorOrUnknown } = await import('../server/join.js');
+  for (const [ages, said, none] of [[[36], 0, false], [[36, 35], 1, false], [[18, 18, 70], 2, false], [[36, 17], 1, true], [[36, 35, 0], 2, true], [[17, 35], 1, true],
+    [[36, null], 1, true], [[null, 35], 1, true], [[null], 0, true], [[36, 35], 0, true], [[36], 1, true], [[36], undefined, true], [[], 0, true]]) {
+    assert.equal(passHasMinorOrUnknown(ages, said), none, JSON.stringify([ages, said]));
+  }
   // The page sends the answers and a count; /join/ still has no Meta pixel.
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.match(page, /page: pageData\(\), others: \(st\.secondaries \|\| \[\]\)\.length,/);
@@ -3113,7 +3120,7 @@ test('front desk pass screen: no code (Jamal, 2026-12-27); the name is the big l
   assert.ok(page.includes('.join-page .pass-name { margin: 0; font-size: clamp(1.8rem, 8vw, 2.8rem); font-weight: 700; line-height: 1.15; }'));
 });
 
-test('CTO, 2026-12-27: nothing in server/ reads lead_submissions; only the insert, the send result and the purge touch it', async () => {
+test('CTO, 2026-12-27: nothing in server/ reads lead_submissions; only the insert, the send result, a tour\'s ABC prospect (claim and result) and the purge touch it', async () => {
   const dir = new URL('../server/', import.meta.url);
   const { readdirSync } = await import('node:fs');
   const files = readdirSync(dir).filter((f) => /\.(m?js)$/.test(f));
@@ -3125,9 +3132,9 @@ test('CTO, 2026-12-27: nothing in server/ reads lead_submissions; only the inser
   }
   for (const u of uses) {
     assert.equal(/SELECT|FROM lead_submissions|RETURNING/i.test(u), false, u);
-    assert.ok(/INSERT INTO lead_submissions \(\$\{cols\.join|UPDATE lead_submissions SET send_status = \?2, send_http = \?3, sent_at = \?4 WHERE id = \?1|UPDATE lead_submissions SET name = NULL, phone = NULL, email = NULL, insurer = NULL, message = NULL/.test(u), u);
+    assert.ok(/INSERT INTO lead_submissions \(\$\{cols\.join|UPDATE lead_submissions SET send_status = \?2, send_http = \?3, sent_at = \?4 WHERE id = \?1|UPDATE lead_submissions SET prospect_state = 'sending' WHERE id = \?1 AND prospect_state IS NULL|UPDATE lead_submissions SET prospect_state = \?2, prospect_http = \?3, prospect_id = \?4 WHERE id = \?1|UPDATE lead_submissions SET name = NULL, phone = NULL, email = NULL, insurer = NULL, message = NULL/.test(u), u);
   }
-  assert.equal(uses.length, 3, uses.join('\n'));
+  assert.equal(uses.length, 5, uses.join('\n'));
 });
 
 test('audit 3: an unknown outcome keeps the lock for 24 hours', async () => {

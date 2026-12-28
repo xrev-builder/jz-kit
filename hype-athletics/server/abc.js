@@ -1219,15 +1219,18 @@ export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, 
 
 // ---------------------------------------------------------------- Prospect ("start your membership", staff finish payment)
 
-// POST /prospects with a fixed field list (prep/42 build rules). sendEmail stays "false". Field placement under
-// `personal` for email and phone is INFERRED from the spec summary in prep/54 section 3c; confirm on 9003 before use.
-export function buildProspectBody({ member, campaignId, today = new Date() }) {
+// POST /prospects with a fixed field list (prep/42 build rules). sendEmail stays "false". Field placement read in ABC's
+// saved spec, 2026-12-28 (research/abc-api-spec-2026-12-15/members.json): email and mobilePhone under `personal`
+// (ProspectPersonalRestBody), beginDate and campaignId under `agreement` (ProspectAgreementRestBody), note.text beside
+// them (ProspectDetails). campaignId used to sit beside `agreement`, where the spec has no such field. Not yet proven
+// by a real create at any club.
+export function buildProspectBody({ member, campaignId, note = '', today = new Date() }) {
   const personal = { firstName: member.firstName, lastName: member.lastName, sendEmail: 'false' };
   if (member.email) personal.email = member.email;
   if (member.cellPhone) personal.mobilePhone = member.cellPhone;
-  const prospect = { personal, agreement: { beginDate: today.toISOString().slice(0, 10) } };
-  if (campaignId) prospect.campaignId = String(campaignId);
-  return { prospects: [{ prospect }] };
+  const agreement = { beginDate: today.toISOString().slice(0, 10) };
+  if (campaignId) agreement.campaignId = String(campaignId);
+  return { prospects: [{ prospect: { personal, agreement, ...(note ? { note: { text: String(note) } } : {}) } }] };
 }
 
 // ---------------------------------------------------------------- Sample data (preview without ABC keys)

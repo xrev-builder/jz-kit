@@ -41,7 +41,7 @@ import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADU
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveReplyRecord, claimProspect, saveProspectResult,saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk, unsentConfirms, CONFIRM_TRIES,
-  newPassCode, startDeskPass, startOfferPass, offerTaken, readDeskPass, alertDeskPass, sendDeskPassEmail, sendMetaRegistration } from './joinstore.js';
+  newPassCode, startDeskPass, startOfferPass, offerTaken, readDeskPass, alertDeskPass, sendDeskPassEmail, sendMetaRegistration, offerSpot, alertOfferCount } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -310,6 +310,10 @@ async function prospectAfterRefusal(env, club, tx, member, campaignId) {
 // (settings.deskPass), which then goes from details straight to the pass step.
 export const deskPassOn = (env) => Boolean(env) && ((on(env, 'ABC_PROSPECTS_ENABLED') && on(env, 'ABC_PAYPAGE_OFF') && !on(env, 'ABC_AGREEMENTS_ENABLED'))
   || (env.JOIN_PREVIEW === 'true' && on(env, 'JOIN_DESK_PASS_PREVIEW')));
+// Meta's age rule for a pass (2026-12-28). ages: the person's own first, then everyone else's (whole years, null when not
+// known). saidOthers: how many others the page said there are. True (send nothing) unless all are known to be 18 or over.
+export const passHasMinorOrUnknown = (ages, saidOthers) => ages.length < 1 || saidOthers !== ages.length - 1
+  || ages.some((a) => !Number.isInteger(a) || a < 18);
 // New passes per visitor (CTO, 2026-12-27): PASS_PER_HOUR in this clock hour, PASS_PER_DAY over the last 24 hourly
 // counters. The salted visitor key (visitorKey, 'pass'), never the request id; counted only when allowed.
 async function passBudget(env, request, now = new Date()) {
@@ -1067,8 +1071,9 @@ async function route(request, env, action, ctx) {
     };
     // Meta Conversions API CompleteRegistration (Jamal, 2026-12-27), only with META_CAPI_ENABLED "true": one per new pass
     // whose row is saved (claimed on the row, as a sale's Purchase), server only, never retried, no value. The same
-    // opt-outs as a sale, and stricter on age: an adult by the date of birth given, with nobody else on the plan (the
-    // page says how many; unknown counts as someone). The result is the row's meta_state; it never touches the pass.
+    // opt-outs as a sale, and stricter on age (2026-12-28): everyone on the pass has a known age of 18 or over. Any child,
+    // any unknown age, or a page whose count of others isn't the people it sent: nothing goes (passHasMinorOrUnknown).
+    // Only the person's own hashed details ever go, never another person's. The result is the row's meta_state.
     const tellMeta = async () => {
       if (saved !== 'saved') return;
       let result = 'failed';
@@ -1078,7 +1083,7 @@ async function route(request, env, action, ctx) {
           eventId: await opaqueSaleId(tx, env.JOIN_EVENT_SALT || ''), member: v.member, tracking: clean,
           gpc: request.headers.get('Sec-GPC') === '1' || Boolean(body.page && (body.page.gpc === true || body.page.gpc === '1')),
           optOut: /(?:^|;\s*)hype_dns=1(?:;|$)/.test(request.headers.get('Cookie') || ''),
-          minor: age === null || age < 18 || body.others !== 0, insurance: isInsurancePlan(club, listed),
+          minor: passHasMinorOrUnknown(ages, body.others), insurance: isInsurancePlan(club, listed),
           ip: request.headers.get('CF-Connecting-IP') || '', userAgent: request.headers.get('User-Agent') || '',
           sourceUrl: `${new URL(request.url).origin}${clean.page_path || '/join/'}`,
           claim: () => claimMetaSend(env.JOIN_DB, tx),
@@ -1091,11 +1096,17 @@ async function route(request, env, action, ctx) {
     const work = (async () => {
       const toMeta = tellMeta();
       const abc = abcProspectWrites(env) ? await deskProspect(env, club, tx, v.member, source.campaignId, { planName, due: money(dueToday) }, saved === 'saved') : 'off';
+      // Which spot of a limited offer this pass took (2026-12-28), for the staff email and the two count alerts. A
+      // database error only leaves the line out.
+      let spot = 0;
+      if (listed.offerKey && saved === 'saved') { try { spot = await offerSpot(env.JOIN_DB, promo.id, tx, slotCutoff(promo, now)); } catch { spot = 0; } }
       let mail = { sent: 0, status: 0 };
       try {
-        mail = await alertDeskPass(env, { clubName, planName, due: money(dueToday), member: v.member, abc, startsOn: listed.offerKey ? offerWords(promo).startsOn : '',
+        mail = await alertDeskPass(env, { clubName, planName, due: money(dueToday), member: v.member, abc, startsOn: listed.offerKey ? offerWords(promo).startsOn : '', spot, spots: promo.limit,
           submitted: now.toLocaleString('en-US', { timeZone: 'America/Detroit', dateStyle: 'medium', timeStyle: 'short' }) });
       } catch { mail = { sent: 0, status: 0 }; }
+      const count = await alertOfferCount(env, { spot, spots: promo.limit });   // never throws; null unless this is a counted spot
+      if (count) { try { console.log('join-offer-count', JSON.stringify({ spot, alert: count.status })); } catch { /* logging only */ } }
       if (saved === 'saved') { try { await saveEmailResult(env.JOIN_DB, tx, 'alert', mail); } catch { /* the log line stands */ } }
       try { console.log('join-desk-pass', JSON.stringify({ club, saved, abc, alert: mail.status || 0 })); } catch { /* logging only */ }
       await toPerson; await toMeta;   // neither ever throws

@@ -2,7 +2,7 @@
 // (CTO, 2026-12-18). Mocks only: nothing is sent. Run: npm test
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleLead, leadOverLimit, LEAD_LIMITS } from '../server/lead.js';
+import { handleLead, leadOverLimit, LEAD_LIMITS, TOUR_ABC_PER_DAY } from '../server/lead.js';
 import { visitorKey } from '../server/joinstore.js';
 
 // Only what the lead limit uses: the counter bump and the 24-hour sum, as SQLite would answer them.
@@ -25,9 +25,25 @@ class CountD1 {
           const r = db.leads.get(a[0]); if (r) Object.assign(r, { send_status: a[1], send_http: a[2], sent_at: a[3] });
           db.log.push('lead-status'); return { meta: { changes: r ? 1 : 0 } };
         }
+        // A tour request's ABC prospect (2026-12-28): the claim, then the result.
+        if (sql === "UPDATE lead_submissions SET prospect_state = 'sending' WHERE id = ?1 AND prospect_state IS NULL") {
+          if (db.noProspectColumns) throw new Error('D1_ERROR: no such column: prospect_state');
+          const r = db.leads.get(a[0]); const ok = Boolean(r) && r.prospect_state == null;
+          if (ok) r.prospect_state = 'sending';
+          db.log.push('tour-claim'); return { meta: { changes: ok ? 1 : 0 } };
+        }
+        if (sql === 'UPDATE lead_submissions SET prospect_state = ?2, prospect_http = ?3, prospect_id = ?4 WHERE id = ?1') {
+          Object.assign(db.leads.get(a[0]), { prospect_state: a[1], prospect_http: a[2], prospect_id: a[3] });
+          db.log.push('tour-result'); return { meta: { changes: 1 } };
+        }
         throw new Error('unexpected sql ' + sql);
       },
       async first() {
+        if (sql === 'SELECT n FROM join_counters WHERE k = ?1') return db.m.has(a[0]) ? { n: db.m.get(a[0]) } : null;
+        if (/^INSERT INTO join_counters \(k, n\) VALUES \(\?1, 1\) ON CONFLICT\(k\) DO UPDATE SET n = n \+ 1 WHERE n < \?2 RETURNING n$/.test(sql)) {
+          const had = db.m.get(a[0]) || 0; if (had && had >= a[1]) return null;
+          db.m.set(a[0], had + 1); return { n: had + 1 };
+        }
         if (/^INSERT INTO join_counters \(k, n\) VALUES \(\?1, 1\) ON CONFLICT\(k\) DO UPDATE SET n = n \+ 1 RETURNING n$/.test(sql)) {
           const n = (db.m.get(a[0]) || 0) + 1; db.m.set(a[0], n); return { n };
         }
@@ -42,10 +58,11 @@ class CountD1 {
   }
 }
 
-let calls; let realFetch; let resendStatus = 200; let activeDb = null;
+let calls; let realFetch; let resendStatus = 200; let activeDb = null; let abcReply;
 beforeEach(() => {
   calls = []; realFetch = globalThis.fetch;
   resendStatus = 200;
+  abcReply = () => new Response(JSON.stringify({ status: { message: 'success' }, result: { memberId: 'c'.repeat(32), barcode: '' } }), { status: 200 });
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url); calls.push({ url: u, body: init.body });
     if (u.includes('challenges.cloudflare.com')) return new Response(JSON.stringify({ success: String(init.body).includes('response=good') }), { status: 200 });
@@ -54,6 +71,7 @@ beforeEach(() => {
       if (resendStatus === 'throw') throw new Error('network');
       return new Response('{}', { status: resendStatus });
     }
+    if (u.includes('api.abcfinancial.com')) { if (activeDb) activeDb.log.push('abc'); return abcReply(); }
     return new Response('{}', { status: 200 });
   };
 });
@@ -246,9 +264,105 @@ test('lead store: the row holds only what the form sent (NULL for the rest), the
   const migrate = readFileSync(new URL('../deploy/join-migrate.sh', import.meta.url), 'utf8');
   const line = /^CREATE TABLE IF NOT EXISTS lead_submissions \((.*)\);$/m.exec(schema);
   assert.ok(line);
-  assert.deepEqual(line[1].split(', ').map((d) => d.split(' ')[0]), COLS);
+  // The three ABC prospect columns (2026-12-28) are never in the insert: an older table without them still keeps the lead.
+  const TOUR_COLS = ['prospect_state', 'prospect_http', 'prospect_id'];
+  assert.deepEqual(line[1].split(', ').map((d) => d.split(' ')[0]), [...COLS, ...TOUR_COLS]);
+  assert.ok(migrate.includes(`for col in ${TOUR_COLS.join(' ')}; do`) && migrate.includes('ALTER TABLE lead_submissions ADD COLUMN $col $type'));
   assert.ok(migrate.includes(`--command "CREATE TABLE IF NOT EXISTS lead_submissions (${line[1]})"`));
   assert.ok(migrate.includes('CREATE INDEX IF NOT EXISTS lead_submissions_status ON lead_submissions (send_status, created_at)'));
+});
+
+// ---- A tour request as one ABC prospect (TOUR_TO_ABC, 2026-12-28)
+const TOUR = (extra = {}) => ({ ...ENV(), LEAD_TEST: undefined, TOUR_TO_ABC: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key', ...extra });
+const tour = (extra = {}) => lead({ adult: true, email: 'visitor@example.com', ...extra });
+const abcCalls = () => calls.filter((c) => c.url.includes('api.abcfinancial.com'));
+const rowOf = (env) => [...env.JOIN_DB.leads.values()][0];
+
+test('tour to ABC: off unless exactly "true", with keys, and never on the test site; no ABC call and no prospect_state', async () => {
+  for (const [label, extra] of [['unset', { TOUR_TO_ABC: undefined }], ['TRUE', { TOUR_TO_ABC: 'TRUE' }], ['no key', { ABC_APP_KEY: '' }],
+    ['mock', { ABC_MOCK: 'true' }], ['LEAD_TEST', { LEAD_TEST: 'true' }], ['JOIN_PREVIEW', { JOIN_PREVIEW: 'true' }]]) {
+    calls = []; const env = TOUR(extra);
+    assert.equal((await handleLead(tour(), env)).status, 200, label);
+    assert.equal(abcCalls().length, 0, label); assert.equal(rowOf(env).prospect_state, undefined, label);
+  }
+});
+
+test('tour to ABC: saved, emailed, then one prospect with ABC\'s documented fields only; insurance and rental never', async () => {
+  const env = TOUR({ JOIN_CAMPAIGN_MAP: JSON.stringify({ google_ads: 'G1' }) }); activeDb = env.JOIN_DB;
+  const r = await handleLead(tour({ name: 'Zoë van Dyke', phone: '+1 (313) 555-0100', when: 'Evenings', message: 'My knee surgery', source: { gclid: 'click', utm_campaign: 'new<year>', utm_term: 'secret term' } }), env);
+  activeDb = null;
+  assert.equal(r.status, 200);
+  assert.deepEqual(env.JOIN_DB.log, ['lead-insert', 'resend', 'lead-status', 'tour-claim', 'abc', 'tour-result']);
+  const [c] = abcCalls();
+  assert.equal(abcCalls().length, 1);
+  assert.match(c.url, /\/9554\/prospects$/);
+  const p = JSON.parse(c.body).prospects[0].prospect;
+  assert.deepEqual(Object.keys(p).sort(), ['agreement', 'note', 'personal']);
+  assert.deepEqual(p.personal, { firstName: 'Zoe', lastName: 'van Dyke', sendEmail: 'false', email: 'visitor@example.com', mobilePhone: '3135550100' });
+  assert.deepEqual(Object.keys(p.agreement).sort(), ['beginDate', 'campaignId']);
+  assert.match(p.agreement.beginDate, /^\d{4}-\d{2}-\d{2}$/); assert.equal(p.agreement.campaignId, 'G1');
+  assert.equal(p.note.text, 'Asked for a tour on the website. Best time to visit: Evenings. Came from: Google Ads. Campaign: new year.');
+  for (const no of ['knee', 'secret term', 'click']) assert.equal(c.body.includes(no), false, no);
+  assert.deepEqual([rowOf(env).prospect_state, rowOf(env).prospect_http, rowOf(env).prospect_id], ['added', 200, 'c'.repeat(32)]);
+  calls = []; await handleLead(tour({ location: 'wayne' }), TOUR());
+  assert.match(abcCalls()[0].url, /\/9553\/prospects$/);
+  for (const kind of ['insurance', 'rental']) { calls = []; await handleLead(tour({ kind }), TOUR()); assert.equal(abcCalls().length, 0, kind); }
+});
+
+test('tour to ABC: 18 or over must be confirmed; a gym or a full name that is missing sends nothing; the row says why', async () => {
+  for (const [want, extra] of [['age', { adult: undefined }], ['age', { adult: false }], ['age', { adult: 'yes' }], ['gym', { location: 'belle-isle' }], ['gym', { location: '' }], ['name', { name: 'Cher' }], ['name', { name: '李 小龙' }]]) {
+    calls = []; const env = TOUR();
+    assert.equal((await handleLead(tour(extra), env)).status, 200, want);
+    assert.equal(abcCalls().length, 0, want); assert.equal(rowOf(env).prospect_state, want);
+  }
+});
+
+test('tour to ABC: a refusal, an error inside a 200, no id or no answer never changes the visitor\'s answer and is never retried', async () => {
+  const j = (b, s = 200) => () => new Response(JSON.stringify(b), { status: s });
+  for (const [reply, state, http] of [[j({}, 401), 'failed', 401], [j({}, 500), 'failed', 500], [j({ status: { message: 'Invalid request' } }), 'failed', 200],
+    [j({ status: { message: 'success' }, result: {} }), 'no_id', 200], [() => { throw new Error('network'); }, 'failed', 0]]) {
+    calls = []; abcReply = reply; const env = TOUR();
+    assert.equal((await handleLead(tour(), env)).status, 200);
+    assert.equal(abcCalls().length, 1);
+    assert.deepEqual([rowOf(env).prospect_state, rowOf(env).prospect_http, rowOf(env).prospect_id], [state, http, null]);
+  }
+});
+
+test('tour to ABC: the day\'s limit, and ABC\'s daily cap less the calls kept for sign-ups', async () => {
+  const { detroitDate } = await import('../server/abc.js');
+  const days = [detroitDate(), detroitDate(new Date(Date.now() + H))];
+  const full = TOUR(); for (const d of days) full.JOIN_DB.m.set(`abc:tour:${d}`, TOUR_ABC_PER_DAY);
+  await handleLead(tour(), full);
+  assert.deepEqual([abcCalls().length, rowOf(full).prospect_state], [0, 'day_cap']);
+  const cap = TOUR({ ABC_DAILY_CAP: '1000', ABC_SALE_RESERVE: '200' }); for (const d of days) cap.JOIN_DB.m.set(`abc:${d}`, 800);
+  await handleLead(tour(), cap);
+  assert.deepEqual([abcCalls().length, rowOf(cap).prospect_state], [0, 'cap']);
+});
+
+test('tour to ABC: no saved row, a table without the columns, or a staff email that failed: nothing goes to ABC', async () => {
+  const orig = console.log; console.log = () => {};
+  try {
+    const unsaved = TOUR(); unsaved.JOIN_DB.failInsert = true;
+    assert.equal((await handleLead(tour(), unsaved)).status, 200);
+    const old = TOUR(); old.JOIN_DB.noProspectColumns = true;
+    assert.equal((await handleLead(tour(), old)).status, 200);
+    resendStatus = 500;
+    assert.equal((await handleLead(tour(), TOUR())).status, 502);
+  } finally { console.log = orig; }
+  assert.equal(abcCalls().length, 0);
+});
+
+test('tour to ABC: with waitUntil the visitor is answered before ABC does; the Worker passes ctx', async () => {
+  let release; const gate = new Promise((r) => { release = r; }); const waits = [];
+  abcReply = async () => { await gate; return new Response('{}', { status: 200 }); };
+  const env = TOUR();
+  assert.equal((await handleLead(tour(), env, { waitUntil: (p) => waits.push(p) })).status, 200);
+  assert.equal(waits.length, 1); assert.equal(rowOf(env).prospect_id, undefined, 'still waiting on ABC');
+  release(); await Promise.all(waits);
+  assert.equal(rowOf(env).prospect_state, 'no_id');
+  const { readFileSync } = await import('node:fs');
+  assert.match(readFileSync(new URL('../deploy/worker.js', import.meta.url), 'utf8'), /return handleLead\(request, env, ctx\);/);
+  assert.match(readFileSync(new URL('../deploy/deploy-preview.py', import.meta.url), 'utf8'), /\{'type': 'plain_text', 'name': 'TOUR_TO_ABC', 'text': ''\}/);
 });
 
 test('lead reply_to is never empty (CTO, 2026-12-27): the visitor\'s valid email on the staff alert, else info@hypeathletics.org', async () => {

@@ -141,7 +141,7 @@ export default {
     if (/^\/api\/events\/?$/.test(url.pathname)) return serveEvents(request, env);
 
     // Lead forms (server/lead.js). On the preview every alert goes only to LEAD_ALERT_TO; with no key it answers 503.
-    if (/^\/api\/lead\/?$/.test(url.pathname)) return handleLead(request, env);
+    if (/^\/api\/lead\/?$/.test(url.pathname)) return handleLead(request, env, ctx);   // ctx.waitUntil: the ABC prospect runs after the reply
 
     // Any other /api/ address has no endpoint (CTO, 2026-12-18; was 503 not_configured): 404, never cached. Every
     // address the site calls is matched above (tests/worker-routes.test.mjs).

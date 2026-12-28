@@ -274,6 +274,7 @@ def upload_worker(build):
             {'type': 'plain_text', 'name': 'JOIN_DESK_PASS_PREVIEW', 'text': 'true'},   # the front desk pass on the test site, for review; no ABC write there (server/join.js abcProspectWrites)
             {'type': 'plain_text', 'name': 'JOIN_REFUSED_TO_PROSPECT', 'text': ''},   # prospect after a definite refusal: off; writes to ABC, needs Jamal's go (2026-12-27)
             {'type': 'plain_text', 'name': 'DESK_PASS_EMAIL', 'text': ''},   # the pass emailed to the person: off until legal and Jamal pass it (2026-12-27)
+            {'type': 'plain_text', 'name': 'TOUR_TO_ABC', 'text': ''},   # a tour request as an ABC prospect: off; writes to ABC, needs Jamal's go (2026-12-28)
             {'type': 'plain_text', 'name': 'JOIN_AGREEMENT_URL', 'text': ''},
             # Preview only: show verification codes on screen until SMS/email providers are configured.
             {'type': 'plain_text', 'name': 'DAYPASS_DEMO', 'text': ''},   # off (Jamal, 2026-12-16): no codes on screen; day passes need real SMS + email

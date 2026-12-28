@@ -25,10 +25,15 @@
 //   JOIN_DB, JOIN_EVENT_SALT  the per-visitor limit below: counted in the join database's join_counters (one row per
 //                        salted visitor hash and UTC hour, key ip:<hash>:lead:<YYYY-MM-DDTHH>; the counter purge deletes
 //                        ip: rows after 2 days). Without both, leads are not counted (logged as lead-limit-off).
+//   TOUR_TO_ABC     "true" also adds each accepted TOUR request to ABC as one prospect (tourToAbc below). Off
+//                        everywhere by default; it writes to HYPE's ABC, so on only with Jamal's go. Never on the test site.
+//   ABC_APP_ID, ABC_APP_KEY, ABC_DAILY_CAP, ABC_SALE_RESERVE, JOIN_CAMPAIGN_MAP   as in server/join.js, for that prospect
 //
 // With no key and no webhook the endpoint answers 503 and the form shows call/email buttons instead.
 
-import { bump, visitorKey, replyToFor, staffEmailHtml, phonePretty, phoneTel, mailHref } from './joinstore.js';
+import { bump, bumpBelow, readCounter, visitorKey, replyToFor, staffEmailHtml, phonePretty, phoneTel, mailHref } from './joinstore.js';
+import { abcPost, buildProspectBody, campaignFor, detroitDate } from './abc.js';
+import { nameForAbc } from './join-flow.mjs';
 
 // Leads per visitor (CTO, 2026-12-18): at most this many an hour, and this many in any 24 hours. Over either: 429,
 // before the spam check and before any email or webhook.
@@ -258,6 +263,63 @@ async function saveLeadSend(env, id, kind, { ok, status }, now = new Date()) {
   } catch (e) { storeError(kind, 'send_status', e); }
 }
 
+// ---------------------------------------------------------------- A tour request as one ABC prospect (2026-12-28)
+// Tour requests only; insurance and rental requests never go to ABC. Off unless TOUR_TO_ABC is exactly "true" with
+// live ABC keys, and never on the test site. It runs after the staff email is accepted, in waitUntil, so it can't slow or
+// change the visitor's answer. The lead's own row is saved first and claimed once (prospect_state from NULL to 'sending'),
+// so there is one try per request, never a retry. No saved row, or a database without the new columns: nothing goes to ABC.
+// The row's prospect_state: added (ABC gave an id), no_id (ABC said yes without one), timeout, failed (see prospect_http:
+// 401 means our key may not do it), cap (ABC's daily cap less the sign-ups' reserve), day_cap (TOUR_ABC_PER_DAY),
+// age (18 or over not confirmed), name (no last name, or one ABC can't take), gym (not one of the two gyms).
+export const TOUR_ABC_PER_DAY = 100;
+const TOUR_CLUB = Object.freeze({ 'dearborn-heights': '9554', wayne: '9553' });
+const TOUR_ABC_TIMEOUT_MS = 8000;
+export const tourToAbc = (env) => Boolean(env && env.TOUR_TO_ABC === 'true' && env.ABC_APP_ID && env.ABC_APP_KEY)
+  && env.ABC_MOCK !== 'true' && env.LEAD_TEST !== 'true' && env.JOIN_PREVIEW !== 'true';
+const plainText = (v, max = 80) => String(v ?? '').replace(/[^A-Za-z0-9 .,'&/_-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+// What staff read on the prospect. The person's typed message is left out (it can hold anything, health details too): it
+// is in the staff email. No search term and no click id either.
+export function tourNote(lead, src = {}) {
+  const parts = [['Best time to visit', lead.when], ['Came from', sourceLabel(src)], ['Campaign', src.utm_campaign], ['Ad or post', src.utm_content]];
+  return ['Asked for a tour on the website.', ...parts.map(([l, v]) => [l, plainText(v)]).filter(([, v]) => v).map(([l, v]) => `${l}: ${v}.`)].join(' ');
+}
+async function tourProspect(env, lead, src, adult, now) {
+  if (!adult) return { state: 'age' };
+  const club = Object.prototype.hasOwnProperty.call(TOUR_CLUB, lead.location) ? TOUR_CLUB[lead.location] : '';
+  if (!club) return { state: 'gym' };
+  const [first = '', ...rest] = String(lead.name).trim().split(/\s+/);
+  const firstName = nameForAbc(first); const lastName = nameForAbc(rest.join(' '));
+  if (!firstName || !lastName) return { state: 'name' };
+  const day = detroitDate(now);
+  // Sign-ups come first: a tour stops before the calls the ABC cap keeps for them. The same defaults as server/join.js.
+  const cap = Number(env.ABC_DAILY_CAP) || 1500;
+  if (await readCounter(env.JOIN_DB, `abc:${day}`) >= cap - Math.min(Number(env.ABC_SALE_RESERVE) || 200, cap)) return { state: 'cap' };
+  if (await bumpBelow(env.JOIN_DB, `abc:tour:${day}`, TOUR_ABC_PER_DAY) === null) return { state: 'day_cap' };
+  const phone = digits(lead.phone).replace(/^1(?=\d{10}$)/, '');
+  const r = await abcPost(env, club, '/prospects', buildProspectBody({ member: { firstName, lastName, email: lead.email, cellPhone: phone },
+    campaignId: campaignFor(src, env).campaignId, note: tourNote(lead, src), today: new Date(`${day}T12:00:00Z`) }), TOUR_ABC_TIMEOUT_MS);
+  const http = Number.isInteger(r.http) ? r.http : null;
+  // A 200 can still carry an error (server/abc.js abcGet): only ABC's own "success" counts.
+  const said = String((r.body && r.body.status && r.body.status.message) || '').toLowerCase();
+  if (!r.ok || (said && said !== 'success')) return { state: r.timedOut ? 'timeout' : 'failed', http };
+  const out = (r.body && r.body.result) || {};
+  const id = String(out.memberId || out.prospectId || '');   // the spec's Result has memberId
+  return /^[0-9a-f]{32}$/i.test(id) ? { state: 'added', http, id } : { state: 'no_id', http };
+}
+// Never throws. Logs the gym, the state and the HTTP status only.
+async function sendTourToAbc(env, id, lead, src, adult, now = new Date()) {
+  try {
+    const c = await env.JOIN_DB.prepare("UPDATE lead_submissions SET prospect_state = 'sending' WHERE id = ?1 AND prospect_state IS NULL").bind(id).run();
+    if (!(c && c.meta && c.meta.changes === 1)) return;
+  } catch (e) { storeError(lead.kind, 'prospect_claim', e); return; }
+  let res;
+  try { res = await tourProspect(env, lead, src, adult, now); } catch { res = { state: 'failed' }; }
+  try { console.log('lead-tour-prospect', JSON.stringify({ location: TOUR_CLUB[lead.location] || '', state: res.state, http: res.http ?? null })); } catch { /* logging only */ }
+  try {
+    await env.JOIN_DB.prepare('UPDATE lead_submissions SET prospect_state = ?2, prospect_http = ?3, prospect_id = ?4 WHERE id = ?1').bind(id, res.state, res.http ?? null, res.id || null).run();
+  } catch (e) { storeError(lead.kind, 'prospect_state', e); }
+}
+
 // Resend's answer: { ok, status } (status 0 when there was no answer).
 async function sendEmailResult(env, args) {
   try {
@@ -278,7 +340,8 @@ async function sendEmail(env, { to, subject, html, text, replyTo }) {
   return res;
 }
 
-export async function handleLead(request, env) {
+// ctx: the Worker's, for waitUntil (the ABC prospect runs after the reply).
+export async function handleLead(request, env, ctx) {
   if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' });
   let data;
   try { data = await request.json(); } catch { return json(400, { error: 'bad_json' }); }
@@ -335,6 +398,15 @@ export async function handleLead(request, env) {
   const results = await Promise.allSettled(jobs);
   const delivered = results.some((r) => r.status === 'fulfilled' && r.value === true);
   if (!delivered) return json(502, { error: 'delivery_failed' });
+
+  // The tour request as an ABC prospect, only for an accepted request (one the visitor may send again never goes twice).
+  // adult: the form's own "18 or over" answer; without it nothing goes to ABC (no form sends it yet, 2026-12-28).
+  if (lead.kind === 'tour' && leadId && tourToAbc(env)) {
+    const work = sendTourToAbc(env, leadId, lead, src, data.adult === true || data.adult === 'true');
+    let handed = false;
+    try { if (ctx && typeof ctx.waitUntil === 'function') { ctx.waitUntil(work); handed = true; } } catch { handed = false; }
+    if (!handed) await work;
+  }
 
   // Confirmation to the person: only when switched on, and never allowed to fail the request.
   if (key && env.LEAD_AUTOREPLY === 'true' && lead.email) {

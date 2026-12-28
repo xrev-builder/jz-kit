@@ -167,9 +167,15 @@ LEAD_ENV = {'LEAD_FROM': 'HYPE_LIVE_LEAD_FROM', 'LEAD_TO_TOUR': 'HYPE_LIVE_LEAD_
 #   (server/join.js prospectAfterRefusal). It writes to HYPE's ABC: set it "true" only with Jamal's go.
 #   DESK_PASS_EMAIL (2026-12-27): the front desk pass is also emailed to the person (server/join.js). On only after the
 #   legal reviewer has passed the words and with Jamal's go on the email he has seen.
+#   TOUR_TO_ABC (2026-12-28): each accepted tour request is also added to HYPE's ABC as one prospect
+#   (server/lead.js sendTourToAbc). It writes to HYPE's ABC: set it "true" only with Jamal's go.
+#   META_CAPI_ENABLED (2026-12-28): the server's Meta events (server/joinstore.js sendMetaEvent). bindings() binds it
+#   "false" when off, as before. "true" only after General Counsel's answer and with Jamal's go.
 SWITCH_ENV = {'JOIN_CARD_DRAFT_SECOND_PASS': 'HYPE_LIVE_JOIN_CARD_DRAFT_SECOND_PASS',
               'JOIN_REFUSED_TO_PROSPECT': 'HYPE_LIVE_JOIN_REFUSED_TO_PROSPECT',
-              'DESK_PASS_EMAIL': 'HYPE_LIVE_DESK_PASS_EMAIL'}
+              'DESK_PASS_EMAIL': 'HYPE_LIVE_DESK_PASS_EMAIL',
+              'TOUR_TO_ABC': 'HYPE_LIVE_TOUR_TO_ABC',
+              'META_CAPI_ENABLED': 'HYPE_LIVE_META_CAPI_ENABLED'}
 # Set together or not at all (insurance falls back to tour in server/lead.js).
 LEAD_REQUIRED = ('LEAD_FROM', 'LEAD_TO_TOUR', 'LEAD_TO_RENTAL_DH', 'LEAD_TO_RENTAL_WAYNE')
 LEAD_OFF_NOTE = ('No lead-form settings (HYPE_LIVE_LEAD_*) are set: the tour, rental and insurance forms will answer '
@@ -599,12 +605,14 @@ def bindings(build, site_ns, daypass_ns, d1_id, joining=None, leads=None, switch
         # Online joining (src/data/site.ts joinOnlineEnabled, server/join.js): off unless release --joining-on.
         {'type': 'plain_text', 'name': 'JOIN_ENABLED', 'text': 'true' if joining and not paused else ''},
         {'type': 'plain_text', 'name': 'ABC_AGREEMENTS_ENABLED', 'text': 'true' if joining and not prospects else ''},
-        # Meta Conversions API off until General Counsel answers (as on the test site).
-        {'type': 'plain_text', 'name': 'META_CAPI_ENABLED', 'text': 'false'},
+        # Meta Conversions API off until General Counsel answers (as on the test site), unless switch_env read "true".
+        {'type': 'plain_text', 'name': 'META_CAPI_ENABLED', 'text': 'true' if (switches or {}).get('META_CAPI_ENABLED') == 'true' else 'false'},
         {'type': 'plain_text', 'name': 'JOIN_BUILD_ID', 'text': build},
     ]
     # The on/off switches (SWITCH_ENV), always bound: '' (off) unless switch_env read exactly "true".
     for name in SWITCH_ENV:
+        if name == 'META_CAPI_ENABLED':   # bound once, above ("false" when off)
+            continue
         out.append({'type': 'plain_text', 'name': name, 'text': 'true' if (switches or {}).get(name) == 'true' else ''})
     if joining:
         for name in ('JOIN_ALERT_TO', 'LEAD_FROM', 'ABC_DAILY_CAP', 'ABC_SALE_RESERVE', 'JOIN_MIN_AGE'):

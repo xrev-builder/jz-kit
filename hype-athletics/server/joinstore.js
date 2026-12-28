@@ -371,6 +371,13 @@ export async function offerTaken(db, offer, cutoff = '') {
   if (!r || !Number.isInteger(Number(r.n))) throw new Error('offer count');
   return Number(r.n);
 }
+// Which spot this request took (2026-12-28): how many counted slots there are up to and including its own, in the order
+// SQLite wrote them (rowid), so two passes at the same moment never read the same number. 0 when it has none. A spot freed
+// by staff lowers the later numbers, so 80 or 100 can come round again.
+export async function offerSpot(db, offer, tx, cutoff = '') {
+  const r = await db.prepare("SELECT COUNT(*) AS n FROM offer_slots WHERE offer = ?1 AND (?3 = '' OR kept_at IS NOT NULL OR taken_at >= ?3) AND rowid <= (SELECT rowid FROM offer_slots WHERE offer = ?1 AND tx = ?2)").bind(offer, tx, cutoff).first();
+  return Number(r && r.n) || 0;
+}
 // The pass a request id already has (a double click): only a desk_pass row, only the fields the pass shows (the name
 // and email on the pass: Jamal, 2026-12-27).
 export async function readDeskPass(db, tx) {
@@ -402,13 +409,15 @@ export function whoElseLines(member) {
     ...(member.family && ABSENT_PEOPLE_LINE ? [`If someone is absent: ${ABSENT_PEOPLE_LINE}`] : [])];
 }
 // startsOn: a limited offer's pass only, when its membership can start (server/abc.js offerWords).
-export function deskPassAlertLines({ clubName, planName, due, member, submitted, abc, startsOn = '' }) {
+// spot, spots (2026-12-28): a New Year pass only, which of the offer's spots it took; left out when it isn't known.
+export function deskPassAlertLines({ clubName, planName, due, member, submitted, abc, startsOn = '', spot = 0, spots = 0 }) {
   return [
     'Someone asked to join online and will pay at the front desk. Nobody has been charged. Please call them.',
     `Name: ${member.firstName} ${member.lastName}`, `Email: ${member.email || ''}`, `Mobile: ${member.cellPhone || ''}`,
     `Gym: HYPE ${clubName}`, `Plan: ${planName}`,
     `Due at sign-up, as shown to them: ${due}`,
     `Submitted: ${submitted}`,
+    ...(spot > 0 && spots > 0 ? [`New Year spot ${spot} of ${spots}`] : []),
     ...(startsOn ? [`Membership can start: ${startsOn}`] : []),
     ...whoElseLines(member),
     `In ABC as a prospect: ${DESK_ABC_LINE[abc] || DESK_ABC_LINE.failed}`,
@@ -424,6 +433,25 @@ export async function alertDeskPass(env, args) {
   try {
     const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyToFor(args.member && args.member.email),
       subject: `${test}Online sign-up: ${args.member.firstName} ${args.member.lastName}, HYPE ${args.clubName}`, text: lines.join('\n'), html: deskPassAlertHtml(args, env) });
+    return { sent: res.ok ? 1 : 0, status: Number(res.status) || 0 };
+  } catch { return { sent: 0, status: 0 }; }
+}
+// The offer's two count alerts (2026-12-28), to JOIN_ALERT_TO, when the pass that takes that spot is saved: at
+// OFFER_READY_AT and at the last spot. One try, no names in it. Returns null when this is neither spot, else { sent, status }.
+export const OFFER_READY_AT = 80;
+export const offerCountLine = (spot, spots) => (spot > 0 && spot === spots ? 'Pause the New Year ads and switch the offer off'
+  : spot === OFFER_READY_AT && spot < spots ? 'Get ready to pause the ads' : '');
+export async function alertOfferCount(env, { spot = 0, spots = 0 }) {
+  const line = offerCountLine(spot, spots);
+  if (!line) return null;
+  const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const key = env.LEAD_RESEND_API_KEY;
+  if (!to.length || !key) return { sent: 0, status: 0 };
+  const test = env.JOIN_PREVIEW === 'true';
+  const taken = `${spot} of ${spots} New Year spots are taken.`;
+  try {
+    const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyToFor(''),
+      subject: `${test ? '[TEST] ' : ''}${line}`, text: `${line}\n${taken}`, html: staffEmailHtml({ what: 'New Year offer', name: line, todo: taken, test }, env) });
     return { sent: res.ok ? 1 : 0, status: Number(res.status) || 0 };
   } catch { return { sent: 0, status: 0 }; }
 }
