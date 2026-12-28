@@ -16,9 +16,14 @@ const plan = (key) => normalizePlan(ABC[`9554/${NEW_YEAR_2027.planIds['9554'][ke
 
 test('the words: exactly the pinned file, in order, byte for byte; the same as the offer block\'s', async () => {
   const { offerWords } = await import('../server/abc.js');
-  assert.equal(WORDS.length, 10);
-  assert.deepEqual([B.eyebrow, B.heading, B.line, ...B.items, B.small, B.terms, B.footer, B.button.label], WORDS);
-  assert.deepEqual([B.eyebrow, B.line, B.terms], [offerWords().tag, offerWords().line, NEW_YEAR_2027.finePrint[0]]);
+  assert.equal(WORDS.length, 11);
+  assert.deepEqual([B.eyebrow, B.heading, B.line, ...B.items, B.small, B.terms, B.after, B.footer, B.button.label], WORDS);
+  assert.deepEqual([B.eyebrow, B.line, B.terms], [offerWords().tag, `${offerWords().line}. Sign up online.`, NEW_YEAR_2027.finePrint[0]]);
+  assert.ok(NEW_YEAR_2027.finePrint.includes(B.after));
+  // The later prices are only inside the folded terms, never beside the offer's (Jamal, 2026-12-28).
+  const banner = read('src/components/NewYearBanner.astro');
+  assert.match(banner, /<details class="ny-more small"><summary>\{B\.fold\}<\/summary><p>\{B\.after\}<\/p><\/details>/);
+  assert.equal(banner.split('B.after').length, 2);
   assert.equal(B.showUntil, NEW_YEAR_2027.end);
   // The tiles split each plan line at its commas; the pieces put back together are the reviewer's line exactly, and the
   // whole line is in each tile for screen readers.
@@ -96,7 +101,7 @@ test('every typed amount equals ABC\'s read: enrollment, monthly, the renewal af
     `Couple plan, ${money(c.enrollment)} enrollment, ${money(c.monthly)}/month`,
     `Family plan, ${money(f.enrollment)} enrollment, ${money(f.monthly)}/month`,
   ]);
-  assert.ok(B.small.includes(`Then month to month at ${money(i.after)} / ${money(c.after)} / ${money(f.after)}.`));
+  assert.equal(B.after, `After 12 months, renews month to month at ${money(i.after)} / ${money(c.after)} / ${money(f.after)}.`);
   assert.ok(B.small.includes(`${money(B.typed.yearlyFee)} yearly fee, first charged June 1, 2027.`));
   // The year is ABC's own, on all three plans.
   for (const key of ['individual', 'couple', 'family']) assert.ok(plan(key).fees.some((x) => x.abcName === 'Annual Fee - June 1st' && x.year === 2027), key);

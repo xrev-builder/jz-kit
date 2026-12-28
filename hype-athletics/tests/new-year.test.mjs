@@ -31,7 +31,8 @@ test('switches: the offer and the banner agree on the real site; the test site o
 
 test('the words follow the one limit; the full line depends on whether slots can be freed; when it can start is one switch', () => {
   const w = offerWords(NEW_YEAR_2027);
-  assert.deepEqual([w.tag, w.line, w.ended, w.full], ['Only 100 memberships at this price', 'First 100 to sign up online. 12-month plan', '', 'The first 100 spots are gone.']);
+  assert.deepEqual([w.tag, w.line, w.ended, w.full], ['New Year price: first 100 memberships', '12-month plan', '', 'The first 100 spots are gone.']);
+  assert.equal(w.fee, 'Plus a $40 yearly fee, due June 1. Nothing is charged online.');   // copy auditor and legal, 2026-12-28
   assert.equal(offerWords({ ...NEW_YEAR_2027, end: '2027-03-31' }).ended, 'This offer ended March 31.');
   assert.equal(offerWords({ ...NEW_YEAR_2027, releaseDays: 7 }).full, 'All 100 spots are taken right now.');
   assert.equal(offerWords({ ...NEW_YEAR_2027, startWhen: 'today' }).pay, 'Your membership starts when you pay at the front desk.');
@@ -187,10 +188,11 @@ test('price lines and fine print: the reviewer\'s words byte for byte, in order;
   assert.equal(FB_FINE.length, 6);
   assert.deepEqual(NEW_YEAR_2027.offers['9554'].map((o) => o.priceLine), FB_PRICES);
   assert.deepEqual(NEW_YEAR_2027.finePrint, FB_FINE);
-  assert.equal(FB_FINE[0], `First ${NEW_YEAR_2027.limit} online sign-ups, all plans combined, while they last.`);
+  assert.equal(FB_FINE[0], `First ${NEW_YEAR_2027.limit} memberships signed up online, all plans combined, while they last.`);
+  assert.equal(/only 100 memberships/i.test(JSON.stringify([NEW_YEAR_2027, offerWords()])), false, 'never "only 100 memberships" (Jamal, 2026-12-28)');
   assert.equal(/January 10|whichever comes first/.test(JSON.stringify([NEW_YEAR_2027, offerWords()])), false, 'no end date in any of its words');
   assert.ok(PAGE.includes("(w.finePrint || []).map((l: string) => `<li>${whole(l)}</li>`).join('')"));
-  assert.ok(PAGE.includes('`<label><input type="radio" name="offer" value="${esc(o.planId)}" data-offer-plan /><span>${whole(o.priceLine)}</span></label>`'));
+  assert.ok(PAGE.includes('`<label class="ny-opt"><input type="radio" name="offer" value="${esc(o.planId)}" data-offer-plan />${dealBody(o)}</label>`'));
   // whole(): escaped first, then only a no-wrap span around each hyphenated word. Run here as the page has it.
   const made = /const whole = \(s: string\) => (esc\(s\)\.replace\((\/.*?\/g), '(.*?)'\));/.exec(PAGE);
   assert.ok(made, 'the page\'s whole()');
@@ -206,6 +208,28 @@ test('price lines and fine print: the reviewer\'s words byte for byte, in order;
   assert.ok(PAGE.includes('.join-page .ny .nw { white-space: nowrap; }'));
 });
 
+test('a choice card shows the reviewer\'s price line cut at its own punctuation, and the whole line for screen readers; any other line is shown whole', () => {
+  const cut = /const dealParts = \(line: string\) => (\{.*\});\n/.exec(PAGE);
+  const body = /const dealBody = \(o: Json\) => (\{[\s\S]*?`; \});\n/.exec(PAGE);
+  assert.ok(cut && body, 'the page\'s dealParts and dealBody');
+  const parts = new Function('line', cut[1].slice(1, -1));
+  assert.deepEqual(FB_PRICES.map(parts), [
+    { enr: '$27 enrollment', amt: '$27', per: '/month', due: '$54 due at sign-up' },
+    { enr: '$27 enrollment', amt: '$60', per: '/month', due: '$87 due at sign-up' },
+    { enr: '$27 enrollment', amt: '$99', per: '/month', due: '$126 due at sign-up' },
+  ]);
+  for (const l of ['Individual plan: call us', '', undefined]) assert.equal(parts(l), null);
+  const same = (s) => String(s ?? '');
+  const card = new Function('dealParts', 'whole', 'esc', 'o', body[1].slice(1, -1));
+  const html = card(parts, same, same, { name: 'Couple', priceLine: FB_PRICES[1] });
+  assert.ok(html.startsWith(`<span class="sr-only">${FB_PRICES[1]}</span>`));
+  assert.equal((html.match(/aria-hidden="true"/g) || []).length, 4, 'the cut parts are not read twice');
+  assert.ok(card(parts, same, same, { name: 'Couple', priceLine: 'Couple plan: call us' }).includes('Couple plan: call us'));
+  // The big price follows the picked plan, so $27 never stands over a $60 or $99 choice.
+  assert.ok(PAGE.includes('const o = st.offer && st.plan && st.offer.offers.find((x: Json) => x.planId === st.plan.planId);\n    if (o) dealHero(o);'));
+  assert.ok(PAGE.includes("$('[data-ny-amt]').textContent = c ? c.amt : '';"));
+});
+
 test('every amount in the words equals ABC\'s read (enrollment, monthly, due at sign-up, renewal, yearly fee)', () => {
   const amounts = (s) => (s.match(/\$\d+/g) || []).map((x) => Number(x.slice(1)) * 100);
   for (const [i, p] of DH.entries()) {
@@ -217,6 +241,7 @@ test('every amount in the words equals ABC\'s read (enrollment, monthly, due at 
   assert.deepEqual(DH.map((p) => p.termMonths), [12, 12, 12]);
   const fee = FB_FINE.find((l) => /annual maintenance fee/.test(l));
   for (const p of DH) assert.ok(p.fees.some((f) => f.abcName === 'Annual Fee - June 1st' && f.amount === amounts(fee)[0] && f.month === 6 && f.day === 1 && !f.off), p.name);
+  assert.deepEqual(amounts(offerWords().fee), amounts(fee), 'the yearly fee said beside the choices is the same one');
 });
 
 // ---------------------------------------------------------------- the block on /join/
@@ -234,7 +259,18 @@ test('the ads\' address, /join/?club=dearborn-heights&offer=new-year: open, the 
   assert.ok(PAGE.includes("let offerFirst = Boolean(nyBox) && new URLSearchParams(location.search).get('offer') === nyBox!.dataset.offer;"));
   assert.ok(PAGE.includes("return w && (w.state === 'open' || w.state === 'full' || (w.state === 'ended' && offerFirst)) ? w : null;"));
   assert.ok(PAGE.includes("if (offer && offer.state === 'open' && offerFirst) onlyOffer(offer); else renderPlans();"));
-  assert.ok(PAGE.includes("$('[data-ny-line]').innerHTML = whole(open ? w.line : w.message);"));
+  assert.ok(PAGE.includes("$('[data-ny-msg]').innerHTML = open ? '' : whole(w.message);"));
+  assert.ok(PAGE.includes("$('[data-ny-fee]').textContent = open ? w.feeLine : '';"));
+  // The block leads the page on that address, and every way out of the waiting state clears the flag.
+  assert.ok(PAGE.includes("if (offerFirst) lead(offer ? (offer.state === 'open' ? '1' : 'full') : '');"));
+  assert.ok(PAGE.includes("if (got.state === 'timeout' || !data) {\n      lead('');"));
+  assert.ok(PAGE.includes("if (data.blocked) { lead('');"));
+  assert.ok(PAGE.includes("if (!pre) lead('');"));
+  assert.ok(PAGE.includes("offerFirst = false; lead('');"));
+  // &who=couple and &who=family pick that plan; anything else the first that can be picked.
+  assert.ok(PAGE.includes('pickPlan((can.find((o: Json) => o.key === st.who) || can[0]).planId);'));
+  // The waiting state says nothing: shapes only, right after the block.
+  assert.match(PAGE, /<\/section>\}\n\s+\{offerBuilt && <div class="ny-wait" aria-hidden="true">(?:<\/?(?:i|span)>)+<\/div>\}/);
   assert.match(PAGE, /data-ny-others hidden>Other plans<\/button>/);
   // The regular cards never carry an offer plan; the claim's refusal shows the server's words on the details step.
   assert.ok(PAGE.includes('const plans = offerable(data.plans.filter((p: Json) => !p.offerKey), {'));
@@ -254,5 +290,7 @@ test('the page script names none of it (no "New Year", "newyear", "join-offer", 
   assert.ok(shared.length > 0);
   assert.equal(shared.includes('.ny'), false);
   assert.match(PAGE, /const offerBuilt = preview \|\| NEW_YEAR_2027\.enabled === true;/);
-  assert.match(PAGE, /\{offerBuilt && <style is:inline set:html=\{offerCss\} \/>\}\n\s+\{offerBuilt && <section class="ny"/);
+  // Styles and the small lead script first in the section, before anything is painted; each part inside the gate.
+  assert.match(PAGE, /<section class="join-page">\n\s+\{offerBuilt && <style is:inline set:html=\{offerCss\} \/>\}\n\s+\{offerBuilt && <script is:inline set:html=\{offerLeadJs\} \/>\}\n/);
+  assert.match(PAGE, /\{offerBuilt && <section class="ny" id="join-offer"/);
 });

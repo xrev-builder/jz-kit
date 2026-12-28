@@ -399,7 +399,7 @@ export const NEW_YEAR_2027 = {
   // Order and the renewal line: the legal reviewer's fallback-card file, byte for byte (2026-12-19;
   // tests/fixtures/new-year-2027-join-fallback-card-wording.txt). The renewal amounts are ABC's (tests/new-year.test.mjs).
   finePrint: [
-    'First 100 online sign-ups, all plans combined, while they last.',   // the legal reviewer, 2026-12-27
+    'First 100 memberships signed up online, all plans combined, while they last.',   // the legal reviewer, 2026-12-28; the ads say the same
     'Requires a 12-month installment plan.',
     'After 12 months, renews month to month at $40 / $69 / $109.',
     'All memberships carry a $40 annual maintenance fee, due June 1.',
@@ -421,11 +421,12 @@ export const NEW_YEAR_2027 = {
   },
 };
 
-// The offer's words. tag: Jamal's ad words (2026-12-27), the same on the site; the others are the legal reviewer's of the
-// same day.
+// The offer's words. tag: Jamal's ruling (2026-12-28), the same on the site and the ads, never "only 100 memberships".
+// line and fee: passed by the copy auditor and the legal reviewer the same day. The others: legal, 2026-12-27.
 export const offerWords = (promo = NEW_YEAR_2027) => ({
-  tag: `Only ${promo.limit} memberships at this price`,
-  line: `First ${promo.limit} to sign up online. 12-month plan`,
+  tag: `New Year price: first ${promo.limit} memberships`,
+  line: '12-month plan',
+  fee: 'Plus a $40 yearly fee, due June 1. Nothing is charged online.',   // the amount and date: ABC's (tests/new-year.test.mjs)
   // When it can start, from the one switch. pay: legal's one sentence (2026-12-27), the same on the offer, the pass and
   // the customer email. startsOn: the staff email's words. Any other start than these goes to legal first.
   startsOn: promo.startWhen === 'today' ? 'today' : 'on or after January 1, 2027',

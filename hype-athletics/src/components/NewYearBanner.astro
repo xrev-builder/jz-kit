@@ -56,6 +56,8 @@ const css = `
 .ny-per { font-family: var(--font-body); font-style: normal; font-weight: 500; font-size: var(--t-14); color: var(--fg-3); margin: 0 0 4px 4px; }
 .ny-fine { display: grid; gap: 16px; padding-top: 20px; border-top: 1px solid var(--line); }
 .ny-small { color: var(--fg-3); max-width: 70ch; }
+.ny-more { color: var(--fg-3); }
+.ny-more summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .ny-nw { white-space: nowrap; }
 .ny-act { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
 .ny-btn { width: 100%; }
@@ -117,7 +119,10 @@ const js = `(() => {
             ))}
           </ul>
           <div class="ny-fine">
-            <p class="ny-small small" data-ny-while-open>{whole(small).map((t, i) => (i % 2 ? <span class="ny-nw">{t}</span> : t))}</p>
+            <div class="ny-terms" data-ny-while-open>
+              <p class="ny-small small">{whole(small).map((t, i) => (i % 2 ? <span class="ny-nw">{t}</span> : t))}</p>
+              <details class="ny-more small"><summary>{B.fold}</summary><p>{B.after}</p></details>
+            </div>
             <div class="ny-act">
               {joinCheckoutShown && (
                 <a href={`${joinHref('dearborn-heights')}&offer=new-year`} class="btn btn-primary btn-lg ny-btn" data-ny-button data-ny-while-open data-track="join_click" data-placement="ny_banner">{B.button.label}<Icon name="ArrowRight" size={16} /></a>

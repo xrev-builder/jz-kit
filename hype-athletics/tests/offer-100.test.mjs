@@ -185,7 +185,7 @@ test('open right away, before January 1: the three plans are listed with the wor
   const db = new Db(); const env = ENV(db);
   const d = await get(env, 'plans', '?club=9554');
   const w = offerWords();
-  assert.deepEqual([d.offer.state, d.offer.tag, d.offer.line, d.offer.payLine, d.offer.finePrint], ['open', w.tag, w.line, w.pay, NEW_YEAR_2027.finePrint]);
+  assert.deepEqual([d.offer.state, d.offer.tag, d.offer.line, d.offer.feeLine, d.offer.payLine, d.offer.finePrint], ['open', w.tag, w.line, w.fee, w.pay,NEW_YEAR_2027.finePrint]);
   assert.deepEqual(d.offer.offers.map((o) => [o.key, o.planId]), [['individual', IDS.individual], ['couple', IDS.couple], ['family', IDS.family]]);
   assert.equal(d.plans.find((p) => p.planId === IDS.family).additionalMembers, 5);
   assert.equal(JSON.stringify(d.offer).includes('taken'), false, 'the count is not shown');

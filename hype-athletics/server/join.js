@@ -560,7 +560,7 @@ async function pricesFor(env, club, now = new Date(), request = null) {
 }
 
 // The New Year offer as the page and the home banner show it (Jamal, 2026-12-27: online only, the first 100).
-//   open   its plans can be picked: { title, tag, line, payLine, finePrint, offers: [{ key, name, priceLine, planId }] }
+//   open   its plans can be picked: { title, tag, line, feeLine, payLine, finePrint, offers:[{ key, name, priceLine, planId }] }
 //   full   every slot is taken: title and the closed line. Checked again by the claim itself (startOfferPass).
 //   ended  after its last day, for an offer that has one (the New Year offer has none).
 //   off    not switched on, another gym, not pass mode, no plan in ABC matches, or the count can't be read (closed).
@@ -577,7 +577,7 @@ async function limitedOffer(env, club, request, plans) {
   try { taken = await offerTaken(env.JOIN_DB, promo.id, slotCutoff(promo)); } catch { return none({ state: 'off' }); }
   if (taken >= promo.limit) return none({ state: 'full', title: promo.title, message: w.full });
   const planOf = (key) => ([...open.values()].find((p) => p.offerKey === key) || {}).planId || null;
-  return { open, offer: { state: 'open', title: promo.title, tag: w.tag, line: w.line, payLine: w.pay, finePrint: promo.finePrint,
+  return { open, offer: { state: 'open', title: promo.title, tag: w.tag, line: w.line, feeLine: w.fee, payLine: w.pay, finePrint: promo.finePrint,
     offers: promo.offers[club].map((o) => ({ key: o.key, name: o.name, priceLine: o.priceLine, planId: planOf(o.key) })) } };
 }
 const OFFER_CACHE_SECONDS = 30;

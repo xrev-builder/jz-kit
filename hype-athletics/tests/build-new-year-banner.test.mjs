@@ -33,7 +33,7 @@ function banner({ testSite }) {
   assert.equal(tag.includes('data-test-site="1"'), testSite, 'the date override is the test site\'s only');
   // The words as read and copied: the no-wrap spans around hyphenated words taken out, nothing else.
   const read = home.replace(/<span class="ny-nw"[^>]*>([^<]*)<\/span>/g, '$1');
-  for (const w of [B.heading, B.eyebrow, B.line, ...B.items, `${B.small} ${B.terms}`]) assert.ok(read.includes(w), w);
+  for (const w of [B.heading, B.eyebrow, B.line, ...B.items, `${B.small} ${B.terms}`, B.after]) assert.ok(read.includes(w), w);
   const part = (re) => { const m = re.exec(home); assert.ok(m, String(re)); return m[1]; };
   for (const p of [part(/<p class="ny-line"[^>]*>([\s\S]*?)<\/p>/), part(/<p class="ny-small[^>]*>([\s\S]*?)<\/p>/)]) {
     assert.equal(/\w-\w/.test(p.replace(/<span class="ny-nw"[^>]*>[^<]*<\/span>/g, '')), false, `a hyphenated word can break: ${p}`);

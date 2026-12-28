@@ -15,31 +15,133 @@ if (!joinOnlineEnabled && !preview) return Astro.redirect('/membership/');
 // The limited offer block is in the page only where it can show: the test site, or the real site once
 // NEW_YEAR_2027.enabled is switched on. The server decides what it says (server/join.js limitedOffer): open, full, ended.
 const offerBuilt = preview || NEW_YEAR_2027.enabled === true;
-// The block (Jamal, 2026-12-27: no list to get on; people sign up online, the first 100): one compact card above "Who is
-// it for?", in the plan card's own type, with one accent, the red rule on its left. Its title, words, price lines and
-// terms come from the server's reply. Everything that names it stays out of a build that doesn't render it
-// (tests/build-new-year-banner.test.mjs): this comment, the markup and these styles (inline, inside the gate); the page
-// script below names none of it (it reads the reply key and the address's key from the block's own attributes).
-// The ads' address: /join/?club=dearborn-heights&offer=new-year (data-offer) opens straight on this card with its first
-// plan picked and the regular plans behind "Other plans". Once the offer is full or over, the same address says so above
-// the regular plans.
+// The block (Jamal, 2026-12-28: "well designed integrated into the join page"; designed with Fable): the limit line, the
+// heading, one big monthly price, three choices that each show the monthly price, the enrollment and what is due at
+// sign-up. The big price and its plan name follow the picked choice, so it never says $27 over a $60 or $99 plan. Its
+// title, words, price lines and terms come from the server's reply. Everything that names it stays out of a build that
+// doesn't render it (tests/build-new-year-banner.test.mjs): this comment, the markup and these styles (inline, inside the
+// gate); the page script below names none of it (it reads the reply key and the address's key from the block's own
+// attributes).
+// Two looks, one flag on <html>, data-ny-lead:
+//   absent  a compact card after the gym cards, the regular plans below it.
+//   '1'     the ads' address, waiting or open: the block leads the page, no card. "Join HYPE" is kept for screen readers;
+//           the step bar, the gym cards and "Who is it for?" are out of the way until "Other plans" brings them back.
+//   'full'  the ads' address once the offer is full or over: the block's one line first, the gyms and regular plans below.
+// The ads' address: /join/?club=dearborn-heights&offer=new-year (data-offer), its first plan picked, or the one named by
+// &who=couple or &who=family.
 const offerCss = `
-.join-page .ny { display: grid; gap: 12px; margin: 0 0 24px; padding: 20px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 16px; background: var(--surface); scroll-margin-top: calc(var(--header-h, 68px) + 16px); }
-.join-page .ny[hidden], .join-page .ny [hidden] { display: none; }
-.join-page .ny > * { margin: 0; }
-.join-page .ny-tag { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-2); }
-.join-page .ny-line { color: var(--fg); font-size: 15px; line-height: 1.45; }
-.join-page .ny-plans { display: grid; gap: 8px; }
-.join-page .ny-plans label { display: flex; gap: 12px; align-items: center; min-height: 48px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg-2); font-size: 15px; line-height: 1.4; cursor: pointer; }
-.join-page .ny-plans label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
-.join-page .ny-plans input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; flex: none; }
-.join-page .ny-plans input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.join-page .ny-plans p { margin: 0; padding: 4px 14px; font-size: 14px; line-height: 1.45; color: var(--fg-2); }
-.join-page .ny-terms { font-size: 13px; color: var(--fg-2); }
-.join-page .ny-terms summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; color: var(--fg-2); }
-.join-page .ny-terms ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; line-height: 1.45; }
+.join-page .ny { position: relative; display: grid; gap: 14px; margin: 0; padding: 18px 16px 6px 20px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--r-18); background: var(--surface); scroll-margin-top: calc(var(--header-h, 68px) + 16px); }
+.join-page .ny::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--accent); }
+.join-page .ny > *, .join-page .ny p, .join-page .ny h3 { margin: 0; min-width: 0; }
 .join-page .ny .nw { white-space: nowrap; }
-.join-page .ny-others { justify-self: start; min-height: 44px; }`;
+.join-page .ny-head { display: grid; gap: 8px; }
+.join-page .ny-tag { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: var(--t-11); font-weight: 500; letter-spacing: .06em; line-height: 1.4; text-transform: uppercase; color: var(--fg-2); }
+.join-page .ny-tag::before { content: ''; flex: none; width: 14px; height: 3px; background: var(--accent); transform: skewX(-20deg); }
+.join-page .ny-title { font-size: clamp(1.25rem, 5.6vw, 1.75rem); line-height: .95; color: var(--fg); }
+.join-page .ny-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; }
+.join-page .ny-amt { padding-right: .05em; font-family: var(--font-display); font-style: italic; font-weight: 600; font-size: var(--t-64); line-height: .8; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--fg); }
+.join-page .ny-per { display: grid; gap: 3px; }
+.join-page .ny-per b { font-family: var(--font-display); font-style: italic; font-weight: 600; font-size: var(--t-25); line-height: .95; text-transform: uppercase; color: var(--fg); }
+.join-page .ny-line { font-size: var(--t-13); line-height: 1.35; color: var(--fg-2); }
+.join-page .ny-gym { font-size: var(--t-13); line-height: 1.35; font-weight: 600; color: var(--fg); }
+.join-page .ny-msg { font-size: var(--t-16); line-height: 1.5; color: var(--fg); }
+.join-page .ny[data-state="full"], .join-page .ny[data-state="ended"] { padding-bottom: 18px; }
+.join-page .ny[data-state="full"]::before, .join-page .ny[data-state="ended"]::before { background: var(--line-strong); }
+.join-page .ny-plans { display: grid; gap: 8px; }
+.join-page .ny-opt { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; grid-template-areas: 'mark name price' 'mark enr due'; align-items: center; column-gap: 12px; row-gap: 2px; min-height: 64px; padding: 9px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-12); background: var(--bg-2); color: var(--fg); cursor: pointer; transition: border-color var(--d-micro) var(--ease), background-color var(--d-micro) var(--ease), box-shadow var(--d-micro) var(--ease); }
+.join-page .ny-opt:hover { border-color: var(--fg-3); }
+.join-page .ny-opt input { grid-area: mark; -webkit-appearance: none; appearance: none; width: 22px; height: 22px; margin: 0; border: 2px solid var(--fg-3); border-radius: 50%; background: transparent; cursor: pointer; }
+.join-page .ny-opt input:checked { border: 7px solid var(--accent); background: var(--on-accent); }
+.join-page .ny-opt input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.join-page .ny-opt:has(input:checked) { border-color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); background: var(--surface-2); }
+@supports selector(:has(a)) {
+  .join-page .ny-opt input:focus-visible { outline: none; }
+  .join-page .ny-opt:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+}
+.join-page .ny-name { grid-area: name; font-size: var(--t-16); font-weight: 600; line-height: 1.2; }
+.join-page .ny-price { grid-area: price; justify-self: end; display: flex; align-items: baseline; gap: 2px; white-space: nowrap; }
+.join-page .ny-price b { font-family: var(--font-display); font-style: italic; font-weight: 600; font-size: var(--t-32); line-height: .9; font-variant-numeric: tabular-nums; color: var(--fg); }
+.join-page .ny-price span { font-size: var(--t-13); color: var(--fg-2); }
+.join-page .ny-enr { grid-area: enr; font-size: var(--t-13); line-height: 1.3; color: var(--fg-2); }
+.join-page .ny-due { grid-area: due; justify-self: end; font-size: var(--t-13); line-height: 1.3; font-weight: 600; color: var(--fg); white-space: nowrap; }
+.join-page .ny-whole { grid-column: 2 / -1; font-size: var(--t-14); line-height: 1.4; }
+.join-page .ny-off { grid-template-areas: 'mark name price' 'mark enr due' 'mark desk desk'; border-style: dashed; background: transparent; cursor: default; }
+.join-page .ny-off:hover { border-color: var(--line-strong); }
+.join-page .ny-off .ny-name, .join-page .ny-off .ny-price b, .join-page .ny-off .ny-due { color: var(--fg-2); }
+.join-page .ny-desk { grid-area: desk; padding-top: 4px; font-size: var(--t-13); line-height: 1.35; font-weight: 600; color: var(--fg); }
+.join-page .ny-pay { display: grid; gap: 2px; font-size: var(--t-13); line-height: 1.45; color: var(--fg-2); }
+.join-page .ny-pay [data-ny-fee] { font-weight: 600; color: var(--fg); }
+.join-page .ny-foot { position: relative; min-height: 44px; }
+.join-page .ny-terms { font-size: var(--t-13); color: var(--fg-2); }
+.join-page .ny-terms summary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; text-decoration: underline; text-underline-offset: 3px; }
+.join-page .ny-terms summary::-webkit-details-marker { display: none; }
+.join-page .ny-terms summary::after { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+.join-page .ny-terms[open] summary::after { transform: translateY(1px) rotate(-135deg); }
+.join-page .ny-terms ul { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 4px; line-height: 1.45; }
+.join-page .ny .ny-others { position: absolute; right: 0; top: 0; display: inline-flex; align-items: center; min-height: 44px; font-size: var(--t-13); color: var(--fg-2); }
+.join-page .ny-wait { display: none; }
+.join-page .ny-wait i { display: block; border-radius: var(--r-6); background: linear-gradient(90deg, var(--surface-2), var(--line), var(--surface-2)); background-size: 200% 100%; animation: jsp-shimmer 1.2s linear infinite; }
+.join-page .ny-wait span { display: grid; gap: 8px; }
+.join-page .ny-wait span i { height: 68px; border-radius: var(--r-12); }
+@media (max-width: 359px) {
+  .join-page .ny-opt { grid-template-areas: 'mark name price' 'mark enr enr' 'mark due due'; column-gap: 10px; padding: 9px 12px; }
+  .join-page .ny-off { grid-template-areas: 'mark name price' 'mark enr enr' 'mark due due' 'mark desk desk'; }
+  .join-page .ny-due { justify-self: start; }
+  .join-page .ny-wait span i { height: 87px; }
+}
+@media (min-width: 640px) {
+  .join-page .ny { gap: 18px; padding: 24px 24px 10px 28px; }
+  .join-page .ny-tag { font-size: var(--t-12); }
+  .join-page .ny-plans { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .join-page .ny-opt { grid-template-columns: minmax(0, 1fr) 22px; grid-template-areas: 'name mark' 'price price' 'enr enr' 'due due'; align-content: start; row-gap: 4px; min-height: 0; padding: 16px; }
+  .join-page .ny-off { grid-template-areas: 'name mark' 'price price' 'enr enr' 'due due' 'desk desk'; }
+  .join-page .ny-whole { grid-column: 1 / -1; }
+  .join-page .ny-price { justify-self: start; margin: 10px 0 4px; }
+  .join-page .ny-price b { font-size: var(--t-52); line-height: .85; }
+  .join-page .ny-due { justify-self: start; white-space: normal; }
+  .join-page .ny-desk { padding-top: 6px; }
+  .join-page .ny-wait span { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .join-page .ny-wait span i { height: 157px; }
+}
+:root[data-ny-lead] .join-page .join-head { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:root[data-ny-lead] .join-page .join-grid:not([data-now="details"]):not([data-now="pay"]) .progress { display: none; }
+:root[data-ny-lead="1"] .join-page [data-gym-group], :root[data-ny-lead="1"] .join-page [data-who-wrap], :root[data-ny-lead="1"] .join-page [data-plans] .skel { display: none; }
+:root[data-ny-lead="full"] .join-page .ny { order: -1; }
+:root[data-ny-lead="1"] .join-page .ny { padding: 0; overflow: visible; border: 0; border-radius: 0; background: none; }
+:root[data-ny-lead="1"] .join-page .ny::before { display: none; }
+:root[data-ny-lead="1"] .join-page .ny-title { font-size: clamp(1.375rem, 6.4vw, 2.5rem); }
+:root[data-ny-lead="1"] .join-page .ny-amt { font-size: 5.75rem; }
+:root[data-ny-lead="1"] .join-page .ny-per b { font-size: var(--t-32); }
+:root[data-ny-lead="1"] .join-page .ny-line, :root[data-ny-lead="1"] .join-page .ny-gym { font-size: var(--t-14); }
+:root[data-ny-lead="1"] .join-page .ny-opt { background: var(--surface); }
+:root[data-ny-lead="1"] .join-page .ny-opt:has(input:checked) { background: var(--surface-2); }
+:root[data-ny-lead="1"] .join-page .ny-off { background: transparent; }
+:root[data-ny-lead="1"] .join-page .ny[hidden] + .ny-wait { display: grid; gap: 14px; }
+:root[data-ny-lead="1"] .join-page .ny-wait > i:nth-child(1) { width: 80%; height: 16px; margin-bottom: -6px; }
+:root[data-ny-lead="1"] .join-page .ny-wait > i:nth-child(2) { width: 92%; height: 23px; }
+:root[data-ny-lead="1"] .join-page .ny-wait > i:nth-child(3) { width: 64%; height: 76px; }
+:root[data-ny-lead="1"] .join-page .ny-wait > i:nth-child(5) { height: 59px; }
+:root[data-ny-lead="1"] .join-page .ny-wait > i:nth-child(6) { width: 34%; height: 16px; margin: 14px 0; }
+@media (max-width: 959px) { :root[data-ny-lead] .join-page { padding-top: 16px; } }
+@media (min-width: 360px) { :root[data-ny-lead="1"] .join-page .ny-tag { font-size: var(--t-12); } }
+@media (min-width: 640px) {
+  :root[data-ny-lead="1"] .join-page .ny { gap: 20px; }
+  :root[data-ny-lead="1"] .join-page .ny-hero { gap: 20px; }
+  :root[data-ny-lead="1"] .join-page .ny-amt { font-size: 8rem; }
+  :root[data-ny-lead="1"] .join-page .ny-per b { font-size: var(--t-40); }
+  :root[data-ny-lead="1"] .join-page .ny[hidden] + .ny-wait { gap: 20px; }
+  :root[data-ny-lead="1"] .join-page .ny-wait > i:nth-child(2) { width: 70%; height: 38px; }
+  :root[data-ny-lead="1"] .join-page .ny-wait > i:nth-child(3) { width: 48%; height: 102px; }
+  :root[data-ny-lead="1"] .join-page .ny-wait > i:nth-child(5) { width: 86%; height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .join-page .ny-opt { transition: none; }
+  .join-page .ny-wait i { animation: none; }
+}
+@media (forced-colors: active) { .join-page .ny-opt input { -webkit-appearance: auto; appearance: auto; } }`;
+// Set before first paint, and only in a build that has the block: the ads' address with a gym opens straight on the
+// offer, so the heading, the step bar and the gym cards are never painted above it (offerCss, data-ny-lead).
+const offerLeadJs = `(()=>{const q=new URLSearchParams(location.search);if(q.get('offer')==='new-year'&&q.get('club'))document.documentElement.dataset.nyLead='1';})();`;
 // The key-terms wording version this page shows (server/join-flow.mjs termsVersion), sent with the tick; the server
 // refuses a sale whose version is not its own (technical reviewer, 2026-12-19).
 const termsVersionShown = await termsVersion();
@@ -59,6 +161,8 @@ const clubs = clubIds.map((id) => {
 <Base title="Join HYPE" description="Join HYPE Athletics online: choose your gym and plan, see every price before you pay, and pay securely."
   bar="none" noindex ogPhoto="dh-fitness" ogTitle="Join HYPE Athletics online" crumbs={[{ name: 'Membership', href: '/membership/' }, { name: 'Join', href: '/join/' }]}>
   <section class="join-page">
+    {offerBuilt && <style is:inline set:html={offerCss} />}
+    {offerBuilt && <script is:inline set:html={offerLeadJs} />}
     <div class="wrap join-wrap">
       <header class="join-head">
         <h1 class="display h2">Join HYPE</h1>
@@ -75,7 +179,7 @@ const clubs = clubIds.map((id) => {
           <!-- 1 · Gym and plan -->
           <section class="step" data-step="plan" aria-labelledby="h-plan">
             <h2 id="h-plan" class="sr-only" tabindex="-1">Step 1 of 3: Choose your gym and plan</h2>
-            <div class="group">
+            <div class="group" data-gym-group>
               <p class="h4" id="q-gym">Which gym?</p>
               <!-- Two separate cards, each its own tap target (Jamal, 2026-12-16: they must read as distinct buttons on a phone). -->
               <div class="gyms" role="radiogroup" aria-labelledby="q-gym" data-gyms>
@@ -89,21 +193,32 @@ const clubs = clubIds.map((id) => {
               <p class="err gym-err" data-gym-err role="alert" hidden>Pick a gym.</p>
             </div>
 
+            {/* The limited offer: see offerBuilt in the frontmatter. Its styles are inline, at the top of the section. After
+                the gym cards; by the ads' address it leads the page (offerCss, data-ny-lead). The last element is the waiting
+                state: shapes only, no words, and it must stay the block's next sibling (the styles use +). */}
+            {offerBuilt && <section class="ny" id="join-offer" data-ny data-reply-key="offer" data-offer="new-year" aria-labelledby="ny-title" hidden>
+              <div class="ny-head">
+                <p class="ny-tag" data-ny-tag></p>
+                <h3 class="display ny-title" id="ny-title" data-ny-title></h3>
+              </div>
+              <div class="ny-hero" data-ny-hero hidden>
+                <span class="ny-amt" data-ny-amt aria-hidden="true"></span>
+                <p class="ny-per"><b data-ny-per aria-hidden="true">a month</b><span class="ny-line" data-ny-line></span><span class="ny-gym" data-ny-gym></span></p>
+              </div>
+              <p class="ny-msg" data-ny-msg hidden></p>
+              <div class="ny-plans" role="radiogroup" aria-labelledby="ny-title" data-ny-plans hidden></div>
+              <div class="ny-pay" data-ny-pays hidden><p data-ny-fee></p><p data-ny-pay></p></div>
+              <div class="ny-foot" data-ny-foot hidden>
+                <details class="ny-terms"><summary>Offer terms</summary><ul data-ny-terms></ul></details>
+                <button type="button" class="linkish ny-others" data-ny-others hidden>Other plans</button>
+              </div>
+            </section>}
+            {offerBuilt && <div class="ny-wait" aria-hidden="true"><i></i><i></i><i></i><span><i></i><i></i><i></i></span><i></i><i></i></div>}
+
             <!-- Front-desk state, both gyms (CTO, 2026-12-17): when /api/join/prices has no prices for either gym, both
                  cards show here before any gym is picked (src/lib/front-desk.mjs). -->
             <div class="group fd-both" data-fd-both hidden></div>
             <div class="group" data-plan-group hidden>
-              {/* The limited offer: see offerBuilt in the frontmatter. Its styles are inline and inside the same gate. */}
-              {offerBuilt && <style is:inline set:html={offerCss} />}
-              {offerBuilt && <section class="ny" id="join-offer" data-ny data-reply-key="offer" data-offer="new-year" aria-labelledby="ny-title" hidden>
-                <p class="ny-tag" data-ny-tag></p>
-                <p class="h4" id="ny-title" data-ny-title></p>
-                <p class="ny-line" data-ny-line></p>
-                <div class="ny-plans" role="radiogroup" aria-labelledby="ny-title" data-ny-plans hidden></div>
-                <p class="small" data-ny-pay hidden></p>
-                <details class="ny-terms" data-ny-terms-box hidden><summary>Offer terms</summary><ul data-ny-terms></ul></details>
-                <button type="button" class="linkish small ny-others" data-ny-others hidden>Other plans</button>
-              </section>}
               <div data-who-wrap>
               <p class="h4" id="q-who">Who is it for?</p>
               <div class="seg who-seg" role="radiogroup" aria-labelledby="q-who" data-who></div>
@@ -419,7 +534,9 @@ const clubs = clubIds.map((id) => {
       if (h && !h.hidden) h.focus({ preventScroll: true });
       else { const sec = $(`[data-step="${step}"]`) as HTMLElement | null; if (sec) { sec.tabIndex = -1; sec.focus({ preventScroll: true }); } }
       // Scroll to the progress bar (or the result), clear of the fixed site header.
-      const top = step === 'done' ? $('[data-step="done"]') : $('[data-progress]');
+      // The step itself when the bar isn't on screen (step 1 by the ads' address).
+      const bar = $('[data-progress]');
+      const top = step === 'done' || !bar.getClientRects().length ? $(`[data-step="${step}"]`) : bar;
       const y = top ? top.getBoundingClientRect().top : 0;
       if (top && (y < 80 || y > innerHeight * 0.6)) top.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
       $('[data-live]').textContent = label || h?.textContent || '';
@@ -478,7 +595,8 @@ const clubs = clubIds.map((id) => {
     track('club_select', { location: clubInfo().id });
     const group = $('[data-plan-group]'); const firstTime = group.hidden;
     group.hidden = false;
-    if (firstTime) group.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'nearest' });
+    // By the ads' address the page stays at its top.
+    if (firstTime && !offerFirst) group.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'nearest' });
     await loadClubPlans(n);
   }
   // The plan read for the picked gym (CTO, 2026-12-17): a timeout (PLANS_TIMEOUT_MS, a little over the server's own
@@ -519,6 +637,7 @@ const clubs = clubIds.map((id) => {
     // Nothing to sell, for any reason (plans didn't load, gym blocked, 0 plans): the front-desk card (CTO, 2026-12-17).
     // A read that failed (502, network) or timed out gets "Try again", which reads again; 0 plans or a blocked gym don't.
     if (got.state === 'timeout' || !data) {
+      lead('');   // the front-desk card: the page as usual
       track('plan_load_error', { location: clubInfo().id, reason: got.state });
       frontDeskHere(got.state === 'timeout' ? 'join_front_desk_timeout' : 'join_front_desk_load_error', { retry: true });
       $('[data-fd-retry]', box)?.addEventListener('click', () => { if (st.club === n) loadClubPlans(n); });
@@ -527,11 +646,14 @@ const clubs = clubIds.map((id) => {
     st.data = data;
     stepCount();   // the plans reply says deskPass: the step list has two steps now, on step 1
     $('[data-sample]').hidden = !data.sample;
-    if (data.blocked) { frontDeskHere('join_front_desk_blocked'); return; }
+    if (data.blocked) { lead(''); frontDeskHere('join_front_desk_blocked'); return; }
     // The limited offer block, when the server has something to say. Its plans carry offerKey in data.plans and never
     // join the regular cards (renderPlans).
     const offer = blockReply(data);
     renderOffer(offer);
+    // The ads' address: open, the block leads the page; full or ended, its line leads and the gyms and regular plans follow;
+    // nothing to say (off, another gym), the page as usual.
+    if (offerFirst) lead(offer ? (offer.state === 'open' ? '1' : 'full') : '');
     if (offer && offer.state === 'open' && offerFirst) onlyOffer(offer); else renderPlans();
     track('plan_view', { location: clubInfo().id, plan_count: data.plans.length, load_ms: Math.round(performance.now() - t0) });
   }
@@ -781,49 +903,71 @@ const clubs = clubIds.map((id) => {
     const w = nyBox && data ? data[nyBox.dataset.replyKey!] : null;
     return w && (w.state === 'open' || w.state === 'full' || (w.state === 'ended' && offerFirst)) ? w : null;
   };
+  // The flag on <html> that lets the block lead the page: '1' waiting or open, 'full' full or ended, '' the page as usual.
+  // The gated inline script at the top of the section sets '1' before first paint.
+  const lead = (v: string) => { const r = document.documentElement; if (v) r.dataset.nyLead = v; else delete r.dataset.nyLead; };
+  // Escaped as everywhere, then each hyphenated word ("12-month", "sign-up") in a no-wrap span: a phone never breaks it
+  // at the hyphen, and the words stay as written.
+  const whole = (s: string) => esc(s).replace(/\w+-\w+/g, '<span class="nw">$&</span>');
+  // One price line ("Individual plan: $27 enrollment, $27/month ($54 due at sign-up)") cut at its own punctuation: the
+  // enrollment, the monthly amount, "/month", the amount due. No word is added or changed, and the whole line stays in the
+  // card for screen readers. A line of any other shape is shown whole.
+  const dealParts = (line: string) => { const m = /^.+?: (.+?), (\$[\d.,]+)(\/\w+) \((.+)\)$/.exec(line || ''); return m ? { enr: m[1], amt: m[2], per: m[3], due: m[4] } : null; };
+  const dealBody = (o: Json) => { const c = dealParts(o.priceLine);
+    return c ? `<span class="sr-only">${whole(o.priceLine)}</span><span class="ny-name" aria-hidden="true">${esc(o.name)}</span><span class="ny-price" aria-hidden="true"><b>${esc(c.amt)}</b><span>${esc(c.per)}</span></span><span class="ny-enr" aria-hidden="true">${whole(c.enr)}</span><span class="ny-due" aria-hidden="true">${whole(c.due)}</span>`
+      : `<span class="ny-whole">${whole(o.priceLine)}</span>`; };
+  // A plan the server says can be picked: a radio card. One it can't sell online keeps its price and gets the desk line.
+  const dealCard = (o: Json) => (o.planId
+    ? `<label class="ny-opt"><input type="radio" name="offer" value="${esc(o.planId)}" data-offer-plan />${dealBody(o)}</label>`
+    : `<div class="ny-opt ny-off">${dealBody(o)}<span class="ny-desk">${esc(FRONT_DESK_LINE)}</span></div>`);
+  // The big monthly price and the plan it belongs to: the picked plan's, or the first one's until one is picked.
+  function dealHero(o: Json) {
+    const c = dealParts(o.priceLine);
+    $('[data-ny-amt]').textContent = c ? c.amt : ''; $('[data-ny-amt]').hidden = !c; $('[data-ny-per]').hidden = !c;
+    $('[data-ny-line]').innerHTML = `${esc(o.name)} · ${whole(st.offer.line)}`;
+  }
   function renderOffer(w: Json | null) {
-    st.offerPay = '';
+    st.offerPay = ''; st.offer = null;
     if (!nyBox) return;
     nyBox.hidden = !w; if (!w) return;
     const open = w.state === 'open';
-    if (open) st.offerPay = w.payLine;   // the pass says the same sentence (showPass; legal, 2026-12-27)
+    nyBox.dataset.state = w.state;   // the card's rule is grey, not red, once it is full or over
+    if (open) { st.offerPay = w.payLine; st.offer = w; }   // the pass says the same sentence (showPass; legal, 2026-12-27)
     $('[data-ny-title]').textContent = w.title;
     $('[data-ny-tag]').textContent = w.tag || ''; $('[data-ny-tag]').hidden = !open;
-    // Escaped as everywhere, then each hyphenated word ("12-month", "sign-up") in a no-wrap span: a phone never breaks it
-    // at the hyphen, and the words stay as written.
-    const whole = (s: string) => esc(s).replace(/\w+-\w+/g, '<span class="nw">$&</span>');
-    $('[data-ny-line]').innerHTML = whole(open ? w.line : w.message);
-    $('[data-ny-pay]').textContent = open ? w.payLine : ''; $('[data-ny-pay]').hidden = !open;
+    $('[data-ny-hero]').hidden = !open; if (open) dealHero(w.offers[0]);
+    $('[data-ny-gym]').textContent = `HYPE ${clubInfo().name}`;   // as the order summary names the gym
+    $('[data-ny-msg]').innerHTML = open ? '' : whole(w.message); $('[data-ny-msg]').hidden = open;
+    $('[data-ny-fee]').textContent = open ? w.feeLine : '';
+    $('[data-ny-pay]').textContent = open ? w.payLine : ''; $('[data-ny-pays]').hidden = !open;
     $('[data-ny-terms]').innerHTML = (w.finePrint || []).map((l: string) => `<li>${whole(l)}</li>`).join('');
-    $('[data-ny-terms-box]').hidden = !open; $('[data-ny-plans]').hidden = !open; $('[data-ny-others]').hidden = true;
-    // One radio card per plan the server says can be picked; one it can't sell online keeps its price and the desk line.
-    $('[data-ny-plans]').innerHTML = !open ? '' : w.offers.map((o: Json) => (o.planId
-      ? `<label><input type="radio" name="offer" value="${esc(o.planId)}" data-offer-plan /><span>${whole(o.priceLine)}</span></label>`
-      : `<p>${whole(o.priceLine)}<br />${esc(FRONT_DESK_LINE)}</p>`)).join('');
-    // Came by the ads' address: the block was hidden at load, so scroll to it once, when it first shows.
-    if (offerFirst && !offerScrolled) { offerScrolled = true; nyBox.scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth' }); }
+    $('[data-ny-foot]').hidden = !open; $('[data-ny-plans]').hidden = !open; $('[data-ny-others]').hidden = true;
+    $('[data-ny-plans]').innerHTML = open ? w.offers.map(dealCard).join('') : '';
   }
-  let offerScrolled = false;
   // Picking an offer's plan: the same pickPlan as a regular card, so the total, the bar, the key terms and the pass follow.
   if (nyBox) $('[data-ny-plans]').addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement; if (!t.matches('[data-offer-plan]')) return;
     pickPlan(t.value); $('.pick', $('[data-plans]'))?.classList.remove('on'); renderPerks();
   });
-  // The radio cards follow the plan that is picked, whoever picked it.
+  // The radio cards and the big price follow the plan that is picked, whoever picked it.
   function syncOffer() {
+    const o = st.offer && st.plan && st.offer.offers.find((x: Json) => x.planId === st.plan.planId);
+    if (o) dealHero(o);
     if (nyBox) $$('[data-offer-plan]', nyBox).forEach((i) => { (i as HTMLInputElement).checked = Boolean(st.plan) && (i as HTMLInputElement).value === st.plan.planId; });
   }
-  // The ads' address while the offer is open: only the offer, its first plan picked, until "Other plans" is pressed.
+  // The ads' address while the offer is open: only the offer, until "Other plans" is pressed. The plan the address names
+  // (who=couple, who=family) is picked when it can be, otherwise the first one that can.
   function onlyOffer(w: Json) {
     $('[data-plans]').innerHTML = ''; ($('[data-who-wrap]') as HTMLElement).hidden = true;
     st.groupPlans = [];
     ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = false;
-    pickPlan(w.offers.find((o: Json) => o.planId).planId);   // open: at least one can be picked
+    const can = w.offers.filter((o: Json) => o.planId);   // open: at least one can be picked
+    pickPlan((can.find((o: Json) => o.key === st.who) || can[0]).planId);
     renderPerks();
     $('[data-ny-others]').hidden = false;
   }
   if (nyBox) $('[data-ny-others]').addEventListener('click', () => {
-    offerFirst = false; $('[data-ny-others]').hidden = true; renderPlans();
+    offerFirst = false; lead(''); $('[data-ny-others]').hidden = true; renderPlans();
     $('[data-who-wrap]').scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth' });
   });
 
@@ -1574,6 +1718,7 @@ const clubs = clubIds.map((id) => {
   const params = new URLSearchParams(location.search);
   const qs = params.get('club');
   const pre = CLUBS.find((c) => c.id === qs || c.number === qs);
+  if (!pre) lead('');   // the ads' address with a gym we don't have: never left waiting
   // And who it is for (?who=couple, ?who=senior&partner=1): set before the plans load, so the person lands on the
   // card they chose. If the gym doesn't sell that kind, renderWho falls back to its first chip as usual.
   const preWho = whoFromQuery(params);
