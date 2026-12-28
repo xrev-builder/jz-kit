@@ -9,12 +9,13 @@ import Icon from '../components/Icon.astro';
 import { joinOnlineEnabled, locations } from '../data/site';
 import { HEARD_OPTIONS, AGREE_LINE, SIGN_IN_STORE_LINE, FAMILY_RULES, HOUSEHOLD_LINE, FAMILY_BRING_LINE, PAY_LINE, termsVersion } from '../../server/join-flow.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
-import { NEW_YEAR_2027 } from '../../server/abc.js';
+import { NEW_YEAR_OFFERS } from '../../server/abc.js';
 const preview = isTestSiteBuild();
 if (!joinOnlineEnabled && !preview) return Astro.redirect('/membership/');
-// The limited offer block is in the page only where it can show: the test site, or the real site once
-// NEW_YEAR_2027.enabled is switched on. The server decides what it says (server/join.js limitedOffer): open, full, ended.
-const offerBuilt = preview || NEW_YEAR_2027.enabled === true;
+// The limited offer block is in the page only where it can show: the test site, or the real site once a gym's offer is
+// switched on (NEW_YEAR_2027.enabled, NEW_YEAR_WAYNE_2027.enabled). One block for both gyms: the server decides, for the
+// picked gym, what it says (server/join.js limitedOffer): open, full, ended, or nothing.
+const offerBuilt = preview || NEW_YEAR_OFFERS.some((o) => o.enabled === true);
 // The block (Jamal, 2026-12-28: "well designed integrated into the join page"; designed with Fable): the limit line, the
 // heading, one big monthly price, three choices that each show the monthly price, the enrollment and what is due at
 // sign-up. The big price and its plan name follow the picked choice, so it never says $27 over a $60 or $99 plan. Its
@@ -28,7 +29,7 @@ const offerBuilt = preview || NEW_YEAR_2027.enabled === true;
 //           the step bar, the gym cards and "Who is it for?" are out of the way until "Other plans" brings them back.
 //   'full'  the ads' address once the offer is full or over: the block's one line first, the gyms and regular plans below.
 // The ads' address: /join/?club=dearborn-heights&offer=new-year (data-offer), its first plan picked, or the one named by
-// &who=couple or &who=family.
+// &who=couple or &who=family. Wayne's: the same with club=wayne.
 const offerCss = `
 .join-page .ny { position: relative; display: grid; gap: 14px; margin: 0; padding: 18px 16px 6px 20px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--r-18); background: var(--surface); scroll-margin-top: calc(var(--header-h, 68px) + 16px); }
 .join-page .ny::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--accent); }

@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { joinOnlineOf, liveFixture } from './build-stamp-of.mjs';
 import { readShown, readShipped } from './built-page.mjs';
-import { NEW_YEAR_2027 } from '../server/abc.js';
+import { NEW_YEAR_OFFERS } from '../server/abc.js';
 
 const MODE = process.env.HYPE_BUILD;               // 'preview' | 'live' | undefined
 const DIST = process.env.HYPE_DIST || 'dist';
@@ -19,9 +19,11 @@ const skip = !MODE ? 'set HYPE_BUILD=preview or HYPE_BUILD=live after a build' :
 // because the release runs it on every real-site build (deploy-preview.py BUILD_TESTS), so nothing can be released
 // until the Chief of Staff writes his go into server/abc.js, as "Jamal, YYYY-MM-DD: ...".
 test('real-site build: the New Year offer is not released before Jamal\'s go is written down', { skip: skip || (MODE !== 'live' && 'live only') }, () => {
-  if (!NEW_YEAR_2027.enabled) return;
-  assert.equal(/GO PENDING/i.test(NEW_YEAR_2027.go), false, 'waiting for Jamal\'s go: do not release');
-  assert.match(NEW_YEAR_2027.go, /Jamal, 20\d\d-\d\d-\d\d/, 'his go, with its date');
+  // Each gym's offer on its own: one gym's go never covers the other.
+  for (const o of NEW_YEAR_OFFERS.filter((x) => x.enabled)) {
+    assert.equal(/GO PENDING/i.test(o.go), false, `${o.id}: waiting for Jamal's go: do not release`);
+    assert.match(o.go, /Jamal, 20\d\d-\d\d-\d\d/, `${o.id}: his go, with its date`);
+  }
 });
 
 function htmlFiles(dir) {
@@ -61,7 +63,7 @@ function checkoutJoinButtons(all) {
       if (!isJoinClick(tag)) continue;
       if (href === '#plans') { assert.match(tag, /data-placement="hero"/); continue; }   // home "See plans" (day pass on) scrolls to its own picker
       assert.equal(unesc(href).includes('#'), false, `${f}: a join_click link carries a hash: ${tag}`);
-      const plain = unesc(href).replace(/^(\/join\/\?club=dearborn-heights)&offer=new-year$/, '$1');   // the New Year banner's
+      const plain = unesc(href).replace(/^(\/join\/\?club=(?:dearborn-heights|wayne))&offer=new-year$/, '$1');   // the New Year banner's, one per gym
       assert.match(plain, /^\/join\/(\?club=(dearborn-heights|wayne)(&who=(me|couple|family|senior(&partner=1)?))?)?$/, `${f}: ${tag}`);
       assert.equal(attr(tag, 'target'), undefined, `${f}: join opens in the same tab`);
     }
@@ -88,12 +90,10 @@ function checkoutJoinButtons(all) {
 test('preview build: every join button opens /join/ in the same tab; nothing points at ABC sign-up or /membership/#plans', { skip: skip || (MODE !== 'preview' && 'preview only') }, () => {
   const all = pages();
   checkoutJoinButtons(all);
-  // The home New Year banner's button is the one link to the limited offer: the ads' own address.
+  // The home New Year cards' buttons are the only links to the limited offer: each gym's own ads' address.
   const offers = all.flatMap(({ f, html }) => anchors(html).filter((t) => unesc(attr(t, 'href') || '').includes('offer=')).map((t) => ({ f, t })));
-  assert.equal(offers.length, 1, JSON.stringify(offers));
-  assert.equal(offers[0].f, join(DIST, 'index.html'));
-  assert.equal(unesc(attr(offers[0].t, 'href')), '/join/?club=dearborn-heights&offer=new-year');
-  assert.equal(attr(offers[0].t, 'data-placement'), 'ny_banner');
+  assert.deepEqual(offers.map(({ t }) => unesc(attr(t, 'href'))), ['/join/?club=dearborn-heights&offer=new-year', '/join/?club=wayne&offer=new-year']);
+  for (const { f, t } of offers) assert.deepEqual([f, attr(t, 'data-placement')], [join(DIST, 'index.html'), 'ny_banner']);
 });
 
 // joinOrigin: where /join/ really is on this build (counsel): the test site on a preview build, hypeathletics.org on a

@@ -209,7 +209,12 @@ export const PLAN_CACHE_VERSION = 8;
 // SHA-256 of normalizePlan over the saved real plans and the built-in sample (tests/join.test.mjs 'plan shape').
 // A parser change moves it and fails that test until PLAN_CACHE_VERSION is bumped and this is updated (CTO).
 export const PLAN_SHAPE_HASH = '42c27f4798a9668c42d43d4a204e96dcd8e18e12ec773371b90b214c2c1e3e8c';   // version 7
-export const planCacheKey = (club) => `${club}:v${PLAN_CACHE_VERSION}`;
+// A gym whose own New Year offer came later than version 8 has a letter after the version, so only that gym's saved list is
+// read again. Wayne (2026-12-28): 'b' has its three New Year plans on the test site. When Wayne is switched on for the
+// real site, move it to 'c' in the same release: a list saved while it was off has none of them and would hide the offer
+// for up to 6 hours (tests/new-year-wayne.test.mjs).
+export const GYM_LIST_EDITION = Object.freeze({ '9553': 'b' });
+export const planCacheKey = (club) => `${club}:v${PLAN_CACHE_VERSION}${GYM_LIST_EDITION[club] || ''}`;
 // anyAge: the last saved list whatever its age, for viewing only when ABC is down or the day's cap is near (CTO).
 export async function readPlanCache(db, club, now = new Date(), { anyAge = false } = {}) {
   const row = await db.prepare('SELECT saved_at, data FROM join_plan_cache WHERE club = ?1').bind(planCacheKey(club)).first();
@@ -440,16 +445,17 @@ export async function alertDeskPass(env, args) {
 // The offer's two count alerts (2026-12-28), to JOIN_ALERT_TO, when the pass that takes that spot is saved: at
 // OFFER_READY_AT and at the last spot. One try, no names in it. Returns null when this is neither spot, else { sent, status }.
 export const OFFER_READY_AT = 80;
-export const offerCountLine = (spot, spots) => (spot > 0 && spot === spots ? 'Pause the New Year ads and switch the offer off'
-  : spot === OFFER_READY_AT && spot < spots ? 'Get ready to pause the ads' : '');
-export async function alertOfferCount(env, { spot = 0, spots = 0 }) {
-  const line = offerCountLine(spot, spots);
+// gym: the offer's own (Wayne: 'HYPE Wayne'), named so nobody pauses the other gym's ads; '' for Dearborn Heights.
+export const offerCountLine = (spot, spots, gym = '') => (spot > 0 && spot === spots ? `Pause the ${gym ? `${gym} ` : ''}New Year ads and switch ${gym ? 'that' : 'the'} offer off`
+  : spot === OFFER_READY_AT && spot < spots ? `Get ready to pause the ${gym ? `${gym} ` : ''}ads` : '');
+export async function alertOfferCount(env, { spot = 0, spots = 0, gym = '' }) {
+  const line = offerCountLine(spot, spots, gym);
   if (!line) return null;
   const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
   const key = env.LEAD_RESEND_API_KEY;
   if (!to.length || !key) return { sent: 0, status: 0 };
   const test = env.JOIN_PREVIEW === 'true';
-  const taken = `${spot} of ${spots} New Year spots are taken.`;
+  const taken = `${spot} of ${spots} New Year spots${gym ? ` at ${gym}` : ''} are taken.`;
   try {
     const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyToFor(''),
       subject: `${test ? '[TEST] ' : ''}${line}`, text: `${line}\n${taken}`, html: staffEmailHtml({ what: 'New Year offer', name: line, todo: taken, test }, env) });

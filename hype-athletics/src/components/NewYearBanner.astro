@@ -14,24 +14,32 @@
 // The button goes to the ads' address on /join/ (joinHref for Dearborn Heights plus &offer=new-year, join.astro
 // data-offer); it is left out when the checkout isn't shown on this build.
 // The test site only: ?banner-date=YYYY-MM-DD stands in for today.
+// Two gyms (2026-12-28): one card each, Dearborn Heights first, each built by its own switch and shown by its own answer from
+// the server. The styles are written once, with the first card built.
 import Icon from './Icon.astro';
-import { NEW_YEAR_BANNER as B } from '../data/new-year-banner.mjs';
+import { NEW_YEAR_BANNER, NEW_YEAR_WAYNE_BANNER } from '../data/new-year-banner.mjs';
 import { isTestSiteBuild } from '../lib/build-mode.mjs';
 import { joinHref, joinCheckoutShown } from '../data/site';
 
 const testSite = isTestSiteBuild();
-const show = testSite || B.realSiteEnabled === true;
-const [before, after] = B.footer.split(B.phone);
+// gym: only Wayne's card carries it (data-gym), so Dearborn Heights' is built exactly as it was with one gym.
+const CARDS = [
+  { B: NEW_YEAR_BANNER, gym: undefined, id: 'ny-banner-h', href: `${joinHref('dearborn-heights')}&offer=new-year`, find: '[data-ny-banner]', ask: '/api/join/offer' },
+  { B: NEW_YEAR_WAYNE_BANNER, gym: 'wayne', id: 'ny-banner-wayne-h', href: `${joinHref('wayne')}&offer=new-year`, find: '[data-ny-banner][data-gym="wayne"]', ask: '/api/join/offer?club=9553' },
+];
 // "Individual plan, $27 enrollment, $27/month" -> name, enrollment, "$27" + "/month". The tile's text reads the same.
 // A phone must not break "12-month" or "sign-ups" at the hyphen: each hyphenated word in its own no-wrap span (.ny-nw),
 // the words and the hyphen as written. split() with a group gives plain text at even places, those words at odd ones.
 const whole = (s: string) => s.split(/(\w+-\w+)/);
-// One string, so the space between the two sentences can't be dropped when the page is built.
-const small = `${B.small} ${B.terms}`;
-const tiles = B.items.map((item) => {
+const tilesOf = (items: readonly string[]) => items.map((item) => {
   const [name, enrollment, monthly] = item.split(', ');
   const cut = monthly.indexOf('/');
   return { item, name, enrollment, amount: monthly.slice(0, cut), per: monthly.slice(cut) };
+});
+const shown = CARDS.filter(({ B }) => testSite || B.realSiteEnabled === true).map((c) => {
+  const [before, after] = c.B.footer.split(c.B.phone);
+  // small: one string, so the space between the two sentences can't be dropped when the page is built.
+  return { ...c, before, after, small: `${c.B.small} ${c.B.terms}`, tiles: tilesOf(c.B.items) };
 });
 const css = `
 .ny-banner { padding-block: 48px; }
@@ -77,8 +85,11 @@ const css = `
   .ny-card { grid-template-columns: minmax(0, .9fr) minmax(0, 1.5fr); column-gap: 48px; padding: 48px; align-items: center; }
   .ny-fine { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 40px; }
 }`;
-const js = `(() => {
-  const el = document.querySelector('[data-ny-banner]');
+// Two cards on the page: the second sits close under the first, when the first is showing.
+const css2 = `
+.ny-banner:not([hidden]) ~ .ny-banner { padding-top: 0; }`;
+const js = (find: string, ask: string) => `(() => {
+  const el = document.querySelector('${find}');
   if (!el) return;
   let today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
   if (el.dataset.testSite === '1') {
@@ -86,7 +97,7 @@ const js = `(() => {
     if (d && /^\\d{4}-\\d{2}-\\d{2}$/.test(d)) today = d;
   }
   if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(today) || (el.dataset.showUntil && today > el.dataset.showUntil)) return;
-  fetch('/api/join/offer').then((r) => (r.ok ? r.json() : null)).then((o) => {
+  fetch('${ask}').then((r) => (r.ok ? r.json() : null)).then((o) => {
     if (!o || (o.state !== 'open' && o.state !== 'full')) return;
     if (o.state === 'full') {
       el.querySelector('[data-ny-line]').textContent = o.message;
@@ -96,16 +107,16 @@ const js = `(() => {
   }).catch(() => {});
 })();`;
 ---
-{show && (
+{shown.map(({ B, gym, id, href, find, ask, before, after, small, tiles }, n) => (
   <>
-    <style is:inline set:html={css} />
-    <section class="ny-banner" data-ny-banner data-show-until={B.showUntil || undefined}
-      data-test-site={testSite ? '1' : undefined} aria-labelledby="ny-banner-h" hidden>
+    {n === 0 && <style is:inline set:html={shown.length > 1 ? css + css2 : css} />}
+    <section class="ny-banner" data-ny-banner data-gym={gym} data-show-until={B.showUntil || undefined}
+      data-test-site={testSite ? '1' : undefined} aria-labelledby={id} hidden>
       <div class="wrap">
         <div class="ny-card">
           <div class="ny-head">
             <p class="eyebrow red" data-ny-while-open>{B.eyebrow}</p>
-            <h2 class="display ny-title" id="ny-banner-h">{B.heading}</h2>
+            <h2 class="display ny-title" id={id}>{B.heading}</h2>
             <p class="ny-line" data-ny-line>{whole(B.line).map((t, i) => (i % 2 ? <span class="ny-nw">{t}</span> : t))}</p>
           </div>
           <ul class="ny-items ny-plans" data-ny-while-open>
@@ -125,7 +136,7 @@ const js = `(() => {
             </div>
             <div class="ny-act">
               {joinCheckoutShown && (
-                <a href={`${joinHref('dearborn-heights')}&offer=new-year`} class="btn btn-primary btn-lg ny-btn" data-ny-button data-ny-while-open data-track="join_click" data-placement="ny_banner">{B.button.label}<Icon name="ArrowRight" size={16} /></a>
+                <a href={href} class="btn btn-primary btn-lg ny-btn" data-ny-button data-ny-while-open data-track="join_click" data-placement="ny_banner">{B.button.label}<Icon name="ArrowRight" size={16} /></a>
               )}
               <p class="ny-foot small">{before}<a href={`tel:+1${B.phone.replace(/\D/g, '')}`}>{B.phone}</a>{after}</p>
             </div>
@@ -133,6 +144,6 @@ const js = `(() => {
         </div>
       </div>
     </section>
-    <script is:inline set:html={js} />
+    <script is:inline set:html={js(find, ask)} />
   </>
-)}
+))}

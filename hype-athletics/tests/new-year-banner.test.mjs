@@ -41,11 +41,13 @@ test('the words: exactly the pinned file, in order, byte for byte; the same as t
 test('the switch: the real site only together with the offer; built on the test site; hidden until the server says it is open', () => {
   assert.equal(B.realSiteEnabled, NEW_YEAR_2027.enabled);
   const c = read('src/components/NewYearBanner.astro');
-  assert.match(c, /const show = testSite \|\| B\.realSiteEnabled === true;/);
+  assert.match(c, /const shown = CARDS\.filter\(\(\{ B \}\) => testSite \|\| B\.realSiteEnabled === true\)/);   // each card by its own switch
   assert.match(c, /const testSite = isTestSiteBuild\(\);/);
-  assert.match(c, /aria-labelledby="ny-banner-h" hidden>/);
+  assert.match(c, /aria-labelledby=\{id\} hidden>/);
+  // Dearborn Heights' card first, with the same id, address and question as before there was a second one.
+  assert.ok(c.includes("const CARDS = [\n  { B: NEW_YEAR_BANNER, gym: undefined, id: 'ny-banner-h', href: `${joinHref('dearborn-heights')}&offer=new-year`, find: '[data-ny-banner]', ask: '/api/join/offer' },\n"));
   // A join button, to the ads' own address on /join/ (join.astro data-offer).
-  assert.match(c, /\{joinCheckoutShown && \(\n\s+<a href=\{`\$\{joinHref\('dearborn-heights'\)\}&offer=new-year`\} class="btn btn-primary btn-lg ny-btn" data-ny-button data-ny-while-open data-track="join_click" data-placement="ny_banner">/);
+  assert.match(c, /\{joinCheckoutShown && \(\n\s+<a href=\{href\} class="btn btn-primary btn-lg ny-btn" data-ny-button data-ny-while-open data-track="join_click" data-placement="ny_banner">/);
   // The date override is honoured only on the test-site build.
   assert.match(c, /if \(el\.dataset\.testSite === '1'\) \{\n\s+const d = new URLSearchParams\(location\.search\)\.get\('banner-date'\);/);
   assert.match(c, /data-test-site=\{testSite \? '1' : undefined\}/);
@@ -53,8 +55,8 @@ test('the switch: the real site only together with the offer; built on the test 
   // Nothing of it in a build without it: no bundled <script> or <style> block; both are inline, inside the condition.
   const body = c.slice(c.lastIndexOf('---') + 3);
   assert.equal(/<script>|<style>/.test(c), false);
-  assert.match(body, /^\n\{show && \(\n  <>\n    <style is:inline set:html=\{css\} \/>/);
-  assert.match(body, /<script is:inline set:html=\{js\} \/>\n  <\/>\n\)\}\n$/);
+  assert.match(body, /^\n\{shown\.map\(\(\{[^}]*\}, n\) => \(\n  <>\n    \{n === 0 && <style is:inline set:html=\{shown\.length > 1 \? css \+ css2 : css\} \/>\}/);
+  assert.match(body, /<script is:inline set:html=\{js\(find, ask\)\} \/>\n  <\/>\n\)\)\}\n$/);
   // The home page imports nothing new for it (its built styles keep their order on the real site).
   assert.equal(/^import .*(server\/|pages\/join)/m.test(c), false);
   const home = read('src/components/HomePage.astro');
@@ -64,7 +66,7 @@ test('the switch: the real site only together with the offer; built on the test 
 
 test('the script, run: open shows it on any day; full shows only the closed line; ended, off or an error keep it hidden; for an offer with a last day, after it nothing is asked', async () => {
   const vm = await import('node:vm');
-  const js = vm.runInNewContext(read('src/components/NewYearBanner.astro').match(/\nconst js = (`[\s\S]*?`);\n/)[1]);
+  const js = vm.runInNewContext(read('src/components/NewYearBanner.astro').match(/\nconst js = \(find: string, ask: string\) => (`[\s\S]*?`);\n/)[1], { find: '[data-ny-banner]', ask: '/api/join/offer' });
   // dataset as the browser has it: no showUntil at all when the attribute is left out.
   assert.equal(B.showUntil, null);
   const at = async (day, reply, until) => {

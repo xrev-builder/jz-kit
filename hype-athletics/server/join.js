@@ -33,7 +33,7 @@
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, validateMember, normalizeTransactionId,
   payPageUrl, buildAgreementBody, validateSecondaries, promoState, promoSellable, offerWords, slotCutoff, promoOn, promoOver, detroitDate, agreementOutcome, buildProspectBody, prospectOutcome, abcSaidYes, definiteRefusal,
-  AgreementInputError, PAY_TYPE_CARD, PAY_TYPE_BANK, hasRecurring, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
+  AgreementInputError, PAY_TYPE_CARD, PAY_TYPE_BANK, hasRecurring, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, NEW_YEAR_OFFERS, promoFor, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
 } from './abc.js';
@@ -170,10 +170,11 @@ async function loadPlans(env, club) {
 // `previewEnabled`), so the real site spends no ABC call on them while it is off. On the real site also not after the
 // offer's last day: every read is billed.
 // One read costs 1 + this many ABC calls (/clubs and each plan).
-const inPromoDates = (env) => { const t = todayFor(env || {}); return (!NEW_YEAR_2027.start || t >= NEW_YEAR_2027.start) && !promoOver(NEW_YEAR_2027, t); };
-const promoIdsFor = (club, env) => (promoOn(NEW_YEAR_2027, { preview: Boolean(env && env.JOIN_PREVIEW === 'true') })
-  && (Boolean(env && env.JOIN_PREVIEW === 'true') || inPromoDates(env))
-  ? Object.values(NEW_YEAR_2027.planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id))) : []);
+// Each gym has its own offer (promoFor), so one gym's switch never costs a read at the other.
+const inPromoDates = (promo, env) => { const t = todayFor(env || {}); return (!promo.start || t >= promo.start) && !promoOver(promo, t); };
+const promoIdsFor = (club, env) => (promoOn(promoFor(club), { preview: Boolean(env && env.JOIN_PREVIEW === 'true') })
+  && (Boolean(env && env.JOIN_PREVIEW === 'true') || inPromoDates(promoFor(club), env))
+  ? Object.values(promoFor(club).planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id))) : []);
 function planIdsFor(club, env) {
   return [...new Set([...Object.keys(ALLOWED_PLANS[club] || {}), ...promoIdsFor(club, env)])].slice(0, 24);
 }
@@ -567,7 +568,7 @@ async function pricesFor(env, club, now = new Date(), request = null) {
 // open: planId -> the plan as sold. Never calls ABC: `plans` is the list the caller already has.
 async function limitedOffer(env, club, request, plans) {
   const none = (offer) => ({ offer, open: new Map() });
-  const promo = NEW_YEAR_2027; const g = deskSwitches(env, request); const today = todayFor(env); const w = offerWords(promo);
+  const promo = promoFor(club); const g = deskSwitches(env, request); const today = todayFor(env); const w = offerWords(promo);
   if (!g.deskPass || !promoOn(promo, g) || !promo.clubs.includes(club)) return none({ state: 'off' });
   if (promoOver(promo, today)) return none({ state: 'ended', title: promo.title, message: w.ended });
   const open = new Map(promoSellable(plans, club, today, promo, g)
@@ -587,12 +588,15 @@ async function route(request, env, action, ctx) {
 
   // GET /api/join/offer: for the home banner. The state and, when full, its line; no plans, no count. Reads the saved plan
   // list and one count, never ABC; one edge copy per site for 30 seconds, so a busy home page costs the database little.
+  // No club: Dearborn Heights. ?club=9553: Wayne's own offer, with its own edge copy. Anything else: 400.
   if (action === 'offer') {
     if (request.method !== 'GET') return json(405, { error: 'method' });
-    const club = NEW_YEAR_2027.clubs[0];
+    const asked = url.searchParams.getAll('club');
+    const club = asked.length ? asked[0] : NEW_YEAR_2027.clubs[0];
+    if (asked.length > 1 || !NEW_YEAR_OFFERS.some((o) => o.clubs.includes(club))) return json(400, { error: 'club' });
     const cache = typeof caches !== 'undefined' ? caches.default : null;
     const host = /^[a-z0-9.-]{1,100}(:\d{1,5})?$/.test(url.host.toLowerCase()) ? url.host.toLowerCase() : 'unknown-host';
-    const key = new Request(`https://join-cache.internal/offer/${host}`);
+    const key = new Request(`https://join-cache.internal/offer/${host}${club === NEW_YEAR_2027.clubs[0] ? '' : `/${club}`}`);
     if (cache) { const hit = await cache.match(key); if (hit) return hit; }
     let saved = null;
     try { saved = env.JOIN_DB ? await readPlanCache(env.JOIN_DB, club, new Date(), { anyAge: true }) : null; } catch { saved = null; }
@@ -1038,7 +1042,7 @@ async function route(request, env, action, ctx) {
     let saved = 'failed';
     // A limited offer's plan: its slot and its row are one transaction, and no slot means no pass (startOfferPass). Any
     // database error is "closed": nothing was taken, saved or sent.
-    const promo = NEW_YEAR_2027;
+    const promo = promoFor(club);   // this gym's own offer: its id, its count, its words
     const passArgs = { tx, club, planId, planName, dueToday, code, member: v.member, source, tracking, now };
     try { saved = listed.offerKey ? await startOfferPass(env.JOIN_DB, passArgs, { offer: promo.id, limit: promo.limit, cutoff: slotCutoff(promo, now) }) : await startDeskPass(env.JOIN_DB, passArgs); }
     catch (e) { try { console.log('join-desk-store-error', JSON.stringify({ club, error: errReason(e) })); } catch { /* logging only */ } }
@@ -1103,8 +1107,8 @@ async function route(request, env, action, ctx) {
         mail = await alertDeskPass(env, { clubName, planName, due: money(dueToday), member: v.member, abc, startsOn: listed.offerKey ? offerWords(promo).startsOn : '', spot, spots: promo.limit,
           submitted: now.toLocaleString('en-US', { timeZone: 'America/Detroit', dateStyle: 'medium', timeStyle: 'short' }) });
       } catch { mail = { sent: 0, status: 0 }; }
-      const count = await alertOfferCount(env, { spot, spots: promo.limit });   // never throws; null unless this is a counted spot
-      if (count) { try { console.log('join-offer-count', JSON.stringify({ spot, alert: count.status })); } catch { /* logging only */ } }
+      const count = await alertOfferCount(env, { spot, spots: promo.limit, gym: promo.gym || '' });   // never throws; null unless this is a counted spot
+      if (count) { try { console.log('join-offer-count', JSON.stringify({ club, spot, alert: count.status })); } catch { /* logging only */ } }
       if (saved === 'saved') { try { await saveEmailResult(env.JOIN_DB, tx, 'alert', mail); } catch { /* the log line stands */ } }
       try { console.log('join-desk-pass', JSON.stringify({ club, saved, abc, alert: mail.status || 0 })); } catch { /* logging only */ }
       await toPerson; await toMeta;   // neither ever throws

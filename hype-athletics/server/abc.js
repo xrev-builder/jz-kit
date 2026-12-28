@@ -374,8 +374,7 @@ export const NEW_YEAR_2027 = {
   // When a membership on this offer can start, the one switch: 'today', or 'january1'. ABC has the three plans starting
   // 2027-01-01 (planStartDate, read 2026-12-19), so 'january1' until HYPE moves that date in ABC.
   startWhen: 'january1',
-  // Dearborn Heights only: ABC has no Wayne 2027 plan (read 2026-12-19 15:20), so Wayne shows no New Year option.
-  // Wayne's flyer amounts stay below for when HYPE adds plans and Jamal settles its prices.
+  // Dearborn Heights only. Wayne has its own offer, NEW_YEAR_WAYNE_2027 below, with its own switch and its own count.
   clubs: ['9554'],
   // Prices differ by gym (two HYPE flyers, brand/flyers/hype-flyer-new-year-2027-*; prep/57 update 2026-12-16).
   // Dearborn Heights: the "two locations" flyer. Wayne: the "Wayne only special" flyer, which wins for Wayne.
@@ -387,10 +386,11 @@ export const NEW_YEAR_2027 = {
       { key: 'couple', name: 'Couple', down: 2700, monthly: 6000, priceLine: 'Couple plan: $27 enrollment, $60/month ($87 due at sign-up)' },
       { key: 'family', name: 'Family', down: 2700, monthly: 9900, priceLine: 'Family plan: $27 enrollment, $99/month ($126 due at sign-up)' },
     ],
+    // Used by NEW_YEAR_WAYNE_2027. priceLine: the same wording with Wayne's amounts (ABC, read 2026-12-28).
     '9553': [
-      { key: 'individual', name: 'Individual', down: 2700, monthly: 1500 },
-      { key: 'couple', name: 'Couple', down: 2700, monthly: 3500 },
-      { key: 'family', name: 'Family', down: 2700, monthly: 6900 },
+      { key: 'individual', name: 'Individual', down: 2700, monthly: 1500, priceLine: 'Individual plan: $27 enrollment, $15/month ($42 due at sign-up)' },
+      { key: 'couple', name: 'Couple', down: 2700, monthly: 3500, priceLine: 'Couple plan: $27 enrollment, $35/month ($62 due at sign-up)' },
+      { key: 'family', name: 'Family', down: 2700, monthly: 6900, priceLine: 'Family plan: $27 enrollment, $69/month ($96 due at sign-up)' },
     ],
   },
   // Fine print, word for word in meaning from both flyers. Shown on the offer cards and the review step. The legal
@@ -417,12 +417,55 @@ export const NEW_YEAR_2027 = {
       couple: 'ef304f42cc0b4625b3b9fa975a800458',       // New Year Couple - 2027
       family: 'dd8d6fef40904cbb8459b080a425391d',       // New Year Family - 2027
     },
-    '9553': { /* none: ABC has no Wayne 2027 plan */ },
+    '9553': { /* none here: NEW_YEAR_WAYNE_2027 has Wayne's */ },
   },
 };
 
+// The same offer at Wayne (Chief of Staff, 2026-12-28: each gym has its own 100). Its own id, so its spots, its count and
+// its one-per-person check are apart from Dearborn Heights'; its own switch and its own go, so either gym opens alone.
+// Every value that can change is written out here, never taken from the offer above, so a change there never moves Wayne.
+export const NEW_YEAR_WAYNE_2027 = {
+  // REAL SITE OFF. Switching it on: this and NEW_YEAR_WAYNE_BANNER.realSiteEnabled together, with Jamal's go for Wayne in
+  // `go` as "Jamal, YYYY-MM-DD: ..." (tests/build-join-links.test.mjs).
+  enabled: false,
+  go: '[GO PENDING for Wayne: Jamal\'s words and the date, from the Chief of Staff.]',
+  previewEnabled: true,   // the test site only, as above
+  id: 'ny2027-wayne',
+  gym: 'HYPE Wayne',      // named in the words that would otherwise read as the other gym's (offerWords)
+  title: NEW_YEAR_2027.title,
+  start: null,
+  end: null,              // no last day, as above; ABC has none on Wayne's three plans either (its list, read 2026-12-28)
+  limit: 100,
+  releaseDays: 0,
+  startWhen: 'january1',  // ABC's planStartDate is 2027-01-01 on all three (read 2026-12-28)
+  clubs: ['9553'],
+  offers: { '9553': NEW_YEAR_2027.offers['9553'] },
+  finePrint: [
+    'First 100 HYPE Wayne memberships signed up online, all plans combined, while they last.',
+    'Requires a 12-month installment plan.',
+    'After 12 months, renews month to month at $25 / $45 / $79.',   // ABC's (tests/new-year-wayne.test.mjs)
+    'All memberships carry a $40 annual maintenance fee, due June 1.',
+    'New memberships only.',
+    'Can\'t be combined with any other offer.',
+  ],
+  termMonths: 12,
+  // HYPE's in-club plans, read 2026-12-28 14:20 with ignorePlanAvailabilityWindow (tests/fixtures/abc-wayne-new-year-2027-*).
+  // The ids are last year's three plans, renamed and repriced in ABC, so the amounts are what tells the years apart.
+  planIds: {
+    '9553': {
+      individual: '6352cdaca0284796a90aa8330df2881e',   // New Years Individual 2027
+      couple: '051ac7060ba9489b86813d991822f8b6',       // New Years Couple 2027
+      family: 'd5179f18e153428faddff850616d11bf',       // New Years Family 2027
+    },
+  },
+};
+export const NEW_YEAR_OFFERS = Object.freeze([NEW_YEAR_2027, NEW_YEAR_WAYNE_2027]);
+// The offer a gym has. A club with none (the sandbox) gets the first one, whose own `clubs` then keeps it off there.
+export const promoFor = (club) => NEW_YEAR_OFFERS.find((o) => o.clubs.includes(String(club))) || NEW_YEAR_2027;
+
 // The offer's words. tag: Jamal's ruling (2026-12-28), the same on the site and the ads, never "only 100 memberships".
 // line and fee: passed by the copy auditor and the legal reviewer the same day. The others: legal, 2026-12-27.
+const atGym = (promo) => (promo.gym ? ` at ${promo.gym}` : '');
 export const offerWords = (promo = NEW_YEAR_2027) => ({
   tag: `New Year price: first ${promo.limit} memberships`,
   line: '12-month plan',
@@ -431,10 +474,11 @@ export const offerWords = (promo = NEW_YEAR_2027) => ({
   // the customer email. startsOn: the staff email's words. Any other start than these goes to legal first.
   startsOn: promo.startWhen === 'today' ? 'today' : 'on or after January 1, 2027',
   pay: promo.startWhen === 'today' ? PAY_LINE : 'Your membership starts when you pay at the front desk, on or after January 1, 2027.',
-  full: promo.releaseDays > 0 ? `All ${promo.limit} spots are taken right now.` : `The first ${promo.limit} spots are gone.`,
+  // An offer with a `gym` (Wayne) names it wherever the line stands alone; Dearborn Heights' words are as legal passed them.
+  full: promo.releaseDays > 0 ? `All ${promo.limit} spots${atGym(promo)} are taken right now.` : `The first ${promo.limit} spots${atGym(promo)} are gone.`,
   // Only an offer with a last day ever says it.
   ended: promo.end ? `This offer ended ${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' }).format(new Date(`${promo.end}T12:00:00Z`))}.` : '',
-  duplicate: `This email or phone number already has one of the ${promo.limit} spots. Please call the front desk to change it.`,
+  duplicate: `This email or phone number already has one of the ${promo.limit} spots${atGym(promo)}. Please call the front desk to change it.`,
   closed: 'We couldn’t finish online. Please call the front desk and we’ll sign you up.',   // the pass's own failure words
 });
 // The oldest a slot may be and still count, as an ISO time; '' when slots are never freed.
@@ -464,7 +508,7 @@ const firstMonthly = (plan) => { const d = plan.dues.find((x) => (x.amount || 0)
 // renews the plan (renewal with a price), so the key terms can state what it costs after the 12 months.
 // opts.preview: the test site (previewSite), where previewEnabled also switches it on.
 const lineTotal = (p, re) => { const l = (p.dueToday.lines || []).filter((x) => re.test(x.name)); return l.length === 1 ? l[0].total : null; };
-export function promoState(plans, club, today, promo = NEW_YEAR_2027, opts = {}) {
+export function promoState(plans, club, today, promo = promoFor(club), opts = {}) {
   const active = promoOn(promo, opts) && promo.clubs.includes(String(club)) && (!promo.start || today >= promo.start) && !promoOver(promo, today);
   if (!active) return { active: false };
   const ids = (promo.planIds && promo.planIds[String(club)]) || {};
@@ -498,7 +542,7 @@ export function promoState(plans, club, today, promo = NEW_YEAR_2027, opts = {})
 // 2026-12-27, this offer only; Wayne Only Family stays out).
 const FAMILY_EXTRA = 5;
 const deskPromoId = (club, planId, promo) => Object.values((promo.planIds && promo.planIds[String(club)]) || {}).includes(planId);
-export function promoSellable(plans, club, today, promo = NEW_YEAR_2027, opts = {}) {
+export function promoSellable(plans, club, today, promo = promoFor(club), opts = {}) {
   if (!(opts && opts.deskPass === true)) return [];
   const s = promoState(plans, club, today, promo, opts);
   if (!s.active) return [];
@@ -826,9 +870,10 @@ export function planSummary(p) {
   ]);
 }
 
-// A New Year plan: named in NEW_YEAR_2027.planIds or named like one. Sold only inside the dates (sellable below).
-export function isPromoPlan(p, promo = NEW_YEAR_2027) {
-  return Object.values(promo.planIds).some((byOffer) => Object.values(byOffer).includes(p.planId)) || NEW_YEAR_NAME.test(p.name || '');
+// A New Year plan: named in an offer's planIds (either gym's, unless one offer is given) or named like one. Sold only
+// inside the dates (sellable below).
+export function isPromoPlan(p, promo = null) {
+  return (promo ? [promo] : NEW_YEAR_OFFERS).some((o) => Object.values(o.planIds).some((byOffer) => Object.values(byOffer).includes(p.planId))) || NEW_YEAR_NAME.test(p.name || '');
 }
 
 // sellablePlan, further down: the plan the person may buy right now. A regular plan must be on the gym's list
@@ -1054,7 +1099,7 @@ const isOpen = (club, planId) => (openForTests ? openForTests(club, planId) === 
 
 // Every reason a plan's prices, yearly fee or agreement keep it off online, each { reason, report? }. report: true
 // marks a reason that only reports (on the preview) and does not take the plan off. opts: { preview, today }.
-function priceChecks(p, club, promo = NEW_YEAR_2027, opts = {}) {
+function priceChecks(p, club, promo = promoFor(club), opts = {}) {
   if (!p) return [{ reason: 'no_plan' }];
   if (CLUBS[club] && CLUBS[club].sandbox) return [];
   // not_open (OPEN_PLANS): off whenever the request is not the preview; on the preview only reported, like fee_missing.
@@ -1089,7 +1134,7 @@ function priceChecks(p, club, promo = NEW_YEAR_2027, opts = {}) {
 }
 
 // Why a plan is off online ([] when it passes). Report-only reasons don't count. Reads the parsed plan only.
-export function priceOff(p, club, promo = NEW_YEAR_2027, opts = {}) {
+export function priceOff(p, club, promo = promoFor(club), opts = {}) {
   return priceChecks(p, club, promo, opts).filter((x) => !x.report);
 }
 
@@ -1097,7 +1142,7 @@ export function priceOff(p, club, promo = NEW_YEAR_2027, opts = {}) {
 // reported (the key is there only when something is).
 export function priceOffLog(p, club, opts = {}) {
   const first = ((p && p.dueToday && p.dueToday.lines) || []).find((l) => FIRST_MONTH_LINE.test(String((l && l.name) || '').trim()));
-  const all = priceChecks(p, club, NEW_YEAR_2027, opts);
+  const all = priceChecks(p, club, promoFor(club), opts);
   const report = all.filter((x) => x.report).map((x) => x.reason);
   return {
     planId: String((p && p.planId) || ''), reasons: all.filter((x) => !x.report).map((x) => x.reason), ...(report.length ? { report } : {}),
@@ -1197,7 +1242,7 @@ export const clubAllows = (club, p) => Boolean(p && allowedEntry(club, p.planId)
 // only lifts this one lock: the fee, frequency and kind rules and the salesperson check still apply.
 export const kindSwitchedOff = (p, opts = {}) => payOf(p) === 'onemonth' && !(opts && opts.oneMonth === true);
 
-export function sellablePlan(plans, planId, club, today, promo = NEW_YEAR_2027, opts = {}) {
+export function sellablePlan(plans, planId, club, today, promo = promoFor(club), opts = {}) {
   const p = plans.find((x) => x.planId === planId);
   if (!p) return null;
   if (kindSwitchedOff(p, opts)) return null;   // One Month off unless switched on

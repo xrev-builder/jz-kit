@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { DATED_FILE, unesc } from '../server/dated.mjs';
-import { NEW_YEAR_2027 } from '../server/abc.js';
+import { NEW_YEAR_OFFERS } from '../server/abc.js';
 
 const DIST = process.env.HYPE_DIST || 'dist';
 const skip = process.env.HYPE_BUILD === 'live' && existsSync(join(DIST, DATED_FILE)) ? false : 'set HYPE_BUILD=live after a real-site build';
@@ -42,8 +42,8 @@ test('folded parts on a real-site build hold nothing held back: no New Year offe
     return !spec || spec.split(',').some((r) => { const a = r.split('~')[0]; return !a || a <= dated.day; });
   };
   // New Year: the offer's own words and amounts, and the legal reviewer's wording files (lines of some length).
-  const ny = [NEW_YEAR_2027.title, ...NEW_YEAR_2027.finePrint, ...Object.values(NEW_YEAR_2027.offers).flat().map((o) => o.priceLine).filter(Boolean)];
-  for (const f of ['new-year-2027-home-banner-wording.txt', 'new-year-2027-join-fallback-card-wording.txt']) {
+  const ny = NEW_YEAR_OFFERS.flatMap((offer) => [offer.title, ...offer.finePrint, ...Object.values(offer.offers).flat().map((o) => o.priceLine).filter(Boolean)]);
+  for (const f of ['new-year-2027-home-banner-wording.txt', 'new-year-2027-wayne-home-banner-wording.txt','new-year-2027-join-fallback-card-wording.txt']) {
     ny.push(...readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l.length >= 20));
   }
   const problems = []; let parts = 0;

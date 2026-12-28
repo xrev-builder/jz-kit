@@ -289,7 +289,7 @@ test('the page script names none of it (no "New Year", "newyear", "join-offer", 
   const shared = (PAGE.match(/<style is:global>([\s\S]*?)<\/style>/) || [])[1] || '';
   assert.ok(shared.length > 0);
   assert.equal(shared.includes('.ny'), false);
-  assert.match(PAGE, /const offerBuilt = preview \|\| NEW_YEAR_2027\.enabled === true;/);
+  assert.match(PAGE, /const offerBuilt = preview \|\| NEW_YEAR_OFFERS\.some\(\(o\) => o\.enabled === true\);/);
   // Styles and the small lead script first in the section, before anything is painted; each part inside the gate.
   assert.match(PAGE, /<section class="join-page">\n\s+\{offerBuilt && <style is:inline set:html=\{offerCss\} \/>\}\n\s+\{offerBuilt && <script is:inline set:html=\{offerLeadJs\} \/>\}\n/);
   assert.match(PAGE, /\{offerBuilt && <section class="ny" id="join-offer"/);
