@@ -287,7 +287,7 @@ def upload_worker(build):
             {'type': 'plain_text', 'name': 'JOIN_ENABLED', 'text': 'true'},
             # Preview only: pretend it is Jan 3, 2027 so the New Year offer cards can be reviewed. Remove to see
             # the real-date behavior. Never set on the live site.
-            {'type': 'plain_text', 'name': 'JOIN_TEST_DATE', 'text': '2027-01-03'},
+            {'type': 'plain_text', 'name': 'JOIN_TEST_DATE', 'text': os.environ.get('HYPE_TEST_DATE') or '2026-12-31'},
             # Marks this Worker as the preview: the only place JOIN_TEST_DATE is honored.
             {'type': 'plain_text', 'name': 'JOIN_PREVIEW', 'text': 'true'},
             # ABC sandbox club 9003 at the unlinked /join/?club=9003 (server/abc.js sandboxOn). OFF until Jamal's go for
