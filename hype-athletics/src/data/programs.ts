@@ -44,6 +44,8 @@ const W = 'https://hypewayne.leagueapps.com';
 // 11:26 to 11:32: only the two Winter Break camp sessions changed; research/leagueapps-all-listings-second-read-
 // 2026-12-17/). Programs not read then (Premier Winter, gymnastics, pickleball) keep the first read, Nov 18.
 const READ_1217 = '2026-12-17';
+// READ_1228: the five listings HYPE staff asked to add by email on 2026-12-28 (research/leagueapps-staff-adds-2026-12-28/).
+const READ_1228 = '2026-12-28';
 const FIRST_READ = '2026-11-18';
 export function programReadOn(p: Program): string {
   return p.readOn ?? FIRST_READ;
@@ -98,6 +100,10 @@ export const programs: Program[] = [
     blurb: 'Spring league play for high school boys.', todo: ['game times'] },
 
   // ---------------------------------------------------------------- Basketball · Wayne
+  { slug: 'spring-break-basketball-camp-2027', title: 'Spring Break Basketball Camp', sport: 'basketball', location: 'dearborn-heights',
+    ages: 'Co-ed, ages 8–13', days: 'Mon – Thu', time: '9:00 AM – 2:00 PM', dates: 'Mar 29 – Apr 1, 2027', start: '2027-03-29', end: '2027-04-01',
+    fee: '$150', readOn: READ_1228, url: `${DH}/camps/5247671-spring-break-basketball-camp-2027`,
+    blurb: 'Stay active, improve your skills and have fun over spring break. Skill work, scrimmages and a daily camp MVP. Breakfast is included from 8:45 AM; bring a packed lunch.' },
   { slug: 'wayne-little-shooters', title: 'Little Shooters', sport: 'basketball', location: 'wayne',
     ages: 'Ages 4–7', days: 'Tuesdays', time: '5:30–6:30 PM', dates: 'Oct 20 – Nov 24, 2026', start: '2026-10-20', end: '2026-11-24',
     fee: '$60', readOn: READ_1217, url: `${W}/camps/5133236-little-shooters-october-session`,
@@ -146,6 +152,11 @@ export const programs: Program[] = [
     fee: '$250', feeNote: 'winter pass · $40 drop-in', readOn: READ_1217, url: `${DH}/events/5187631-saad-soccer-winter-game-days-ages-5-7`,
     blurb: 'Let the kids play. Organized Saturday games in balanced open and competitive groups, max 24 players per hour.' },
 
+  { slug: 'wolves-hype-spring-break-soccer-camp-2027', title: 'Michigan Wolves HYPE Spring Break Soccer Camp', sport: 'soccer', location: 'dearborn-heights',
+    ages: 'Born 2011–2021', days: 'Mon – Wed', time: '10:00 AM – 12:00 PM', dates: 'Mar 29 – 31, 2027', start: '2027-03-29', end: '2027-03-31',
+    fee: '$75', readOn: READ_1228, url: `${DH}/camps/5263432-michigan-wolves-hype-spring-break-soccer-camp-2027`,
+    blurb: 'Three days of training with Coach Sam Cheaib: ball mastery, passing and receiving, dribbling and finishing. Open to all players, no matter which club you play for.' },
+
   // ---------------------------------------------------------------- Volleyball
   { slug: 'level-up-spikers', title: 'Level-Up Spikers', sport: 'volleyball', location: 'dearborn-heights',
     ages: 'Co-ed, ages 6–10', days: 'Tuesdays', time: '5:30–6:45 PM', dates: 'Nov 17 – Dec 15, 2026', start: '2026-11-17', end: '2026-12-15',
@@ -155,6 +166,23 @@ export const programs: Program[] = [
     ages: 'Girls, ages 11–13', days: 'Tuesdays', time: '7:00–8:30 PM', dates: 'Nov 17 – Dec 15, 2026', start: '2026-11-17', end: '2026-12-15',
     fee: '$100', readOn: READ_1217, url: `${DH}/camps/5114266-hype-fall-volleyball-clinic-girls-ages-11-13`,
     blurb: 'For girls who want to polish their skills before tryouts and the club season.' },
+  { slug: 'level-up-spikers-february-2027', title: 'Level-Up Spikers', sport: 'volleyball', location: 'dearborn-heights',
+    ages: 'Co-ed, ages 6–10', days: 'Wednesdays', time: '5:30–6:45 PM', dates: 'Feb 3 – Mar 3, 2027', start: '2027-02-03', end: '2027-03-03',
+    fee: '$100', readOn: READ_1228, url: `${DH}/camps/5240809-level-up-spikers---volleyball-february--coed-ages-6-10`,
+    blurb: 'A beginner clinic for boys and girls, with fun games and drills that teach the fundamentals of volleyball.' },
+  // LeagueApps showed "REGISTRATION CLOSED, Closed 2026-11-05" (page 5240817, read 2026-12-28), so no Register button
+  // while it is closed (registerOff, as for the Fundamental Clinic). When HYPE reopens it: set
+  // url: `${DH}/camps/5240817-hype-winter-volleyball-clinic-girls-ages-11-13` and remove registerOff and laId.
+  { slug: 'winter-volleyball-clinic-girls-2027', title: 'Winter Volleyball Clinic', sport: 'volleyball', location: 'dearborn-heights',
+    ages: 'Girls, ages 11–13', days: 'Wednesdays', time: '7:00–8:30 PM', dates: 'Feb 3 – Mar 3, 2027', start: '2027-02-03', end: '2027-03-03',
+    fee: '$125', registerOff: true, laId: '5240817', readOn: READ_1228,
+    blurb: 'Dynamic drills, skill building and live scrimmages for girls who want to polish their skills and sharpen their technique.' },
+  // Fee: registration charges "REGULAR 80.0"; the same page's description says "Cost: $100". The site shows what
+  // registration charges; HYPE is to fix whichever is wrong.
+  { slug: 'spring-break-volleyball-clinic-2027', title: 'Spring Break Volleyball Clinic', sport: 'volleyball', location: 'dearborn-heights',
+    ages: 'Girls, ages 8–13', days: 'Mon – Thu', time: '4:00–6:00 PM', dates: 'Mar 29 – Apr 1, 2027', start: '2027-03-29', end: '2027-04-01',
+    fee: '$80', readOn: READ_1228, url: `${DH}/camps/5274252-spring-break-volleyball-clinic-2027`,
+    blurb: 'Skill work, drills and live scrimmages to keep you active over spring break.' },
   { slug: 'winter-break-volleyball-clinic', title: 'Winter Break Volleyball Clinic', sport: 'volleyball', location: 'dearborn-heights',
     ages: 'Ages 8–13', days: 'Mon & Tue', time: '4:00–6:00 PM', dates: 'Dec 21 – 29, 2026', start: '2026-12-21', end: '2026-12-29',
     fee: '$100', spots: 31, readOn: READ_1217, url: `${DH}/camps/5095442-winter-break-volleyball-clinic`,
@@ -267,6 +295,11 @@ export function ageRange(p: Program): [number, number] | null {
   if (/^(18\+|adults?)$|men 18/i.test(a)) return [18, 99];
   const grade = /grade/i.test(a);
   let nums = [...a.matchAll(/(\d+(?:\.\d)?)/g)].map((m) => parseFloat(m[1]));
+  // Birth years ("Born 2011–2021"): the youngest and oldest a player can be in the program's year.
+  if (/\bborn\b/i.test(a) && p.start && nums.length) {
+    const year = Number(p.start.slice(0, 4));
+    return [year - Math.max(...nums) - 1, year - Math.min(...nums)];
+  }
   if (grade) nums = nums.map((n) => n + 5);
   if (/high school/i.test(a)) nums.push(14, 17);
   if (!nums.length) return null;
