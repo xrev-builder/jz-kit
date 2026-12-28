@@ -968,7 +968,8 @@ const clubs = clubIds.map((id) => {
     $('[data-ny-others]').hidden = false;
   }
   if (nyBox) $('[data-ny-others]').addEventListener('click', () => {
-    offerFirst = false; lead(''); $('[data-ny-others]').hidden = true; renderPlans();
+    // The regular card it brings up is the pick, so the total and the bar are the card's. A New Year plan above picks back.
+    offerFirst = false; lead(''); $('[data-ny-others]').hidden = true; st.plan = null; renderPlans();
     $('[data-who-wrap]').scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth' });
   });
 

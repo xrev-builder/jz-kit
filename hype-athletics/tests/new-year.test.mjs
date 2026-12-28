@@ -272,6 +272,8 @@ test('the ads\' address, /join/?club=dearborn-heights&offer=new-year: open, the 
   // The waiting state says nothing: shapes only, right after the block.
   assert.match(PAGE, /<\/section>\}\n\s+\{offerBuilt && <div class="ny-wait" aria-hidden="true">(?:<\/?(?:i|span)>)+<\/div>\}/);
   assert.match(PAGE, /data-ny-others hidden>Other plans<\/button>/);
+  // "Other plans" picks the regular card it shows, so the bar never says the New Year total under a regular price.
+  assert.match(PAGE, /data-ny-others\]'\)\.hidden = true; st\.plan = null; renderPlans\(\);/);
   // The regular cards never carry an offer plan; the claim's refusal shows the server's words on the details step.
   assert.ok(PAGE.includes('const plans = offerable(data.plans.filter((p: Json) => !p.offerKey), {'));
   assert.ok(PAGE.includes("if (r && r.status === 409 && res.error === 'offer' && res.message) { st.replan = true; err('details', res.message); return; }"));
