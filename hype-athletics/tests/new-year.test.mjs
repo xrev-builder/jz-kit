@@ -80,7 +80,10 @@ test('the last day: null means none, so only the limit or the switch closes it; 
 test('ABC\'s own dates on the three plans, as read 2026-12-19: Individual has a last day, Couple and Family none; the site asks past them while the offer is on', () => {
   const list = READ.lists['9554?ignorePlanAvailabilityWindow=true&inClubPlans=true'].plans;
   const dates = Object.fromEntries(Object.entries(IDS).map(([k, id]) => { const p = list.find((x) => x.planId === id); return [k, [p.planStartDate, p.planEndDate || null]]; }));
+  // As read 2026-12-19. HYPE has since removed the Individual plan's end date: the 2026-12-28 list has none on all three.
   assert.deepEqual(dates, { individual: ['2027-01-01', '2027-01-10'], couple: ['2027-01-01', null], family: ['2027-01-01', null] });
+  const now = JSON.parse(readFileSync(new URL('./fixtures/abc-new-year-2027-list-2026-12-28.json', import.meta.url), 'utf8')).plans;
+  for (const id of Object.values(IDS)) { const p = now.find((x) => x.planId === id); assert.deepEqual([p.planStartDate, p.planEndDate || null], ['2027-01-01', null]); }
   const join = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
   assert.ok(join.includes("promoIdsFor(club, env).includes(planId) ? '?ignorePlanAvailabilityWindow=true' : ''"));
 });

@@ -362,8 +362,8 @@ export const NEW_YEAR_2027 = {
   start: null,           // no first day: open once switched on (a date here would hold it until that day, Detroit time)
   // No last day (Jamal, 2026-12-27: "There isn't an end date, there's a capacity rate."): it closes when the limit is
   // reached, or when it is switched off. null and only null means that (promoOver); a date here is the last day, Detroit.
-  // ABC HAS ONE for the Individual plan: planEndDate on its list, read 2026-12-19 (none on Couple or Family). The site
-  // reads past it (server/join.js windowFlag), but the front desk may not be able to sell it after that day.
+  // ABC has none either (its list, read 2026-12-28). The Individual plan's 2027-01-10, there on 2026-12-19, was removed
+  // by HYPE. If one comes back, the site reads past it (server/join.js windowFlag) but the front desk may not.
   end: null,
   // THE LIMIT, one number, changed only by a reviewed release: the passes this offer gives, all its plans together
   // (offer_slots, server/joinstore.js startOfferPass). The words below follow it.
