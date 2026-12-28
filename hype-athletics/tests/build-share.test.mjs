@@ -395,16 +395,16 @@ test('registration-off programs: each has a laId and no link; preview known list
 });
 
 // "Schedule and fee as listed on" shows the read that set them (counsel C-d, 2026-12-17).
-test('program pages: "as listed on" is Dec 17, 2026 for every program read that day, Nov 18, 2026 for the rest', { skip }, async () => {
+test('program pages: "as listed on" is Dec 17 or Dec 28, 2026 for every program read those days, Nov 18, 2026 for the rest', { skip }, async () => {
   const programs = await loadPrograms();
   let n = 0;
   for (const p of programs) {
     const f = join(DIST, 'programs', p.slug, 'index.html');
     if (!existsSync(f)) continue;
     n++;
-    const want = p.readOn === '2026-12-17' ? 'Dec 17, 2026' : 'Nov 18, 2026';
+    const want = { '2026-12-17': 'Dec 17, 2026', '2026-12-28': 'Dec 28, 2026' }[p.readOn] ?? 'Nov 18, 2026';
     assert.ok(text(readShown(f)).includes(`Schedule and fee as listed on ${want}.`), `${p.slug}: not "as listed on ${want}"`);
-    if (p.url && /\.leagueapps\.com\//.test(p.url)) assert.equal(p.readOn, '2026-12-17', `${p.slug}: a LeagueApps program not marked read on Dec 17`);
+    if (p.url && /\.leagueapps\.com\//.test(p.url)) assert.ok(['2026-12-17', '2026-12-28'].includes(p.readOn), `${p.slug}: a LeagueApps program not marked read on Dec 17 or Dec 28`);
   }
   const { day, current } = await programPagesOf(DIST);
   assert.equal(n, current.length, `${n} program pages checked, ${current.length} programs current on ${day}`);
