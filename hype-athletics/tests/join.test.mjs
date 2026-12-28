@@ -3052,10 +3052,11 @@ test('front desk pass: the row not saved, the pass shows only if staff got the e
     else assert.deepEqual(d, { error: 'not_saved' }, label);
   }
   // Saved: unchanged, the work goes to waitUntil after the reply.
-  const env = DESK(); let handed = 0;
+  const env = DESK(); let handed = 0; const later = [];
   calls = []; mockAbc(deskRoutes());
-  const ok = await handleJoin(req('/api/join/prospect', deskBody()), env, 'prospect', { waitUntil: (p) => { handed++; return p; } });
+  const ok = await handleJoin(req('/api/join/prospect', deskBody()), env, 'prospect', { waitUntil: (p) => { handed++; later.push(p); } });
   assert.equal(ok.status, 200); assert.equal(handed, 1);
+  await Promise.all(later);   // finished here, or its email lands in a later test's calls
 });
 
 test('release probes in front desk pass mode: agreement and Pay Page answer 503 with no row, lock, Turnstile or ABC call', async () => {
