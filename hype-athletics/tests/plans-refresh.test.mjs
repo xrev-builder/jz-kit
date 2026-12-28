@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { refreshPlanLists, PLANS_REFRESH_CRON, PLANS_REFRESH_CLUBS, handleJoin } from '../server/join.js';
-import { ALLOWED_PLANS, NEW_YEAR_2027, detroitDate } from '../server/abc.js';
+import { ALLOWED_PLANS, NEW_YEAR_2027, detroitDate, promoOver } from '../server/abc.js';
 import { planCacheKey } from '../server/joinstore.js';
 import { EVENTS_CRON } from '../server/events.js';
 
@@ -85,7 +85,7 @@ function memDb({ jump = 0 } = {}) {
 const abcCount = (db) => [...db.counters].filter(([k]) => /^abc:\d{4}-\d{2}-\d{2}$/.test(k)).reduce((s, [, n]) => s + n, 0);
 // One read of a gym: /clubs and each listed plan, plus the limited offer's plans at its gym while it is on and not over.
 // offer: true counts them whatever the real switch says (the test site's env, JOIN_PREVIEW).
-const offerOn = NEW_YEAR_2027.enabled && detroitDate() <= NEW_YEAR_2027.end;
+const offerOn = NEW_YEAR_2027.enabled && !promoOver(NEW_YEAR_2027, detroitDate());
 const offerIds = (club) => Object.keys(NEW_YEAR_2027.planIds[club] || {}).length;
 const costOf = (club, { offer = offerOn } = {}) => 1 + Math.min(24, Object.keys(ALLOWED_PLANS[club] || {}).length + (offer ? offerIds(club) : 0));
 const env = (db, extra = {}) => ({ JOIN_ENABLED: 'true', ABC_APP_ID: 'id', ABC_APP_KEY: 'key', JOIN_EVENT_SALT: 's', JOIN_DB: db, ...extra });

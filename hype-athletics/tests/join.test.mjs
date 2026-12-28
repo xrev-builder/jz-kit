@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   cents, normalizePlan, planFields, validateMember, normalizeTransactionId, safePayPageUrl,
   buildAgreementBody, agreementOutcome, buildProspectBody, SAMPLE, hasRecurring,
-  promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
+  promoState, promoOver, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
   onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff, freqOff, kindOff,
   kindSwitchedOff, priceOff, priceOffLog, expectedCents, EXPECTED, PRICE_FLOOR_CENTS, CLUBS,
@@ -334,13 +334,15 @@ test('prospect body is a fixed field list with sendEmail false', () => {
 
 // ---------------------------------------------------------------- New Year offer and extra people
 
-test('New Year dates use Detroit time and include Jan 1 to Jan 10', () => {
-  assert.equal(detroitDate(new Date('2027-01-11T04:30:00Z')), '2027-01-10');   // 11:30 PM Jan 10 in Detroit
-  assert.equal(detroitDate(new Date('2027-01-11T05:30:00Z')), '2027-01-11');
+test('an offer\'s dates use Detroit time and include its first and last day', () => {
+  assert.equal(detroitDate(new Date('2027-01-21T04:30:00Z')), '2027-01-20');   // 11:30 PM the day before in Detroit
+  assert.equal(detroitDate(new Date('2027-01-21T05:30:00Z')), '2027-01-21');
+  const DATED = { ...ON, end: '2027-01-20' };
   assert.equal(promoState([], '9554', '2026-12-31', ON).active, false);
   assert.equal(promoState([], '9554', '2027-01-01', ON).active, true);
-  assert.equal(promoState([], '9554', '2027-01-10', ON).active, true);
-  assert.equal(promoState([], '9554', '2027-01-11', ON).active, false);
+  assert.equal(promoState([], '9554', '2027-01-20', DATED).active, true);
+  assert.equal(promoState([], '9554', '2027-01-21', DATED).active, false);
+  assert.equal(promoState([], '9554', '2027-01-21', ON).active, true);   // no last day
 });
 
 test('offer cards never fall back to a regular plan, and need exact flyer amounts', () => {
@@ -4869,7 +4871,7 @@ test('New Year reads: the three plans are read with ignorePlanAvailabilityWindow
   calls = [];
   mockAbc(nyRoutes());
   const live = await (await handleJoin(req('/api/join/plans?club=9554'), { ...READY(), JOIN_TEST_DATE: '2027-01-05' }, 'plans')).json();
-  const offerDay = NEW_YEAR_2027.enabled && detroitDate() <= NEW_YEAR_2027.end;
+  const offerDay = NEW_YEAR_2027.enabled && !promoOver(NEW_YEAR_2027, detroitDate());
   assert.equal(calls.some((c) => ids.some((id) => c.url.includes(id))), offerDay);
   assert.equal(calls.some((c) => c.url.includes('ignorePlanAvailabilityWindow')), offerDay);
   assert.deepEqual(live.offer, { state: 'off' });

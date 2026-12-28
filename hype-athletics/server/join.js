@@ -32,7 +32,7 @@
 
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, validateMember, normalizeTransactionId,
-  payPageUrl, buildAgreementBody, validateSecondaries, promoState, promoSellable, offerWords, slotCutoff, promoOn, detroitDate, agreementOutcome, buildProspectBody, definiteRefusal,
+  payPageUrl, buildAgreementBody, validateSecondaries, promoState, promoSellable, offerWords, slotCutoff, promoOn, promoOver, detroitDate, agreementOutcome, buildProspectBody, definiteRefusal,
   AgreementInputError, PAY_TYPE_CARD, PAY_TYPE_BANK, hasRecurring, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
@@ -170,7 +170,7 @@ async function loadPlans(env, club) {
 // `previewEnabled`), so the real site spends no ABC call on them while it is off. On the real site also not after the
 // offer's last day: every read is billed.
 // One read costs 1 + this many ABC calls (/clubs and each plan).
-const inPromoDates = (env) => { const t = todayFor(env || {}); return (!NEW_YEAR_2027.start || t >= NEW_YEAR_2027.start) && t <= NEW_YEAR_2027.end; };
+const inPromoDates = (env) => { const t = todayFor(env || {}); return (!NEW_YEAR_2027.start || t >= NEW_YEAR_2027.start) && !promoOver(NEW_YEAR_2027, t); };
 const promoIdsFor = (club, env) => (promoOn(NEW_YEAR_2027, { preview: Boolean(env && env.JOIN_PREVIEW === 'true') })
   && (Boolean(env && env.JOIN_PREVIEW === 'true') || inPromoDates(env))
   ? Object.values(NEW_YEAR_2027.planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id))) : []);
@@ -560,14 +560,14 @@ async function pricesFor(env, club, now = new Date(), request = null) {
 // The New Year offer as the page and the home banner show it (Jamal, 2026-12-27: online only, the first 100).
 //   open   its plans can be picked: { title, tag, line, payLine, finePrint, offers: [{ key, name, priceLine, planId }] }
 //   full   every slot is taken: title and the closed line. Checked again by the claim itself (startOfferPass).
-//   ended  after its last day.
+//   ended  after its last day, for an offer that has one (the New Year offer has none).
 //   off    not switched on, another gym, not pass mode, no plan in ABC matches, or the count can't be read (closed).
 // open: planId -> the plan as sold. Never calls ABC: `plans` is the list the caller already has.
 async function limitedOffer(env, club, request, plans) {
   const none = (offer) => ({ offer, open: new Map() });
   const promo = NEW_YEAR_2027; const g = deskSwitches(env, request); const today = todayFor(env); const w = offerWords(promo);
   if (!g.deskPass || !promoOn(promo, g) || !promo.clubs.includes(club)) return none({ state: 'off' });
-  if (today > promo.end) return none({ state: 'ended', title: promo.title, message: w.ended });
+  if (promoOver(promo, today)) return none({ state: 'ended', title: promo.title, message: w.ended });
   const open = new Map(promoSellable(plans, club, today, promo, g)
     .map((o) => [o.planId, sellablePlan(plans, o.planId, club, today, promo, g)]).filter(([, p]) => p));
   if (!open.size) return none({ state: 'off' });

@@ -240,7 +240,7 @@ test('full: the page, the banner and the pass all say so; nothing is saved or se
   assert.deepEqual([late.status, late.d, late.mail, db.slots.length, db.rows.size], [409, { error: 'offer', code: 'full', message: gone }, 0, LIMIT, 0]);
 });
 
-test('one per person; a database error is closed, never a pass; after January 10 it is over', async () => {
+test('one per person; a database error is closed, never a pass; no last day, but an offer with one is over after it', async () => {
   const db = new Db(); const env = ENV(db);
   assert.equal((await pass(env, 'individual', 1)).status, 200);
   const twice = await pass(env, 'individual', 2, { body: { member: { firstName: 'Mary', lastName: 'Jones', email: 'm1@example.com', cellPhone: phone(2), age: 36 } } });
@@ -250,10 +250,23 @@ test('one per person; a database error is closed, never a pass; after January 10
   assert.deepEqual((await get(ENV(down), 'plans', '?club=9554')).offer, { state: 'off' });
   const o = await pass(ENV(down), 'individual', 4, { plan });
   assert.deepEqual([o.status, o.d.code, o.d.message, o.mail], [409, 'closed', offerWords().closed, 0]);
-  const over = ENV(new Db(), '2027-01-11');
-  const e = await get(over, 'plans', '?club=9554');
-  assert.deepEqual([e.offer.state, e.offer.message, e.plans.some((p) => p.offerKey)], ['ended', 'This offer ended January 10.', false]);
-  assert.deepEqual([(await pass(over, 'individual', 5, { plan })).d.error, await get(over, 'offer')], ['plan_unavailable', { state: 'ended' }]);
+  // The offer as it is, on a later day: still open, a pass is given, and nothing sent or shown has an end date.
+  const later = ENV(new Db(), '2027-02-15', { DESK_PASS_EMAIL: 'true' });
+  const l = await get(later, 'plans', '?club=9554');
+  assert.deepEqual([l.offer.state, l.plans.filter((p) => p.offerKey).length], ['open', 3]);
+  calls = [];
+  assert.equal((await pass(later, 'individual', 5)).status, 200);
+  const mails = calls.filter((c) => c.url.includes('api.resend.com')).map((c) => c.body);
+  assert.equal(mails.length, 2, 'staff and customer');
+  assert.equal(/January 10|whichever comes first|offer ended/.test(JSON.stringify(l) + mails.join('')), false);
+  // The same offer with a last day, for one that has it.
+  try {
+    NEW_YEAR_2027.end = '2027-03-31';
+    const over = ENV(new Db(), '2027-04-01');
+    const e = await get(over, 'plans', '?club=9554');
+    assert.deepEqual([e.offer.state, e.offer.message, e.plans.some((p) => p.offerKey)], ['ended', 'This offer ended March 31.', false]);
+    assert.deepEqual([(await pass(over, 'individual', 6, { plan })).d.error, await get(over, 'offer')], ['plan_unavailable', { state: 'ended' }]);
+  } finally { NEW_YEAR_2027.end = null; }
 });
 
 test('/offer, the new route: GET only, 30 seconds of cache and only the state in it; every other route\'s answer stays uncached as before', async () => {

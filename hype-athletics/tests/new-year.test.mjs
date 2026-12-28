@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { normalizePlan, promoState, promoSellable, offerWords, slotCutoff, sellablePlan, NEW_YEAR_2027, promoOn, priceOff, feeOff, freqOff, kindOff } from '../server/abc.js';
+import { normalizePlan, promoState, promoSellable, offerWords, slotCutoff, sellablePlan, NEW_YEAR_2027, promoOn, promoOver, priceOff, feeOff, freqOff, kindOff } from '../server/abc.js';
 import { keyTerms, keyTermsText, money, planTitle, familyRuleLine, peopleCheck } from '../server/join-flow.mjs';
 
 const READ = JSON.parse(readFileSync(new URL('./fixtures/abc-new-year-2027-plans-2026-12-19.json', import.meta.url), 'utf8'));
@@ -16,12 +16,12 @@ const IN = '2027-01-05';
 const OFF = { ...NEW_YEAR_2027, enabled: false };
 const ON = { ...NEW_YEAR_2027, enabled: true };
 
-test('switches: the offer and the banner agree on the real site; the test site on; Dearborn Heights only; no first day, last day January 10; 100 spots; nothing freed', async () => {
+test('switches: the offer and the banner agree on the real site; the test site on; Dearborn Heights only; no first day and no last day; 100 spots; nothing freed', async () => {
   assert.equal((await import('../src/data/new-year-banner.mjs')).NEW_YEAR_BANNER.realSiteEnabled, NEW_YEAR_2027.enabled);
   if (NEW_YEAR_2027.enabled) assert.ok(String(NEW_YEAR_2027.go || '').trim(), 'the go, or the line that waits for it');
   assert.equal(NEW_YEAR_2027.previewEnabled, true);
   assert.deepEqual(NEW_YEAR_2027.clubs, ['9554']);
-  assert.deepEqual([NEW_YEAR_2027.start, NEW_YEAR_2027.end, NEW_YEAR_2027.limit, NEW_YEAR_2027.releaseDays], [null, '2027-01-10', 100, 0]);
+  assert.deepEqual([NEW_YEAR_2027.start, NEW_YEAR_2027.end, NEW_YEAR_2027.limit, NEW_YEAR_2027.releaseDays], [null, null, 100, 0]);
   assert.equal(promoOn(OFF), false);
   assert.equal(promoOn(OFF, { preview: true }), true);
   for (const notPreview of [undefined, {}, { preview: 'true' }, { preview: 1 }]) assert.equal(promoOn(OFF, notPreview), false, JSON.stringify(notPreview));
@@ -31,7 +31,8 @@ test('switches: the offer and the banner agree on the real site; the test site o
 
 test('the words follow the one limit; the full line depends on whether slots can be freed; when it can start is one switch', () => {
   const w = offerWords(NEW_YEAR_2027);
-  assert.deepEqual([w.tag, w.line, w.ended, w.full], ['Only 100 memberships at this price', 'First 100 to sign up online. 12-month plan', 'This offer ended January 10.', 'The first 100 spots are gone.']);
+  assert.deepEqual([w.tag, w.line, w.ended, w.full], ['Only 100 memberships at this price', 'First 100 to sign up online. 12-month plan', '', 'The first 100 spots are gone.']);
+  assert.equal(offerWords({ ...NEW_YEAR_2027, end: '2027-03-31' }).ended, 'This offer ended March 31.');
   assert.equal(offerWords({ ...NEW_YEAR_2027, releaseDays: 7 }).full, 'All 100 spots are taken right now.');
   assert.equal(offerWords({ ...NEW_YEAR_2027, startWhen: 'today' }).pay, 'Your membership starts when you pay at the front desk.');
   assert.equal(offerWords({ ...NEW_YEAR_2027, startWhen: 'january1' }).pay, 'Your membership starts when you pay at the front desk, on or after January 1, 2027.');
@@ -57,11 +58,36 @@ test('HYPE\'s three plans, as read: $27 enrollment plus the first month today, 1
   for (const p of DH) assert.deepEqual([feeOff(p), freqOff(p), kindOff(p)], [[], [], []], p.name);
 });
 
-test('front desk pass mode: all three can be picked from the go through January 10; Family with the site\'s own 5 more people; never by card, by name, at Wayne or after', () => {
+test('the last day: null means none, so only the limit or the switch closes it; an offer with a date still ends after it; anything else counts as over', () => {
+  const desk = { deskPass: true, feeToday: IN };
+  const until = (end) => ({ ...ON, end });
+  for (const day of ['2026-12-28', '2027-01-11', '2027-05-31', '2031-01-01']) {
+    assert.equal(promoOver(NEW_YEAR_2027, day), false, day);
+    assert.equal(promoSellable(DH, '9554', day, ON, desk).length, 3, day);
+  }
+  assert.deepEqual(promoSellable(DH, '9554', '2027-05-31', { ...ON, enabled: false }, desk), [], 'the switch closes it');
+  assert.equal(promoSellable(DH, '9554', '2027-03-31', until('2027-03-31'), desk).length, 3, 'its last day counts');
+  assert.deepEqual(promoSellable(DH, '9554', '2027-04-01', until('2027-03-31'), desk), []);
+  for (const bad of [undefined, '', 'soon', 0, false]) assert.equal(promoOver(until(bad), '2026-12-28'), true, String(bad));
+  // No place compares the date by hand: null would read as "over".
+  for (const f of ['../server/abc.js', '../server/join.js']) {
+    const code = readFileSync(new URL(f, import.meta.url), 'utf8').replace(/(^|\s)\/\/.*$/gm, '').replace(/export const promoOver = .*/, '');
+    assert.equal(/[<>]=? ?(promo|NEW_YEAR_2027)\.end/.test(code), false, f);
+  }
+});
+
+test('ABC\'s own dates on the three plans, as read 2026-12-19: Individual has a last day, Couple and Family none; the site asks past them while the offer is on', () => {
+  const list = READ.lists['9554?ignorePlanAvailabilityWindow=true&inClubPlans=true'].plans;
+  const dates = Object.fromEntries(Object.entries(IDS).map(([k, id]) => { const p = list.find((x) => x.planId === id); return [k, [p.planStartDate, p.planEndDate || null]]; }));
+  assert.deepEqual(dates, { individual: ['2027-01-01', '2027-01-10'], couple: ['2027-01-01', null], family: ['2027-01-01', null] });
+  const join = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
+  assert.ok(join.includes("promoIdsFor(club, env).includes(planId) ? '?ignorePlanAvailabilityWindow=true' : ''"));
+});
+
+test('front desk pass mode: all three can be picked from the go on; Family with the site\'s own 5 more people; never by card, by name or at Wayne', () => {
   const desk = { deskPass: true, feeToday: IN };
   assert.deepEqual(DH.map((p) => p.additionalMembers), [0, 1, 6], 'ABC\'s own counts, read 2026-12-19');
-  for (const day of ['2026-12-28', '2026-12-31', '2027-01-01', '2027-01-10']) assert.deepEqual(promoSellable(DH, '9554', day, ON, desk).map((o) => o.key), ['individual', 'couple', 'family'], day);
-  assert.deepEqual(promoSellable(DH, '9554', '2027-01-11', ON, desk), []);
+  for (const day of ['2026-12-28', '2026-12-31', '2027-01-01', '2027-02-15']) assert.deepEqual(promoSellable(DH, '9554', day, ON, desk).map((o) => o.key), ['individual', 'couple', 'family'], day);
   for (const [key, name] of [['individual', 'Individual'], ['couple', 'Couple'], ['family', 'Family']]) {
     const p = sellablePlan(DH, IDS[key], '9554', IN, ON, desk);
     assert.deepEqual([p.planId, p.offerKey, p.offerName, planTitle(p)], [IDS[key], key, name, `${name}, New Year special`]);
@@ -96,8 +122,8 @@ test('test site, card mode: each offer matches its own plan, and none is sold', 
     for (const day of [IN, '2026-12-19', '2026-12-31', '2027-01-11']) assert.equal(sellablePlan(DH, id, '9554', day, NEW_YEAR_2027, { preview: true }), null, `${id} ${day}`);
     for (const promo of [OFF, ON]) assert.equal(sellablePlan(DH, id, '9554', IN, promo), null, `${id} real site`);
   }
-  assert.equal(promoState(DH, '9554', '2027-01-10', NEW_YEAR_2027, { preview: true }).active, true);
-  assert.equal(promoState(DH, '9554', '2027-01-11', NEW_YEAR_2027, { preview: true }).active, false);
+  assert.equal(promoState(DH, '9554', '2027-02-15', NEW_YEAR_2027, { preview: true }).active, true);
+  assert.equal(promoState(DH, '9554', '2027-04-01', { ...NEW_YEAR_2027, end: '2027-03-31' }, { preview: true }).active, false);
   assert.deepEqual(promoState(DH, '9554', IN, OFF), { active: false });
   assert.deepEqual(promoState(DH, '9553', IN, NEW_YEAR_2027, { preview: true }), { active: false });   // no Wayne option
 });
@@ -161,7 +187,8 @@ test('price lines and fine print: the reviewer\'s words byte for byte, in order;
   assert.equal(FB_FINE.length, 6);
   assert.deepEqual(NEW_YEAR_2027.offers['9554'].map((o) => o.priceLine), FB_PRICES);
   assert.deepEqual(NEW_YEAR_2027.finePrint, FB_FINE);
-  assert.equal(FB_FINE[0], `First ${NEW_YEAR_2027.limit} online sign-ups, all plans combined, or through January 10, 2027, whichever comes first.`);
+  assert.equal(FB_FINE[0], `First ${NEW_YEAR_2027.limit} online sign-ups, all plans combined, while they last.`);
+  assert.equal(/January 10|whichever comes first/.test(JSON.stringify([NEW_YEAR_2027, offerWords()])), false, 'no end date in any of its words');
   assert.ok(PAGE.includes("(w.finePrint || []).map((l: string) => `<li>${whole(l)}</li>`).join('')"));
   assert.ok(PAGE.includes('`<label><input type="radio" name="offer" value="${esc(o.planId)}" data-offer-plan /><span>${whole(o.priceLine)}</span></label>`'));
   // whole(): escaped first, then only a no-wrap span around each hyphenated word. Run here as the page has it.

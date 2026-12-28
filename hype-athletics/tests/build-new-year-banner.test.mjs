@@ -28,7 +28,8 @@ function banner({ testSite }) {
   const tag = (home.match(/<section class="ny-banner"[^>]*>/) || [])[0] || '';
   assert.ok(tag, 'no banner on the home page');
   assert.match(tag, /\shidden(\s|>)/);
-  assert.match(tag, /data-show-until="2027-01-10"/);
+  assert.equal(tag.includes('data-show-until'), Boolean(B.showUntil), 'no last day: the attribute is left out');
+  assert.equal(/January 10|whichever comes first/.test(home), false);
   assert.equal(tag.includes('data-test-site="1"'), testSite, 'the date override is the test site\'s only');
   // The words as read and copied: the no-wrap spans around hyphenated words taken out, nothing else.
   const read = home.replace(/<span class="ny-nw"[^>]*>([^<]*)<\/span>/g, '$1');

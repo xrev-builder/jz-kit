@@ -360,7 +360,11 @@ export const NEW_YEAR_2027 = {
   id: 'ny2027',
   title: 'New Year’s Membership Special',
   start: null,           // no first day: open once switched on (a date here would hold it until that day, Detroit time)
-  end: '2027-01-10',     // last day, Detroit time, as HYPE printed, unless the limit comes first
+  // No last day (Jamal, 2026-12-27: "There isn't an end date, there's a capacity rate."): it closes when the limit is
+  // reached, or when it is switched off. null and only null means that (promoOver); a date here is the last day, Detroit.
+  // ABC HAS ONE for the Individual plan: planEndDate on its list, read 2026-12-19 (none on Couple or Family). The site
+  // reads past it (server/join.js windowFlag), but the front desk may not be able to sell it after that day.
+  end: null,
   // THE LIMIT, one number, changed only by a reviewed release: the passes this offer gives, all its plans together
   // (offer_slots, server/joinstore.js startOfferPass). The words below follow it.
   limit: 100,
@@ -395,7 +399,7 @@ export const NEW_YEAR_2027 = {
   // Order and the renewal line: the legal reviewer's fallback-card file, byte for byte (2026-12-19;
   // tests/fixtures/new-year-2027-join-fallback-card-wording.txt). The renewal amounts are ABC's (tests/new-year.test.mjs).
   finePrint: [
-    'First 100 online sign-ups, all plans combined, or through January 10, 2027, whichever comes first.',   // the legal reviewer, 2026-12-27
+    'First 100 online sign-ups, all plans combined, while they last.',   // the legal reviewer, 2026-12-27
     'Requires a 12-month installment plan.',
     'After 12 months, renews month to month at $40 / $69 / $109.',
     'All memberships carry a $40 annual maintenance fee, due June 1.',
@@ -427,7 +431,8 @@ export const offerWords = (promo = NEW_YEAR_2027) => ({
   startsOn: promo.startWhen === 'today' ? 'today' : 'on or after January 1, 2027',
   pay: promo.startWhen === 'today' ? PAY_LINE : 'Your membership starts when you pay at the front desk, on or after January 1, 2027.',
   full: promo.releaseDays > 0 ? `All ${promo.limit} spots are taken right now.` : `The first ${promo.limit} spots are gone.`,
-  ended: 'This offer ended January 10.',
+  // Only an offer with a last day ever says it.
+  ended: promo.end ? `This offer ended ${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' }).format(new Date(`${promo.end}T12:00:00Z`))}.` : '',
   duplicate: `This email or phone number already has one of the ${promo.limit} spots. Please call the front desk to change it.`,
   closed: 'We couldn’t finish online. Please call the front desk and we’ll sign you up.',   // the pass's own failure words
 });
@@ -437,6 +442,10 @@ export const slotCutoff = (promo, now = new Date()) => (promo.releaseDays > 0 ? 
 // Is the offer switched on for this request? The real site: `enabled` only. The test site (opts.preview, from
 // previewSite): also `previewEnabled`. The dates are checked separately (promoState).
 export const promoOn = (promo = NEW_YEAR_2027, opts = {}) => promo.enabled === true || (opts && opts.preview === true && promo.previewEnabled === true);
+
+// Is the offer past its last day (today: YYYY-MM-DD, Detroit)? null: it has none, never over by date. Anything else that
+// isn't a date (left out, empty) counts as over, so a mistake closes the offer and never leaves it open for good.
+export const promoOver = (promo, today) => promo.end !== null && !(/^\d{4}-\d{2}-\d{2}$/.test(String(promo.end)) && today <= promo.end);
 
 // Today's date in Detroit as YYYY-MM-DD.
 export function detroitDate(now = new Date()) {
@@ -455,7 +464,7 @@ const firstMonthly = (plan) => { const d = plan.dues.find((x) => (x.amount || 0)
 // opts.preview: the test site (previewSite), where previewEnabled also switches it on.
 const lineTotal = (p, re) => { const l = (p.dueToday.lines || []).filter((x) => re.test(x.name)); return l.length === 1 ? l[0].total : null; };
 export function promoState(plans, club, today, promo = NEW_YEAR_2027, opts = {}) {
-  const active = promoOn(promo, opts) && promo.clubs.includes(String(club)) && (!promo.start || today >= promo.start) && today <= promo.end;
+  const active = promoOn(promo, opts) && promo.clubs.includes(String(club)) && (!promo.start || today >= promo.start) && !promoOver(promo, today);
   if (!active) return { active: false };
   const ids = (promo.planIds && promo.planIds[String(club)]) || {};
   return {
@@ -822,7 +831,7 @@ export function isPromoPlan(p, promo = NEW_YEAR_2027) {
 }
 
 // sellablePlan, further down: the plan the person may buy right now. A regular plan must be on the gym's list
-// (ALLOWED_PLANS); a New Year plan only Jan 1 to 10 (Detroit), switched on, and matched to its offer card.
+// (ALLOWED_PLANS); a New Year plan only while the offer is switched on and not over, and matched to its offer card.
 // The plans each gym sells online: an explicit list of ABC plan ids, nothing else (Chief of Staff, 2026-12-16).
 // ABC's POST /members/agreements takes any plan id with its fresh planValidation hash, so the site sells HYPE's
 // existing in-club plans; no new plans are made in ABC. Never promo or old-deal plans, never Wayne's "Family MTM"

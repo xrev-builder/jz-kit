@@ -10,7 +10,7 @@
 // below (inline, so no bundled file or shared stylesheet carries them; the real-site build test checks for any trace).
 // Built hidden: the script asks the server (/api/join/offer, never ABC, one copy for 30 seconds) and shows it while the
 // offer is open; once every spot is taken it shows the server's closed line in place of the plans and the button. No
-// answer, or after January 10 (Detroit's date): it stays hidden.
+// answer, or past showUntil when the offer has a last day (Detroit's date; this one has none): it stays hidden.
 // The button goes to the ads' address on /join/ (joinHref for Dearborn Heights plus &offer=new-year, join.astro
 // data-offer); it is left out when the checkout isn't shown on this build.
 // The test site only: ?banner-date=YYYY-MM-DD stands in for today.
@@ -83,7 +83,7 @@ const js = `(() => {
     const d = new URLSearchParams(location.search).get('banner-date');
     if (d && /^\\d{4}-\\d{2}-\\d{2}$/.test(d)) today = d;
   }
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(today) || today > el.dataset.showUntil) return;
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(today) || (el.dataset.showUntil && today > el.dataset.showUntil)) return;
   fetch('/api/join/offer').then((r) => (r.ok ? r.json() : null)).then((o) => {
     if (!o || (o.state !== 'open' && o.state !== 'full')) return;
     if (o.state === 'full') {
@@ -97,7 +97,7 @@ const js = `(() => {
 {show && (
   <>
     <style is:inline set:html={css} />
-    <section class="ny-banner" data-ny-banner data-show-until={B.showUntil}
+    <section class="ny-banner" data-ny-banner data-show-until={B.showUntil || undefined}
       data-test-site={testSite ? '1' : undefined} aria-labelledby="ny-banner-h" hidden>
       <div class="wrap">
         <div class="ny-card">
