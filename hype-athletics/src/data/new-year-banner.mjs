@@ -12,14 +12,14 @@ export const NEW_YEAR_BANNER = Object.freeze({
   showUntil: null,     // the offer's last day (NEW_YEAR_2027.end): none. A date here is the last day shown, Detroit time
   eyebrow: 'New Year price: first 100 memberships',   // Jamal's ruling, 2026-12-28 (server/abc.js offerWords tag)
   heading: 'New Year\'s Membership Special',
-  line: '12-month plan. Sign up online.',
+  line: 'HYPE Dearborn Heights. 12-month plan. Sign up online.',   // the gym first: Wayne's card can be right under this one
   items: Object.freeze([
     'Individual plan, $27 enrollment, $27/month',
     'Couple plan, $27 enrollment, $60/month',
     'Family plan, $27 enrollment, $99/month',
   ]),
   small: '12-month membership, first month due at sign-up. $40 yearly fee, first charged June 1, 2027.',
-  terms: 'First 100 memberships signed up online, all plans combined, while they last.',
+  terms: 'First 100 HYPE Dearborn Heights memberships signed up online, all plans combined, while they last.',
   // Folded under "Offer terms": the later prices are never beside the offer's (Jamal; legal, 2026-12-28). Legal's own line,
   // the same as on /join/ (server/abc.js finePrint).
   fold: 'Offer terms',
@@ -39,7 +39,7 @@ export const NEW_YEAR_BANNER = Object.freeze({
 });
 
 // Wayne's own card (Chief of Staff, 2026-12-28), under the one above and with its own switch, so either gym shows alone. The
-// words are the same but for its prices, its gym's name, address and phone; its line names the gym because both cards can
+// words are the same but for its prices, its gym's name, address and phone; each card's line names its gym because both can
 // be on the page together. Pinned in tests/fixtures/new-year-2027-wayne-home-banner-wording.txt, amounts checked against
 // ABC's read of 2026-12-28 (tests/new-year-wayne.test.mjs).
 export const NEW_YEAR_WAYNE_BANNER = Object.freeze({

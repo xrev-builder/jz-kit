@@ -445,17 +445,17 @@ export async function alertDeskPass(env, args) {
 // The offer's two count alerts (2026-12-28), to JOIN_ALERT_TO, when the pass that takes that spot is saved: at
 // OFFER_READY_AT and at the last spot. One try, no names in it. Returns null when this is neither spot, else { sent, status }.
 export const OFFER_READY_AT = 80;
-// gym: the offer's own (Wayne: 'HYPE Wayne'), named so nobody pauses the other gym's ads; '' for Dearborn Heights.
-export const offerCountLine = (spot, spots, gym = '') => (spot > 0 && spot === spots ? `Pause the ${gym ? `${gym} ` : ''}New Year ads and switch ${gym ? 'that' : 'the'} offer off`
-  : spot === OFFER_READY_AT && spot < spots ? `Get ready to pause the ${gym ? `${gym} ` : ''}ads` : '');
-export async function alertOfferCount(env, { spot = 0, spots = 0, gym = '' }) {
+// gym: the gym's full name ("HYPE Wayne"), always said, so nobody pauses the other gym's ads.
+export const offerCountLine = (spot, spots, gym) => (spot > 0 && spot === spots ? `Pause the ${gym} New Year ads and switch that offer off`
+  : spot === OFFER_READY_AT && spot < spots ? `Get ready to pause the ${gym} ads` : '');
+export async function alertOfferCount(env, { spot = 0, spots = 0, gym }) {
   const line = offerCountLine(spot, spots, gym);
   if (!line) return null;
   const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
   const key = env.LEAD_RESEND_API_KEY;
   if (!to.length || !key) return { sent: 0, status: 0 };
   const test = env.JOIN_PREVIEW === 'true';
-  const taken = `${spot} of ${spots} New Year spots${gym ? ` at ${gym}` : ''} are taken.`;
+  const taken = `${spot} of ${spots} New Year spots at ${gym} are taken.`;
   try {
     const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyToFor(''),
       subject: `${test ? '[TEST] ' : ''}${line}`, text: `${line}\n${taken}`, html: staffEmailHtml({ what: 'New Year offer', name: line, todo: taken, test }, env) });

@@ -31,13 +31,13 @@ test('switches: the offer and the banner agree on the real site; the test site o
 
 test('the words follow the one limit; the full line depends on whether slots can be freed; when it can start is one switch', () => {
   const w = offerWords(NEW_YEAR_2027);
-  assert.deepEqual([w.tag, w.line, w.ended, w.full], ['New Year price: first 100 memberships', '12-month plan', '', 'The first 100 spots are gone.']);
+  assert.deepEqual([w.tag, w.line, w.ended, w.full], ['New Year price: first 100 memberships', '12-month plan', '', 'The first 100 spots at HYPE Dearborn Heights are gone.']);
   assert.equal(w.fee, 'Plus a $40 yearly fee, due June 1. Nothing is charged online.');   // copy auditor and legal, 2026-12-28
   assert.equal(offerWords({ ...NEW_YEAR_2027, end: '2027-03-31' }).ended, 'This offer ended March 31.');
-  assert.equal(offerWords({ ...NEW_YEAR_2027, releaseDays: 7 }).full, 'All 100 spots are taken right now.');
+  assert.equal(offerWords({ ...NEW_YEAR_2027, releaseDays: 7 }).full, 'All 100 spots at HYPE Dearborn Heights are taken right now.');
   assert.equal(offerWords({ ...NEW_YEAR_2027, startWhen: 'today' }).pay, 'Your membership starts when you pay at the front desk.');
   assert.equal(offerWords({ ...NEW_YEAR_2027, startWhen: 'january1' }).pay, 'Your membership starts when you pay at the front desk, on or after January 1, 2027.');
-  assert.equal(w.duplicate, 'This email or phone number already has one of the 100 spots. Please call the front desk to change it.');   // legal PASS
+  assert.equal(w.duplicate, 'This email or phone number already has one of the 100 spots at HYPE Dearborn Heights. Please call the front desk to change it.');   // legal PASS
   assert.ok(['today', 'january1'].includes(NEW_YEAR_2027.startWhen));
   const now = new Date('2027-01-08T12:00:00Z');
   assert.equal(slotCutoff(NEW_YEAR_2027, now), '');
@@ -191,7 +191,7 @@ test('price lines and fine print: the reviewer\'s words byte for byte, in order;
   assert.equal(FB_FINE.length, 6);
   assert.deepEqual(NEW_YEAR_2027.offers['9554'].map((o) => o.priceLine), FB_PRICES);
   assert.deepEqual(NEW_YEAR_2027.finePrint, FB_FINE);
-  assert.equal(FB_FINE[0], `First ${NEW_YEAR_2027.limit} memberships signed up online, all plans combined, while they last.`);
+  assert.equal(FB_FINE[0], `First ${NEW_YEAR_2027.limit} ${NEW_YEAR_2027.gym} memberships signed up online, all plans combined, while they last.`);
   assert.equal(/only 100 memberships/i.test(JSON.stringify([NEW_YEAR_2027, offerWords()])), false, 'never "only 100 memberships" (Jamal, 2026-12-28)');
   assert.equal(/January 10|whichever comes first/.test(JSON.stringify([NEW_YEAR_2027, offerWords()])), false, 'no end date in any of its words');
   assert.ok(PAGE.includes("(w.finePrint || []).map((l: string) => `<li>${whole(l)}</li>`).join('')"));

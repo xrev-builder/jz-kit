@@ -248,7 +248,8 @@ const clubs = clubIds.map((id) => {
             </fieldset>
 
             <p class="err" data-err role="alert" hidden></p>
-            <div class="actions">
+            <!-- Hidden until a plan is picked (renderSummary), so it never shows while the plans are still loading. -->
+            <div class="actions" hidden>
               <span></span>
               <button type="button" class="btn btn-primary btn-lg" data-primary="plan">Next: your info<Icon name="ArrowRight" size={18} /></button>
             </div>
@@ -775,7 +776,6 @@ const clubs = clubIds.map((id) => {
     const box = $('[data-plans]'); const c = clubInfo();
     st.plan = null; $('[data-addons-group]').hidden = true;
     ($('[data-who-wrap]') as HTMLElement).hidden = true;
-    ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = true;
     $('[data-who-hint]').textContent = '';
     renderSummary(); renderPerks();
     $('[data-sample]').hidden = true;   // no price words of any kind in this state
@@ -799,8 +799,7 @@ const clubs = clubIds.map((id) => {
     const { main, others } = offerFor(plans, key, st.pay);
     st.groupPlans = plans;   // for the pay comparisons on the card, the options and the summary
     $('[data-who-hint]').textContent = whoHint(key, main);
-    // Nothing to buy for this choice: the call button is the only action, so Continue goes away.
-    ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = !main;
+    // Nothing to buy for this choice: the call button is the only action; Continue goes with the plan (renderSummary).
     if (!main) {
       const c = clubInfo();
       st.plan = null; $('[data-addons-group]').hidden = true; renderSummary(); renderPerks();
@@ -937,7 +936,8 @@ const clubs = clubIds.map((id) => {
     $('[data-ny-title]').textContent = w.title;
     $('[data-ny-tag]').textContent = w.tag || ''; $('[data-ny-tag]').hidden = !open;
     $('[data-ny-hero]').hidden = !open; if (open) dealHero(w.offers[0]);
-    $('[data-ny-gym]').textContent = `HYPE ${clubInfo().name}`;   // as the order summary names the gym
+    // As the order summary names the gym, or the offer's own line when its plans work at that gym only.
+    $('[data-ny-gym]').textContent = w.accessLine || `HYPE ${clubInfo().name}`;
     $('[data-ny-msg]').innerHTML = open ? '' : whole(w.message); $('[data-ny-msg]').hidden = open;
     $('[data-ny-fee]').textContent = open ? w.feeLine : '';
     $('[data-ny-pay]').textContent = open ? w.payLine : ''; $('[data-ny-pays]').hidden = !open;
@@ -961,7 +961,6 @@ const clubs = clubIds.map((id) => {
   function onlyOffer(w: Json) {
     $('[data-plans]').innerHTML = ''; ($('[data-who-wrap]') as HTMLElement).hidden = true;
     st.groupPlans = [];
-    ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = false;
     const can = w.offers.filter((o: Json) => o.planId);   // open: at least one can be picked
     pickPlan((can.find((o: Json) => o.key === st.who) || can[0]).planId);
     renderPerks();
@@ -1026,6 +1025,8 @@ const clubs = clubIds.map((id) => {
     // terms and the checkbox, so there is one clear thing to tap.
     bar.hidden = !p || st.step !== 'plan';
     root.dataset.bar = bar.hidden ? '' : '1';
+    // Step 1's own button: only with a plan picked, the one place that decides it (slow plans, no plan, the front desk card).
+    ($('[data-primary="plan"]').closest('.actions') as HTMLElement).hidden = !p;
     $('[data-mbar-go]').textContent = st.step === 'details' ? (deskMode() ? 'Get my front desk pass' : 'Continue to payment') : 'Next: your info';
     if (st.step === 'details') renderKeyTerms();   // add-ons or plan changed: the key terms follow
     if (!p) return;

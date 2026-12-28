@@ -358,6 +358,7 @@ export const NEW_YEAR_2027 = {
   // Nothing set on live can reach it.
   previewEnabled: true,
   id: 'ny2027',
+  gym: 'HYPE Dearborn Heights',   // named wherever the offer speaks (offerWords): each gym has its own 100 (technical reviewer, 2026-12-28)
   title: 'New Year’s Membership Special',
   start: null,           // no first day: open once switched on (a date here would hold it until that day, Detroit time)
   // No last day (Jamal, 2026-12-27: "There isn't an end date, there's a capacity rate."): it closes when the limit is
@@ -399,7 +400,7 @@ export const NEW_YEAR_2027 = {
   // Order and the renewal line: the legal reviewer's fallback-card file, byte for byte (2026-12-19;
   // tests/fixtures/new-year-2027-join-fallback-card-wording.txt). The renewal amounts are ABC's (tests/new-year.test.mjs).
   finePrint: [
-    'First 100 memberships signed up online, all plans combined, while they last.',   // the legal reviewer, 2026-12-28; the ads say the same
+    'First 100 HYPE Dearborn Heights memberships signed up online, all plans combined, while they last.',   // the legal reviewer, 2026-12-28; the ads say the same
     'Requires a 12-month installment plan.',
     'After 12 months, renews month to month at $40 / $69 / $109.',
     'All memberships carry a $40 annual maintenance fee, due June 1.',
@@ -431,7 +432,10 @@ export const NEW_YEAR_WAYNE_2027 = {
   go: '[GO PENDING for Wayne: Jamal\'s words and the date, from the Chief of Staff.]',
   previewEnabled: true,   // the test site only, as above
   id: 'ny2027-wayne',
-  gym: 'HYPE Wayne',      // named in the words that would otherwise read as the other gym's (offerWords)
+  gym: 'HYPE Wayne',
+  // In view beside the prices on /join/, never only in the folded terms (legal, 2026-12-28): ABC's type is "Wayne Only", and
+  // a Dearborn Heights membership covers both gyms.
+  access: 'Access to HYPE Wayne only.',
   title: NEW_YEAR_2027.title,
   start: null,
   end: null,              // no last day, as above; ABC has none on Wayne's three plans either (its list, read 2026-12-28)
@@ -465,7 +469,6 @@ export const promoFor = (club) => NEW_YEAR_OFFERS.find((o) => o.clubs.includes(S
 
 // The offer's words. tag: Jamal's ruling (2026-12-28), the same on the site and the ads, never "only 100 memberships".
 // line and fee: passed by the copy auditor and the legal reviewer the same day. The others: legal, 2026-12-27.
-const atGym = (promo) => (promo.gym ? ` at ${promo.gym}` : '');
 export const offerWords = (promo = NEW_YEAR_2027) => ({
   tag: `New Year price: first ${promo.limit} memberships`,
   line: '12-month plan',
@@ -474,11 +477,11 @@ export const offerWords = (promo = NEW_YEAR_2027) => ({
   // the customer email. startsOn: the staff email's words. Any other start than these goes to legal first.
   startsOn: promo.startWhen === 'today' ? 'today' : 'on or after January 1, 2027',
   pay: promo.startWhen === 'today' ? PAY_LINE : 'Your membership starts when you pay at the front desk, on or after January 1, 2027.',
-  // An offer with a `gym` (Wayne) names it wherever the line stands alone; Dearborn Heights' words are as legal passed them.
-  full: promo.releaseDays > 0 ? `All ${promo.limit} spots${atGym(promo)} are taken right now.` : `The first ${promo.limit} spots${atGym(promo)} are gone.`,
+  // full and duplicate name the gym: each one has its own spots.
+  full: promo.releaseDays > 0 ? `All ${promo.limit} spots at ${promo.gym} are taken right now.` : `The first ${promo.limit} spots at ${promo.gym} are gone.`,
   // Only an offer with a last day ever says it.
   ended: promo.end ? `This offer ended ${new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' }).format(new Date(`${promo.end}T12:00:00Z`))}.` : '',
-  duplicate: `This email or phone number already has one of the ${promo.limit} spots${atGym(promo)}. Please call the front desk to change it.`,
+  duplicate: `This email or phone number already has one of the ${promo.limit} spots at ${promo.gym}. Please call the front desk to change it.`,
   closed: 'We couldn’t finish online. Please call the front desk and we’ll sign you up.',   // the pass's own failure words
 });
 // The oldest a slot may be and still count, as an ISO time; '' when slots are never freed.

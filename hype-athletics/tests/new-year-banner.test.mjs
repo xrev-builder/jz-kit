@@ -18,7 +18,7 @@ test('the words: exactly the pinned file, in order, byte for byte; the same as t
   const { offerWords } = await import('../server/abc.js');
   assert.equal(WORDS.length, 11);
   assert.deepEqual([B.eyebrow, B.heading, B.line, ...B.items, B.small, B.terms, B.after, B.footer, B.button.label], WORDS);
-  assert.deepEqual([B.eyebrow, B.line, B.terms], [offerWords().tag, `${offerWords().line}. Sign up online.`, NEW_YEAR_2027.finePrint[0]]);
+  assert.deepEqual([B.eyebrow, B.line, B.terms], [offerWords().tag, `${NEW_YEAR_2027.gym}. ${offerWords().line}. Sign up online.`, NEW_YEAR_2027.finePrint[0]]);
   assert.ok(NEW_YEAR_2027.finePrint.includes(B.after));
   // The later prices are only inside the folded terms, never beside the offer's (Jamal, 2026-12-28).
   const banner = read('src/components/NewYearBanner.astro');

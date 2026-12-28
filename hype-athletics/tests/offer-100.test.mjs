@@ -230,13 +230,13 @@ test('when it starts: legal\'s one sentence on the offer, the pass and the custo
 
 test('the count (2026-12-28): the staff email says which spot; one more email at 80 and at the last spot, and at no other', async () => {
   const mails = () => calls.filter((c) => c.url.includes('api.resend.com')).map((c) => JSON.parse(c.body));
-  for (const [taken, alert] of [[0, ''], [78, ''], [79, 'Get ready to pause the ads'], [80, ''], [98, ''], [99, 'Pause the New Year ads and switch the offer off']]) {
+  for (const [taken, alert] of [[0, ''], [78, ''], [79, 'Get ready to pause the HYPE Dearborn Heights ads'], [80, ''], [98, ''], [99, 'Pause the HYPE Dearborn Heights New Year ads and switch that offer off']]) {
     assert.equal((await pass(ENV(new Db(taken)), 'individual', 500 + taken)).status, 200);
     const [staff, count, ...rest] = mails();
     assert.ok(staff.text.includes(`\nNew Year spot ${taken + 1} of ${LIMIT}\n`) && staff.html.includes(`New Year spot ${taken + 1} of ${LIMIT}`), staff.text);
     assert.equal(rest.length, 0);
     if (!alert) { assert.equal(count, undefined, String(taken)); continue; }
-    assert.deepEqual([count.subject, count.to, count.text], [`[TEST] ${alert}`, ['staff@example.com'], `${alert}\n${taken + 1} of ${LIMIT} New Year spots are taken.`]);
+    assert.deepEqual([count.subject, count.to, count.text], [`[TEST] ${alert}`, ['staff@example.com'], `${alert}\n${taken + 1} of ${LIMIT} New Year spots at HYPE Dearborn Heights are taken.`]);
     assert.equal(/Mary|Jones|@example/.test(count.text + count.html), false, 'nobody\'s details');
   }
   assert.deepEqual([0, 79, 81, 100].map((n) => offerCountLine(n, 0)), ['', '', '', '']);
@@ -263,7 +263,7 @@ test('full: the page, the banner and the pass all say so; nothing is saved or se
   const plan = open.plans.find((p) => p.offerKey === 'individual');
   const db = new Db(LIMIT); const env = ENV(db);
   const d = await get(env, 'plans', '?club=9554');
-  const gone = 'The first 100 spots are gone.';
+  const gone = 'The first 100 spots at HYPE Dearborn Heights are gone.';
   assert.deepEqual([d.offer.state, d.offer.message, d.plans.some((p) => p.offerKey)], ['full', gone, false]);
   assert.deepEqual(await get(env, 'offer'), { state: 'full', message: gone });
   const late = await pass(env, 'individual', 7, { plan });   // the page was open since before the last slot went

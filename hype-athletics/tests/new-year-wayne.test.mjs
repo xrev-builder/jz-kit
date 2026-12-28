@@ -22,12 +22,12 @@ const desk = { deskPass: true, feeToday: DAY };
 const ON = { ...W, enabled: true };
 const OFF = { ...W, enabled: false };
 
-test('each gym has its own offer: its own id, switch, go and count; Dearborn Heights\' is as it was', () => {
+test('each gym has its own offer: its own id, name, switch, go and count', () => {
   assert.deepEqual(NEW_YEAR_OFFERS, [DH, W]);
   assert.deepEqual([DH.id, DH.clubs, W.id, W.clubs], ['ny2027', ['9554'], 'ny2027-wayne', ['9553']]);
   assert.deepEqual([promoFor('9554'), promoFor('9553'), promoFor(9553)].map((o) => o.id), ['ny2027', 'ny2027-wayne', 'ny2027-wayne']);
   assert.equal(promoFor('9003').clubs.includes('9003'), false, 'the sandbox has none');
-  assert.equal(DH.gym, undefined);
+  assert.deepEqual([DH.gym, W.gym], ['HYPE Dearborn Heights', 'HYPE Wayne']);
   // Real site: Wayne only with its own go, and its banner with it. (A release with a go still pending: build-join-links.)
   assert.equal(B.realSiteEnabled, W.enabled);
   assert.ok(String(W.go || '').trim());
@@ -89,11 +89,30 @@ test('the ids are last year\'s plans renamed: last year\'s amounts, or any chang
 
 // ---------------------------------------------------------------- the words (copy auditor and legal, 2026-12-28)
 const amounts = (s) => (s.match(/\$\d+/g) || []).map((x) => Number(x.slice(1)) * 100);
-test('the words: Dearborn Heights\' own, with Wayne\'s amounts, and the gym named where a line stands alone; every amount is ABC\'s', () => {
+test('Wayne\'s plans work at Wayne only, and the page says so beside the prices (legal, 2026-12-28); Dearborn Heights\' say no such thing', async () => {
+  const page = read('src/pages/join.astro');
+  for (const p of PLANS) assert.equal(p.membershipType, 'Wayne Only', p.name);
+  assert.deepEqual([W.access, DH.access], ['Access to HYPE Wayne only.', undefined]);
+  const env = ENV(new Db());
+  assert.equal((await get(env, 'plans?club=9553')).offer.accessLine, W.access);
+  assert.equal('accessLine' in (await get(env, 'plans?club=9554')).offer, false);
+  // In the big price's own lines, which show whenever the offer is open; never in the folded terms.
+  assert.ok(page.includes("$('[data-ny-gym]').textContent = w.accessLine || `HYPE ${clubInfo().name}`;"));
+  assert.match(page, /<div class="ny-hero" data-ny-hero hidden>\n[^\n]*\n[^\n]*<span class="ny-gym" data-ny-gym><\/span><\/p>\n\s+<\/div>/);
+});
+
+test('/join/: "Next: your info" is hidden until a plan is picked, decided in one place', () => {
+  const page = read('src/pages/join.astro');
+  assert.match(page, /<div class="actions" hidden>\n\s+<span><\/span>\n\s+<button type="button" class="btn btn-primary btn-lg" data-primary="plan">/);
+  assert.match(page, /const p = st\.plan;[\s\S]{0,900}\(\$\('\[data-primary="plan"\]'\)\.closest\('\.actions'\) as HTMLElement\)\.hidden = !p;/);
+  assert.equal(/closest\('\.actions'\) as HTMLElement\)\.hidden = (false|!main);/.test(page), false, 'nothing else shows it');
+});
+
+test('the words: the same at both gyms but for the amounts and the gym\'s name; every amount is ABC\'s', () => {
   const w = offerWords(W); const dh = offerWords();
   for (const k of ['tag', 'line', 'fee', 'startsOn', 'pay', 'ended', 'closed']) assert.equal(w[k], dh[k], k);
   assert.deepEqual([w.full, w.duplicate], ['The first 100 spots at HYPE Wayne are gone.', 'This email or phone number already has one of the 100 spots at HYPE Wayne. Please call the front desk to change it.']);
-  assert.deepEqual([dh.full, dh.duplicate], ['The first 100 spots are gone.', 'This email or phone number already has one of the 100 spots. Please call the front desk to change it.']);
+  assert.deepEqual([dh.full, dh.duplicate], ['The first 100 spots at HYPE Dearborn Heights are gone.', 'This email or phone number already has one of the 100 spots at HYPE Dearborn Heights. Please call the front desk to change it.']);
   assert.equal(offerWords({ ...W, releaseDays: 7 }).full, 'All 100 spots at HYPE Wayne are taken right now.');
   assert.equal(W.finePrint[0], `First ${W.limit} HYPE Wayne memberships signed up online, all plans combined, while they last.`);
   assert.deepEqual(W.finePrint.filter((_, i) => i !== 0 && i !== 2), DH.finePrint.filter((_, i) => i !== 0 && i !== 2));
@@ -138,9 +157,9 @@ test('the home card: the pinned words, ABC\'s amounts, Wayne\'s address and phon
   assert.deepEqual([found, asked, el.hidden, line.textContent, parts[0].hidden], [[row[1]], [row[2]], false, 'The first 100 spots at HYPE Wayne are gone.', true]);
 });
 
-test('the count alerts name Wayne; Dearborn Heights\' are as they were; Wayne\'s saved plan list is read again, Dearborn Heights\' is not', () => {
+test('the count alerts always name the gym; Wayne\'s saved plan list is read again, Dearborn Heights\' is not', () => {
   assert.deepEqual([80, 100, 81].map((n) => offerCountLine(n, 100, W.gym)), ['Get ready to pause the HYPE Wayne ads', 'Pause the HYPE Wayne New Year ads and switch that offer off', '']);
-  assert.deepEqual([80, 100].map((n) => offerCountLine(n, 100)), ['Get ready to pause the ads', 'Pause the New Year ads and switch the offer off']);
+  assert.deepEqual([80, 100].map((n) => offerCountLine(n, 100, 'HYPE Dearborn Heights')), ['Get ready to pause the HYPE Dearborn Heights ads', 'Pause the HYPE Dearborn Heights New Year ads and switch that offer off']);
   assert.equal(planCacheKey('9554'), `9554:v${PLAN_CACHE_VERSION}`);
   assert.equal(planCacheKey('9553'), `9553:v${PLAN_CACHE_VERSION}${GYM_LIST_EDITION['9553']}`);
   // A list saved on the real site while Wayne was off has none of the three plans: switching it on needs a new edition.
@@ -272,7 +291,7 @@ test('one spot per person at each gym: a second one at the same gym is refused i
 test('the 80 and 100 alerts count each gym alone and say which', async () => {
   for (const [club, id, other, at80, at100, taken] of [
     ['9553', 'ny2027-wayne', 'ny2027', 'Get ready to pause the HYPE Wayne ads', 'Pause the HYPE Wayne New Year ads and switch that offer off', ' at HYPE Wayne'],
-    ['9554', 'ny2027', 'ny2027-wayne', 'Get ready to pause the ads', 'Pause the New Year ads and switch the offer off', ''],
+    ['9554', 'ny2027', 'ny2027-wayne', 'Get ready to pause the HYPE Dearborn Heights ads', 'Pause the HYPE Dearborn Heights New Year ads and switch that offer off', ' at HYPE Dearborn Heights'],
   ]) {
     for (const [n, line] of [[79, at80], [99, at100], [50, '']]) {
       assert.equal((await pass(ENV(new Db({ [id]: n, [other]: 79 })), club)).status, 200);
