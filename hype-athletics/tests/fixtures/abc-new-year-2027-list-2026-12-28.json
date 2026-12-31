@@ -1,0 +1,20 @@
+{
+  "read": "2026-12-28 15:01, club 9554, GET /clubs/plans (in-club, ignorePlanAvailabilityWindow); only these fields kept",
+  "plans": [
+    {
+      "planId": "ef304f42cc0b4625b3b9fa975a800458",
+      "planName": "New Years Couple - 2027",
+      "planStartDate": "2027-01-01"
+    },
+    {
+      "planId": "dd8d6fef40904cbb8459b080a425391d",
+      "planName": "New Years Family - 2027",
+      "planStartDate": "2027-01-01"
+    },
+    {
+      "planId": "86b978b7a52b455ba107e73079407035",
+      "planName": "New Years Individual - 2027",
+      "planStartDate": "2027-01-01"
+    }
+  ]
+}

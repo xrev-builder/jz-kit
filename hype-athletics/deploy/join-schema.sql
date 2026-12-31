@@ -103,8 +103,10 @@ CREATE TABLE IF NOT EXISTS join_plan_cache (
 -- rows keep them, and the staff email's "Came from" line (source_label). send_status: pending, then sent or failed
 -- (the staff alert email); send_http: Resend's HTTP status (0: no answer; NULL: no email configured); sent_at: when
 -- Resend accepted it. name, phone, email, insurer and message are cleared after 1 year, like the join rows
--- (server/joinstore.js purgeOldContacts). Kept in one line: deploy/join-migrate.sh makes it with the same text.
-CREATE TABLE IF NOT EXISTS lead_submissions (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, kind TEXT NOT NULL, location TEXT, name TEXT, phone TEXT, email TEXT, insurer TEXT, when_wanted TEXT, event_type TEXT, event_date TEXT, guests TEXT, event_time TEXT, message TEXT, waitlist_option TEXT, page TEXT, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT, utm_term TEXT, utm_content TEXT, utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT, gclid TEXT, gbraid TEXT, wbraid TEXT, fbclid TEXT, msclkid TEXT, ttclid TEXT, referrer TEXT, landing_page TEXT, first_seen TEXT, source_label TEXT, send_status TEXT NOT NULL DEFAULT 'pending', send_http INTEGER, sent_at TEXT);
+-- (server/joinstore.js purgeOldContacts). prospect_state, prospect_http, prospect_id (2026-12-28; server/lead.js
+-- sendTourToAbc): what became of a tour request's ABC prospect; NULL when never tried; no personal fields.
+-- Kept in one line: deploy/join-migrate.sh makes it with the same text.
+CREATE TABLE IF NOT EXISTS lead_submissions (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, kind TEXT NOT NULL, location TEXT, name TEXT, phone TEXT, email TEXT, insurer TEXT, when_wanted TEXT, event_type TEXT, event_date TEXT, guests TEXT, event_time TEXT, message TEXT, waitlist_option TEXT, page TEXT, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT, utm_term TEXT, utm_content TEXT, utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT, gclid TEXT, gbraid TEXT, wbraid TEXT, fbclid TEXT, msclkid TEXT, ttclid TEXT, referrer TEXT, landing_page TEXT, first_seen TEXT, source_label TEXT, send_status TEXT NOT NULL DEFAULT 'pending', send_http INTEGER, sent_at TEXT, prospect_state TEXT, prospect_http INTEGER, prospect_id TEXT);
 CREATE INDEX IF NOT EXISTS lead_submissions_status ON lead_submissions (send_status, created_at);
 
 -- A limited offer's slots (Jamal, 2026-12-27: the first 100; server/joinstore.js startOfferPass): one row per pass given

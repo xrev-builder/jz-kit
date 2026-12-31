@@ -8,7 +8,7 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startOfferPass, offerTaken, deskPassEmailText, deskPassAlertLines } from '../server/joinstore.js';
+import { startOfferPass, offerTaken, offerSpot, offerCountLine, deskPassEmailText, deskPassAlertLines } from '../server/joinstore.js';
 import { PAY_LINE } from '../server/join-flow.mjs';
 import { handleJoin } from '../server/join.js';
 import { NEW_YEAR_2027, offerWords } from '../server/abc.js';
@@ -185,7 +185,7 @@ test('open right away, before January 1: the three plans are listed with the wor
   const db = new Db(); const env = ENV(db);
   const d = await get(env, 'plans', '?club=9554');
   const w = offerWords();
-  assert.deepEqual([d.offer.state, d.offer.tag, d.offer.line, d.offer.startLine, d.offer.finePrint], ['open', w.tag, w.line, w.start, NEW_YEAR_2027.finePrint]);
+  assert.deepEqual([d.offer.state, d.offer.tag, d.offer.line, d.offer.feeLine, d.offer.payLine, d.offer.finePrint], ['open', w.tag, w.line, w.fee, w.pay,NEW_YEAR_2027.finePrint]);
   assert.deepEqual(d.offer.offers.map((o) => [o.key, o.planId]), [['individual', IDS.individual], ['couple', IDS.couple], ['family', IDS.family]]);
   assert.equal(d.plans.find((p) => p.planId === IDS.family).additionalMembers, 5);
   assert.equal(JSON.stringify(d.offer).includes('taken'), false, 'the count is not shown');
@@ -199,32 +199,63 @@ test('open right away, before January 1: the three plans are listed with the wor
   assert.deepEqual([(await pass(env, 'individual', 1)).status, db.slots.length], [200, 2]);
 });
 
-test('when it can start: the page, the customer email and the staff email say the same, with a pay line that agrees; a regular pass says none of it', async () => {
+test('when it starts: legal\'s one sentence on the offer, the pass and the customer email, and no second start line anywhere; the staff email has the date; a regular pass says none of it', async () => {
   const w = offerWords();
   const dated = NEW_YEAR_2027.startWhen === 'january1';
-  assert.deepEqual([w.startsOn, w.start, w.pay], dated
-    ? ['on or after January 1, 2027', 'Your membership can start on or after January 1, 2027.', 'Your membership starts when you pay at the front desk, on or after January 1, 2027.']
-    : ['today', 'Your membership can start today.', PAY_LINE]);
-  assert.equal(offerWords({ ...NEW_YEAR_2027, startWhen: 'today' }).pay, PAY_LINE);
+  assert.deepEqual([w.startsOn, w.pay], dated
+    ? ['on or after January 1, 2027', 'Your membership starts when you pay at the front desk, on or after January 1, 2027.'] : ['today', PAY_LINE]);
   const env = ENV(new Db(), '2026-12-28', { DESK_PASS_EMAIL: 'true' });
   const d = await get(env, 'plans', '?club=9554');
-  assert.deepEqual([d.offer.startLine, d.offer.payLine], [w.start, w.pay]);
+  assert.equal(d.offer.payLine, w.pay);
+  assert.equal(JSON.stringify(d.offer).includes('can start'), false);
   await pass(env, 'individual', 1);
   const mails = calls.filter((c) => c.url.includes('api.resend.com')).map((c) => JSON.parse(c.body));
   const staff = mails.find((m) => m.to[0] === 'staff@example.com'); const mine = mails.find((m) => m.to[0] === 'm1@example.com');
   assert.ok(staff.text.includes(`\nMembership can start: ${w.startsOn}\n`) && staff.html.includes(w.startsOn), staff.text);
-  assert.ok(mine.text.includes(`Nothing has been charged. ${w.pay}\n\n${w.start}\n`), mine.text);
-  assert.ok(mine.html.includes(w.pay) && mine.html.includes(w.start));
-  // Every other pass: the usual pay line, no start line.
+  assert.ok(mine.text.includes(`Nothing has been charged. ${w.pay}\n\nBring a photo ID.\n`), mine.text);
+  assert.ok(mine.html.includes(w.pay));
+  assert.equal(/can start/.test(mine.text + mine.html), false, 'one sentence, not two');
+  // Every other pass: the usual sentence, no date.
   const args = { club: '9554', clubName: 'Dearborn Heights', firstName: 'M', lastName: 'J', planName: 'Individual · 12 months', due: '$89', member: { firstName: 'M', lastName: 'J' }, submitted: 'x', abc: 'off' };
   assert.ok(deskPassEmailText(args).includes(`Nothing has been charged. ${PAY_LINE}\n`));
   assert.equal(/can start|January 1/.test(deskPassEmailText(args) + deskPassAlertLines(args).join('\n')), false);
   // The pass on the page: its own line back unless the plan is the offer's.
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.ok(page.includes('You are not a member yet. <span data-pass-pay>{PAY_LINE}</span></p>'));
-  assert.ok(page.includes("$('[data-pass-pay]').textContent = (start && st.offerPay) || PAY_LINE;"));
-  assert.ok(page.includes("$('[data-ny-start]').textContent = open ? `${w.startLine} ${w.payLine}` : '';"));
+  assert.ok(page.includes("$('[data-pass-pay]').textContent = (st.plan && st.plan.offerKey && st.offerPay) || PAY_LINE;"));
+  assert.ok(page.includes("$('[data-ny-pay]').textContent = open ? w.payLine : '';"));
+  assert.equal(/startLine|offerStart|data-pass-start|can start/.test(page), false);
   assert.equal(page.includes('membership starts when you pay'), false, 'the words have one place');
+});
+
+test('the count (2026-12-28): the staff email says which spot; one more email at 80 and at the last spot, and at no other', async () => {
+  const mails = () => calls.filter((c) => c.url.includes('api.resend.com')).map((c) => JSON.parse(c.body));
+  for (const [taken, alert] of [[0, ''], [78, ''], [79, 'Get ready to pause the HYPE Dearborn Heights ads'], [80, ''], [98, ''], [99, 'Pause the HYPE Dearborn Heights New Year ads and switch that offer off']]) {
+    assert.equal((await pass(ENV(new Db(taken)), 'individual', 500 + taken)).status, 200);
+    const [staff, count, ...rest] = mails();
+    assert.ok(staff.text.includes(`\nNew Year spot ${taken + 1} of ${LIMIT}\n`) && staff.html.includes(`New Year spot ${taken + 1} of ${LIMIT}`), staff.text);
+    assert.equal(rest.length, 0);
+    if (!alert) { assert.equal(count, undefined, String(taken)); continue; }
+    assert.deepEqual([count.subject, count.to, count.text], [`[TEST] ${alert}`, ['staff@example.com'], `${alert}\n${taken + 1} of ${LIMIT} New Year spots at HYPE Dearborn Heights are taken.`]);
+    assert.equal(/Mary|Jones|@example/.test(count.text + count.html), false, 'nobody\'s details');
+  }
+  assert.deepEqual([0, 79, 81, 100].map((n) => offerCountLine(n, 0)), ['', '', '', '']);
+  // A pass that is not the offer's says nothing about spots.
+  const args = { clubName: 'Wayne', planName: 'Individual', due: '$1', member: { firstName: 'M', lastName: 'J' }, submitted: 'x', abc: 'off' };
+  assert.equal(deskPassAlertLines(args).join('\n').includes('spot'), false);
+});
+
+test('the spot number, in a real SQLite: the order taken, not the time or the id; another offer apart; none is 0', { skip: noPy }, async () => {
+  let sent; const db = { prepare: (sql) => ({ bind: (...a) => ({ first: async () => { sent = [sql, a]; return { n: 3 }; } }) }) };
+  assert.equal(await offerSpot(db, 'ny2027', 'b'), 3);
+  assert.equal(await offerSpot({ prepare: () => ({ bind: () => ({ first: async () => null }) }) }, 'ny2027', 'b'), 0);
+  const [sql] = sent;
+  const code = ['import json, sqlite3, sys', 'schema, sql = json.load(sys.stdin)', 'db = sqlite3.connect(":memory:"); db.executescript(schema)',
+    'for o, t in [("ny2027", "z"), ("other", "q"), ("ny2027", "a"), ("ny2027", "m")]: db.execute("INSERT INTO offer_slots (offer, tx, email_hash, phone_hash, taken_at) VALUES (?, ?, ?, ?, ?)", (o, t, t, t, "2026-12-28"))',
+    'print(json.dumps([db.execute(sql, ("ny2027", t, "")).fetchone()[0] for t in ["z", "a", "m", "none"]]))'].join('\n');
+  const r = spawnSync('python3', ['-c', code], { input: JSON.stringify([SCHEMA, sql]), encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), [1, 2, 3, 0]);
 });
 
 test('full: the page, the banner and the pass all say so; nothing is saved or sent; the regular plans stay', async () => {
@@ -232,14 +263,14 @@ test('full: the page, the banner and the pass all say so; nothing is saved or se
   const plan = open.plans.find((p) => p.offerKey === 'individual');
   const db = new Db(LIMIT); const env = ENV(db);
   const d = await get(env, 'plans', '?club=9554');
-  const gone = 'The first 100 spots are gone.';
+  const gone = 'The first 100 spots at HYPE Dearborn Heights are gone.';
   assert.deepEqual([d.offer.state, d.offer.message, d.plans.some((p) => p.offerKey)], ['full', gone, false]);
   assert.deepEqual(await get(env, 'offer'), { state: 'full', message: gone });
   const late = await pass(env, 'individual', 7, { plan });   // the page was open since before the last slot went
   assert.deepEqual([late.status, late.d, late.mail, db.slots.length, db.rows.size], [409, { error: 'offer', code: 'full', message: gone }, 0, LIMIT, 0]);
 });
 
-test('one per person; a database error is closed, never a pass; after January 10 it is over', async () => {
+test('one per person; a database error is closed, never a pass; no last day, but an offer with one is over after it', async () => {
   const db = new Db(); const env = ENV(db);
   assert.equal((await pass(env, 'individual', 1)).status, 200);
   const twice = await pass(env, 'individual', 2, { body: { member: { firstName: 'Mary', lastName: 'Jones', email: 'm1@example.com', cellPhone: phone(2), age: 36 } } });
@@ -249,10 +280,23 @@ test('one per person; a database error is closed, never a pass; after January 10
   assert.deepEqual((await get(ENV(down), 'plans', '?club=9554')).offer, { state: 'off' });
   const o = await pass(ENV(down), 'individual', 4, { plan });
   assert.deepEqual([o.status, o.d.code, o.d.message, o.mail], [409, 'closed', offerWords().closed, 0]);
-  const over = ENV(new Db(), '2027-01-11');
-  const e = await get(over, 'plans', '?club=9554');
-  assert.deepEqual([e.offer.state, e.offer.message, e.plans.some((p) => p.offerKey)], ['ended', 'This offer ended January 10.', false]);
-  assert.deepEqual([(await pass(over, 'individual', 5, { plan })).d.error, await get(over, 'offer')], ['plan_unavailable', { state: 'ended' }]);
+  // The offer as it is, on a later day: still open, a pass is given, and nothing sent or shown has an end date.
+  const later = ENV(new Db(), '2027-02-15', { DESK_PASS_EMAIL: 'true' });
+  const l = await get(later, 'plans', '?club=9554');
+  assert.deepEqual([l.offer.state, l.plans.filter((p) => p.offerKey).length], ['open', 3]);
+  calls = [];
+  assert.equal((await pass(later, 'individual', 5)).status, 200);
+  const mails = calls.filter((c) => c.url.includes('api.resend.com')).map((c) => c.body);
+  assert.equal(mails.length, 2, 'staff and customer');
+  assert.equal(/January 10|whichever comes first|offer ended/.test(JSON.stringify(l) + mails.join('')), false);
+  // The same offer with a last day, for one that has it.
+  try {
+    NEW_YEAR_2027.end = '2027-03-31';
+    const over = ENV(new Db(), '2027-04-01');
+    const e = await get(over, 'plans', '?club=9554');
+    assert.deepEqual([e.offer.state, e.offer.message, e.plans.some((p) => p.offerKey)], ['ended', 'This offer ended March 31.', false]);
+    assert.deepEqual([(await pass(over, 'individual', 6, { plan })).d.error, await get(over, 'offer')], ['plan_unavailable', { state: 'ended' }]);
+  } finally { NEW_YEAR_2027.end = null; }
 });
 
 test('/offer, the new route: GET only, 30 seconds of cache and only the state in it; every other route\'s answer stays uncached as before', async () => {

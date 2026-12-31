@@ -203,11 +203,18 @@ export const PLAN_CACHE_MS = 6 * 60 * 60 * 1000;
 // 5: yearly fee due January 1 (ABC's date), 2026-12-16.
 // 6: fees parsed through counsel's exact-name list (rule, month, day, dayLabel, off), a92f36d, 2026-12-16.
 // 7: the Locker add-on held (HELD_ADDONS gains 'locker'), 1228caf, 2026-12-17. A v6 list says held: false for Locker.
-export const PLAN_CACHE_VERSION = 7;
+// 8: the New Year offer switched on (2026-12-27): a list saved before it has none of its plans and would hide the offer for
+// up to 6 hours. The parsing is the same, so the hash below is too.
+export const PLAN_CACHE_VERSION = 8;
 // SHA-256 of normalizePlan over the saved real plans and the built-in sample (tests/join.test.mjs 'plan shape').
 // A parser change moves it and fails that test until PLAN_CACHE_VERSION is bumped and this is updated (CTO).
 export const PLAN_SHAPE_HASH = '42c27f4798a9668c42d43d4a204e96dcd8e18e12ec773371b90b214c2c1e3e8c';   // version 7
-export const planCacheKey = (club) => `${club}:v${PLAN_CACHE_VERSION}`;
+// A gym whose own New Year offer came later than version 8 has a letter after the version, so only that gym's saved list is
+// read again. Wayne (2026-12-28): 'b' has its three New Year plans on the test site. When Wayne is switched on for the
+// real site, move it to 'c' in the same release: a list saved while it was off has none of them and would hide the offer
+// for up to 6 hours (tests/new-year-wayne.test.mjs).
+export const GYM_LIST_EDITION = Object.freeze({ '9553': 'c' });
+export const planCacheKey = (club) => `${club}:v${PLAN_CACHE_VERSION}${GYM_LIST_EDITION[club] || ''}`;
 // anyAge: the last saved list whatever its age, for viewing only when ABC is down or the day's cap is near (CTO).
 export async function readPlanCache(db, club, now = new Date(), { anyAge = false } = {}) {
   const row = await db.prepare('SELECT saved_at, data FROM join_plan_cache WHERE club = ?1').bind(planCacheKey(club)).first();
@@ -369,6 +376,13 @@ export async function offerTaken(db, offer, cutoff = '') {
   if (!r || !Number.isInteger(Number(r.n))) throw new Error('offer count');
   return Number(r.n);
 }
+// Which spot this request took (2026-12-28): how many counted slots there are up to and including its own, in the order
+// SQLite wrote them (rowid), so two passes at the same moment never read the same number. 0 when it has none. A spot freed
+// by staff lowers the later numbers, so 80 or 100 can come round again.
+export async function offerSpot(db, offer, tx, cutoff = '') {
+  const r = await db.prepare("SELECT COUNT(*) AS n FROM offer_slots WHERE offer = ?1 AND (?3 = '' OR kept_at IS NOT NULL OR taken_at >= ?3) AND rowid <= (SELECT rowid FROM offer_slots WHERE offer = ?1 AND tx = ?2)").bind(offer, tx, cutoff).first();
+  return Number(r && r.n) || 0;
+}
 // The pass a request id already has (a double click): only a desk_pass row, only the fields the pass shows (the name
 // and email on the pass: Jamal, 2026-12-27).
 export async function readDeskPass(db, tx) {
@@ -385,6 +399,7 @@ export const DESK_ABC_LINE = Object.freeze({
   failed: 'no, ABC did not take it: add them by hand',
   cap: 'no, ABC did not take it: add them by hand',
   timeout: 'unknown, ABC did not answer: check ABC before adding them',
+  no_id: 'unknown, ABC gave no record number: check ABC before adding them',
   off: 'not tried (test site)',
 });
 // Everyone else on the pass (Jamal, 2026-12-27), one line each: "Ann Jones, adult" or "Sam Jones, child, age 9"; on a
@@ -400,13 +415,15 @@ export function whoElseLines(member) {
     ...(member.family && ABSENT_PEOPLE_LINE ? [`If someone is absent: ${ABSENT_PEOPLE_LINE}`] : [])];
 }
 // startsOn: a limited offer's pass only, when its membership can start (server/abc.js offerWords).
-export function deskPassAlertLines({ clubName, planName, due, member, submitted, abc, startsOn = '' }) {
+// spot, spots (2026-12-28): a New Year pass only, which of the offer's spots it took; left out when it isn't known.
+export function deskPassAlertLines({ clubName, planName, due, member, submitted, abc, startsOn = '', spot = 0, spots = 0 }) {
   return [
     'Someone asked to join online and will pay at the front desk. Nobody has been charged. Please call them.',
     `Name: ${member.firstName} ${member.lastName}`, `Email: ${member.email || ''}`, `Mobile: ${member.cellPhone || ''}`,
     `Gym: HYPE ${clubName}`, `Plan: ${planName}`,
     `Due at sign-up, as shown to them: ${due}`,
     `Submitted: ${submitted}`,
+    ...(spot > 0 && spots > 0 ? [`New Year spot ${spot} of ${spots}`] : []),
     ...(startsOn ? [`Membership can start: ${startsOn}`] : []),
     ...whoElseLines(member),
     `In ABC as a prospect: ${DESK_ABC_LINE[abc] || DESK_ABC_LINE.failed}`,
@@ -422,6 +439,26 @@ export async function alertDeskPass(env, args) {
   try {
     const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyToFor(args.member && args.member.email),
       subject: `${test}Online sign-up: ${args.member.firstName} ${args.member.lastName}, HYPE ${args.clubName}`, text: lines.join('\n'), html: deskPassAlertHtml(args, env) });
+    return { sent: res.ok ? 1 : 0, status: Number(res.status) || 0 };
+  } catch { return { sent: 0, status: 0 }; }
+}
+// The offer's two count alerts (2026-12-28), to JOIN_ALERT_TO, when the pass that takes that spot is saved: at
+// OFFER_READY_AT and at the last spot. One try, no names in it. Returns null when this is neither spot, else { sent, status }.
+export const OFFER_READY_AT = 80;
+// gym: the gym's full name ("HYPE Wayne"), always said, so nobody pauses the other gym's ads.
+export const offerCountLine = (spot, spots, gym) => (spot > 0 && spot === spots ? `Pause the ${gym} New Year ads and switch that offer off`
+  : spot === OFFER_READY_AT && spot < spots ? `Get ready to pause the ${gym} ads` : '');
+export async function alertOfferCount(env, { spot = 0, spots = 0, gym }) {
+  const line = offerCountLine(spot, spots, gym);
+  if (!line) return null;
+  const to = String(env.JOIN_ALERT_TO || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const key = env.LEAD_RESEND_API_KEY;
+  if (!to.length || !key) return { sent: 0, status: 0 };
+  const test = env.JOIN_PREVIEW === 'true';
+  const taken = `${spot} of ${spots} New Year spots at ${gym} are taken.`;
+  try {
+    const res = await resendPost(key, { from: env.LEAD_FROM || 'HYPE Website <onboarding@resend.dev>', to, reply_to: replyToFor(''),
+      subject: `${test ? '[TEST] ' : ''}${line}`, text: `${line}\n${taken}`, html: staffEmailHtml({ what: 'New Year offer', name: line, todo: taken, test }, env) });
     return { sent: res.ok ? 1 : 0, status: Number(res.status) || 0 };
   } catch { return { sent: 0, status: 0 }; }
 }
@@ -855,14 +892,14 @@ export const CLUB_MAPS = Object.freeze({
   '9553': 'https://www.google.com/maps/search/?api=1&query=4635+Howe+Rd+Wayne+MI+48184',
 });
 // others: everyone else on the pass, by name only. family: what to bring for a Family plan (FAMILY_BRING_LINE).
-const deskPassParts = ({ club, firstName, lastName, planName, due, others = [], family = false, startLine = '', payLine = PAY_LINE }) => {
+const deskPassParts = ({ club, firstName, lastName, planName, due, others = [], family = false, payLine = PAY_LINE }) => {
   const c = EMAIL_CLUBS[String(club || '')];
   return {
     c, maps: CLUB_MAPS[String(club || '')], hi: `Hi ${firstName},`,
     lead: `You're almost in. Show this at the ${c.name} front desk and we'll finish your membership.`,
     rows: [['Name', `${firstName} ${lastName}`], ...(others.length ? [['Also on this membership', others.map(fullName).join(', ')]] : []), ['Gym', c.name], ['Plan', planName], ['Due at sign-up', due]],
-    // startLine, payLine: a limited offer's own (server/abc.js offerWords); every other pass has PAY_LINE alone.
-    notes: [`Nothing has been charged. ${payLine}`, ...(startLine ? [startLine] : []), family ? FAMILY_BRING_LINE : 'Bring a photo ID.'],
+    // payLine: a limited offer has its own (server/abc.js offerWords); every other pass has PAY_LINE.
+    notes: [`Nothing has been charged. ${payLine}`, family ? FAMILY_BRING_LINE : 'Bring a photo ID.'],
     address: `${c.street}, ${c.city}, ${c.region} ${c.zip}`,
   };
 };

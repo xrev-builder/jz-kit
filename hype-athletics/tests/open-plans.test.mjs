@@ -2,7 +2,7 @@
 // counsel's note. A test fails on an entry without a note, and on each plan the ruling leaves out, by id.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OPEN_PLANS, ALLOWED_PLANS, isOpenPlan, openNote, NEW_YEAR_2027 } from '../server/abc.js';
+import { OPEN_PLANS, ALLOWED_PLANS, isOpenPlan, openNote, NEW_YEAR_OFFERS } from '../server/abc.js';
 
 test('OPEN_PLANS: both gyms, frozen, every entry a 32-hex id on the gym\'s ALLOWED_PLANS with a note', () => {
   assert.deepEqual(Object.keys(OPEN_PLANS).sort(), ['9553', '9554']);
@@ -66,7 +66,9 @@ test('OPEN_PLANS: exactly the allowed plans not left out (nothing else, nothing 
   }
   // No New Year plan is on it (none sells online until one is added with counsel's note). The three Dearborn Heights
   // 2027 ids are from research/abc-new-year-2027-plans-with-future-window-read-2026-12-19.json.
-  const promoIds = [...Object.values(NEW_YEAR_2027.planIds).flatMap((byOffer) => Object.values(byOffer)),
-    '86b978b7a52b455ba107e73079407035', 'ef304f42cc0b4625b3b9fa975a800458', 'dd8d6fef40904cbb8459b080a425391d'];
+  // Wayne's three: research/wayne-new-year-plans-2026-12-28.
+  const promoIds = [...NEW_YEAR_OFFERS.flatMap((o) => Object.values(o.planIds)).flatMap((byOffer) => Object.values(byOffer)),
+    '86b978b7a52b455ba107e73079407035', 'ef304f42cc0b4625b3b9fa975a800458', 'dd8d6fef40904cbb8459b080a425391d',
+    '6352cdaca0284796a90aa8330df2881e', '051ac7060ba9489b86813d991822f8b6', 'd5179f18e153428faddff850616d11bf'];
   for (const id of promoIds) for (const club of ['9554', '9553']) assert.equal(isOpenPlan(club, id), false, `${club} ${id}`);
 });

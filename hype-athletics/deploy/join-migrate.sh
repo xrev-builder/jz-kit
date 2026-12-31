@@ -35,7 +35,19 @@ for col in $COLUMNS; do
   npx wrangler d1 execute "$DB" "$WHERE" --command "ALTER TABLE join_attempts ADD COLUMN $col $type"
 done
 # The lead forms' own record (2026-12-27): the same line as deploy/join-schema.sql (a test keeps them equal).
-npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE TABLE IF NOT EXISTS lead_submissions (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, kind TEXT NOT NULL, location TEXT, name TEXT, phone TEXT, email TEXT, insurer TEXT, when_wanted TEXT, event_type TEXT, event_date TEXT, guests TEXT, event_time TEXT, message TEXT, waitlist_option TEXT, page TEXT, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT, utm_term TEXT, utm_content TEXT, utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT, gclid TEXT, gbraid TEXT, wbraid TEXT, fbclid TEXT, msclkid TEXT, ttclid TEXT, referrer TEXT, landing_page TEXT, first_seen TEXT, source_label TEXT, send_status TEXT NOT NULL DEFAULT 'pending', send_http INTEGER, sent_at TEXT)"
+npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE TABLE IF NOT EXISTS lead_submissions (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, kind TEXT NOT NULL, location TEXT, name TEXT, phone TEXT, email TEXT, insurer TEXT, when_wanted TEXT, event_type TEXT, event_date TEXT, guests TEXT, event_time TEXT, message TEXT, waitlist_option TEXT, page TEXT, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT, utm_term TEXT, utm_content TEXT, utm_id TEXT, ad_network TEXT, ad_device TEXT, ad_match TEXT, gclid TEXT, gbraid TEXT, wbraid TEXT, fbclid TEXT, msclkid TEXT, ttclid TEXT, referrer TEXT, landing_page TEXT, first_seen TEXT, source_label TEXT, send_status TEXT NOT NULL DEFAULT 'pending', send_http INTEGER, sent_at TEXT, prospect_state TEXT, prospect_http INTEGER, prospect_id TEXT)"
+# A tour request's ABC prospect (2026-12-28): the columns an older lead_submissions table does not have yet.
+have_lead="$(npx wrangler d1 execute "$DB" "$WHERE" --json --command "PRAGMA table_info(lead_submissions)")"
+for col in prospect_state prospect_http prospect_id; do
+  if printf '%s' "$have_lead" | grep -q "\"name\": *\"$col\""; then
+    echo "have lead_submissions.$col"
+    continue
+  fi
+  type="TEXT"
+  case "$col" in prospect_http) type="INTEGER" ;; esac
+  echo "adding lead_submissions.$col"
+  npx wrangler d1 execute "$DB" "$WHERE" --command "ALTER TABLE lead_submissions ADD COLUMN $col $type"
+done
 npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE INDEX IF NOT EXISTS lead_submissions_status ON lead_submissions (send_status, created_at)"
 npx wrangler d1 execute "$DB" "$WHERE" --command "CREATE TABLE IF NOT EXISTS join_plan_cache (club TEXT PRIMARY KEY, saved_at TEXT NOT NULL, data TEXT NOT NULL)"
 # A limited offer's slots (2026-12-27): the same line as deploy/join-schema.sql (a test keeps them equal).

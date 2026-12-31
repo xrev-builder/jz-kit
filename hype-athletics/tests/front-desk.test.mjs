@@ -377,7 +377,7 @@ test('front desk: the membership picker switches on frontDeskOn(prices), hides p
 test('front desk: /join/ shows the card for 0 plans, a blocked gym or a failed load (no plan kind, Who and Continue hidden), and both cards when neither gym has prices', () => {
   assert.match(JOIN, /const nothing = plans\.length === 0;/);   // the New Year waitlist is no plan (2026-12-19)
   assert.match(JOIN, /if \(nothing\) \{ frontDeskHere\('join_front_desk'\); return; \}/);
-  assert.match(JOIN, /if \(data\.blocked\) \{ frontDeskHere\(/);
+  assert.match(JOIN, /if \(data\.blocked\) \{ lead\(''\); frontDeskHere\(/);   // the offer never leads a blocked gym (2026-12-28)
   assert.match(JOIN, /if \(got\.state === 'timeout' \|\| !data\) \{/);
   assert.match(JOIN, /\(\$\('\[data-who-wrap\]'\) as HTMLElement\)\.hidden = true;/);
   assert.match(JOIN, /\$\('\[data-sample\]'\)\.hidden = true;/);          // no sample-price note beside it

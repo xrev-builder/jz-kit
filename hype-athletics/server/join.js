@@ -32,8 +32,8 @@
 
 import {
   CLUBS, SAMPLE, abcGet, abcPost, normalizePlan, validateMember, normalizeTransactionId,
-  payPageUrl, buildAgreementBody, validateSecondaries, promoState, promoSellable, offerWords, slotCutoff, promoOn, detroitDate, agreementOutcome, buildProspectBody, definiteRefusal,
-  AgreementInputError, PAY_TYPE_CARD, PAY_TYPE_BANK, hasRecurring, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, minAgeOf, ageOn, campaignFor, readHeard,
+  payPageUrl, buildAgreementBody, validateSecondaries, promoState, promoSellable, offerWords, slotCutoff, promoOn, promoOver, detroitDate, agreementOutcome, buildProspectBody, prospectOutcome, abcSaidYes, definiteRefusal,
+  AgreementInputError, PAY_TYPE_CARD, PAY_TYPE_BANK, hasRecurring, SUPPORTED_FIELDS, planSummary, isPromoPlan, sellablePlan, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS, NEW_YEAR_2027, NEW_YEAR_OFFERS, promoFor, minAgeOf, ageOn, campaignFor, readHeard,
   onlineSalesperson, withServerFields, abcGetOnce, agreementSwitches, sandboxOn, sandboxReachable, sandboxKeyOk, sandboxWritesOn, noCardPlan, feeOff, freqOff, kindOff, kindSwitchedOff,
   priceOff, priceOffLog, previewSite, feeDateRangeOffRaw, CapReached, setAbcMeter, SANDBOX_CLUB_IDS,
 } from './abc.js';
@@ -41,7 +41,7 @@ import { termEndKnown, payOf, pifRenewalMonthly, priceRows, feeParts, FAMILY_ADU
 import { sourceLabel } from './lead.js';
 import { startAttempt, finishAttempt, saveReplyRecord, claimProspect, saveProspectResult,saveNoteResult, saveMetaResult, sendMetaPurchase, claimMetaSend, readPlanCache, readPlanCacheMaxAge, writePlanCache,
   readCounter, recentSimilar, staleAttempts, markReconciled, opaqueSaleId, bump, bumpBelow, visitorKey, alertStaff, sendMemberConfirm, saveEmailResult, cleanTracking, sourceNote, adsUploadOk, unsentConfirms, CONFIRM_TRIES,
-  newPassCode, startDeskPass, startOfferPass, offerTaken, readDeskPass, alertDeskPass, sendDeskPassEmail, sendMetaRegistration } from './joinstore.js';
+  newPassCode, startDeskPass, startOfferPass, offerTaken, readDeskPass, alertDeskPass, sendDeskPassEmail, sendMetaRegistration, offerSpot, alertOfferCount } from './joinstore.js';
 
 const on = (env, k) => env[k] === 'true';
 const live = (env) => Boolean(env.ABC_APP_ID && env.ABC_APP_KEY) && !on(env, 'ABC_MOCK');
@@ -170,10 +170,11 @@ async function loadPlans(env, club) {
 // `previewEnabled`), so the real site spends no ABC call on them while it is off. On the real site also not after the
 // offer's last day: every read is billed.
 // One read costs 1 + this many ABC calls (/clubs and each plan).
-const inPromoDates = (env) => { const t = todayFor(env || {}); return (!NEW_YEAR_2027.start || t >= NEW_YEAR_2027.start) && t <= NEW_YEAR_2027.end; };
-const promoIdsFor = (club, env) => (promoOn(NEW_YEAR_2027, { preview: Boolean(env && env.JOIN_PREVIEW === 'true') })
-  && (Boolean(env && env.JOIN_PREVIEW === 'true') || inPromoDates(env))
-  ? Object.values(NEW_YEAR_2027.planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id))) : []);
+// Each gym has its own offer (promoFor), so one gym's switch never costs a read at the other.
+const inPromoDates = (promo, env) => { const t = todayFor(env || {}); return (!promo.start || t >= promo.start) && !promoOver(promo, t); };
+const promoIdsFor = (club, env) => (promoOn(promoFor(club), { preview: Boolean(env && env.JOIN_PREVIEW === 'true') })
+  && (Boolean(env && env.JOIN_PREVIEW === 'true') || inPromoDates(promoFor(club), env))
+  ? Object.values(promoFor(club).planIds[club] || {}).filter((id) => /^[0-9a-f]{32}$/i.test(String(id))) : []);
 function planIdsFor(club, env) {
   return [...new Set([...Object.keys(ALLOWED_PLANS[club] || {}), ...promoIdsFor(club, env)])].slice(0, 24);
 }
@@ -310,6 +311,10 @@ async function prospectAfterRefusal(env, club, tx, member, campaignId) {
 // (settings.deskPass), which then goes from details straight to the pass step.
 export const deskPassOn = (env) => Boolean(env) && ((on(env, 'ABC_PROSPECTS_ENABLED') && on(env, 'ABC_PAYPAGE_OFF') && !on(env, 'ABC_AGREEMENTS_ENABLED'))
   || (env.JOIN_PREVIEW === 'true' && on(env, 'JOIN_DESK_PASS_PREVIEW')));
+// Meta's age rule for a pass (2026-12-28). ages: the person's own first, then everyone else's (whole years, null when not
+// known). saidOthers: how many others the page said there are. True (send nothing) unless all are known to be 18 or over.
+export const passHasMinorOrUnknown = (ages, saidOthers) => ages.length < 1 || saidOthers !== ages.length - 1
+  || ages.some((a) => !Number.isInteger(a) || a < 18);
 // New passes per visitor (CTO, 2026-12-27): PASS_PER_HOUR in this clock hour, PASS_PER_DAY over the last 24 hourly
 // counters. The salted visitor key (visitorKey, 'pass'), never the request id; counted only when allowed.
 async function passBudget(env, request, now = new Date()) {
@@ -344,7 +349,7 @@ export function setPassEmailWaitForTests(ms) { passEmailWaitMs = Number.isIntege
 // The ABC prospect for a pass, then one note with the plan and amount (POST /prospects/{id}/notes, body
 // { note: { text } }, ABC's "Add Prospect Notes"). No code anywhere a person reads (Jamal, 2026-12-27: "They can just go
 // in there and be like, I signed up online. Great, what's your name?"). Each call on the cap, at most 8 seconds, never
-// retried. Returns noted, added, failed, cap or timeout; saved on the row when the row exists. Never throws.
+// retried. Returns noted, added, no_id, failed, cap or timeout; saved on the row when the row exists. Never throws.
 async function deskProspect(env, club, tx, member, campaignId, { planName, due }, rowSaved) {
   let res = { state: 'failed', http: null, id: '' };
   // ABC takes plain letters only: the name converted here, for ABC alone. A name that can't be (another alphabet) is not
@@ -354,16 +359,14 @@ async function deskProspect(env, club, tx, member, campaignId, { planName, due }
     if (!plain.firstName || !plain.lastName) throw new Error('name');
     await abcBudget(env);
     const r = await abcPost(env, club, '/prospects', buildProspectBody({ member: plain, campaignId }), NOTE_TIMEOUT_MS);
-    const out = (r && r.body && r.body.result) || {};
-    const id = out.prospectId || out.memberId || (Array.isArray(out.prospects) && out.prospects[0] && (out.prospects[0].prospectId || out.prospects[0].memberId)) || '';
-    res = { state: r && r.ok ? 'added' : r && r.timedOut ? 'timeout' : 'failed', http: r && Number.isInteger(r.http) ? r.http : null, id: String(id || '') };
+    res = prospectOutcome(r);
   } catch (e) { res = { state: e instanceof CapReached ? 'cap' : 'failed', http: null, id: '' }; }
   let note = '';
-  if (res.state === 'added' && /^[0-9a-f]{32}$/i.test(res.id)) {
+  if (res.state === 'added') {
     try {
       await abcBudget(env);
       const n = await abcPost(env, club, `/prospects/${res.id}/notes`, { note: { text: `Signed up online. Plan: ${planName}. ${(member.others || []).length ? `Also on it: ${member.others.map((p) => nameForAbc(fullName(p)) || fullName(p)).join(', ')}. ` : ''}Due at sign-up, as shown online: ${due}. Nothing was charged online.` } }, NOTE_TIMEOUT_MS);
-      note = n && n.ok ? 'added' : n && n.timedOut ? 'timeout' : 'failed';
+      note = abcSaidYes(n) ? 'added' : n && n.timedOut ? 'timeout' : 'failed';
     } catch (e) { note = e instanceof CapReached ? 'cap' : 'failed'; }
     if (note === 'added') res = { ...res, state: 'noted' };
   }
@@ -558,16 +561,16 @@ async function pricesFor(env, club, now = new Date(), request = null) {
 }
 
 // The New Year offer as the page and the home banner show it (Jamal, 2026-12-27: online only, the first 100).
-//   open   its plans can be picked: { title, tag, line, startLine, payLine, finePrint, offers: [{ key, name, priceLine, planId }] }
+//   open   its plans can be picked: { title, tag, line, feeLine, payLine, finePrint, accessLine (Wayne only), offers:[{ key, name, priceLine, planId }] }
 //   full   every slot is taken: title and the closed line. Checked again by the claim itself (startOfferPass).
-//   ended  after its last day.
+//   ended  after its last day, for an offer that has one (the New Year offer has none).
 //   off    not switched on, another gym, not pass mode, no plan in ABC matches, or the count can't be read (closed).
 // open: planId -> the plan as sold. Never calls ABC: `plans` is the list the caller already has.
 async function limitedOffer(env, club, request, plans) {
   const none = (offer) => ({ offer, open: new Map() });
-  const promo = NEW_YEAR_2027; const g = deskSwitches(env, request); const today = todayFor(env); const w = offerWords(promo);
+  const promo = promoFor(club); const g = deskSwitches(env, request); const today = todayFor(env); const w = offerWords(promo);
   if (!g.deskPass || !promoOn(promo, g) || !promo.clubs.includes(club)) return none({ state: 'off' });
-  if (today > promo.end) return none({ state: 'ended', title: promo.title, message: w.ended });
+  if (promoOver(promo, today)) return none({ state: 'ended', title: promo.title, message: w.ended });
   const open = new Map(promoSellable(plans, club, today, promo, g)
     .map((o) => [o.planId, sellablePlan(plans, o.planId, club, today, promo, g)]).filter(([, p]) => p));
   if (!open.size) return none({ state: 'off' });
@@ -575,7 +578,7 @@ async function limitedOffer(env, club, request, plans) {
   try { taken = await offerTaken(env.JOIN_DB, promo.id, slotCutoff(promo)); } catch { return none({ state: 'off' }); }
   if (taken >= promo.limit) return none({ state: 'full', title: promo.title, message: w.full });
   const planOf = (key) => ([...open.values()].find((p) => p.offerKey === key) || {}).planId || null;
-  return { open, offer: { state: 'open', title: promo.title, tag: w.tag, line: w.line, startLine: w.start, payLine: w.pay, finePrint: promo.finePrint,
+  return { open, offer: { state: 'open', title: promo.title, tag: w.tag, line: w.line, feeLine: w.fee, payLine: w.pay, finePrint: promo.finePrint, ...(promo.access ? { accessLine: promo.access } : {}),
     offers: promo.offers[club].map((o) => ({ key: o.key, name: o.name, priceLine: o.priceLine, planId: planOf(o.key) })) } };
 }
 const OFFER_CACHE_SECONDS = 30;
@@ -585,12 +588,15 @@ async function route(request, env, action, ctx) {
 
   // GET /api/join/offer: for the home banner. The state and, when full, its line; no plans, no count. Reads the saved plan
   // list and one count, never ABC; one edge copy per site for 30 seconds, so a busy home page costs the database little.
+  // No club: Dearborn Heights. ?club=9553: Wayne's own offer, with its own edge copy. Anything else: 400.
   if (action === 'offer') {
     if (request.method !== 'GET') return json(405, { error: 'method' });
-    const club = NEW_YEAR_2027.clubs[0];
+    const asked = url.searchParams.getAll('club');
+    const club = asked.length ? asked[0] : NEW_YEAR_2027.clubs[0];
+    if (asked.length > 1 || !NEW_YEAR_OFFERS.some((o) => o.clubs.includes(club))) return json(400, { error: 'club' });
     const cache = typeof caches !== 'undefined' ? caches.default : null;
     const host = /^[a-z0-9.-]{1,100}(:\d{1,5})?$/.test(url.host.toLowerCase()) ? url.host.toLowerCase() : 'unknown-host';
-    const key = new Request(`https://join-cache.internal/offer/${host}`);
+    const key = new Request(`https://join-cache.internal/offer/${host}${club === NEW_YEAR_2027.clubs[0] ? '' : `/${club}`}`);
     if (cache) { const hit = await cache.match(key); if (hit) return hit; }
     let saved = null;
     try { saved = env.JOIN_DB ? await readPlanCache(env.JOIN_DB, club, new Date(), { anyAge: true }) : null; } catch { saved = null; }
@@ -1036,7 +1042,7 @@ async function route(request, env, action, ctx) {
     let saved = 'failed';
     // A limited offer's plan: its slot and its row are one transaction, and no slot means no pass (startOfferPass). Any
     // database error is "closed": nothing was taken, saved or sent.
-    const promo = NEW_YEAR_2027;
+    const promo = promoFor(club);   // this gym's own offer: its id, its count, its words
     const passArgs = { tx, club, planId, planName, dueToday, code, member: v.member, source, tracking, now };
     try { saved = listed.offerKey ? await startOfferPass(env.JOIN_DB, passArgs, { offer: promo.id, limit: promo.limit, cutoff: slotCutoff(promo, now) }) : await startDeskPass(env.JOIN_DB, passArgs); }
     catch (e) { try { console.log('join-desk-store-error', JSON.stringify({ club, error: errReason(e) })); } catch { /* logging only */ } }
@@ -1060,15 +1066,16 @@ async function route(request, env, action, ctx) {
     const emailPass = async () => {
       if (saved !== 'saved' || !on(env, 'DESK_PASS_EMAIL')) return false;
       let r = { sent: 0, status: 0 };
-      try { r = await sendDeskPassEmail(env, { email: v.member.email, club, firstName: v.member.firstName, lastName: v.member.lastName, others: v.member.others, family: v.member.family, planName, due: money(dueToday), ...(listed.offerKey ? { startLine: offerWords(promo).start, payLine: offerWords(promo).pay } : {}) }); } catch { r = { sent: 0, status: 0 }; }
+      try { r = await sendDeskPassEmail(env, { email: v.member.email, club, firstName: v.member.firstName, lastName: v.member.lastName, others: v.member.others, family: v.member.family, planName, due: money(dueToday), ...(listed.offerKey ? { payLine: offerWords(promo).pay } : {}) }); } catch { r = { sent: 0, status: 0 }; }
       if (r.sent !== 1) { try { console.log('join-desk-email-failed', JSON.stringify({ club, status: r.status || 0 })); } catch { /* logging only */ } }
       try { await saveEmailResult(env.JOIN_DB, tx, 'confirm', r); } catch { /* the log line stands */ }
       return r.sent === 1;
     };
     // Meta Conversions API CompleteRegistration (Jamal, 2026-12-27), only with META_CAPI_ENABLED "true": one per new pass
     // whose row is saved (claimed on the row, as a sale's Purchase), server only, never retried, no value. The same
-    // opt-outs as a sale, and stricter on age: an adult by the date of birth given, with nobody else on the plan (the
-    // page says how many; unknown counts as someone). The result is the row's meta_state; it never touches the pass.
+    // opt-outs as a sale, and stricter on age (2026-12-28): everyone on the pass has a known age of 18 or over. Any child,
+    // any unknown age, or a page whose count of others isn't the people it sent: nothing goes (passHasMinorOrUnknown).
+    // Only the person's own hashed details ever go, never another person's. The result is the row's meta_state.
     const tellMeta = async () => {
       if (saved !== 'saved') return;
       let result = 'failed';
@@ -1078,7 +1085,7 @@ async function route(request, env, action, ctx) {
           eventId: await opaqueSaleId(tx, env.JOIN_EVENT_SALT || ''), member: v.member, tracking: clean,
           gpc: request.headers.get('Sec-GPC') === '1' || Boolean(body.page && (body.page.gpc === true || body.page.gpc === '1')),
           optOut: /(?:^|;\s*)hype_dns=1(?:;|$)/.test(request.headers.get('Cookie') || ''),
-          minor: age === null || age < 18 || body.others !== 0, insurance: isInsurancePlan(club, listed),
+          minor: passHasMinorOrUnknown(ages, body.others), insurance: isInsurancePlan(club, listed),
           ip: request.headers.get('CF-Connecting-IP') || '', userAgent: request.headers.get('User-Agent') || '',
           sourceUrl: `${new URL(request.url).origin}${clean.page_path || '/join/'}`,
           claim: () => claimMetaSend(env.JOIN_DB, tx),
@@ -1091,11 +1098,17 @@ async function route(request, env, action, ctx) {
     const work = (async () => {
       const toMeta = tellMeta();
       const abc = abcProspectWrites(env) ? await deskProspect(env, club, tx, v.member, source.campaignId, { planName, due: money(dueToday) }, saved === 'saved') : 'off';
+      // Which spot of a limited offer this pass took (2026-12-28), for the staff email and the two count alerts. A
+      // database error only leaves the line out.
+      let spot = 0;
+      if (listed.offerKey && saved === 'saved') { try { spot = await offerSpot(env.JOIN_DB, promo.id, tx, slotCutoff(promo, now)); } catch { spot = 0; } }
       let mail = { sent: 0, status: 0 };
       try {
-        mail = await alertDeskPass(env, { clubName, planName, due: money(dueToday), member: v.member, abc, startsOn: listed.offerKey ? offerWords(promo).startsOn : '',
+        mail = await alertDeskPass(env, { clubName, planName, due: money(dueToday), member: v.member, abc, startsOn: listed.offerKey ? offerWords(promo).startsOn : '', spot, spots: promo.limit,
           submitted: now.toLocaleString('en-US', { timeZone: 'America/Detroit', dateStyle: 'medium', timeStyle: 'short' }) });
       } catch { mail = { sent: 0, status: 0 }; }
+      const count = await alertOfferCount(env, { spot, spots: promo.limit, gym: promo.gym });   // never throws; null unless this is a counted spot
+      if (count) { try { console.log('join-offer-count', JSON.stringify({ club, spot, alert: count.status })); } catch { /* logging only */ } }
       if (saved === 'saved') { try { await saveEmailResult(env.JOIN_DB, tx, 'alert', mail); } catch { /* the log line stands */ } }
       try { console.log('join-desk-pass', JSON.stringify({ club, saved, abc, alert: mail.status || 0 })); } catch { /* logging only */ }
       await toPerson; await toMeta;   // neither ever throws

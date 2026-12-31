@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   cents, normalizePlan, planFields, validateMember, normalizeTransactionId, safePayPageUrl,
   buildAgreementBody, agreementOutcome, buildProspectBody, SAMPLE, hasRecurring,
-  promoState, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
+  promoState, promoOver, detroitDate, NEW_YEAR_2027, validateSecondaries, sellablePlan, planSummary, ageOn,
   sourceChannel, campaignFor, readHeard, clubAllows, allowedEntry, isInsurancePlan, ALLOWED_PLANS,
   onlineSalesperson, withServerFields, agreementSwitches, noCardPlan, feeOff, freqOff, kindOff,
   kindSwitchedOff, priceOff, priceOffLog, expectedCents, EXPECTED, PRICE_FLOOR_CENTS, CLUBS,
@@ -334,13 +334,15 @@ test('prospect body is a fixed field list with sendEmail false', () => {
 
 // ---------------------------------------------------------------- New Year offer and extra people
 
-test('New Year dates use Detroit time and include Jan 1 to Jan 10', () => {
-  assert.equal(detroitDate(new Date('2027-01-11T04:30:00Z')), '2027-01-10');   // 11:30 PM Jan 10 in Detroit
-  assert.equal(detroitDate(new Date('2027-01-11T05:30:00Z')), '2027-01-11');
+test('an offer\'s dates use Detroit time and include its first and last day', () => {
+  assert.equal(detroitDate(new Date('2027-01-21T04:30:00Z')), '2027-01-20');   // 11:30 PM the day before in Detroit
+  assert.equal(detroitDate(new Date('2027-01-21T05:30:00Z')), '2027-01-21');
+  const DATED = { ...ON, end: '2027-01-20' };
   assert.equal(promoState([], '9554', '2026-12-31', ON).active, false);
   assert.equal(promoState([], '9554', '2027-01-01', ON).active, true);
-  assert.equal(promoState([], '9554', '2027-01-10', ON).active, true);
-  assert.equal(promoState([], '9554', '2027-01-11', ON).active, false);
+  assert.equal(promoState([], '9554', '2027-01-20', DATED).active, true);
+  assert.equal(promoState([], '9554', '2027-01-21', DATED).active, false);
+  assert.equal(promoState([], '9554', '2027-01-21', ON).active, true);   // no last day
 });
 
 test('offer cards never fall back to a regular plan, and need exact flyer amounts', () => {
@@ -2627,7 +2629,8 @@ test('refused to prospect, ON: one POST /prospects on a definite refusal with on
     assert.equal(p.personal.sendEmail, 'false');
     assert.deepEqual([p.personal.firstName, p.personal.lastName, p.personal.email], [MEMBER.firstName, MEMBER.lastName, MEMBER.email]);
     // Exactly what the prospect endpoint's builder makes for this person: no card data, no Pay Page id.
-    assert.deepEqual(body, buildProspectBody({ member: { ...MEMBER, ...p.personal, cellPhone: p.personal.mobilePhone }, campaignId: p.campaignId, today: new Date(p.agreement.beginDate + 'T12:00:00Z') }));
+    assert.deepEqual(body, buildProspectBody({ member: { ...MEMBER, ...p.personal, cellPhone: p.personal.mobilePhone }, campaignId: p.agreement.campaignId, today: new Date(p.agreement.beginDate + 'T12:00:00Z') }));
+    assert.equal('campaignId' in p, false, 'ABC\'s spec has campaignId under agreement only (2026-12-28)');
     for (const bad of [TX, TX32, 'payPage', 'transaction', 'creditCard', 'birthday']) assert.equal(o.prospects[0].body.includes(bad), false, `${code}: ${bad}`);
     assert.deepEqual([o.row.state, o.row.prospect_state, o.row.prospect_http, o.row.prospect_id], ['error', 'added', 200, PROSPECT_ID], code);
     assert.match(o.alert, /In ABC as a prospect: yes\. Check ABC for any charge before contacting the person\./);
@@ -2863,7 +2866,7 @@ test('front desk pass, Meta: one CompleteRegistration per new pass, hashed, no v
   await skip('said no', 'skipped:denied', M(), adult({ page: { ...PAGE_DATA, consent_ad_user_data: 'denied' } }));
   await skip('under 18', 'skipped:minor', M(), adult({ member: { ...MEMBER, birthday: `${new Date().getFullYear() - 17}-01-01` } }));
   await skip('no date of birth', 'skipped:minor', M(), adult({ member: MEMBER }));
-  await skip('someone else on the plan', 'skipped:minor', M(), adult({ others: 1 }));
+  await skip('the page says someone else, but sent nobody', 'skipped:minor', M(), adult({ others: 1 }));
   await skip('an older page that does not say', 'skipped:minor', M(), adult({ others: undefined }));
 
   // Meta refuses or the network fails: the pass, the staff alert and the row stand.
@@ -2876,7 +2879,13 @@ test('front desk pass, Meta: one CompleteRegistration per new pass, hashed, no v
   assert.equal((await deskRun(unsaved, adult(), withMeta())).d.state, 'pass');
   assert.equal(graph().length, 0);
   const js = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
-  assert.match(js, /minor: age === null \|\| age < 18 \|\| body\.others !== 0, insurance: isInsurancePlan\(club, listed\),/);
+  assert.match(js, /minor: passHasMinorOrUnknown\(ages, body\.others\), insurance: isInsurancePlan\(club, listed\),/);
+  // Everyone's age known and 18 or over (2026-12-28); a child, an unknown age or a count that disagrees sends nothing.
+  const { passHasMinorOrUnknown } = await import('../server/join.js');
+  for (const [ages, said, none] of [[[36], 0, false], [[36, 35], 1, false], [[18, 18, 70], 2, false], [[36, 17], 1, true], [[36, 35, 0], 2, true], [[17, 35], 1, true],
+    [[36, null], 1, true], [[null, 35], 1, true], [[null], 0, true], [[36, 35], 0, true], [[36], 1, true], [[36], undefined, true], [[], 0, true]]) {
+    assert.equal(passHasMinorOrUnknown(ages, said), none, JSON.stringify([ages, said]));
+  }
   // The page sends the answers and a count; /join/ still has no Meta pixel.
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.match(page, /page: pageData\(\), others: \(st\.secondaries \|\| \[\]\)\.length,/);
@@ -2929,11 +2938,26 @@ test('front desk pass email (DESK_PASS_EMAIL): off unless exactly "true"; on, on
   assert.match(readFileSync(new URL('../server/joinstore.js', import.meta.url), 'utf8'), /WHERE state = 'created' AND COALESCE\(confirm_sent, 0\) = 0/);
 });
 
+test('prospect date: the Detroit day, never tomorrow for an evening sign-up; ABC\'s memberId is read as the id', async () => {
+  const { buildProspectBody, prospectOutcome } = await import('../server/abc.js');
+  const real = Date;
+  try {
+    globalThis.Date = class extends real { constructor(...a) { super(...(a.length ? a : ['2027-01-01T01:30:00Z'])); } };   // 8:30 PM on Dec 31 in Detroit
+    assert.equal(buildProspectBody({ member: MEMBER }).prospects[0].prospect.agreement.beginDate, '2026-12-31');
+  } finally { globalThis.Date = real; }
+  assert.deepEqual(prospectOutcome({ ok: true, http: 200, body: { status: { message: 'success' }, result: { memberId: DESK_PID } } }), { state: 'added', http: 200, id: DESK_PID });
+  assert.equal(prospectOutcome(null).state, 'failed');
+});
+
 test('front desk pass: ABC failing, not answering, the note failing, or the cap never stop the pass; the alert says which', async () => {
   const cases = [
     ['prospect 502', { prospect: { status: 502, body: {} } }, 1, 'failed', 'no, ABC did not take it: add them by hand'],
     ['note 500', { note: { status: 500, body: {} } }, 2, 'added', 'yes, but the note with the plan and amount did not save'],
-    ['no prospect id', { prospect: { status: { message: 'success' }, result: {} } }, 1, 'added', 'yes, but the note with the plan and amount did not save'],
+    // ABC's own words decide, not the HTTP status (CTO, 2026-12-28).
+    ['200 with an error', { prospect: { status: { message: 'Invalid request', messageCode: '0100' }, result: { memberId: DESK_PID } } }, 1, 'failed', 'no, ABC did not take it: add them by hand'],
+    ['200 with no id', { prospect: { status: { message: 'success' }, result: {} } }, 1, 'no_id', 'unknown, ABC gave no record number: check ABC before adding them'],
+    ['200 with a bad id', { prospect: { status: { message: 'success' }, result: { memberId: '123' } } }, 1, 'no_id', 'unknown, ABC gave no record number: check ABC before adding them'],
+    ['the note: 200 with an error', { note: { status: { message: 'Invalid request' } } }, 2, 'added', 'yes, but the note with the plan and amount did not save'],
   ];
   for (const [label, r, posts, state, line] of cases) {
     const env = DESK();
@@ -3112,7 +3136,7 @@ test('front desk pass screen: no code (Jamal, 2026-12-27); the name is the big l
   assert.ok(page.includes('.join-page .pass-name { margin: 0; font-size: clamp(1.8rem, 8vw, 2.8rem); font-weight: 700; line-height: 1.15; }'));
 });
 
-test('CTO, 2026-12-27: nothing in server/ reads lead_submissions; only the insert, the send result and the purge touch it', async () => {
+test('CTO, 2026-12-27: nothing in server/ reads lead_submissions; only the insert, the send result, a tour\'s ABC prospect (claim and result) and the purge touch it', async () => {
   const dir = new URL('../server/', import.meta.url);
   const { readdirSync } = await import('node:fs');
   const files = readdirSync(dir).filter((f) => /\.(m?js)$/.test(f));
@@ -3124,9 +3148,9 @@ test('CTO, 2026-12-27: nothing in server/ reads lead_submissions; only the inser
   }
   for (const u of uses) {
     assert.equal(/SELECT|FROM lead_submissions|RETURNING/i.test(u), false, u);
-    assert.ok(/INSERT INTO lead_submissions \(\$\{cols\.join|UPDATE lead_submissions SET send_status = \?2, send_http = \?3, sent_at = \?4 WHERE id = \?1|UPDATE lead_submissions SET name = NULL, phone = NULL, email = NULL, insurer = NULL, message = NULL/.test(u), u);
+    assert.ok(/INSERT INTO lead_submissions \(\$\{cols\.join|UPDATE lead_submissions SET send_status = \?2, send_http = \?3, sent_at = \?4 WHERE id = \?1|UPDATE lead_submissions SET prospect_state = 'sending' WHERE id = \?1 AND prospect_state IS NULL|UPDATE lead_submissions SET prospect_state = \?2, prospect_http = \?3, prospect_id = \?4 WHERE id = \?1|UPDATE lead_submissions SET name = NULL, phone = NULL, email = NULL, insurer = NULL, message = NULL/.test(u), u);
   }
-  assert.equal(uses.length, 3, uses.join('\n'));
+  assert.equal(uses.length, 5, uses.join('\n'));
 });
 
 test('audit 3: an unknown outcome keeps the lock for 24 hours', async () => {
@@ -4870,7 +4894,7 @@ test('New Year reads: the three plans are read with ignorePlanAvailabilityWindow
   calls = [];
   mockAbc(nyRoutes());
   const live = await (await handleJoin(req('/api/join/plans?club=9554'), { ...READY(), JOIN_TEST_DATE: '2027-01-05' }, 'plans')).json();
-  const offerDay = NEW_YEAR_2027.enabled && detroitDate() <= NEW_YEAR_2027.end;
+  const offerDay = NEW_YEAR_2027.enabled && !promoOver(NEW_YEAR_2027, detroitDate());
   assert.equal(calls.some((c) => ids.some((id) => c.url.includes(id))), offerDay);
   assert.equal(calls.some((c) => c.url.includes('ignorePlanAvailabilityWindow')), offerDay);
   assert.deepEqual(live.offer, { state: 'off' });
