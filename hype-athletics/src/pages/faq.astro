@@ -32,6 +32,8 @@ const faqs = [
     ['What is your refund policy?', 'Program fees are refunded in full if HYPE cancels a class. Before a program begins, you can get a refund (minus uniforms, materials or supplies). There are no refunds once a program begins. Medical withdrawals with a doctor’s note get pro-rated account credit. Full details are on the Policies page.'],
   ]},
 ];
+// 501(c)(3) and the tax ID never break across two lines.
+const unbroken = (a: string) => a.split(/(501\(c\)\(3\)|\d\d-\d{7})/).map((t, i): [string, boolean] => [t, i % 2 === 1]);
 const ld = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqs.flatMap((g) => g.items.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } }))) };
 ---
 <Page title="FAQ" seoTitle="Frequently Asked Questions" description="Answers about HYPE Athletics hours, locations, program registration, membership prices, rentals and refunds." eyebrow="Help" lede="Quick answers about hours, registration, membership and rentals." jsonLd={ld}>
@@ -44,7 +46,7 @@ const ld = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: f
             {g.items.map(([q, a]) => (
               <details class="q">
                 <summary><span class="h4">{q}</span><span class="plus" aria-hidden="true"></span></summary>
-                <p class="muted">{a.split(/(501\(c\)\(3\)|\d\d-\d{7})/).map((t, i) => (i % 2 ? <span class="nw">{t}</span> : t))}</p>
+                <p class="muted">{unbroken(a).map(([t, keep]) => (keep ? <span class="nw">{t}</span> : t))}</p>
               </details>
             ))}
           </div>
