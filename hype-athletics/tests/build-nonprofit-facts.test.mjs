@@ -27,5 +27,20 @@ test('the mission is on the home, About and Donate pages', { skip }, () => {
 test('the donate page says who gets the gift and how it is taxed', { skip }, () => {
   const main = page('donate').split('<main')[1].split('</main>')[0];
   assert.ok(main.includes(LEGAL) && main.includes(EIN));
-  assert.match(main, /tax-deductible to the extent the law allows/);
+  assert.match(main, /Your gift is tax-deductible to the extent the law allows\./);
+  assert.match(main, /class="nw" href="tel:\+13134360043"|href="tel:\+13134360043" class="nw"/);
+});
+
+test('the FAQ says HYPE is a nonprofit, and makes no claim there about where fees go', { skip }, () => {
+  const main = page('faq').split('<main')[1].split('</main>')[0];
+  const a = main.split('Is HYPE Athletics a nonprofit?')[1].split('</details>')[0];
+  assert.ok(a.includes(LEGAL) && a.includes(EIN) && a.includes('501(c)(3)'));
+  assert.doesNotMatch(a, /fees go back/);
+});
+
+test('501(c)(3) never breaks across lines', { skip }, () => {
+  for (const p of ['', 'about-us', 'donate', 'faq']) {
+    const body = page(p).replace(/<script[\s\S]*?<\/script>/g, '');
+    assert.equal(body.split('501(c)(3)').length, body.split(/class="nw"[^>]*>501\(c\)\(3\)/).length, `/${p}`);
+  }
 });

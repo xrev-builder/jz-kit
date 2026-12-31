@@ -143,6 +143,7 @@ button { font: inherit; color: inherit; }
 .lede { font-size: var(--t-18); line-height: 1.55; color: var(--fg-2); max-width: 56ch; }
 @media (min-width: 900px) { .lede { font-size: var(--t-21); } }
 .muted { color: var(--fg-3); }
+.nw { white-space: nowrap; }
 .small { font-size: var(--t-14); }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .tnum { font-variant-numeric: tabular-nums; }

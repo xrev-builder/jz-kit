@@ -12,7 +12,7 @@ const costAnswer = joinCheckoutShown || dhIndiv == null || wayneIndiv == null
 const faqs = [
   { g: 'General', items: [
     ['What is HYPE Athletics?', 'HYPE Athletics is a community-focused nonprofit offering sports leagues, fitness programs, educational enrichment and facility rentals for youth and adults. We run recreation centers in Dearborn Heights and Wayne, Michigan, and manage the Belle Isle Athletic Complex in Detroit.'],
-    ['Is HYPE Athletics a nonprofit?', `Yes. HYPE Athletics is the public name of ${org.legalName}, a 501(c)(3) nonprofit. Tax ID (EIN) ${org.ein}. Membership and program fees go back into our centers and youth programs.`],
+    ['Is HYPE Athletics a nonprofit?', `Yes. HYPE Athletics is a 501(c)(3) nonprofit. Legal name: ${org.legalName}. Tax ID (EIN): ${org.ein}.`],
     ['Where are you located?', 'Dearborn Heights: 23302 W. Warren Ave., Dearborn Heights, MI 48127. Wayne: 4635 Howe Rd., Wayne, MI 48184. We also manage the Belle Isle Athletic Complex at 2402 Vista Dr., Detroit, MI 48207.'],
     ['What are your hours?', `Dearborn Heights: ${hours.map((h) => `${h.days}: ${h.time}`).join('. ')}. For Wayne hours, call (734) 721-7400. Hours may vary for programs and special events. Holiday closures are posted on Facility Updates.`],
   ]},
@@ -44,7 +44,7 @@ const ld = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: f
             {g.items.map(([q, a]) => (
               <details class="q">
                 <summary><span class="h4">{q}</span><span class="plus" aria-hidden="true"></span></summary>
-                <p class="muted">{a}</p>
+                <p class="muted">{a.split(/(501\(c\)\(3\)|\d\d-\d{7})/).map((t, i) => (i % 2 ? <span class="nw">{t}</span> : t))}</p>
               </details>
             ))}
           </div>

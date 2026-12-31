@@ -23,7 +23,7 @@ const cols = colsAll.map((c) => ({ ...c, links: c.links.map(([l, h]) => ({ l, h,
         <a href="/" class="f-logo" aria-label="HYPE Athletics home"><Logo /></a>
         <p class="tag display">Helping Youth Progress &amp; Excel</p>
         <p class="small muted">A Wayne County nonprofit, founded in {org.founded}. Membership and program fees go back into our centers and youth programs.</p>
-        <p class="small muted" data-org-legal>HYPE Athletics is the public name of {org.legalName}, a 501(c)(3) nonprofit. Tax ID (EIN) {org.ein}.</p>
+        <p class="small muted" data-org-legal><span class="nw">501(c)(3)</span> nonprofit. Legal name: {org.legalName}. Tax ID (EIN): <span class="nw">{org.ein}</span>.</p>
       </div>
       {cols.map((c) => (
         <nav aria-label={c.title}>
