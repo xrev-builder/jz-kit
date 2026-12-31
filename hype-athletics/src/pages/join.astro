@@ -477,7 +477,8 @@ const clubs = clubIds.map((id) => {
   const $ = <T extends Element = HTMLElement>(sel: string, el: ParentNode = document) => el.querySelector(sel) as T;
   const $$ = (sel: string, el: ParentNode = document) => Array.from(el.querySelectorAll<HTMLElement>(sel));
   // Events carry ids and amounts only, never a name, email or phone.
-  // Join events go to GA4 and the dataLayer only, never to Meta (CTO: no Meta event on /join/ reads form fields).
+  // Join events go to the dataLayer only. Tag Manager's Meta tags hear four of them on /join/ (Jamal, 2026-12-31) and send
+  // the event name alone: no Meta event on /join/ reads form fields.
   // No analytics at all on the sandbox page or for the sandbox club (CTO): no fake funnel steps in HYPE's GA4.
   const track = (n: string, p: Json = {}) => (sandboxPage || st.club === '9003' ? undefined
     : (window as any).hypeTrack?.(n, { ...p, page: location.pathname }, { meta: false }));
@@ -1465,7 +1466,7 @@ const clubs = clubIds.map((id) => {
     $('[data-pass-emailed]').hidden = !emailed;   // only when the server says the email was accepted
   }
   // One analytics event per pass (2026-12-27): desk_pass, never "purchase", with location, plan_id and value (the
-  // amount due at sign-up, dollars) only: no code, no personal detail in its parameters. Through the one helper, as the
+  // amount due at sign-up, dollars), plus event_id, the server's opaque id for Meta (2026-12-31): no code, no personal detail in its parameters. Through the one helper, as the
   // lead forms: user_data around it only when the server says ads (no minor, no insurance plan) and the helper's own
   // checks pass (GPC, opt-out, page, ad answer: /join/'s ads_conv_ok, moment join_lead). Once per pass in this tab, by the reply's internal id (p.code: never shown, emailed or sent to ABC).
   function passEvent(res: Json) {
@@ -1478,7 +1479,8 @@ const clubs = clubIds.map((id) => {
       moment: 'join_lead',
       facts: { minor: no, insurance: no, senior: planTab(st.plan) === 'senior' },
       person: { email: st.member && st.member.email, phone: st.member && st.member.cellPhone },
-      events: [{ event: 'desk_pass', location: clubInfo().id, plan_id: st.plan.planId, value: (Number(p.dueToday) || 0) / 100 }],
+      events: [{ event: 'desk_pass', location: clubInfo().id, plan_id: st.plan.planId, value: (Number(p.dueToday) || 0) / 100,
+        ...(/^[0-9a-f]{20}$/.test(String(res.eventId || '')) ? { event_id: String(res.eventId) } : {}) }],
     });
   }
   $('[data-pass-print]').addEventListener('click', () => window.print());

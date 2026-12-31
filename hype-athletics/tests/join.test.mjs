@@ -2866,8 +2866,6 @@ test('front desk pass, Meta: one CompleteRegistration per new pass, hashed, no v
   await skip('said no', 'skipped:denied', M(), adult({ page: { ...PAGE_DATA, consent_ad_user_data: 'denied' } }));
   await skip('under 18', 'skipped:minor', M(), adult({ member: { ...MEMBER, birthday: `${new Date().getFullYear() - 17}-01-01` } }));
   await skip('no date of birth', 'skipped:minor', M(), adult({ member: MEMBER }));
-  await skip('the page says someone else, but sent nobody', 'skipped:minor', M(), adult({ others: 1 }));
-  await skip('an older page that does not say', 'skipped:minor', M(), adult({ others: undefined }));
 
   // Meta refuses or the network fails: the pass, the staff alert and the row stand.
   for (const [reply, want] of [[{ status: 400, body: {} }, 'rejected:400'], [() => { throw new Error('network'); }, 'failed']]) {
@@ -2879,14 +2877,17 @@ test('front desk pass, Meta: one CompleteRegistration per new pass, hashed, no v
   assert.equal((await deskRun(unsaved, adult(), withMeta())).d.state, 'pass');
   assert.equal(graph().length, 0);
   const js = readFileSync(new URL('../server/join.js', import.meta.url), 'utf8');
-  assert.match(js, /minor: passHasMinorOrUnknown\(ages, body\.others\), insurance: isInsurancePlan\(club, listed\),/);
-  // Everyone's age known and 18 or over (2026-12-28); a child, an unknown age or a count that disagrees sends nothing.
-  const { passHasMinorOrUnknown } = await import('../server/join.js');
-  for (const [ages, said, none] of [[[36], 0, false], [[36, 35], 1, false], [[18, 18, 70], 2, false], [[36, 17], 1, true], [[36, 35, 0], 2, true], [[17, 35], 1, true],
-    [[36, null], 1, true], [[null, 35], 1, true], [[null], 0, true], [[36, 35], 0, true], [[36], 1, true], [[36], undefined, true], [[], 0, true]]) {
-    assert.equal(passHasMinorOrUnknown(ages, said), none, JSON.stringify([ages, said]));
-  }
-  // The page sends the answers and a count; /join/ still has no Meta pixel.
+  assert.match(js, /minor: buyerMinorOrUnknown\(age\), insurance: isInsurancePlan\(club, listed\),/);
+  // Jamal, 2026-12-31: the age of the person signing up decides, known and 18 or over. Nobody else on the plan is ever in
+  // the event, so a Family sign-up counts.
+  const { buyerMinorOrUnknown } = await import('../server/join.js');
+  for (const [age, none] of [[36, false], [18, false], [17, true], [0, true], [null, true], [undefined, true], ['36', true]]) assert.equal(buyerMinorOrUnknown(age), none, String(age));
+  // The reply gives the page the server event's own id (Meta counts the two as one), only when ads is true.
+  const idEnv = M(); const withId = await deskRun(idEnv, adult(), withMeta());
+  assert.equal(withId.d.ads, true); assert.equal(withId.d.eventId, JSON.parse(graph()[0].body).data[0].event_id);
+  const noAge = await deskRun(M(), adult({ member: MEMBER }), withMeta());
+  assert.equal(noAge.d.ads, false); assert.equal('eventId' in noAge.d, false);
+  // The page sends the answers and a count; no pixel code in the page itself (Tag Manager holds it).
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.match(page, /page: pageData\(\), others: \(st\.secondaries \|\| \[\]\)\.length,/);
   assert.equal(/fbq\(|connect\.facebook\.net/.test(page), false);

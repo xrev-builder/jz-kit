@@ -56,7 +56,8 @@ test('front desk pass mode (2026-12-27): its labels, no tick, the key-terms rows
   assert.ok(PAGE.includes('`<p class="label">Key terms</p>${lead ? `<p class="small kt-lead">${esc(lead)}</p>` : \'\'}\n      <dl class="kt">'));
   // The event: desk_pass through the helper; location, plan_id and value only; never purchase, never the code.
   const ev = PAGE.slice(PAGE.indexOf('function passEvent('), PAGE.indexOf('\n  }\n', PAGE.indexOf('function passEvent(')));
-  assert.ok(ev.includes("events: [{ event: 'desk_pass', location: clubInfo().id, plan_id: st.plan.planId, value: (Number(p.dueToday) || 0) / 100 }]"));
+  assert.ok(ev.includes("events: [{ event: 'desk_pass', location: clubInfo().id, plan_id: st.plan.planId, value: (Number(p.dueToday) || 0) / 100,"));
+  assert.ok(ev.includes("...(/^[0-9a-f]{20}$/.test(String(res.eventId || '')) ? { event_id: String(res.eventId) } : {}) }],"));
   assert.ok(ev.includes('sendWithUserData(window, {'));
   assert.equal(/purchase|p\.code[^}]*events|firstName/.test(ev.slice(ev.indexOf('events:'))), false);
 });

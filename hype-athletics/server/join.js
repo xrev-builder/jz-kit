@@ -311,10 +311,10 @@ async function prospectAfterRefusal(env, club, tx, member, campaignId) {
 // (settings.deskPass), which then goes from details straight to the pass step.
 export const deskPassOn = (env) => Boolean(env) && ((on(env, 'ABC_PROSPECTS_ENABLED') && on(env, 'ABC_PAYPAGE_OFF') && !on(env, 'ABC_AGREEMENTS_ENABLED'))
   || (env.JOIN_PREVIEW === 'true' && on(env, 'JOIN_DESK_PASS_PREVIEW')));
-// Meta's age rule for a pass (2026-12-28). ages: the person's own first, then everyone else's (whole years, null when not
-// known). saidOthers: how many others the page said there are. True (send nothing) unless all are known to be 18 or over.
-export const passHasMinorOrUnknown = (ages, saidOthers) => ages.length < 1 || saidOthers !== ages.length - 1
-  || ages.some((a) => !Number.isInteger(a) || a < 18);
+// Meta's age rule for a pass (Jamal, 2026-12-31: sign-up completions must reach Meta; Family plans were skipped before).
+// Only the person signing up is in the event, so only their age decides: known and 18 or over, or nothing is sent. Nobody
+// else on the plan, no child, no count of people and no plan name is ever in it.
+export const buyerMinorOrUnknown = (age) => !Number.isInteger(age) || age < 18;
 // New passes per visitor (CTO, 2026-12-27): PASS_PER_HOUR in this clock hour, PASS_PER_DAY over the last 24 hourly
 // counters. The salted visitor key (visitorKey, 'pass'), never the request id; counted only when allowed.
 async function passBudget(env, request, now = new Date()) {
@@ -1073,19 +1073,19 @@ async function route(request, env, action, ctx) {
     };
     // Meta Conversions API CompleteRegistration (Jamal, 2026-12-27), only with META_CAPI_ENABLED "true": one per new pass
     // whose row is saved (claimed on the row, as a sale's Purchase), server only, never retried, no value. The same
-    // opt-outs as a sale, and stricter on age (2026-12-28): everyone on the pass has a known age of 18 or over. Any child,
-    // any unknown age, or a page whose count of others isn't the people it sent: nothing goes (passHasMinorOrUnknown).
+    // opt-outs as a sale; the person signing up must have a known age of 18 or over (buyerMinorOrUnknown).
     // Only the person's own hashed details ever go, never another person's. The result is the row's meta_state.
+    const metaEventId = await opaqueSaleId(tx, env.JOIN_EVENT_SALT || '');
     const tellMeta = async () => {
       if (saved !== 'saved') return;
       let result = 'failed';
       try {
         const clean = cleanTracking(body.source, body.page);
         result = await sendMetaRegistration(env, {
-          eventId: await opaqueSaleId(tx, env.JOIN_EVENT_SALT || ''), member: v.member, tracking: clean,
+          eventId: metaEventId, member: v.member, tracking: clean,
           gpc: request.headers.get('Sec-GPC') === '1' || Boolean(body.page && (body.page.gpc === true || body.page.gpc === '1')),
           optOut: /(?:^|;\s*)hype_dns=1(?:;|$)/.test(request.headers.get('Cookie') || ''),
-          minor: passHasMinorOrUnknown(ages, body.others), insurance: isInsurancePlan(club, listed),
+          minor: buyerMinorOrUnknown(age), insurance: isInsurancePlan(club, listed),
           ip: request.headers.get('CF-Connecting-IP') || '', userAgent: request.headers.get('User-Agent') || '',
           sourceUrl: `${new URL(request.url).origin}${clean.page_path || '/join/'}`,
           claim: () => claimMetaSend(env.JOIN_DB, tx),
@@ -1135,8 +1135,10 @@ async function route(request, env, action, ctx) {
     // ads: whether the page's desk_pass event may carry user_data, decided here as for a sale's report (no minor by
     // the date of birth given, no insurance plan); the page's helper still refuses on GPC and the opt-out. Never the
     // reasons. Only on the first answer: a repeat (double click) sends no event.
+    // eventId (2026-12-31), only with ads: the same opaque id the server's Meta event carries, so Meta counts the page's
+    // CompleteRegistration and the server's as one.
     const ads = !isInsurancePlan(club, listed) && age !== null && age >= 18;   // no date of birth: unknown, so no
-    return json(200, { ...deskPassReply({ pass_code: code, club, plan_name: planName, due_today: dueToday, first_name: v.member.firstName, last_name: v.member.lastName, email: v.member.email }), ads, ...(emailed === true ? { emailed: true } : {}) });
+    return json(200, { ...deskPassReply({ pass_code: code, club, plan_name: planName, due_today: dueToday, first_name: v.member.firstName, last_name: v.member.lastName, email: v.member.email }), ads, ...(ads ? { eventId: metaEventId } : {}), ...(emailed === true ? { emailed: true } : {}) });
   }
 
   return json(404, { error: 'not_found' });
