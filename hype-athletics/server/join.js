@@ -986,6 +986,9 @@ async function route(request, env, action, ctx) {
     // token works once. The id is 128 random bits from the page.
     const again = await readDeskPass(env.JOIN_DB, tx);
     if (again) return json(200, deskPassReply(again));
+    // The hidden box no person sees (2026-12-31): filled in means a bot. Refused before anything is saved, so no pass, no
+    // offer spot, no email, no ABC prospect and no conversion.
+    if (body.trap) return json(403, { error: 'verify' });
     if (!(await turnstileOk(request, env, body.turnstile))) return json(403, { error: 'verify' });
     const planId = String(body.planId || '');
     if (!/^[0-9a-f]{32}$/i.test(planId)) return json(400, { error: 'plan' });
@@ -1076,15 +1079,17 @@ async function route(request, env, action, ctx) {
     // opt-outs as a sale; the person signing up must have a known age of 18 or over (buyerMinorOrUnknown).
     // Only the person's own hashed details ever go, never another person's. The result is the row's meta_state.
     const metaEventId = await opaqueSaleId(tx, env.JOIN_EVENT_SALT || '');
+    // No ad sharing for this visitor: Global Privacy Control, the privacy choices, or consent denied. Read once, for the
+    // server's event and for the id the page gets, so the two always agree.
+    const clean = cleanTracking(body.source, body.page);
+    const gpc = request.headers.get('Sec-GPC') === '1' || Boolean(body.page && (body.page.gpc === true || body.page.gpc === '1'));
+    const optOut = /(?:^|;\s*)hype_dns=1(?:;|$)/.test(request.headers.get('Cookie') || '');
     const tellMeta = async () => {
       if (saved !== 'saved') return;
       let result = 'failed';
       try {
-        const clean = cleanTracking(body.source, body.page);
         result = await sendMetaRegistration(env, {
-          eventId: metaEventId, member: v.member, tracking: clean,
-          gpc: request.headers.get('Sec-GPC') === '1' || Boolean(body.page && (body.page.gpc === true || body.page.gpc === '1')),
-          optOut: /(?:^|;\s*)hype_dns=1(?:;|$)/.test(request.headers.get('Cookie') || ''),
+          eventId: metaEventId, member: v.member, tracking: clean, gpc, optOut,
           minor: buyerMinorOrUnknown(age), insurance: isInsurancePlan(club, listed),
           ip: request.headers.get('CF-Connecting-IP') || '', userAgent: request.headers.get('User-Agent') || '',
           sourceUrl: `${new URL(request.url).origin}${clean.page_path || '/join/'}`,
@@ -1135,10 +1140,10 @@ async function route(request, env, action, ctx) {
     // ads: whether the page's desk_pass event may carry user_data, decided here as for a sale's report (no minor by
     // the date of birth given, no insurance plan); the page's helper still refuses on GPC and the opt-out. Never the
     // reasons. Only on the first answer: a repeat (double click) sends no event.
-    // eventId (2026-12-31), only with ads: the same opaque id the server's Meta event carries, so Meta counts the page's
+    // eventId (2026-12-31), only with ads and no opt-out of any kind: the same opaque id the server's Meta event carries, so Meta counts the page's
     // CompleteRegistration and the server's as one.
     const ads = !isInsurancePlan(club, listed) && age !== null && age >= 18;   // no date of birth: unknown, so no
-    return json(200, { ...deskPassReply({ pass_code: code, club, plan_name: planName, due_today: dueToday, first_name: v.member.firstName, last_name: v.member.lastName, email: v.member.email }), ads, ...(ads ? { eventId: metaEventId } : {}), ...(emailed === true ? { emailed: true } : {}) });
+    return json(200, { ...deskPassReply({ pass_code: code, club, plan_name: planName, due_today: dueToday, first_name: v.member.firstName, last_name: v.member.lastName, email: v.member.email }), ads, ...(ads && !gpc && !optOut && clean.consent_ad_user_data !== 'denied' ? { eventId: metaEventId } : {}), ...(emailed === true ? { emailed: true } : {}) });
   }
 
   return json(404, { error: 'not_found' });

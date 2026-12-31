@@ -137,7 +137,8 @@ const locOptions = kind === 'rental'
         // data-user-data="skip:insurance"). These forms ask no age, address or senior question: email (if given) and
         // phone only.
         const event = { event: form.dataset.event || 'lead_submit', kind, location: payload.location };
-        sendWithUserData(window, {
+        const answer = await res.json().catch(() => ({}));   // counted false: the hidden box was filled in (a bot), so no conversion
+        if (answer.counted !== false) sendWithUserData(window, {
           moment: 'lead',
           facts: { minor: false, insurance: !LEAD_KINDS.includes(kind), senior: false },
           person: { email: fd.get('email'), phone: fd.get('phone') },

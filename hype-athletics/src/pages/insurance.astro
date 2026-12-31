@@ -188,13 +188,13 @@ const ld = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: f
     }
     go.disabled = true;
     const payload = { kind: 'insurance', name, phone, insurer: fd.get('insurer'), company: fd.get('company'), page: location.pathname };
-    let ok = false;
-    try { ok = (await postLead(form, payload)).ok; } catch {}   // adds the spam check's token (src/lib/lead-post.ts)
+    let ok = false; let counted = true;
+    try { const res = await postLead(form, payload); ok = res.ok; counted = (await res.json().catch(() => ({}))).counted !== false; } catch {}   // adds the spam check's token (src/lib/lead-post.ts)
     go.disabled = false;
     const doneText = root.querySelector('[data-done-text]')!;
     if (ok) {
       doneText.textContent = `Got it, ${name}. We’ll call you about your plan.`;
-      track('insurance_submit');
+      if (counted) track('insurance_submit');   // never for a bot (the hidden box)
     } else {
       doneText.innerHTML = `We couldn’t send that online. Call us at <a href="tel:+13134360043">(313) 436-0043</a> and we’ll help you with your plan.`;
       track('form_fallback', { kind: 'insurance' });

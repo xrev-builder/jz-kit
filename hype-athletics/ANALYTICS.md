@@ -80,8 +80,9 @@ The container must:
    site pushes `ads_purchase` only on /join/, only when the server allowed ads for that sale (no GPC, opt-out, denied
    consent, minor or insurance plan) and the browser shows no opt-out, and Google's consent default there is the
    measurement-only one above. The conversion never fires on `purchase`. The Conversion Linker also fires on the
-   `ads_ok` page view. No Meta Pixel loads on /join/: Meta gets the sale from the server (Conversions API, same event
-   id). Do not import the GA4 purchase into Google Ads (it would count the sale twice).
+   `ads_ok` page view. On /join/ Tag Manager runs a names-only Meta Pixel when `ads_conv_ok` is true (Jamal,
+   2026-12-31): PageView, ViewContent, InitiateCheckout, Contact and CompleteRegistration; the server sends the sign-up too
+   (Conversions API, same event id). Do not import the GA4 purchase into Google Ads (it would count the sale twice).
 4. Meta event mapping (Pixel, on `ads_ok` pages only): `join_start` → InitiateCheckout, `lead_submit` → Lead,
    `tour_submit` → Schedule, `program_register_click` → AddToCart, `donate_click` → Donate, phone/email → Contact.
    Never `insurance_submit`.

@@ -12,7 +12,7 @@
 //   ads_ok    ads_page, and the visitor has not opted out (privacy choices panel) and sends no Global Privacy Control
 // Google consent mode gets the same answer by default (ad_storage, ad_user_data, ad_personalization denied unless
 // ads_ok), so Google's own tags hold back too. analytics_storage stays granted: GA4 may still count the visit.
-// /join/ (technical reviewer, 2026-12-19): not an ad page (no Meta pixel, no remarketing), but the Google Ads purchase
+// /join/ (technical reviewer, 2026-12-19): not an ad page (no remarketing; Tag Manager's own names-only Meta tag runs there since 2026-12-31), but the Google Ads purchase
 // conversion must be able to fire there. So on /join/ only (never a NEVER_AD_PAGES page) a third value:
 //   ads_conv_ok  no Global Privacy Control and no opt-out
 // and, when it is true, the consent default is measurement only: ad_storage and ad_user_data granted,

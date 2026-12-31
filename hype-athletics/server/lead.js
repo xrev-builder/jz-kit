@@ -339,7 +339,7 @@ export async function handleLead(request, env, ctx) {
   if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' });
   let data;
   try { data = await request.json(); } catch { return json(400, { error: 'bad_json' }); }
-  if (data.company) return json(200, { ok: true });                     // honeypot: pretend success for bots
+  if (data.company) return json(200, { ok: true, counted: false });     // honeypot: pretend success for bots; the page sends no conversion
 
   const lead = {};
   for (const k of FIELDS) if (data[k] != null && data[k] !== '') lead[k] = String(data[k]).slice(0, k === 'message' ? 2000 : 200).trim();

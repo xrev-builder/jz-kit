@@ -94,7 +94,7 @@ async function pageRequest(env, planId, { first, people = [], household = false,
   };`;
   const { code } = await transform(ts, { loader: 'ts' });
   const st = { club: '9554', plan, deskRequest: 'ab'.repeat(16) };
-  const ctx = { st, ageOn: F.ageOn, localDay: () => TODAY, deskMode: () => true, householdBox: () => ({ checked: household }), pageData: () => page, tsToken: 't', window: { hypeSource: () => source } };
+  const ctx = { st, $: () => ({ value: '' }), ageOn: F.ageOn, localDay: () => TODAY, deskMode: () => true, householdBox: () => ({ checked: household }), pageData: () => page, tsToken: 't', window: { hypeSource: () => source } };
   ctx.globalThis = ctx;
   vm.runInNewContext(code, ctx);
   return { st, body: JSON.parse(JSON.stringify(ctx.run(first, people))) };

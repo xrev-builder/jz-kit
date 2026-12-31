@@ -221,6 +221,7 @@ test('lead store: a failed insert is logged (no personal fields) and the email s
 test('lead store: honeypot, bad input, 429 and a failed Turnstile store nothing; no email configured stores failed with no HTTP', async () => {
   const none = async (req, env) => { await handleLead(req, env); assert.equal(env.JOIN_DB.leads.size, 0); };
   await none(lead({ company: 'bot' }), ENV());
+  assert.deepEqual(await (await handleLead(lead({ company: 'bot' }), ENV())).json(), { ok: true, counted: false });   // the page sends no conversion
   await none(lead({ name: '' }), ENV());
   await none(lead({ kind: 'nope' }), ENV());
   await none(lead({ phone: '123' }), ENV());

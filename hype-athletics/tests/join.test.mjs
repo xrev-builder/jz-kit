@@ -2885,6 +2885,11 @@ test('front desk pass, Meta: one CompleteRegistration per new pass, hashed, no v
   // The reply gives the page the server event's own id (Meta counts the two as one), only when ads is true.
   const idEnv = M(); const withId = await deskRun(idEnv, adult(), withMeta());
   assert.equal(withId.d.ads, true); assert.equal(withId.d.eventId, JSON.parse(graph()[0].body).data[0].event_id);
+  // Any opt-out: no id for the page either, so browser and server always agree.
+  for (const page of [{ ...PAGE_DATA, gpc: true }, { ...PAGE_DATA, consent_ad_user_data: 'denied' }]) assert.equal('eventId' in (await deskRun(M(), adult({ page }), withMeta())).d, false);
+  // The hidden box filled in (a bot): refused; no row, ABC call, email or Meta event.
+  const botEnv = M(); const bot = await deskRun(botEnv, adult({ trap: 'http://spam.example' }), withMeta());
+  assert.deepEqual([bot.status, bot.abc.length, bot.mail.length, graph().length, botEnv.JOIN_DB.attempts.size], [403, 0, 0, 0, 0]);
   const noAge = await deskRun(M(), adult({ member: MEMBER }), withMeta());
   assert.equal(noAge.d.ads, false); assert.equal('eventId' in noAge.d, false);
   // The page sends the answers and a count; no pixel code in the page itself (Tag Manager holds it).
