@@ -91,6 +91,7 @@ const locOptions = kind === 'rental'
 <script>
   import { postLead } from '../lib/lead-post';
   import { sendWithUserData, LEAD_KINDS } from '../lib/user-data.mjs';
+  import { usPhone, emailOk, PHONE_LINE, EMAIL_LINE } from '../../server/contact-rules.mjs';
   const CONTACTS: Record<string, { tel: string; telLabel: string; email: string }> = {
     'dearborn-heights': { tel: '+13134360043', telLabel: '(313) 436-0043', email: 'info@hypeathletics.org' },
     'wayne': { tel: '+17347217400', telLabel: '(734) 721-7400', email: 'jstrange@hypeathletics.org' },
@@ -118,11 +119,12 @@ const locOptions = kind === 'rental'
       err.hidden = true;
       const fd = new FormData(form);
       const name = String(fd.get('name') ?? '').trim();
-      const phone = String(fd.get('phone') ?? '').replace(/\D/g, '');
-      if (!name || phone.length < 10) {
-        err.textContent = !name ? 'Please add your name.' : 'Please add a 10-digit phone number so we can confirm.';
+      const phone = usPhone(fd.get('phone')); const email = String(fd.get('email') ?? '').trim();
+      const badEmail = Boolean(email) && !emailOk(email);
+      if (!name || !phone || badEmail) {
+        err.textContent = !name ? 'Please add your name.' : !phone ? PHONE_LINE : EMAIL_LINE;
         err.hidden = false;
-        (form.querySelector(!name ? '[name=name]' : '[name=phone]') as HTMLInputElement).focus();
+        (form.querySelector(!name ? '[name=name]' : !phone ? '[name=phone]' : '[name=email]') as HTMLInputElement).focus();
         return;
       }
       btn.disabled = true; label.textContent = 'Sending…';

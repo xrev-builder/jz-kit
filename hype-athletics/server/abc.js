@@ -5,6 +5,7 @@
 // Sources: hype-athletics/prep/54 (how to use the API), prep/56 (the 3 plans open online), ABC's spec in
 // research/abc-api-spec-2026-12-15/. "INFERRED" marks a reading ABC has not confirmed.
 
+import { usPhone, emailOk } from './contact-rules.mjs';
 import { PAY_LINE, abcField, payOf, ageOn, familyAdultsOff, termKnown, CHANNELS, sourceChannel, HEARD_OPTIONS } from './join-flow.mjs';   // ABC's text formats and the plan kind, shared with the page
 import { MEMBERSHIP_TIERS } from './membership-tiers.mjs';   // the site's typed prices, for the price guard
 
@@ -576,14 +577,14 @@ export function validateMember(input, required, today = new Date()) {
   if (!fn.ok || m.firstName.length > LIMITS.firstName) errors.firstName = 'first_name';
   if (!ln.ok || m.lastName.length > LIMITS.lastName) errors.lastName = 'last_name';
   m.email = clean(input.email, 120).toLowerCase();
-  if ((need.has('email') || m.email) && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(m.email)) errors.email = 'email';
+  if ((need.has('email') || m.email) && !emailOk(m.email)) errors.email = 'email';
   for (const k of ['cellPhone', 'homePhone']) {
     let d = digits(input[k]); if (d.length === 11 && d[0] === '1') d = d.slice(1);
     // ABC's homePhone is "The primary phone number for the member" (members API schema), so when a plan requires
     // it (ABC code homeNumber) and no other number was given, the mobile number fills it. /join/ asks for one phone.
     if (k === 'homePhone' && need.has(k) && !d && m.cellPhone && m.cellPhone.length === 10) d = m.cellPhone;
     m[k] = d;
-    if ((need.has(k) || d) && d.length !== 10) errors[k] = 'phone';
+    if ((need.has(k) || d) && !usPhone(d)) errors[k] = 'phone';
   }
   if (need.has('birthday') || input.birthday) {
     const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(input.birthday || ''));   // from <input type="date">

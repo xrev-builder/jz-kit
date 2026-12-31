@@ -210,7 +210,7 @@ test('the ad ids are on the pass row as on a card sign-up; a child, an opt-out, 
   const gpc = await run(COUPLE, { people: [ANN], page: { ...page, gpc: true } });
   assert.deepEqual([gpc.gpc, gpc.ads_upload_ok], [1, 0]);
   const unknown = await run(COUPLE, { people: [ANN] }, (b) => { delete b.member.age; return b; });
-  assert.deepEqual([unknown.has_minor, unknown.ads_upload_ok], [0, 0]);
+  assert.equal(unknown, undefined);   // refused since 2026-12-31: the plan asks for a date of birth
 });
 
 test('real names: kept as typed on the row, the pass and the staff email, for both people; plain letters only in what goes to ABC', async () => {

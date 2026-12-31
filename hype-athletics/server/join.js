@@ -1014,6 +1014,8 @@ async function route(request, env, action, ctx) {
     const sentAge = body.member && body.member.age;
     const age = Number.isInteger(sentAge) && sentAge >= 0 && sentAge <= 120 ? sentAge : ageOn(body.member && body.member.birthday, detroitDate());
     if (minAge !== null && age !== null && age < minAge) return json(400, { error: 'too_young', minAge });
+    // The page asks for a date of birth on these plans: a request without one didn't come from a filled-in form.
+    if (age === null && ((listed.fields && listed.fields.required) || []).includes('birthday')) return json(400, { error: 'member', fields: { birthday: 'birthday' } });
     // Everyone else on the plan (Jamal, 2026-12-27): names and ages, never birth dates. The page's own rule again
     // (peopleCheck): refused in plain words before anything is counted, saved or sent. They travel on the member
     // (v.member.others) to the row, the staff email, the ABC note and the person's own email.

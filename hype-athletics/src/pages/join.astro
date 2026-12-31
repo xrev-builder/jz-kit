@@ -444,6 +444,7 @@ const clubs = clubIds.map((id) => {
     firstDues, cardPrice, familyCovers, dueTodayLine, mtmStartLine, familyRuleLine, peopleNote, AGREE_MISSING_LINE, familyAdultsOff, familyAdultTip, FAMILY_ADULT_STOP_LINE, payWord, whoWord, planTitle, purchaseParams, adsPurchaseParams, sourceChannel, termKnown,
     keyTerms, plainLine, addonWhen, feeIncludedLine as feeIncluded, CONFIRM_SCREEN_LINE, planTab, deskFeeLine, needsPeople, peopleCheck, isFamilyPlan, fullName, ageOn, PAY_LINE } from '../lib/join-flow.mjs';
   import { sendWithUserData } from '../lib/user-data.mjs';
+  import { usPhone, emailOk, PHONE_LINE } from '../../server/contact-rules.mjs';
   import { FRONT_DESK_LINE, frontDeskOn, frontDeskCard, frontDeskBoth, kindAtDeskCard, readPlansReply, attempts, slowLine, slowLineText, liveAfterPlans } from '../lib/front-desk.mjs';
   import { pricesFor, type GymId } from '../lib/join-prices';
   type Json = Record<string, any>;
@@ -1182,7 +1183,7 @@ const clubs = clubIds.map((id) => {
   // Field checks: on leaving a field, and again on submit. Errors sit under the field, in words.
   const FIELD_MSG: Json = {
     firstName: 'Enter your first name (letters, up to 15).', lastName: 'Enter your last name (letters, up to 19).',
-    email: 'Enter an email like name@example.com.', cellPhone: 'Enter a 10-digit mobile number.', homePhone: 'Enter a 10-digit phone number.',
+    email: 'Enter an email like name@example.com.', cellPhone: PHONE_LINE, homePhone: PHONE_LINE,
     birthday: 'Enter your date of birth.', gender: 'Choose an option.', addressLine1: 'Enter your street address (letters, numbers, spaces, / and #).',
     city: 'Enter your city (letters, spaces and dashes).', state: 'Enter the 2-letter state, like MI.', zipCode: 'Enter a 5-digit ZIP.',
     ecFirstName: 'Enter their first name (letters).', ecLastName: 'Enter their last name (letters).', ecPhone: 'Enter a 10-digit phone number.',
@@ -1199,8 +1200,8 @@ const clubs = clubIds.map((id) => {
     }
     if (name && abcField(i.name, v).value.length > NAME_MAX[i.name as 'firstName' | 'lastName']) return FIELD_MSG[i.name];
     let bad = i.required && !v;
-    if (!bad && v && (i.name === 'cellPhone' || i.name === 'homePhone' || i.name === 'ecPhone')) bad = v.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '').length !== 10;
-    if (!bad && v && i.name === 'email') bad = !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+    if (!bad && v && (i.name === 'cellPhone' || i.name === 'homePhone' || i.name === 'ecPhone')) bad = !usPhone(v);
+    if (!bad && v && i.name === 'email') bad = !emailOk(v);
     // Names, street and city: ABC's own formats (join-flow.mjs abcField, the same check the server runs).
     if (!bad && v && /^(firstName|lastName|ecFirstName|ecLastName|addressLine1|city)$/.test(i.name)) bad = !abcField(i.name, v).ok;
     if (!bad && v && i.name === 'zipCode') bad = !/^\d{5}$/.test(v);

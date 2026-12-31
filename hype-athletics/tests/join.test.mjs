@@ -2720,7 +2720,7 @@ test('refused to prospect, ON: a failed or unanswered prospect POST never change
 const DESK = (extra = {}) => ({ ...READY(), ABC_AGREEMENTS_ENABLED: '', ABC_PROSPECTS_ENABLED: 'true', ABC_PAYPAGE_OFF: 'true', ...extra });
 const DESK_ID = 'ab'.repeat(16);
 const DESK_PID = 'c'.repeat(32);
-const deskBody = (extra = {}) => ({ club: '9554', requestId: DESK_ID, planId: MTM_ID, shownSummary: planSummary(MTM), member: MEMBER, turnstile: 't', ...extra });
+const deskBody = (extra = {}) => ({ club: '9554', requestId: DESK_ID, planId: MTM_ID, shownSummary: planSummary(MTM), member: { ...MEMBER, birthday: '1990-04-02' }, turnstile: 't', ...extra });
 const deskRoutes = ({ prospect = { status: { message: 'success' }, result: { prospectId: DESK_PID } }, note = { status: { message: 'success' } } } = {}) =>
   [[/\/prospects\/[0-9a-f]{32}\/notes$/, note], [/\/prospects$/, prospect], ...routes(OK)];
 const deskRun = async (env, body = deskBody(), r = deskRoutes()) => {
@@ -2802,7 +2802,7 @@ test('front desk pass: a double click (same request id) gets the same pass with 
   assert.equal(again.status, 200);
   assert.deepEqual(again.d.pass, first.d.pass);   // the replay's name and email come from the saved row
   assert.deepEqual([again.d.pass.lastName, again.d.pass.email], ['Person', MEMBER.email]);
-  assert.equal(first.d.ads, false, 'no date of birth: age unknown, so no user_data'); assert.equal(again.d.ads, undefined, 'a repeat carries no ads flag, so the page sends no second event');
+  assert.equal(first.d.ads, true); assert.equal(again.d.ads, undefined, 'a repeat carries no ads flag, so the page sends no second event');
   assert.equal(again.abc.length, 0); assert.equal(again.mail.length, 0);
   assert.equal(calls.filter((c) => c.url.includes('challenges.cloudflare.com')).length, 0, 'the replay made no Turnstile call');   // calls: the replay's own
   // ads: true only for an adult by the date of birth given, on a plan that is not an insurance plan.
@@ -2865,7 +2865,6 @@ test('front desk pass, Meta: one CompleteRegistration per new pass, hashed, no v
   await skip('the privacy choices cookie', 'skipped:optout', M(), adult(), { Cookie: '_ga=GA1.1.1.2; hype_dns=1' });
   await skip('said no', 'skipped:denied', M(), adult({ page: { ...PAGE_DATA, consent_ad_user_data: 'denied' } }));
   await skip('under 18', 'skipped:minor', M(), adult({ member: { ...MEMBER, birthday: `${new Date().getFullYear() - 17}-01-01` } }));
-  await skip('no date of birth', 'skipped:minor', M(), adult({ member: MEMBER }));
 
   // Meta refuses or the network fails: the pass, the staff alert and the row stand.
   for (const [reply, want] of [[{ status: 400, body: {} }, 'rejected:400'], [() => { throw new Error('network'); }, 'failed']]) {
@@ -2890,8 +2889,10 @@ test('front desk pass, Meta: one CompleteRegistration per new pass, hashed, no v
   // The hidden box filled in (a bot): refused; no row, ABC call, email or Meta event.
   const botEnv = M(); const bot = await deskRun(botEnv, adult({ trap: 'http://spam.example' }), withMeta());
   assert.deepEqual([bot.status, bot.abc.length, bot.mail.length, graph().length, botEnv.JOIN_DB.attempts.size], [403, 0, 0, 0, 0]);
-  const noAge = await deskRun(M(), adult({ member: MEMBER }), withMeta());
-  assert.equal(noAge.d.ads, false); assert.equal('eventId' in noAge.d, false);
+  // No date of birth on a plan that asks for one (2026-12-31): refused, nothing saved or sent.
+  const noAgeEnv = M(); const noAge = await deskRun(noAgeEnv, adult({ member: MEMBER }), withMeta());
+  assert.deepEqual([noAge.status, noAge.d.fields, noAge.abc.filter((c) => c.method === 'POST').length, noAge.mail.length, graph().length, noAgeEnv.JOIN_DB.attempts.size], [400, { birthday: 'birthday' }, 0, 0, 0, 0]);
+  for (const member of [{ cellPhone: '1111111111' }, { email: 'sam@gmail.con' }]) assert.equal((await deskRun(M(), adult({ member: { ...MEMBER, birthday: '1990-04-02', ...member } }), withMeta())).status, 400);
   // The page sends the answers and a count; no pixel code in the page itself (Tag Manager holds it).
   const page = readFileSync(new URL('../src/pages/join.astro', import.meta.url), 'utf8');
   assert.match(page, /page: pageData\(\), others: \(st\.secondaries \|\| \[\]\)\.length,/);

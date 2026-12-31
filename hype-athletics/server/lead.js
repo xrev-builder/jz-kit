@@ -31,6 +31,7 @@
 //
 // With no key and no webhook the endpoint answers 503 and the form shows call/email buttons instead.
 
+import { usPhone, emailOk } from './contact-rules.mjs';
 import { bump, bumpBelow, readCounter, visitorKey, replyToFor, staffEmailHtml, phonePretty, phoneTel, mailHref } from './joinstore.js';
 import { abcPost, buildProspectBody, prospectOutcome, campaignFor, detroitDate } from './abc.js';
 import { nameForAbc } from './join-flow.mjs';
@@ -345,8 +346,8 @@ export async function handleLead(request, env, ctx) {
   for (const k of FIELDS) if (data[k] != null && data[k] !== '') lead[k] = String(data[k]).slice(0, k === 'message' ? 2000 : 200).trim();
   if (!KIND[lead.kind]) return json(400, { error: 'bad_kind' });
   delete lead.option;
-  if (!lead.name || digits(lead.phone).length < 10) return json(422, { error: 'missing_fields' });
-  if (lead.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lead.email)) delete lead.email;
+  if (!lead.name || !usPhone(lead.phone)) return json(422, { error: 'missing_fields' });
+  if (lead.email && !emailOk(lead.email)) delete lead.email;
 
   const src = {};
   const rawSrc = data.source && typeof data.source === 'object' ? data.source : {};
