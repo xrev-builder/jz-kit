@@ -55,7 +55,7 @@ const from = Math.min(...membership.locations.map((l) => l.tiers.find((t) => t.n
 
 const orgLd = {
   '@context': 'https://schema.org', '@type': 'NGO', '@id': 'https://hypeathletics.org/#org',
-  name: org.name, alternateName: org.expansion, url: 'https://hypeathletics.org/',
+  name: org.name, legalName: org.legalName, taxID: org.ein, nonprofitStatus: 'https://schema.org/Nonprofit501c3', alternateName: org.expansion, url: 'https://hypeathletics.org/',
   logo: 'https://hypeathletics.org/icon-512.png', email: org.email, telephone: '+1-313-436-0043',
   foundingDate: String(org.founded), founder: { '@type': 'Person', name: org.founder },
   description: org.mission, areaServed: { '@type': 'AdministrativeArea', name: 'Wayne County, Michigan' },

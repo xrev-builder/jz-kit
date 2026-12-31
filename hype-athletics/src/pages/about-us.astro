@@ -3,7 +3,8 @@ import Page from '../components/Page.astro';
 import Photo from '../components/Photo.astro';
 import Icon from '../components/Icon.astro';
 import CtaBand from '../components/CtaBand.astro';
-import { org, sports } from '../data/site';
+import { org, sports, locations } from '../data/site';
+const dh = locations['dearborn-heights'];
 ---
 <Page title="Our story" seoTitle="About HYPE Athletics" description="HYPE Athletics is a Wayne County nonprofit founded in 2001 by Ali Sayed to provide drug-free, violence-free sports and community programs for kids and adults."
   eyebrow="About HYPE · Since 2001" lede="HYPE stands for Helping Youth Progress & Excel. We are a nonprofit that uses sports, education and mentoring to build healthier, safer communities across Wayne County."
@@ -20,6 +21,13 @@ import { org, sports } from '../data/site';
       <aside class="mission card card-pad">
         <p class="eyebrow red">Our mission</p>
         <p class="m-text">{org.mission}</p>
+        <dl class="org small" data-org-facts>
+          <div><dt>Legal name</dt><dd>{org.legalName}</dd></div>
+          <div><dt>Status</dt><dd>501(c)(3) nonprofit</dd></div>
+          <div><dt>Tax ID (EIN)</dt><dd class="mono">{org.ein}</dd></div>
+          <div><dt>Address</dt><dd>{dh.street}, {dh.city}, {dh.region} {dh.zip}</dd></div>
+          <div><dt>Tax filings</dt><dd><a href={org.filingsUrl} rel="noopener" target="_blank">See our Form 990s on ProPublica</a></dd></div>
+        </dl>
       </aside>
     </div>
   </section>
@@ -58,6 +66,9 @@ import { org, sports } from '../data/site';
   .prose h2:first-child { margin-top: 0; }
   .mission { position: sticky; top: calc(var(--header-h) + 24px); padding: 28px; border-left: 3px solid var(--accent); }
   .m-text { margin-top: 12px; font-size: var(--t-18); line-height: 1.55; }
+  .org { margin: 24px 0 0; padding-top: 20px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+  .org dt { color: var(--fg-3); }
+  .org dd { margin: 2px 0 0; }
   .nums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-12); overflow: hidden; margin: 0; }
   @media (min-width: 900px) { .nums { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .nums div { background: var(--surface); padding: 24px; display: flex; flex-direction: column-reverse; gap: 8px; }

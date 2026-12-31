@@ -13,6 +13,10 @@ export const org = {
   name: 'HYPE Athletics',
   expansion: 'Helping Youth Progress & Excel',
   founded: 2001,
+  // The IRS record (exempt organizations file, read 2026-12-31): 501(c)(3), ruling March 2008, gifts deductible.
+  legalName: 'Hype Athletics Community Inc',
+  ein: '20-5698007',
+  filingsUrl: 'https://projects.propublica.org/nonprofits/organizations/205698007',
   founder: 'Ali Sayed',
   email: 'info@hypeathletics.org',
   phone: '(313) 436-0043',

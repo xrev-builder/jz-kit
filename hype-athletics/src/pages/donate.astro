@@ -21,7 +21,15 @@ const logos = import.meta.glob<{ default: ImageMetadata }>('../assets/sponsors/*
       <div class="card card-pad stack-8"><Icon name="Trophy" size={20} /><h2 class="h4">Youth sports</h2><p class="small muted">Leagues, clinics and camps for kids across Wayne County, all year.</p></div>
     </div>
   </section>
-  <section class="section tint">
+  <section class="section tint" data-donate-tax>
+    <div class="wrap grid grid-2">
+      <div class="stack-8"><h2 class="h4">Our mission</h2><p class="muted">{org.mission}</p></div>
+      <div class="stack-8"><h2 class="h4">Your gift and your taxes</h2>
+        <p class="muted">HYPE Athletics is the public name of {org.legalName}, a 501(c)(3) nonprofit. Tax ID (EIN) {org.ein}. Gifts are tax-deductible to the extent the law allows.</p>
+        <p class="muted">Need a receipt or a copy of our Form 990? Email <a href={`mailto:${org.email}`}>{org.email}</a> or call <a href={`tel:${org.phoneHref}`}>{org.phone}</a>.</p></div>
+    </div>
+  </section>
+  <section class="section">
     <div class="wrap">
       <p class="eyebrow">Thank you to our donors and sponsors</p>
       <ul class="logos">

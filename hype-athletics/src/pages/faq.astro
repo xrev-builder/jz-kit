@@ -1,6 +1,6 @@
 ---
 import Page from '../components/Page.astro';
-import { hours, membership, joinCheckoutShown } from '../data/site';
+import { org, hours, membership, joinCheckoutShown } from '../data/site';
 // The cost answer (CTO): no price typed twice. Checkout off: the Individual bank-draft prices from src/data/site.ts,
 // the same figures the gym tables show. Checkout shown: no number at all, since prices then come only from ABC
 // (counsel's launch condition). General Counsel: the checkout-shown sentence is new copy.
@@ -12,6 +12,7 @@ const costAnswer = joinCheckoutShown || dhIndiv == null || wayneIndiv == null
 const faqs = [
   { g: 'General', items: [
     ['What is HYPE Athletics?', 'HYPE Athletics is a community-focused nonprofit offering sports leagues, fitness programs, educational enrichment and facility rentals for youth and adults. We run recreation centers in Dearborn Heights and Wayne, Michigan, and manage the Belle Isle Athletic Complex in Detroit.'],
+    ['Is HYPE Athletics a nonprofit?', `Yes. HYPE Athletics is the public name of ${org.legalName}, a 501(c)(3) nonprofit. Tax ID (EIN) ${org.ein}. Membership and program fees go back into our centers and youth programs.`],
     ['Where are you located?', 'Dearborn Heights: 23302 W. Warren Ave., Dearborn Heights, MI 48127. Wayne: 4635 Howe Rd., Wayne, MI 48184. We also manage the Belle Isle Athletic Complex at 2402 Vista Dr., Detroit, MI 48207.'],
     ['What are your hours?', `Dearborn Heights: ${hours.map((h) => `${h.days}: ${h.time}`).join('. ')}. For Wayne hours, call (734) 721-7400. Hours may vary for programs and special events. Holiday closures are posted on Facility Updates.`],
   ]},
