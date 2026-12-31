@@ -353,7 +353,7 @@ export const NEW_YEAR_2027 = {
   // ON HERE, HELD: do not release before the Chief of Staff has put his go in `go`, and `startWhen` below says what HYPE's
   // front desk can really do on that day.
   enabled: true,
-  go: '[GO PENDING: Jamal\'s words and the date, from the Chief of Staff.]',
+  go: 'Jamal, 2026-12-31: "Everything will go live at 7pm EST. Push the 2027 promotion at 6:30 pm est"',
   // TEST SITE ON: the test site only (previewSite: JOIN_PREVIEW and its own host; JOIN_TEST_DATE fakes the date there).
   // Nothing set on live can reach it.
   previewEnabled: true,
@@ -429,7 +429,7 @@ export const NEW_YEAR_WAYNE_2027 = {
   // ON HERE, HELD: do not release before his go is in `go`. The switch: this and NEW_YEAR_WAYNE_BANNER.realSiteEnabled together, with Jamal's go for Wayne in
   // `go` as "Jamal, YYYY-MM-DD: ..." (tests/build-join-links.test.mjs).
   enabled: true,
-  go: '[GO PENDING for Wayne: Jamal\'s words and the date, from the Chief of Staff.]',
+  go: 'Jamal, 2026-12-31: "Everything will go live at 7pm EST. Push the 2027 promotion at 6:30 pm est"',
   previewEnabled: true,   // the test site only, as above
   id: 'ny2027-wayne',
   gym: 'HYPE Wayne',
